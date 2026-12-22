@@ -38,10 +38,11 @@ static void shot(KwUi& ui, FileSink& sink, const KwUiState& s, const char* name,
   };
   fprintf(j, "{\"page\":%d,\"field\":%d,", (int) ui.page(), ui.field(s));
   ax("x", s.x); ax("z", s.z);
-  fprintf(j, "\"mode\":%d,\"on\":%d,\"sync\":%d,\"measure\":%d,\"duprDu\":%ld,\"starts\":%d,\"stepDu\":%ld,\"rpm\":%d,\"spinManual\":%d,\"spinWait\":%d,\"override\":%d,\"hold\":%d,\"angleDeg\":%.4f,\"turns\":%.4f,",
-          s.mode, s.on, s.sync, s.measure, s.duprDu, s.starts, s.stepDu, s.rpm, s.spinManual, s.spinWait, s.override, s.hold, s.angleDeg, s.turns);
+  fprintf(j, "\"mode\":%d,\"on\":%d,\"sync\":%d,\"measure\":%d,\"duprDu\":%ld,\"starts\":%d,\"stepDu\":%ld,\"rpm\":%d,\"spinManual\":%d,\"spinWait\":%d,\"override\":%d,\"hold\":%d,\"coneE5\":%ld,\"progCount\":%d,\"progIndex\":%d,\"progPage\":%d,\"angleDeg\":%.4f,\"turns\":%.4f,",
+          s.mode, s.on, s.sync, s.measure, s.duprDu, s.starts, s.stepDu, s.rpm, s.spinManual, s.spinWait, s.override, s.hold, s.coneE5, s.progCount, s.progIndex, s.progPage, s.angleDeg, s.turns);
   fprintf(j, "\"setupIndex\":%d,\"lastSetupIndex\":%d,\"aux\":%d,\"passes\":%d,\"op\":%d,\"pick\":%d,\"ctx\":%d,\"numActive\":%d,\"numRaw\":%ld,\"numDu\":%ld,\"promptKind\":%d,\"piConnected\":%d,\"kbdToPi\":%d,",
           s.setupIndex, s.lastSetupIndex, s.aux, s.passes, s.op, s.pick, s.ctx, s.numActive, s.numRaw, s.numDu, s.promptKind, s.piConnected, s.kbdToPi);
+  fprintf(j, "\"progs\":[%s,%s,%s],", q(s.progs[0]).c_str(), q(s.progs[1]).c_str(), q(s.progs[2]).c_str());
   fprintf(j, "\"numText\":%s,\"numTarget\":%s,\"prompt\":%s,\"gcodeName\":%s,\"gcodeCmd\":%s,\"ip\":%s,\"fw\":%s,\"alarm\":%s}\n",
           q(s.numText).c_str(), q(s.numTarget).c_str(), q(s.prompt).c_str(), q(s.gcodeName).c_str(), q(s.gcodeCmd).c_str(), q(s.ip).c_str(), q(s.fw).c_str(), q(s.alarm).c_str());
   fclose(j);
@@ -103,20 +104,32 @@ int main(int argc, char** argv) {
   expect(tap(ui, 600, 430) == KW_FIELD_HERE + KW_FD_ZR, "thread start Z");
   s.z.hasStopB = true; s.z.stopBDu = -40000; s.z.hasStopA = true; s.z.stopADu = 190000; s.prompt = "Ready: press START";
   shot(ui, sink, s, "13-thread-ready", dir);
+  expect(tap(ui, 610, 340) == KW_PREP, "bar first"); s.aux = false; ui.render(s); shot(ui, sink, s, "13b-thread-inside", dir); s.aux = true;
+  s.mode = 4; s.duprDu = 1000; ui.render(s); shot(ui, sink, s, "13c-turn-for-thread", dir); expect(tap(ui, 530, 340) == KW_PICK + 17, "then the thread"); s.mode = 7; s.duprDu = 15000; ui.render(s);
   tap(ui, 100, 340); ui.render(s); tap(ui, 330, 40); ui.render(s); shot(ui, sink, s, "14-pick-inch", dir); tap(ui, 740, 40); ui.render(s);
+
+  // TAPER
+  s = base(); s.aux = true; s.pick = -1; s.mode = 3; s.coneE5 = 4995; s.prompt = "START: Z feeds, X follows the taper"; shot(ui, sink, s, "15-taper", dir);
+  tap(ui, 200, 130); shot(ui, sink, s, "15b-taper-set", dir); expect(ui.page() == KwUi::TAPER, "taper page");
+  expect(tap(ui, 590, 430) == KW_TAPER + 10, "30 deg"); ui.render(s); expect(tap(ui, 600, 130) == KW_SIDE, "swap the ends");
+  s.numActive = true; s.numRaw = 85; s.numText = "8.5"; s.numDu = 85000; ui.render(s); shot(ui, sink, s, "15c-taper-typed", dir);
+  expect(ui.page() == KwUi::TAPER && ui.field(s) + KW_FIELD_SET == KW_TAPER_HALF, "# = half angle"); expect(tap(ui, 580, 420) == KW_TAPER_RATIO, "1 : n");
+  s.numActive = false; ui.render(s); s.mode = 0; ui.render(s); shot(ui, sink, s, "15d-feed", dir); s.mode = 1; ui.render(s); shot(ui, sink, s, "15e-feed-x", dir); s.mode = 0; ui.render(s);
 
   // FACE, CUT, program, osie, ustawienia, tryby, cel z Pi, alarm
   s = base(); s.aux = true; s.passes = 3; s.pick = -1; s.prompt = ""; s.mode = 5; shot(ui, sink, s, "20-face", dir);
   s.mode = 6; s.x.hasStopB = true; s.x.stopBDu = -155000; shot(ui, sink, s, "21-cut", dir);
   s = base(); s.aux = true; s.pick = -1; s.mode = 0; s.numActive = true; s.numRaw = 1234; s.numText = "1.234"; s.numDu = 12340; ui.render(s); shot(ui, sink, s, "22-number", dir);
   s.numActive = false; ui.render(s);
-  tap(ui, 100, 40); shot(ui, sink, s, "23-modes", dir); tap(ui, 720, 40); ui.render(s);
+  tap(ui, 100, 40); shot(ui, sink, s, "23-modes", dir); expect(tap(ui, 200, 110) == 98, "TURN"); ui.render(s); tap(ui, 100, 40); ui.render(s); tap(ui, 720, 40); ui.render(s);
   tap(ui, 600, 40); ui.render(s); shot(ui, sink, s, "23b-dro", dir); tap(ui, 50, 130); shot(ui, sink, s, "24-axis-x", dir); tap(ui, 720, 40); ui.render(s);
   s.mode = 4; ui.render(s); shot(ui, sink, s, "24b-dro-turn", dir); s.x.hasGuide = true; s.x.guideDu = -120000; ui.render(s); shot(ui, sink, s, "24c-dro-guide", dir); s.x.hasGuide = false; s.mode = 0; ui.render(s);
   s.piConnected = false; tap(ui, 600, 40); ui.render(s); shot(ui, sink, s, "24d-pi-off", dir); s.piConnected = true;
   tap(ui, 740, 40); shot(ui, sink, s, "25-settings", dir); tap(ui, 720, 40);
   s.mode = 9; s.setupIndex = 1; s.lastSetupIndex = 2; s.ctx = KW_CTX_PROGRAM; s.prompt = "bushing-d24 (2 of 4)"; s.promptKind = KW_P_ASK;
   s.gcodeName = "bushing-d24"; s.gcodeCmd = "G0 X26 Z2"; ui.render(s); shot(ui, sink, s, "26-program", dir);
+  tap(ui, 300, 120); s.progCount = 11; s.progIndex = 1; s.progPage = 0; s.progs[0] = "bolt-m8"; s.progs[1] = "bushing-d24"; s.progs[2] = "shaft-thread"; ui.render(s); shot(ui, sink, s, "26a-programs", dir);
+  expect(tap(ui, 200, 220) == KW_PROG + 2, "choose a program"); ui.render(s);
   s.override = 115; ui.render(s); shot(ui, sink, s, "26b-program-override", dir); s.override = 0;
   s = base(); s.aux = true; s.pick = -1; s.x.hasGuide = true; s.x.guideDu = -120000; s.prompt = "Step 3: go to Ø 24.000"; ui.render(s); shot(ui, sink, s, "27-guide", dir);
   s.mode = 7; s.prompt = "Drive to the target"; s.promptKind = KW_P_PI; ui.render(s); shot(ui, sink, s, "27b-guide-thread", dir);

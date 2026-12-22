@@ -33,3 +33,28 @@ export function cycleFields(mode, pitch, aux) {
   else { zs = fwd ? 'zr' : 'zl'; xs = aux ? 'xo' : 'xi'; }
   return [zs, zs === 'zr' ? 'zl' : 'zr', xs, xs === 'xo' ? 'xi' : 'xo'];
 }
+
+// ready tapers: change of diameter per mm of length (kwTapers in h5/kw_ui.cpp)
+export const TAPERS = [
+  ['MT1', 'Morse 1', 1 / 20.047], ['MT2', 'Morse 2', 1 / 20.020], ['MT3', 'Morse 3', 1 / 19.922], ['MT4', 'Morse 4', 1 / 19.254], ['MT5', 'Morse 5', 1 / 19.002], ['7 : 24', 'ISO / SK', 7 / 24],
+  ['1 : 10', 'keyless', 0.1], ['1 : 16', 'pipe R, NPT', 1 / 16], ['1 : 20', 'metric', 0.05], ['15°', 'half angle', 0.5358984], ['30°', 'half angle', 1.1547005], ['45°', 'half angle', 2],
+].map(([label, sub, ratio]) => ({ label, sub, ratio }));
+export const halfAngle = (ratio) => Math.atan(ratio / 2) * 180 / Math.PI;
+export const ratioOf = { half: (a) => 2 * Math.tan(a * Math.PI / 180), full: (a) => 2 * Math.tan(a * Math.PI / 360), n: (n) => 1 / n };
+export const taperName = (ratio) => { const e = Math.round(ratio * 1e5), i = TAPERS.findIndex((t) => Math.abs(Math.round(t.ratio * 1e5) - e) <= 1); return i >= 0 ? TAPERS[i].label + (i >= 9 ? ' chamfer' : '') : e > 0 ? `1 : ${(1e5 / e).toFixed(2)}` : 'none'; };
+// Ø of the bar (0.1 pitch under the nominal) or of the hole before the thread is cut (kwThreadPrepDu)
+export const prepDia = (p, ext) => (ext ? p.dia - Math.floor((Math.round(p.pitch * 1e4) + 5) / 10) / 1e4 : boreDia(p));
+
+// Sizes must make sense (kwTryStop in the firmware): the outer Ø is larger than the inner one, Z at the chuck side larger than Z at
+// the tailstock side, Ø up to the swing. v: ELS position (X radius with sign, Z). get(k): the other sizes.
+export const MAX_DIA = 250, MAX_Z = 600;
+export const OTHER = { zr: 'zl', zl: 'zr', xo: 'xi', xi: 'xo' };
+export const pairOk = (k, v, o) => (k === 'zl' ? v > o : k === 'zr' ? v < o : k === 'xo' ? Math.abs(v) > Math.abs(o) : Math.abs(v) < Math.abs(o));
+// null = fine, { clear } = an old end size is in the way of a new start: drop it, { error } = refuse
+export function checkSize(k, v, get, mode, pitch, aux, name = (q) => q) {
+  if (k[0] === 'x' ? Math.abs(v) > MAX_DIA / 2 : Math.abs(v) > MAX_Z) return { error: k[0] === 'x' ? `The lathe swings ${MAX_DIA} mm at most` : 'Z is outside the lathe' };
+  const o = get(OTHER[k]);
+  if (o === null || o === undefined || pairOk(k, v, o)) return null;
+  const ro = cycleFields(mode, pitch, aux), start = passMode(mode) ? ro[0] === k || ro[2] === k : k === 'zr' || k === 'xo';
+  return start ? { clear: OTHER[k] } : { error: `${name(k)} must be ${k === 'zl' || k === 'xo' ? 'larger' : 'smaller'} than ${name(OTHER[k])}` };
+}

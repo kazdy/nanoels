@@ -1,0 +1,24 @@
+[
+ {
+  "url": "/index.html",
+  "wait": 1500
+ },
+ {
+  "js": "const w=(ms)=>new Promise(r=>setTimeout(r,ms)); const S=kwApp.sim, fail=[]; const ok=(c,t)=>{ if(!c) fail.push(t); }; const near=(a,b)=>Math.abs(a-b)<0.002; const btn=(t,root='.view.on')=>[...document.querySelectorAll(root+' button')].find(b=>b.textContent.startsWith(t)); const type=async(v)=>{ for(const k of String(v)) [...document.querySelectorAll('#layer .np-key, #layer .np-sign')].find(b=>b.textContent===(k==='-'?'±':k)).click(); await w(30); }; const okk=()=>document.querySelector('#layer .big.primary.wide').click(); const warn=()=>document.querySelector('#layer .np-warn')?.textContent||''; const cancel=()=>[...document.querySelectorAll('#layer button')].find(b=>b.textContent==='Cancel')?.click(); S.setSpindleSwitch(1); S.machineReset(); kwApp.go('dro'); S.mode=4; for(const k of ['zr','zl','xo','xi']) S.setStop(k,null); S.x=-15; S.z=2; await w(400); btn('Measured Ø').click(); await w(60); await type(333); ok(/swings/.test(warn()),'333 refused'); okk(); await w(60); ok(!!document.querySelector('#layer .np'),'pad stays open'); cancel(); await w(60); btn('Measured Ø').click(); await w(60); await type(29.5); okk(); await w(300); ok(near(S.x,-14.75),'measured '+S.x); btn('Z = 0').click(); await w(300); ok(near(S.z,0),'z0 '+S.z); S.z=-1; await w(300); btn('Turn to size').click(); await w(60); await type(40); ok(/smaller/.test(warn()),'turn up refused'); cancel(); await w(60); btn('Turn to size').click(); await w(60); await type(24); okk(); await w(80); await type(30); okk(); await w(400); ok(S.mode===4&&near(S.getStop('xi'),-12)&&near(S.getStop('xo'),-14.75)&&near(S.getStop('zl'),30)&&near(S.getStop('zr'),-1),'turn to size '+JSON.stringify(S.stops)); const tool=async(id)=>{ btn('Tool').click(); await w(80); [...document.querySelectorAll('#layer button')].find(b=>b.textContent.startsWith(id)).click(); await w(300); }; await tool('T1'); await tool('T2'); S.x=-14; S.z=5; await w(300); btn('Measured Ø').click(); await w(60); await type(29); okk(); await w(300); btn('Z = 0').click(); await w(300); const x2=S.x, z2=S.z; await tool('T1'); ok(near(S.x,x2+0.5)&&near(S.z,z2+5),'back to T1 '+S.x+' '+S.z); await tool('T2'); ok(near(S.x,x2)&&near(S.z,z2),'T2 again '+S.x+' '+S.z); await kwApp.els.setup({mode:7,pitch:1.25,pick:16,xo:-4,xi:-3.2}); await w(200); S.tryStop('xi',-166.5); ok(near(S.getStop('xi'),-3.2)&&/swings/.test(S.note.text),'333 on the Nextion'); S.tryStop('xi',-5); ok(near(S.getStop('xi'),-3.2)&&/smaller/.test(S.note.text),'root above outside'); let e=''; await kwApp.els.setup({xo:-3,xi:-4}).catch(q=>e=q.message); ok(/larger/.test(e),'setup checked '+e); S.screenAction(346); ok(S.mode===4&&S.pitch===0.1&&near(S.getStop('xi'),-3.9375)&&S.getStop('xo')===null&&S.pick===16,'bar for M8 '+JSON.stringify([S.mode,S.getStop('xi'),S.pick])); S.screenAction(416); ok(S.mode===7&&near(S.getStop('xo'),-4),'then M8'); S.aux=false; S.screenAction(346); ok(near(S.getStop('xo'),-3.375)||near(S.getStop('xo'),-3.3235),'hole for M8 '+S.getStop('xo')); S.aux=true; return fail.length?fail:'dro OK';"
+ },
+ {
+  "js": "kwApp.guideView.close(); kwApp.sim.mode=4; kwApp.go('dro');",
+  "wait": 600,
+  "shot": "q-dro"
+ },
+ {
+  "js": "kwApp.sim.screenAction(416); kwApp.go('run');",
+  "wait": 700,
+  "shot": "q-thread"
+ },
+ {
+  "js": "kwApp.sim.mode=3; for(const k of ['zr','zl','xo','xi']) kwApp.sim.setStop(k,null);",
+  "wait": 600,
+  "shot": "q-taper"
+ }
+]

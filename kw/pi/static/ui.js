@@ -31,7 +31,9 @@ function overlay(cls = '') {
 
 export function toast(text, kind = 'info', ms = 2600) {
   const t = h('div.toast.' + kind, {}, text);
-  (document.getElementById('toasts')).append(t);
+  const box = document.getElementById('toasts');
+  while (box.children.length > 1) box.firstChild.remove();      // at most two: they must not cover the readouts
+  box.append(t);
   setTimeout(() => t.classList.add('out'), ms);
   setTimeout(() => t.remove(), ms + 400);
 }
@@ -53,7 +55,8 @@ export const keySource = { els: null };
 
 // here: { label, pos: () => text } adds a big "set it where the tool stands" button (resolves 'here');
 // clearLabel adds a button that removes just this value (resolves 'clear').
-export function numpad({ title, value = '', unit = '', auto = null, chips = [], allowNeg = false, int = false, hint = '', here = null, clearLabel = '' }) {
+// check(v): a sentence when the number makes no sense; it is shown and OK does nothing.
+export function numpad({ title, value = '', unit = '', auto = null, chips = [], allowNeg = false, int = false, hint = '', here = null, clearLabel = '', check = null }) {
   return new Promise((resolve) => {
     const o = overlay();
     const els = keySource.els && keySource.els.connected ? keySource.els : null;
@@ -65,7 +68,9 @@ export function numpad({ title, value = '', unit = '', auto = null, chips = [], 
     let txt = value === 'auto' || value === null || value === undefined ? '' : String(value);
     let fresh = true;
     const disp = h('div.np-value.mono', {}, txt || '0');
-    const show = () => { disp.textContent = txt || '0'; };
+    const warn = h('div.np-warn', {}, '');
+    const bad = () => (check && txt !== '' && !Number.isNaN(Number(txt)) ? check(Number(txt)) : null);
+    const show = () => { disp.textContent = txt || '0'; const b = fresh ? null : bad(); warn.textContent = b || ''; disp.classList.toggle('bad', !!b); };
     let tick = 0;
     const done = (v) => { clearInterval(tick); o.close(); document.removeEventListener('keydown', onKey); if (offKey) { offKey(); els.kbd(false).catch(() => {}); } resolve(v); };
     const press = (k) => {
@@ -77,7 +82,7 @@ export function numpad({ title, value = '', unit = '', auto = null, chips = [], 
       else if (txt.replace(/[-.]/g, '').length < 9) txt += k;
       show();
     };
-    const ok = () => { const v = Number(txt); if (txt === '' || Number.isNaN(v)) return done(null); done(v); };
+    const ok = () => { const v = Number(txt); if (txt === '' || Number.isNaN(v)) return done(null); const b = bad(); if (b) { warn.textContent = b; disp.classList.add('bad'); return; } done(v); };
     const onKey = (e) => {
       if (/^[\d.]$/.test(e.key)) press(e.key); else if (e.key === 'Backspace') press('del');
       else if (e.key === 'Enter') ok(); else if (e.key === 'Escape') done(null);
@@ -91,7 +96,7 @@ export function numpad({ title, value = '', unit = '', auto = null, chips = [], 
       clearLabel ? h('button.np-clear', { onclick: () => done('clear') }, clearLabel) : null) : null;
     o.back.append(h('div.dialog.np' + (here ? '.wide' : ''), {}, side, h('div.np-main', {},
       h('div.np-head', {}, h('div', {}, h('h2', {}, title), hint || els ? h('div.dim.small', {}, [hint, els ? 'or type on the panel keypad (* delete, # OK)' : ''].filter(Boolean).join(' · ')) : null), h('button.ghost', { onclick: () => done(null) }, '✕')),
-      h('div.np-show', {}, allowNeg ? h('button.np-sign', { onclick: () => press('±') }, '±') : null, disp, h('span.np-unit', {}, unit)),
+      h('div.np-show', {}, allowNeg ? h('button.np-sign', { onclick: () => press('±') }, '±') : null, disp, h('span.np-unit', {}, unit)), check ? warn : null,
       chips.length || auto !== null ? h('div.np-chips', {},
         auto !== null ? h('button.chip.auto', { onclick: () => done('auto') }, `auto  ${auto}`) : null,
         chips.map((c) => h('button.chip', { onclick: () => done(c) }, String(c)))) : null,

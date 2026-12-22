@@ -182,6 +182,7 @@ button .sub { display: block; font-size: 12px; color: var(--dim); font-weight: 4
 .np { width: 520px; } .np-main { display: flex; flex-direction: column; gap: 12px; flex: 1 1 0; min-width: 0; }
 .np.wide { width: 880px; flex-direction: row; gap: 16px; } .np-side { flex: 0 0 340px; display: flex; flex-direction: column; gap: 12px; }
 .np-here { flex: 1; flex-direction: column; gap: 10px; background: var(--blue); border-color: var(--blue-l); border-radius: 18px; } .np-here i { font-style: normal; font-size: 16px; opacity: .85; } .np-here span { font-size: 40px; font-weight: 650; } .np-here b { font-size: 25px; }
+.np-warn { min-height: 20px; margin-top: -6px; font-size: 15px; font-weight: 600; color: #FF7B72; } .np-value.bad { color: #FF7B72; }
 .np-sign { margin-right: auto; align-self: center; min-width: 66px; min-height: 60px; font-size: 26px; }
 .np-clear { min-height: 84px; font-size: 20px; color: var(--amber); }
 .np-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
@@ -241,13 +242,13 @@ button .sub { display: block; font-size: 12px; color: var(--dim); font-weight: 4
 
 /* RUN: job panel (one per mode) */
 .job { display: grid; grid-template-rows: 54px minmax(0, 1fr) auto auto auto 92px; gap: 8px; min-width: 0; min-height: 0; }
-.jobtabs { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
+.jobtabs { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px; }
 .jobtabs button { padding: 0; font-weight: 650; } .jobtabs button.on { background: var(--blue); }
 .jobpic { position: relative; min-height: 0; border: 1px solid var(--line); border-radius: var(--r); background: var(--bg); overflow: hidden; } .jobpic canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
 .jobdims, .jobopts { display: flex; gap: 8px; } .jobdims:empty { display: none; }
 .jobtile { flex: 1 1 0; min-width: 0; min-height: 74px; padding: 6px 4px; flex-direction: column; gap: 1px; border-radius: 12px; }
 .jobtile span, .jobtile i { font-size: 13px; color: var(--dim); font-style: normal; } .jobtile b { font: 650 20px var(--mono); letter-spacing: -.04em; }
-.jobtile.set b { color: #F2CC60; } .jobtile.ask { background: var(--blue); border-color: var(--blue-l); } .jobtile.ask span { color: #fff; }
+.jobtile.set b { color: #F2CC60; } .jobtabs button { min-width: 0; padding: 0 4px; font-size: 15px; } .jobtile.none b { color: var(--faint); font-size: 17px; } .jobtile.ask { background: var(--blue); border-color: var(--blue-l); } .jobtile.ask span { color: #fff; }
 .jobtile.main { flex: 1.5 1 0; background: var(--blue-dk); border-color: var(--blue); } .jobtile.main b { font-size: 25px; } .jobtile.on { background: var(--blue); }
 .jobadvice { display: flex; align-items: center; gap: 8px; min-height: 42px; font-size: 15px; color: var(--dim); }
 .jobact { display: flex; gap: 8px; min-width: 0; }
@@ -271,6 +272,7 @@ button .sub { display: block; font-size: 12px; color: var(--dim); font-weight: 4
 .dbtn { display: grid; grid-template-rows: 1fr 1fr; gap: 8px; } .dzero { font-size: 17px; font-weight: 700; } .dmode { font-size: 16px; font-weight: 650; color: #3FDC6B; } .dmode.on { color: #F2CC60; }
 .dspin { display: grid; grid-template-columns: 84px minmax(0, 1fr) minmax(0, 1fr); gap: 8px; } .dspin .dax b { font-size: 30px; } .dcell { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 0 8px 0 16px; border-radius: var(--r); background: #06090D; border: 1px solid var(--line); } .dcell b { font: 650 42px/1 var(--mono); letter-spacing: -.04em; color: #3FDC6B; } .dcell span { font-size: 14px; color: var(--dim); padding-right: 8px; } .dcell .dmode { min-width: 76px; min-height: 52px; }
 .dstrip { display: grid; grid-template-columns: minmax(0, 1fr) 240px; gap: 10px; align-items: stretch; padding: 12px 14px; border-radius: var(--r); background: var(--surf); border: 1px solid var(--line); min-height: 0; }
+.dstrip.quick { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; padding: 0; border: 0; background: none; } .dstrip.quick button { flex-direction: column; gap: 2px; font-size: 18px; min-height: 0; padding: 0 6px; } .dstrip.quick button span { font-size: 13px; font-weight: 500; color: var(--dim); } .dstrip.quick button.main { background: var(--blue-dk); border-color: var(--blue); }
 .dtell { display: flex; flex-direction: column; justify-content: space-between; gap: 8px; min-width: 0; } .dsay { font-size: 21px; font-weight: 650; line-height: 1.15; min-width: 0; } .dchips { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; min-height: 48px; }
 .gword { flex: none; font-weight: 750; font-size: 16px; padding: 6px 12px; border-radius: 10px; background: var(--blue-dk); } .gword.cut, .gword.cycle { background: #7A4B00; } .gword.retract { background: var(--surf3); } .gword.ok { background: var(--green); }
 .gchip { padding: 7px 12px; border-radius: 10px; background: var(--surf2); font-size: 15px; } .gchip.warn { background: #3A2905; color: var(--amber); }

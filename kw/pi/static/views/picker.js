@@ -1,10 +1,13 @@
 // Quick choice of a feed or a thread: big tiles, one tap. A thread sets THREAD mode, pitch, both diameters and passes.
 import { h, clear, fmt, numpad } from '../ui.js';
-import { FEEDS, METRIC, INCH, MODE, rootDia, boreDia, threadPasses } from '../threads.js';
+import { FEEDS, METRIC, INCH, MODE, rootDia, boreDia, threadPasses, prepDia } from '../threads.js';
 import { cutting } from '../cutting.js';
 
 // what the ELS gets for a thread: Z sizes stay as they are
 export const threadSetup = (p, { left = false, aux = true } = {}) => ({ mode: MODE.THREAD, pitch: left ? -p.pitch : p.pitch, starts: 1, passes: threadPasses(p), aux, pick: p.i, xo: -p.dia / 2, xi: -(aux ? rootDia(p) : boreDia(p)) / 2 });
+
+// before the thread: the bar turned to 0.1 pitch under the nominal Ø, or the hole bored; the thread is remembered
+export const prepSetup = (p, aux) => ({ mode: MODE.TURN, pitch: 0.1, starts: 1, passes: 3, aux, pick: p.i, [aux ? 'xi' : 'xo']: -prepDia(p, aux) / 2 });
 
 export function openPicker(app, tab, { onFeed, onThread }) {
   const st = app.els.st || {};
@@ -34,7 +37,7 @@ export function openPicker(app, tab, { onFeed, onThread }) {
     } else {
       for (const p of tab === 'metric' ? METRIC : INCH) body.append(h('button.picktile' + (st.mode === MODE.THREAD && st.pick === p.i ? '.on' : ''), { onclick: () => { close(); onThread(p, { left, aux }); } },
         h('b', {}, p.label), h('span', {}, `pitch ${fmt(p.pitch)}`), h('i.off', {}, aux ? `Ø${fmt(p.dia, 2)} → ${fmt(rootDia(p), 2)}` : `bore ${fmt(boreDia(p), 2)}`)));
-      info.textContent = aux ? 'Turn the bar to the outside Ø first; the ELS cuts down to the root Ø.' : 'Drill or bore to the bore Ø first; the ELS cuts out to the thread Ø.';
+      info.textContent = aux ? 'The bar has to be on size first: after picking, "First: the bar" turns it.' : 'The hole has to be on size first: after picking, "First: the hole" bores it.';
     }
   }
   paint();

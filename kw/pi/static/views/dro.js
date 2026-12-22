@@ -7,12 +7,17 @@ import { B } from '../els.js';
 import { guidePlan, generate } from '../gen.js';
 import { simulate } from '../stock.js';
 import { Section2D, tintFor } from '../viz2d.js';
+import { MODE, MAX_DIA } from '../threads.js';
+import { openPicker, threadSetup } from './picker.js';
+import { cutting } from '../cutting.js';
 
 const ARRIVE = 0.0051, HOLD_MS = 450;
 const WORD = { tool: 'TOOL', move: 'GO TO', cut: 'CUT', retract: 'BACK OFF', cycle: 'ELS CUTS', measure: 'MEASURE', index: 'INDEX', note: 'BY HAND' };
 const KEY = 'kw-dro-points';
 const loadPoints = () => { try { return JSON.parse(localStorage.getItem(KEY)) || []; } catch { return []; } };
 const MOVES = ['move', 'cut', 'retract'];
+const TKEY = 'kw-dro-tools';                 // { cur, off: { T1: { x, z } } }: where each tool tip is, against the first one
+const loadTools = () => { try { return JSON.parse(localStorage.getItem(TKEY)) || { cur: null, off: {} }; } catch { return { cur: null, off: {} }; } };
 
 export function mount(el, app) {
   let st = null, shown = false;
@@ -70,19 +75,63 @@ export function mount(el, app) {
   function select(n) { go1 = null; sel = sel === n ? -1 : n; const t = targets(); if (sel < 0) app.els.clearGuide().catch(() => {}); else guide(t.x !== undefined && Math.abs(toGo('x', t)) > ARRIVE ? 'x' : t.z !== undefined ? 'z' : 'x', t); paint(); list(); }
   function goTo(k, v) { closePart(); sel = -1; go1 = { name: k === 'x' ? `Ø${fmt(v)}` : `Z ${fmt(v)}`, [k === 'x' ? 'd' : 'z']: v }; guide(k, targets()); paint(); list(); }
 
+  // This place has this position. With a tool chosen that has no offset yet, the correction is the offset of that tool.
+  async function setPos(k, pos) {
+    const d = pos - st[k].pos, o = tl.cur && tl.off[tl.cur];
+    await app.els.pos(k, pos);
+    if (o && o[k] === undefined) { o[k] = (base(k) ?? 0) + d; saveTools(); toast(`${tl.cur}: ${k.toUpperCase()} remembered`, 'ok'); }
+    mode[k] = 'abs'; paint();
+  }
   async function preset(k) {                                           // tap the digits: say what this position is
     if (!st || st.on) return;
-    const v = await numpad(k === 'x' ? { title: 'The diameter here is', unit: 'mm', hint: 'touch the part, measure it, type the diameter' } : { title: 'Z here is', unit: 'mm', allowNeg: true, hint: '0 = the face of the part' });
+    const v = await numpad(k === 'x' ? { title: 'The diameter here is', unit: 'mm', hint: 'touch the part, measure it, type the diameter', check: (q) => (q > MAX_DIA ? `The lathe swings ${MAX_DIA} mm at most` : null) } : { title: 'Z here is', unit: 'mm', allowNeg: true, hint: '0 = the face of the part' });
     if (v === null || v === '' || v === 'auto' || (k === 'x' && !(v > 0))) return;
-    try {
-      if (k === 'x') { await app.els.num(v); await app.els.tap(B.DIAMETER); }
-      else { if (v !== 0) await app.els.num(Math.abs(v)); await app.els.tap(B.Z); }
-      mode[k] = 'abs';
-    } catch (e) { err(e); }
+    setPos(k, k === 'x' ? -v / 2 : Number(v)).catch(err);
   }
+
+  // ---------------------------------------------------------------- tools: change the tool, keep the sizes
+  let tl = loadTools();
+  const saveTools = () => { try { localStorage.setItem(TKEY, JSON.stringify(tl)); } catch { /* sandboxed page */ } };
+  const base = (k) => { for (const id in tl.off) if (id !== tl.cur && tl.off[id][k] !== undefined && id === tl.prev) return tl.off[id][k]; return undefined; };
+  async function useTool(id) {
+    const a = tl.cur && tl.off[tl.cur], known = tl.off[id];
+    if (id === tl.cur) return;
+    if (!Object.keys(tl.off).length || !tl.cur) { tl = { cur: id, prev: null, off: { ...tl.off, [id]: known || { x: 0, z: 0 } } }; saveTools(); toast(`${id} is the reference: set Ø and Z with it`, 'ok'); paint(); return; }
+    const miss = [];
+    try { for (const k of ['x', 'z']) if (known && known[k] !== undefined && a[k] !== undefined) await app.els.pos(k, st[k].pos + known[k] - a[k]); else miss.push(k); } catch (e) { err(e); return; }
+    tl.prev = tl.cur; tl.cur = id; if (!known) tl.off[id] = {}; saveTools(); paint();
+    toast(miss.length ? `${id} is new: touch the part and press ${miss.includes('x') ? 'Measured Ø' : ''}${miss.length > 1 ? ' and ' : ''}${miss.includes('z') ? 'Z = 0' : ''}, it will be remembered` : `${id}: sizes moved to its tip`, 'ok');
+  }
+  async function pickTool() {
+    const v = await pick({ title: 'Which tool is in the holder?', items: [...app.tools.map((t) => ({ value: t.id, label: `${t.id}  ${t.name}`, sub: t.id === tl.cur ? 'in use' : tl.off[t.id] && tl.off[t.id].x !== undefined && tl.off[t.id].z !== undefined ? 'offset known' : 'not touched off yet' })), { value: '__forget', label: 'Forget all offsets', sub: 'after the holders were moved' }] });
+    if (v === '__forget') { tl = { cur: null, off: {} }; saveTools(); paint(); } else if (v) useTool(v);
+  }
+
+  // ---------------------------------------------------------------- quick work straight from the DRO
+  async function turnTo() {
+    if (!st || st.on) return;
+    const now = 2 * Math.abs(st.x.pos);
+    const d = await numpad({ title: 'Turn to diameter', unit: 'mm', hint: `the cut starts here: Ø${fmt(now)}, Z ${fmt(st.z.pos)}`, check: (q) => (q >= now ? `Must be smaller than Ø${fmt(now)}, where the tool stands` : null) });
+    if (!(d > 0)) return;
+    const z = await numpad({ title: 'How long? End Z', unit: 'mm', hint: 'from the face towards the chuck', check: (q) => (q <= st.z.pos ? `Must be larger than Z ${fmt(st.z.pos)}` : null) });
+    if (z === null || z === '' || z === 'auto') return;
+    const mat = app.material((app.program && app.program.material) || 'c45'), cd = mat && cutting({ material: mat, kind: 'rough', dia: now, machine: app.machine }), ok = cd && !cd.error;
+    const passes = Math.max(1, Math.ceil((now - d) / 2 / ((ok && cd.ap) || 0.5) - 1e-6));
+    try { await app.els.setup({ mode: MODE.TURN, pitch: ok ? cd.f : 0.1, passes, aux: true, zr: st.z.pos, zl: Number(z), xo: -now / 2, xi: -d / 2 }); toast(`Ø${fmt(now)} to Ø${fmt(d)} in ${passes} ${passes === 1 ? 'pass' : 'passes'}: press START`, 'ok', 5000); } catch (e) { err(e); }
+  }
+  const feedNow = (v) => app.els.setup({ mode: st.mode === MODE.XFEED ? MODE.XFEED : MODE.FEED, pitch: v * (st.pitch < 0 ? -1 : 1) }).then(() => toast(`Feed ${fmt(v)} mm/rev: START feeds, STOP ends`, 'ok')).catch(err);
+  const threadNow = (p, o) => app.els.setup(threadSetup(p, o)).then(() => { app.go('run'); toast(`${p.label} is set. First the ${o && o.aux === false ? 'hole' : 'bar'} on size, then the thread`, 'ok', 5000); }).catch(err);
+  const pickers = (t) => openPicker(app, t, { onFeed: feedNow, onThread: threadNow });
+  async function typeGo(k) { const v = await numpad(k === 'x' ? { title: 'Go to diameter', unit: 'mm', check: (q) => (q > MAX_DIA ? `The lathe swings ${MAX_DIA} mm at most` : null) } : { title: 'Go to Z', unit: 'mm', allowNeg: true }); if (v !== null && v !== '' && v !== 'auto' && (k === 'z' || v > 0)) goTo(k, Number(v)); }
+  const key = (l, sub, fn, c = '') => h('button' + c, { onclick: fn }, l, h('span', {}, sub));
+  const tSub = h('span', {}, ''), fSub = h('span', {}, '');
+  const quick = h('div.dstrip.quick', {},
+    key('Measured Ø', 'X from a measurement', () => preset('x')), key('Z = 0', 'the tool is on the face', () => setPos('z', 0).catch(err)), key('Go to Ø', 'the axis stops there', () => typeGo('x')), key('Go to Z', 'the axis stops there', () => typeGo('z')),
+    key('Turn to size', 'Ø and length, ELS cuts', turnTo, '.main'), key('Thread', 'M, UN, G', () => pickers('metric'), '.main'), h('button.main', { onclick: () => pickers('feed') }, 'Feed', fSub), h('button', { onclick: pickTool }, 'Tool', tSub));
+
   function setZero(k) {                                                // Zero belongs to what is shown: ABS = the part zero, INC = from here
     if (!st) return;
-    if (mode[k] === 'inc') { inc[k] = st[k].pos; paint(); } else if (k === 'x') { mode.x = 'inc'; inc.x = st.x.pos; toast('X counts from here (INC). Part zero of X comes from a measured Ø: tap the digits.'); paint(); } else app.els.tap(B.Z).catch(err);
+    if (mode[k] === 'inc') { inc[k] = st[k].pos; paint(); } else if (k === 'x') { mode.x = 'inc'; inc.x = st.x.pos; toast('X counts from here (INC). ABS of X comes from Measured Ø.'); paint(); } else app.els.tap(B.Z).catch(err);
   }
 
   // ---------------------------------------------------------------- a part, step by step
@@ -185,7 +234,9 @@ export function mount(el, app) {
       if (s.rpm) chips.append(h('span.gchip', { 'data-rpm': s.rpm }, `${s.rpm} rpm`));
       if (s.feed) chips.append(h('span.gchip', {}, `feed ${fmt(s.feed)}`));
     } else if (any) { const p = go1 || points[sel]; word.textContent = 'GO TO'; word.classList.add('move'); say.textContent = [p.d != null ? `Ø${fmt(p.d)}` : '', p.z != null ? `Z ${fmt(p.z)}` : ''].filter(Boolean).join('   '); chips.append(h('span.gchip', {}, 'turn until it reads 0.000'), h('button.sm', { onclick: close }, 'Cancel')); }
-    else { word.textContent = 'DRO'; say.textContent = 'Tap the digits to preset'; chips.append(h('button.sm', { onclick: async () => { const v = await numpad({ title: 'Go to diameter', unit: 'mm' }); if (v > 0) goTo('x', v); } }, 'Go to Ø'), h('button.sm', { onclick: async () => { const v = await numpad({ title: 'Go to Z', unit: 'mm', allowNeg: true }); if (v !== null && v !== '' && v !== 'auto') goTo('z', Number(v)); } }, 'Go to Z'), h('button.sm', { onclick: choose }, 'Load a part')); }
+    const idle = !prog && !any;
+    if (idle !== !!quick.isConnected) (idle ? strip : quick).replaceWith(idle ? quick : strip);
+    tSub.textContent = tl.cur ? `${tl.cur}${tl.off[tl.cur].x === undefined || tl.off[tl.cur].z === undefined ? ' · touch off' : ''}` : 'change, keep sizes'; if (st) fSub.textContent = `${fmt(Math.abs(st.pitch))} mm/rev`;
     if (st) numbers();
   }
   function numbers() {

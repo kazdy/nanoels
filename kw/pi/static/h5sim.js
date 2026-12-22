@@ -3,7 +3,7 @@
 // jogging with stops and guide targets, zeroing, modes, number entry, programs in "flash", running a program with M0
 // pauses (START comes from the simulated machine panel only), the spindle pot with program override, and the C axis.
 
-import { PICKS, rootDia, boreDia, threadPasses, cycleFields, passMode } from './threads.js';
+import { PICKS, rootDia, boreDia, threadPasses, cycleFields, passMode, TAPERS, ratioOf, checkSize, OTHER, pairOk, prepDia, MAX_DIA } from './threads.js';
 
 export const B = {
   LEFT: 21, RIGHT: 22, UP: 23, DOWN: 24, MINUS: 60, PLUS: 95, ON: 30, OFF: 27, STOPL: 65, STOPR: 68, STOPU: 87, STOPD: 83,
@@ -12,9 +12,9 @@ export const B = {
   MODE_ELLIPSE: 104, MODE_GCODE: 105, MODE_Y: 106, MODE_JOYSTICK: 108, MODE_XGEAR: 109, MODE_SLOT: 110,
 };
 export const MODE_BY_CODE = { 97: 0, 109: 1, 103: 2, 100: 3, 98: 4, 99: 5, 101: 6, 102: 7, 104: 8, 105: 9, 106: 10, 108: 11, 110: 12 };
-export const MODE_NAMES = ['FEED', 'FEED X', 'ASYNC', 'TAPER', 'TURN', 'FACE', 'CUT', 'THREAD', 'ELLIPSE', 'PROGRAM', 'Y AXIS', 'JOYSTICK', 'SLOT'];
+export const MODE_NAMES = ['FEED', 'FEED X', 'ASYNC', 'TAPER', 'TURN', 'FACE', 'GROOVE', 'THREAD', 'ELLIPSE', 'PROGRAM', 'Y AXIS', 'JOYSTICK', 'SLOT'];
 const PASS_MODES = [4, 5, 6, 7, 8, 12];
-const LAST_SETUP = { 3: 3, 4: 3, 5: 3, 6: 3, 7: 4, 8: 3, 9: 2, 12: 3 };
+const LAST_SETUP = { 4: 3, 5: 3, 6: 3, 7: 4, 8: 3, 9: 2, 12: 3 };
 const STEPS = [0.001, 0.01, 0.1, 1.0];
 const JOG_MM_S = 6, RAPID_MM_S = 25, C_DEG_S = 180, MAX_RPM = 2000;
 const NAME_RE = /^[A-Za-z0-9_-]{2,40}$/;
@@ -27,7 +27,7 @@ export class H5Sim {
     this.on = false; this.mode = 4; this.measure = 0; this.pitch = 0.1; this.starts = 1; this.stepI = 2;
     this.stops = { x: [null, null], z: [null, null] }; this.ena = { x: true, z: true };
     this.held = null; this.guide = null; this.guideHit = 0;
-    this.pick = -1; this.num = null; this.setup = 0; this.passes = 3; this.op = 0; this.aux = true;
+    this.pick = -1; this.cone = 0.1; this.num = null; this.setup = 0; this.passes = 3; this.op = 0; this.aux = true;
     this.kbd = 'els'; this.ui = 'kw'; this.estop = 0; this.seq = 0;
     this.progs = new Map(opts.programs || []); this.progIndex = 0; this.upload = null;
     this.run = null; this.paused = false; this.pausing = false; this.pauseMsg = '';
@@ -123,20 +123,28 @@ export class H5Sim {
           this.guide = { axis: 'x', target };
         } else this.guide = { axis: 'z', target: j.pos };
         this.guideHit = 0; return ok();
+      case 'pos':                                                    // this place has this position (X: radius with sign)
+        if (this.on || this.num) return err(this.on ? 'mode is on' : 'busy, try again');
+        if (!['x', 'z'].includes(j.axis) || typeof j.pos !== 'number') return err('pos: axis x|z and pos');
+        this.shiftOrigin(j.axis, j.pos); return ok();
       case 'stopset': {
         if (this.on) return err('mode is on');
         const s = this.stops[j.axis]; if (!s) return err('stopset: axis x|z, side a|b');
-        s[j.side === 'a' ? 0 : 1] = j.pos === undefined || j.pos === null ? null : j.pos; return ok();
+        { const k = j.axis === 'z' ? (j.side === 'a' ? 'zl' : 'zr') : j.side === 'a' ? 'xi' : 'xo'; if (j.pos === undefined || j.pos === null) this.setStop(k, null); else { const e = this.tryStop(k, j.pos); if (e) return err(e); } return ok(); }
       }
       case 'setup': {
         if (this.on || this.num) return err(this.on ? 'mode is on' : 'busy, try again');
+        if (j.zr !== undefined && j.zl !== undefined && j.zl <= j.zr) return err('end Z must be larger than start Z');
+        if (j.xo !== undefined && j.xi !== undefined && Math.abs(j.xo) <= Math.abs(j.xi)) return err('the outer diameter must be larger than the inner one');
+        if (Math.abs(j.xo || 0) > MAX_DIA / 2 || Math.abs(j.xi || 0) > MAX_DIA / 2) return err(`the lathe swings ${MAX_DIA} mm at most`);
         this.setup = 0; this.guide = null;
         if (j.mode !== undefined) this.mode = j.mode;
         if (j.pitch !== undefined) this.pitch = j.pitch;
         if (j.aux !== undefined) this.aux = j.aux;
+        if (j.cone !== undefined) { if (!(j.cone > 0 && j.cone <= 12)) return err('taper out of range'); this.cone = j.cone; }
         if (j.passes !== undefined) this.passes = j.passes;
         this.starts = j.starts || 1; this.pick = j.pick ?? -1;
-        for (const k of ['zr', 'zl', 'xo', 'xi']) if (j[k] !== undefined) this.setStop(k, j[k]);
+        for (const k of ['zr', 'zl', 'xo', 'xi']) if (j[k] !== undefined) { const o = OTHER[k]; if (j[o] === undefined && this.getStop(o) !== null && !pairOk(k, j[k], this.getStop(o))) this.setStop(o, null); this.setStop(k, j[k]); }
         return ok();
       }
       case 'kbd': this.kbd = j.capture ? 'pi' : 'els'; return ok();
@@ -220,6 +228,16 @@ export class H5Sim {
 
   numSync() { const v = parseFloat(this.num.text) || 0; this.num.value = v; this.num.raw = Number(this.num.text.replace('.', '')) || 0; }
 
+  say(t) { this.note = { text: t, until: performance.now() + 5000 }; }
+  // a size typed or taken from the tool position, with the checks of kwTryStop()
+  tryStop(k, v) {
+    const N = passMode(this.mode) ? FIELD_NAMES(this.mode, this.pitch, this.aux) : { zr: 'start Z', zl: 'end Z', xo: 'start Ø', xi: 'end Ø' };
+    const c = checkSize(k, v, (q) => this.getStop(q), this.mode, this.pitch, this.aux, (q) => N[q]);
+    if (c && c.error) { this.say(c.error); return c.error; }
+    if (c && c.clear) this.setStop(c.clear, null);
+    this.setStop(k, v); return null;
+  }
+
   // stops by name: zr / zl / xo / xi
   setStop(k, v) { this.stops[k[0]][k === 'zl' || k === 'xi' ? 0 : 1] = v; }
   getStop(k) { return this.stops[k[0]][k === 'zl' || k === 'xi' ? 0 : 1]; }
@@ -232,16 +250,27 @@ export class H5Sim {
     if (code >= 400 && code < 600) { this.applyPick((code - 400) % 100, code >= 500); return; }
     if (this.on) return;
     this.setup = 0;
+    if (code >= 600) { this.mode = 9; this.progIndex = Math.min(code - 600, this.progs.size - 1); this.setup = 0; return; }
+    if (code === 346) {                                              // before the thread: the bar or the hole on size
+      const p = PICKS[this.pick]; if (!p || !p.dia) return;
+      this.mode = 4; this.pitch = 0.1; this.starts = 1; this.passes = 3; this.setStop(this.aux ? 'xo' : 'xi', null); this.setStop(this.aux ? 'xi' : 'xo', -prepDia(p, this.aux) / 2); return;
+    }
+    if (code >= 350) {                                               // TAPER: typed half angle / full angle / 1 : n, or a ready one
+      const v = this.num ? this.num.value : 0; this.num = null;
+      const q = code >= 360 ? TAPERS[code - 360].ratio : !(v > 0) ? 0 : code === 350 ? ratioOf.half(v) : code === 351 ? ratioOf.full(v) : ratioOf.n(v);
+      if (q > 0 && q <= 12) { this.cone = q; this.mode = 3; }
+      return;
+    }
     if (code === 340) { this.aux = !this.aux; if (this.mode === 7 && this.pick >= 0) this.threadSizes(PICKS[this.pick]); return; }
     if (code >= 330) { for (const k of F.slice(1)) if (code === 330 || k === F[code - 330]) this.setStop(k, null); return; }
     const f = code % 10, typed = code < 320, n = this.num;
     if (typed) this.num = null;
     if (typed && !n) return;
     if (f === 5) { if (n && n.value >= 1) this.passes = Math.min(999, Math.round(n.value)); return; }
-    if (f === 6) { if (n && n.value > 0 && n.value <= 25.4) { this.pitch = n.value * (this.pitch < 0 ? -1 : 1); this.pick = -1; } return; }
-    if (f === 7) { const r = cycleFields(this.mode, this.pitch, this.aux); this.setStop(r[0], this.z); this.setStop(r[2], this.x); return; }
+    if (f === 6) { if (n && n.value > 0 && n.value <= 25.4) { this.pitch = n.value * (this.pitch < 0 ? -1 : 1); if (this.mode === 7) this.pick = -1; } return; }
+    if (f === 7) { const r = cycleFields(this.mode, this.pitch, this.aux); this.tryStop(r[0], this.z); this.tryStop(r[2], this.x); return; }
     const k = F[f]; if (!k) return;
-    this.setStop(k, typed ? (k[0] === 'z' ? n.value : -n.value / 2) : this[k[0]]);
+    this.tryStop(k, typed ? (k[0] === 'z' ? n.value : -n.value / 2) : this[k[0]]);
   }
   applyPick(i, left) {
     const p = PICKS[i]; if (!p) return;
@@ -296,7 +325,7 @@ export class H5Sim {
     if (this.run && this.paused) { if ((this.run.cycle || this.needsSpindle()) && !this.spRun) return; this.paused = false; this.pauseMsg = ''; return; }
     if (this.mode === 9) {
       if (this.on) return;
-      if (this.setup < LAST_SETUP[9]) { this.setup++; if (this.setup === 1 && !this.progs.size) this.setup = 0; return; }
+      if (this.setup < LAST_SETUP[9]) { this.setup = this.progs.size ? 2 : 0; return; }
       const names = [...this.progs.keys()].sort();
       const name = names[this.progIndex];
       if (!name) return;
@@ -360,7 +389,16 @@ export class H5Sim {
         if (!Object.keys(this.moveTo).length) this.moveTo = null;
       }
       if (this.run) this.runTick(dt * this.speed);
+      else if (this.on && [0, 1, 3].includes(this.mode)) {           // FEED, FEED X, TAPER: the axis follows the spindle; TAPER: X follows Z
+        const d = this.rpm / 60 * dt * this.speed * this.pitch, k = this.mode === 1 ? 'x' : 'z', was = this[k];
+        if (d) this[k] = this.clampMove(k, this[k], this[k] + d, Math.sign(d));
+        if (this.mode === 3) this.x -= (this[k] - was) * this.cone / 2 * (this.aux ? 1 : -1);
+      }
     }
+    // a thread pitch must not stay as the feed of the next mode
+    if (this.wasMode === 7 && this.mode !== 7 && Math.abs(this.pitch) > 0.5) this.pitch = (this.lastFeed || 0.1) * Math.sign(this.pitch);
+    if (this.mode !== 7) this.lastFeed = Math.abs(this.pitch);
+    this.wasMode = this.mode;
     this.spindleTick(dt);
     // spindle stopped by hand during a program: hold the feed until RESET (spindle) and START (program)
     if (!this.spRun && this.needsSpindle() && !this.paused) { this.paused = true; this.pauseMsg = 'Spindle stopped'; }
@@ -464,8 +502,10 @@ export class H5Sim {
 
   // ---------------------------------------------------------------- status
   prompt() {
+    if (this.note && performance.now() < this.note.until && !this.estop) return { text: this.note.text, kind: 2 };
     if (this.estop) return { text: 'Release the E-stop, press RESET', kind: 3 };
     if (this.num) return { text: this.num.text, kind: 0 };
+    const names9 = [...this.progs.keys()];
     if (this.mode === 9) {
       if (this.paused && this.needsSpindle() && !this.spRun) return { text: this.spinHint(), kind: 1 };
       if (this.paused && this.pauseMsg === 'Spindle stopped') return { text: 'Paused: START = continue', kind: 1 };
@@ -479,8 +519,8 @@ export class H5Sim {
         const names = [...this.progs.keys()].sort();
         return names.length ? { text: `${names[this.progIndex]} (${this.progIndex + 1} of ${names.length})`, kind: 1 } : { text: 'No programs: send one from the Pi', kind: 2 };
       }
-      if (this.setup === 2) return Math.abs(this.rpm) < 5 && this.live === false ? { text: this.spinHint(), kind: 2 } : { text: 'Spindle running. Start?', kind: 1 };
-      return { text: 'START: select program', kind: 0 };
+      if (this.setup === 2) return Math.abs(this.rpm) < 5 && this.live === false ? { text: this.spinHint(), kind: 2 } : { text: 'START again = run it', kind: 1 };
+      return names9.length ? { text: 'START twice runs this program', kind: 0 } : { text: 'No programs: send one from the Pi', kind: 2 };
     }
     if (PASS_MODES.includes(this.mode)) {
       if (!this.on && this.setup && !this.spRun) return { text: this.spinHint(), kind: 2 };
@@ -496,6 +536,7 @@ export class H5Sim {
       if (!this.spRun) return { text: this.spinHint(), kind: 2 };
       return { text: 'Ready: press START', kind: 0 };
     }
+    if (this.mode === 3 && !this.on) return this.spRun ? { text: 'START: Z feeds, X follows the taper', kind: 0 } : { text: this.spinHint(), kind: 2 };
     return { text: '', kind: 0 };
   }
 
@@ -507,7 +548,7 @@ export class H5Sim {
       t: 'st', on: this.on, sync: 0, mode: this.mode, modeName: MODE_NAMES[this.mode], measure: this.measure,
       pitch: this.pitch, starts: this.starts, step: STEPS[this.stepI], rpm: Math.round(Math.abs(this.rpm)),
       angle: r2(this.angle), turns: r2(this.turns), x: ax('x'), z: ax('z'), y: null,
-      setup: this.setup, lastSetup: LAST_SETUP[this.mode] || 0, passes: this.passes, pick: this.pick, op: this.op, aux: this.aux, cone: 0,
+      setup: this.setup, lastSetup: LAST_SETUP[this.mode] || 0, passes: this.passes, pick: this.pick, op: this.op, aux: this.aux, cone: Math.round(this.cone * 1e5) / 1e5,
       num: { active: !!this.num, raw: this.num ? this.num.raw : 0, value: this.num ? this.num.value : 0, text: this.num ? this.num.text : '' },
       promptKind: this.kbd === 'pi' ? 4 : p.kind, ctx: this.mode === 9 ? 4 : 0, prompt: p.text,
       gc: this.mode === 9 ? { index: this.progIndex, count: names.length, progress: this.run ? r3(this.run.progress()) : 0,
@@ -518,7 +559,7 @@ export class H5Sim {
         rel: this.kn.rel, ctl: this.spAuto, css: this.sp.css, cap: this.sp.cap, max: MAX_RPM },
       kbd: this.kbd, estop: this.estop, ui: this.ui, fw: 'kw-sim', ip: 'demo',
       // simulator extras (not sent by the firmware): for the mockup
-      sim: { power: this.power, pot: this.pot, sw: this.spinSwitch, live: this.live, cAxis: r2(this.c), lock: !!this.spLock },
+      sim: { power: this.power, pot: this.pot, sw: this.spinSwitch, live: this.live, cAxis: r2(this.c), lock: !!this.spLock, progs: names },
     };
     const key = JSON.stringify(st), t = performance.now();
     if (key === this.lastStatus && t - (this.sentAt || 0) < 1000) return;   // at least once a second, like the firmware
@@ -579,5 +620,9 @@ class GRun {
   }
 }
 
+const FIELD_NAMES = (mode, pitch, aux) => {
+  const n = { 4: ['start Z', 'end Z', 'start Ø', 'final Ø'], 5: ['start Z', 'final Z', 'start Ø', 'end Ø'], 6: ['start Z', 'end Z', 'start Ø', 'bottom Ø'], 7: aux ? ['start Z', 'thread end Z', 'outside Ø', 'root Ø'] : ['start Z', 'thread end Z', 'bore Ø', 'thread Ø'] }[mode] || ['start Z', 'end Z', 'start Ø', 'end Ø'];
+  return Object.fromEntries(cycleFields(mode, pitch, aux).map((k, i) => [k, n[i]]));
+};
 const now = () => performance.now();
 const r2 = (v) => Math.round(v * 100) / 100, r3 = (v) => Math.round(v * 1000) / 1000, r4 = (v) => Math.round(v * 10000) / 10000;

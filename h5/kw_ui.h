@@ -16,8 +16,12 @@ enum KwAdapterCode {
   KW_FIELD_SET = 310,    // 310 + KwField: wpisana liczba trafia do pola (Ø, Z, przejscia, posuw)
   KW_FIELD_HERE = 320,   // 320 + KwField: ogranicznik tu, gdzie stoi noz
   KW_FIELD_CLEAR = 330,  // 330 + KwField: usun ogranicznik; 330 = usun wszystkie
+  KW_PREP = 346,         // przygotowanie pod gwint: TURN na Ø walka albo otworu, potem powrot do gwintu
+  KW_PROG = 600,         // 600 + n: wybierz program n z pamieci
   KW_SIDE = 340,         // zewnatrz / wewnatrz
   KW_DOT = 341,          // kropka dziesietna we wpisywanej liczbie
+  KW_TAPER_HALF = 350, KW_TAPER_FULL, KW_TAPER_RATIO,   // wpisana liczba to pol kata, caly kat albo n w 1 : n
+  KW_TAPER = 360,        // 360 + n: gotowy stozek kwTapers[n]
   KW_PICK = 400,         // 400 + n: szybki wybor kwPicks[n]; 500 + n: ten sam gwint, lewy
 };
 
@@ -38,7 +42,13 @@ extern const KwPick kwPicks[KW_PICK_COUNT];
 // Gwint: srednica na dnie (zewnetrzny) albo otworu (wewnetrzny) i zalecana liczba przejsc dla lekkiej tokarki.
 long kwThreadRootDu(const KwPick& p);
 long kwThreadBoreDu(const KwPick& p);
+long kwThreadPrepDu(const KwPick& p, bool ext);   // Ø walka (o 0,1 skoku mniej) albo otworu przed gwintowaniem
 int kwThreadPasses(const KwPick& p);
+
+// Gotowe stozki: zbieznosc = zmiana srednicy na jednostke dlugosci.
+struct KwTaper { const char* label; const char* sub; double ratio; };
+enum { KW_TAPER_COUNT = 12 };
+extern const KwTaper kwTapers[KW_TAPER_COUNT];
 
 struct KwAxisView {
   bool active;      // os skonfigurowana
@@ -70,6 +80,7 @@ struct KwUiState {
   bool aux;             // zewnatrz (true) / wewnatrz
   int passes;
   int op;               // numer przejscia w pracy
+  long coneE5;          // TAPER: zbieznosc (zmiana srednicy na mm) x 100000; aux = grubszy koniec przy uchwycie
   int pick;             // ostatnio wybrany gwint (indeks kwPicks) albo -1
   int ctx;              // KwCtx
   bool numActive;       // trwa wpisywanie liczby
@@ -81,6 +92,8 @@ struct KwUiState {
   int promptKind;
   const char* gcodeName;    // NULL poza trybem GCODE
   const char* gcodeCmd;
+  const char* progs[8]; // nazwy programow strony progPage (NULL = pusto), tylko gdy lista jest otwarta
+  int progCount, progIndex, progPage;
   bool piConnected;
   bool kbdToPi;
   const char* ip;
@@ -98,7 +111,7 @@ class KwUiSink {
 
 class KwUi {
  public:
-  enum Page { MAIN = 0, MODES, NUM, AXIS_X, AXIS_Z, SETTINGS, PICK, FIELD };
+  enum Page { MAIN = 0, MODES, NUM, AXIS_X, AXIS_Z, SETTINGS, PICK, FIELD, TAPER, PROGS };
 
   void begin(KwUiSink* sink, bool rounded);
   void render(const KwUiState& s);                  // rysuje tylko to, co sie zmienilo
@@ -107,6 +120,7 @@ class KwUi {
   void setXDiameter(bool on) { xDia_ = on; full_ = true; }
   bool xDiameter() const { return xDia_; }
   Page page() const { return page_; }
+  int progPage() const { return page_ == PROGS ? progPage_ : -1; }
   int field(const KwUiState& s) const;   // pole, do ktorego trafi wpisana liczba po # (0 = zwykle potwierdzenie)
 
  private:
@@ -128,6 +142,8 @@ class KwUi {
   uint32_t ctxSig_ = 0xFFFFFFFFu;
   uint32_t areaSig_ = 0xFFFFFFFFu;
   Page page_ = MAIN;
+  int progPage_ = 0;
+  bool more_ = false;          // lista trybow: rzadkie
   bool dro_ = false;           // glowny ekran: false = wymiary zadania, true = duze X i Z
   Page drawnPage_ = MAIN;
   uint32_t cache_[MAX_SLOTS];
@@ -150,6 +166,8 @@ class KwUi {
   void drawMain(const KwUiState& s);
   void drawTopBar(const KwUiState& s);
   void drawTiles(const KwUiState& s);
+  void drawTaper(const KwUiState& s);
+  void drawProgs(const KwUiState& s);
   void drawAxisRow(const KwUiState& s, bool isX, int y);
   void drawModeArea(const KwUiState& s);
   void drawContextBar(const KwUiState& s);

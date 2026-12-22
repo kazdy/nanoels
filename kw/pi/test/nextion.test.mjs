@@ -18,7 +18,7 @@ for (const f of readdirSync(out).filter((x) => x.endsWith('.json')).sort()) {
   for (const k of ['on', 'aux', 'numActive', 'piConnected', 'kbdToPi', 'spinManual']) s[k] = !!s[k];
   for (const a of [s.x, s.z]) for (const k of ['active', 'enabled', 'hasStopA', 'hasStopB', 'hasGuide']) a[k] = !!a[k];
   const got = [], ui = new KwUi((c) => got.push(c));
-  const pages = { 0: 0, 1: 1, 2: 2, 3: 3, 4: 4, 5: 5, 6: 6, 7: 7 };
+  const pages = { 0: 0, 1: 1, 2: 2, 3: 3, 4: 4, 5: 5, 6: 6, 7: 7, 8: 8, 9: 9 };
   ui.page = ui.drawnPage = pages[s.page]; ui.lastNumActive = s.numActive; ui.lastAlarm = !!s.alarm;
   ui.dro = /dro/.test(f);
   if (s.page === 7) ui.fieldId = s.field;
