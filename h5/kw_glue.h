@@ -106,6 +106,37 @@ char kwProgCharAt(size_t i) {
   return kwProgBuf[i - kwProgBufStart];
 }
 
+// ------------------------------------------------------------------ G95: posuw na obrot
+// Tokarka ma obroty ustawiane recznie, wiec program w mm/obr nie zalezy od tego, czy trafilo sie w obroty.
+// Przed kazdym ruchem G1 predkosc = F * zmierzone obroty. Nie jest to synchronizacja jak w G32: przy zmianie obrotow
+// w trakcie dlugiego ruchu posuw dopasuje sie dopiero na nastepnym ruchu (programy z Pi dziela ruchy na krotkie odcinki).
+// G0 w trybie G95 jedzie z predkoscia ruchu recznego osi (ograniczenie w updateAxisSpeeds).
+static bool kwPerRev = false;
+static float kwFeedRev = 0;          // w jednostkach programu na obrot
+static int kwModal = 0;              // ostatni jawny G0/G1 (linie bez G w G95 nie moga stac sie szybkim ruchem)
+
+void kwSetFeedMode(bool perRev) { kwPerRev = perRev; if (!perRev) kwFeedRev = 0; }
+
+bool kwFeedPerRevSet(float feed) {
+  if (!kwPerRev) return false;
+  kwFeedRev = feed;
+  return true;
+}
+
+void kwBeforeMove(const String& command, int op) {
+  bool hasG = command.length() > 0 && command.charAt(0) == 'G';
+  if (hasG) kwModal = op;
+  if (!kwPerRev) return;
+  int motion = hasG ? op : kwModal;
+  if (motion == 0) {
+    gcodeFeedDuPerSec = 100000000;   // obciete do predkosci ruchu recznego
+  } else {
+    int rpm = getApproxRpm();
+    if (rpm < GCODE_MIN_RPM) rpm = GCODE_MIN_RPM;  // i tak czeka na wrzeciono (SPINDLE_PAUSES_GCODE)
+    gcodeFeedDuPerSec = round(kwFeedRev * gcodeUnitScaleDu() * rpm / 60.0);
+  }
+}
+
 // ------------------------------------------------------------------ pauza M0/M1 (indeksowanie reczne, zmiana narzedzia)
 static volatile bool kwPaused = false;
 static char kwComment[48] = "";
@@ -136,6 +167,52 @@ bool kwGcodeOnOff(bool on) {
   }
   if (!on) { kwPaused = false; gcodeProgramCharIndex = 0; }   // STOP w pauzie: koniec programu
   return false;
+}
+
+// ------------------------------------------------------------------ wrzeciono
+// Logika w kw_spindle.cpp. Sprzet (KW-IO: MCP3204 pokretlo SPEED, MCP4922 0-10 V do serwa A6) dojdzie z portem KW-IO:
+// do tego czasu kwSpinHwPot() zwraca -1, a obroty z programu sa tylko zaleceniem na ekranach (posuw G95 i tak
+// dopasowuje sie do rzeczywistych obrotow).
+#define KW_MAX_RPM 2000                // do potwierdzenia: maks. obroty serwa wrzeciona przez pasek i uchwytu K11-125
+static KwSpindle kwSpin;
+static KwSpindleOut kwSpinOut = {0, 1, false, false, false};
+static float kwProgRpm = 0, kwCssVc = 0, kwCapRpm = 0;
+static unsigned long kwG32At = 0;
+static int kwSpinDir = 0;              // 3 = M3, 4 = M4, 0 = M5 / brak
+
+static float kwSpinHwPot() { return -1; }       // TODO port KW-IO: MCP3204 kanal SPEED, 0..1
+static void kwSpinHwWrite(float rpm) { (void) rpm; }   // TODO port KW-IO: MCP4922, rpm / KW_MAX_RPM * 10 V
+static bool kwSpinHw() { return kwSpinHwPot() >= 0; }
+
+void kwG32Mark() { kwG32At = millis(); }
+void kwSpindleM(int op) { kwSpinDir = op == 5 ? 0 : op; if (op == 5) { kwProgRpm = 0; kwCssVc = 0; } }
+
+void kwGcodeWords(const String& command) {
+  bool hasS = command.indexOf('S') >= 0;
+  float sv = hasS ? getFloat(command, 'S') : 0;
+  int g = command.charAt(0) == 'G' ? getInt(command, 'G') : -1;
+  if (g == 96) { kwCssVc = hasS ? sv : kwCssVc; return; }
+  if (g == 97) { kwCssVc = 0; if (hasS) kwProgRpm = sv; return; }
+  if (g == 50) { if (hasS) kwCapRpm = sv; return; }
+  if (!hasS) return;
+  if (kwCssVc > 0) kwCssVc = sv; else kwProgRpm = sv;
+}
+
+static void kwSpindleTick() {
+  bool prog = mode == MODE_GCODE && isOn;
+  if (mode == MODE_GCODE && !isOn && !kwPaused && gcodeProgramCharIndex == 0) { kwProgRpm = 0; kwCssVc = 0; kwCapRpm = 0; }
+  KwSpindleIn in;
+  in.pot = kwSpinHwPot();
+  in.program = prog;
+  in.threading = prog && millis() - kwG32At < 1500;
+  in.progRpm = kwProgRpm;
+  in.cssVc = kwCssVc;
+  in.xDiaMm = fabs(getAxisPosDu(&x)) * 2 / 10000.0;   // du = 0,1 um niezaleznie od jednostek ekranu
+  in.capRpm = kwCapRpm;
+  in.maxRpm = KW_MAX_RPM;
+  in.minCssDiaMm = 2;
+  kwSpinOut = kwSpin.update(in);
+  if (kwSpinHw()) kwSpinHwWrite(kwSpinOut.rpm);
 }
 
 // Kat C z enkodera wrzeciona wzgledem zera ustawionego z Pi, 0..360.
@@ -373,6 +450,11 @@ static String kwBuildPrompt(long numpadResult, bool spindleStopped, int pitchDir
     if (isOn) {
       *ctx = KW_CTX_NONE;
       r = gcodeCommand.substring(0, 30);
+      int now = getApproxRpm();
+      if (!kwSpinHw() && kwSpinOut.fromProgram && kwSpinOut.rpm > 0 && fabs(now - kwSpinOut.rpm) > 0.15 * kwSpinOut.rpm) {
+        r = "Ustaw obroty ~" + String((int) kwSpinOut.rpm) + " (teraz " + String(now) + ")";
+        *kind = KW_P_WARN;
+      }
     } else if (setupIndex == 1) {
       *ctx = KW_CTX_PROGRAM;
       *kind = KW_P_ASK;
@@ -481,6 +563,8 @@ void kwUiTick() {
   if (now - kwLastTick < 40) return;
   kwLastTick = now;
 
+  kwSpindleTick();
+
   KwRawTouch t;
   while (kwTouchQ && xQueueReceive(kwTouchQ, &t, 0) == pdTRUE) {
     if (!kwActive) continue;
@@ -581,6 +665,11 @@ void kwUiTick() {
   }
   snprintf(b, sizeof(b), "\"c\":%.2f,\"paused\":%s,\"idle\":%s,", kwCAngle(), kwPaused ? "true" : "false",
            kwIdle() ? "true" : "false");
+  o += b;
+  snprintf(b, sizeof(b), "\"sp\":{\"cmd\":%d,\"ov\":%d,\"prog\":%s,\"frozen\":%s,\"rel\":%s,\"ctl\":%s,\"css\":%.0f,\"cap\":%.0f,\"max\":%d},",
+           (int) kwSpinOut.rpm, (int) round(kwSpinOut.override * 100), kwSpinOut.fromProgram ? "true" : "false",
+           kwSpinOut.frozen ? "true" : "false", kwSpinOut.relative ? "true" : "false", kwSpinHw() ? "true" : "false", kwCssVc,
+           kwCapRpm, KW_MAX_RPM);
   o += b;
   if (ACTIVE_Y) {
     KwAxisView yv;

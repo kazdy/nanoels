@@ -533,6 +533,7 @@ struct CircleBuffer {
 #include <PS2KeyAdvanced.h> // install via Libraries as "PS2KeyAdvanced"
 #include "kw_ui.h"    // KW fork: interfejs Nextion rysowany z firmware
 #include "kw_hooks.h" // KW fork: haki (implementacja w kw_glue.h)
+#include "kw_spindle.h" // KW fork: zadawanie obrotow (pokretlo + program)
 #include <soc/soc.h>
 
 const long NEXTION_NORMAL_BAUD = 115200;
@@ -6751,6 +6752,7 @@ void setMeasure(int value) {
 }
 
 void resetGcodeState() {
+  kwSetFeedMode(false); // KW fork
   gcodeCommand = "";
   gcodeFeedDuPerSec = GCODE_FEED_DEFAULT_DU_SEC;
   gcodeAbsolutePositioning = true;
@@ -7646,6 +7648,7 @@ long gcodeUnitToDu(float value) {
 void setFeedRate(const String& command) {
   float feed = getFloat(command, 'F');
   if (feed <= 0) return;
+  if (kwFeedPerRevSet(feed)) return; // KW fork: G95, posuw w mm/obr
   gcodeFeedDuPerSec = round(feed * gcodeUnitScaleDu() / 60.0);
 }
 
@@ -7861,15 +7864,19 @@ bool G32(const String& command) {
 bool handleGcode(const String& command) {
   int op = getInt(command, 'G');
   if (op == 0 || op == 1) { // 0 also covers X and Z commands without G.
+    kwBeforeMove(command, op); // KW fork: G95 i ruch modalny
     G00_01(command);
   } else if (op == 32) {
+    kwG32Mark(); // KW fork: override obrotow zamrozony w gwincie
     return G32(command);
+  } else if (op == 96 || op == 97 || op == 50) {
+    /* KW fork: G96 / G97 / G50 obsluzone w kwGcodeWords() */
   } else if (op == 20 || op == 21) {
     setMeasure(op == 20 ? MEASURE_INCH : MEASURE_METRIC);
   } else if (op == 90 || op == 91) {
     gcodeAbsolutePositioning = op == 90;
-  } else if (op == 94) {
-    /* no-op feed per minute */
+  } else if (op == 94 || op == 95) {
+    kwSetFeedMode(op == 95); // KW fork: G94 mm/min (domyslnie), G95 mm/obr
   } else if (op == 18) {
     /* no-op ZX plane selection */
   } else {
@@ -7883,7 +7890,9 @@ bool handleGcode(const String& command) {
 
 bool handleMcode(const String& command) {
   int op = getInt(command, 'M');
-  if (op == 0 || op == 1) {
+  if (op == 3 || op == 4 || op == 5) {
+    kwSpindleM(op); // KW fork: wrzeciono wlacza operator; M3/M4/M5 ustawiaja tylko zadane obroty
+  } else if (op == 0 || op == 1) {
     kwGcodePause(); // KW fork: M0/M1 = pauza, START wznawia od nastepnej linii
   } else if (op == 2 || op == 30) {
     setIsOnFromTask(false);
@@ -7918,7 +7927,9 @@ bool handleGcodeCommand(String command) {
   if (!(code == 'G' && getInt(command, 'G') == 32)) {
     setFeedRate(command);
   }
+  kwGcodeWords(command); // KW fork: S, G96/G97/G50
   switch (code) {
+    case 'S': return true; /* KW fork: same obroty */
     case 'G':
     case NAME_Z:
     case NAME_X:

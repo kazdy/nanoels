@@ -25,3 +25,9 @@ void kwCommentChar(char c);                            // taskGcode: znaki komen
 void kwGcodePause();                                   // M0/M1
 bool kwGcodeOnOff(bool on);                            // buttonOnOffPress: obsluga pauzy
 bool kwFlashWriteAllowed();                            // saveGcode(): zapis programow tylko gdy maszyna stoi
+bool kwFeedPerRevSet(float feed);                      // setFeedRate(): w G95 zapamietuje F jako mm/obr
+void kwSetFeedMode(bool perRev);                       // G94/G95
+void kwBeforeMove(const String& command, int op);      // G0/G1: predkosc z obrotow w G95
+void kwG32Mark();                                      // G32: znacznik gwintowania
+void kwSpindleM(int op);                               // M3/M4/M5
+void kwGcodeWords(const String& command);              // S, G96/G97/G50
