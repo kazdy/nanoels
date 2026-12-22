@@ -947,10 +947,10 @@ bool kwHandleWsText(uint8_t num, uint8_t* payload, size_t length) {
       kwGuideOn[1] = true;
       kwReply(num, j.id, NULL);
     } else {
-      kwReply(num, j.id, "guide: axis x (dia|pos) albo z (pos)");
+      kwReply(num, j.id, "guide: axis x (dia|pos) or z (pos)");
     }
   } else if (j.t == "stopset") {
-    // ogranicznik w pozycji bezwzglednej: side "a" = lewy (Z) / X+, "b" = prawy (Z) / X-; bez pos = usun
+    // stop at an absolute position: side "a" = left (Z) / X+, "b" = right (Z) / X-; no pos = clear
     Axis* a = j.axis == "x" ? &x : (j.axis == "z" ? &z : NULL);
     if (!a || (j.name != "a" && j.name != "b")) kwReply(num, j.id, "stopset: axis x|z, side a|b");
     else if (isOn) kwReply(num, j.id, "mode is on");

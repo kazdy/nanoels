@@ -86,13 +86,13 @@ function zReach(ex, y) {
 // ------------------------------------------------------------------ ścieżka
 class Path {
   constructor(cfg) { this.cfg = cfg; this.moves = []; this.pos = null; this.c = 0; this.feedMode = null; }
-  emit(m) { this.moves.push(m); if (m.d !== undefined) this.pos = { d: m.d, z: m.z }; }
+  emit(m) { m.op = this.op; m.tk = this.tk; m.tw = this.tw; m.td = this.td; this.moves.push(m); if (m.d !== undefined) this.pos = { d: m.d, z: m.z }; }
   rapid(d, z) { this.emit({ k: 'G0', d, z, c: this.c, live: this.live }); }
   cut(d, z, f) { this.emit({ k: 'G1', d, z, f, c: this.c, live: this.live }); }
   thread(z, pitch) { this.emit({ k: 'G32', d: this.pos.d, z, f: pitch, c: this.c }); }
   raw(text) { this.moves.push({ k: 'raw', text }); }
   note(text) { this.moves.push({ k: 'note', text }); }
-  pause(text) { this.moves.push({ k: 'pause', text }); }
+  pause(text) { this.moves.push({ k: 'pause', text, op: this.op }); }
   mode(m) { if (this.feedMode !== m) { this.raw(m); this.feedMode = m; } }
   spindle(rpm) { if (rpm > 0) this.raw(`G97 S${Math.round(rpm)} M3`); }
   index(deg) {
@@ -362,6 +362,7 @@ export function generate(program, ctxIn = {}) {
       lastTool = tool.id;
     }
     ctx.op = o; ctx.tool = tool;
+    P.op = i; P.tk = tool ? tool.kind : (OPS[o.op].toolKinds || ['turn'])[0]; P.tw = tool ? tool.width : undefined; P.td = tool ? tool.dia : undefined;
     const p = getP(o);
     const err = BUILD[o.op](P, p, cfg, ctx, tool);
     if (err) errors.push(`${i + 1}. ${OPS[o.op].name}: ${err}`);
@@ -377,8 +378,8 @@ export function generate(program, ctxIn = {}) {
   for (const m of P.moves) {
     if (m.k === 'note') { lines.push(`(${m.text.replace(/[()]/g, '')})`); continue; }
     if (m.k === 'raw') { lines.push(m.text); const s = m.text.match(/S(\d+)/); if (s) rpm = Number(s[1]); continue; }
-    if (m.k === 'pause') { lines.push(`M0 (${m.text.replace(/[()]/g, '')})`); sim.push({ k: 'pause', text: m.text }); continue; }
-    if (m.k === 'C') { lines.push(`G0 Y${fmt(m.c)} F${m.f}`); sim.push({ k: 'C', c: m.c }); continue; }
+    if (m.k === 'pause') { lines.push(`M0 (${m.text.replace(/[()]/g, '')})`); sim.push({ k: 'pause', text: m.text, op: m.op, line: lines.length }); continue; }
+    if (m.k === 'C') { lines.push(`G0 Y${fmt(m.c)} F${m.f}`); sim.push({ k: 'C', c: m.c, op: m.op, line: lines.length }); continue; }
     const tool = curTool;
     const X = -m.d / 2, Z = cfg.zSign * m.z;
     if (m.k === 'G32') lines.push(`G32 Z${fmt(Z)} F${fmt(m.f)}`);
@@ -391,7 +392,7 @@ export function generate(program, ctxIn = {}) {
       else if (m.k === 'G32') timeMin += dl / (m.f * rpm);
       else timeMin += m.f < 5 ? dl / (m.f * rpm) : dl / m.f;
     }
-    sim.push({ k: m.k, d: m.d, z: m.z, c: m.c, live: m.live || null, f: m.f });
+    sim.push({ k: m.k, d: m.d, z: m.z, c: m.c, live: m.live || null, f: m.f, op: m.op, tk: m.tk, tw: m.tw, td: m.td, line: lines.length });
     last = m;
     void tool;
   }

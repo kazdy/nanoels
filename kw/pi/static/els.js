@@ -1,0 +1,120 @@
+// Connection to the H5 (protocol v2). The Pi app only exchanges signals: status in, commands out.
+// START is never sent (the H5 refuses it anyway); STOP works from anywhere. Uploads happen only while the ELS is idle.
+import { B } from './h5sim.js';
+
+export { B };
+const CHUNK = 1024;
+
+export class Els {
+  constructor() {
+    this.st = null; this.connected = false; this.demo = false; this.url = '';
+    this.handlers = { status: new Set(), conn: new Set(), key: new Set(), progs: new Set() };
+    this.nextId = 1; this.waiting = new Map(); this.ws = null; this.sim = null; this.pingTimer = null;
+  }
+
+  on(ev, fn) { this.handlers[ev].add(fn); return () => this.handlers[ev].delete(fn); }
+  fire(ev, v) { for (const fn of this.handlers[ev]) { try { fn(v); } catch (e) { console.error(e); } } }
+
+  useSim(sim) {
+    this.close();
+    this.demo = true; this.sim = sim; this.url = 'demo';
+    this.unsub = sim.onMessage((t) => this.receive(t));
+    this.setConn(true);
+    sim.send(JSON.stringify({ t: 'hello', v: 2, client: 'kw-pi' }));
+  }
+
+  connect(url) {
+    this.close();
+    this.demo = false; this.url = url;
+    const open = () => {
+      let ws;
+      try { ws = new WebSocket(url); } catch { this.retry = setTimeout(open, 2000); return; }
+      this.ws = ws;
+      ws.onopen = () => { this.setConn(true); this.raw({ t: 'hello', v: 2, client: 'kw-pi' }); };
+      ws.onmessage = (e) => this.receive(e.data);
+      ws.onclose = () => { this.setConn(false); this.ws = null; this.retry = setTimeout(open, 1500); };
+      ws.onerror = () => ws.close();
+    };
+    open();
+    this.pingTimer = setInterval(() => this.raw({ t: 'ping' }), 1000);
+  }
+
+  close() {
+    clearTimeout(this.retry); clearInterval(this.pingTimer);
+    if (this.ws) { this.ws.onclose = null; this.ws.close(); this.ws = null; }
+    if (this.unsub) { this.unsub(); this.unsub = null; }
+    this.sim = null; this.setConn(false);
+  }
+
+  setConn(v) { if (this.connected !== v) { this.connected = v; if (!v) this.st = null; this.fire('conn', v); } }
+
+  receive(text) {
+    let m;
+    try { m = JSON.parse(text); } catch { return; }
+    if (m.t === 'st') { this.st = m; this.fire('status', m); return; }
+    if (m.t === 'key') { this.fire('key', m.k); return; }
+    if ((m.t === 'ok' || m.t === 'err' || m.t === 'progs') && this.waiting.has(m.id)) {
+      const w = this.waiting.get(m.id); this.waiting.delete(m.id); clearTimeout(w.timer);
+      if (m.t === 'err') w.reject(new Error(m.msg)); else w.resolve(m);
+    }
+    if (m.t === 'progs') this.fire('progs', m);
+  }
+
+  raw(obj) {
+    const s = JSON.stringify(obj);
+    if (this.sim) this.sim.send(s);
+    else if (this.ws && this.ws.readyState === 1) this.ws.send(s);
+    else return false;
+    return true;
+  }
+
+  cmd(obj, timeout = 3000) {
+    const id = this.nextId++;
+    return new Promise((resolve, reject) => {
+      if (!this.raw({ ...obj, id })) { reject(new Error('ELS not connected')); return; }
+      const timer = setTimeout(() => { this.waiting.delete(id); reject(new Error('no answer from ELS')); }, timeout);
+      this.waiting.set(id, { resolve, reject, timer });
+    });
+  }
+
+  // commands
+  act(code, press = true) { if (code === B.ON) return Promise.reject(new Error('START only on the machine')); return this.cmd({ t: 'act', code, press }); }
+  tap(code) { return this.act(code, true).then(() => this.act(code, false)); }
+  stop() { return this.cmd({ t: 'stop' }); }
+  num(value) { return this.cmd({ t: 'num', value }); }
+  numRaw(raw) { return this.cmd({ t: 'num', raw }); }
+  guideX(dia) { return this.cmd({ t: 'guide', axis: 'x', dia }); }
+  guideXPos(pos) { return this.cmd({ t: 'guide', axis: 'x', pos }); }
+  guideZ(pos) { return this.cmd({ t: 'guide', axis: 'z', pos }); }
+  clearGuide() { return this.cmd({ t: 'guide', axis: null }); }
+  stopSet(axis, side, pos) { return this.cmd(pos === null || pos === undefined ? { t: 'stopset', axis, side } : { t: 'stopset', axis, side, pos }); }
+  czero() { return this.cmd({ t: 'czero' }); }
+  select(name) { return this.cmd({ t: 'select', name }); }
+  progs() { return this.cmd({ t: 'progs' }); }
+  progDel(name) { return this.cmd({ t: 'progdel', name }); }
+  kbd(capture) { return this.cmd({ t: 'kbd', capture }); }
+  screen(ui) { return this.cmd({ t: 'ui', screen: ui }); }
+
+  get idle() { return !!(this.st && this.st.idle && !this.st.on); }
+
+  // program upload in chunks, refused unless the ELS is idle; aborts if it starts working meanwhile
+  async upload(name, gcode, onProgress = () => {}) {
+    if (!this.connected) throw new Error('ELS not connected');
+    if (!this.idle) throw new Error('ELS is working: programs are sent only while it is stopped');
+    const enc = new TextEncoder();
+    const parts = [];
+    for (let i = 0; i < gcode.length; i += CHUNK) parts.push(gcode.slice(i, i + CHUNK));
+    await this.cmd({ t: 'prog', name, part: 'begin', size: enc.encode(gcode).length });
+    for (let i = 0; i < parts.length; i++) {
+      if (!this.idle) throw new Error('ELS started working: upload stopped');
+      await this.cmd({ t: 'prog', part: 'data', gcode: parts[i] }, 5000);
+      onProgress((i + 1) / parts.length);
+    }
+    await this.cmd({ t: 'prog', part: 'end' }, 8000);
+    return true;
+  }
+}
+
+// helpers on a status object
+export const dia = (st) => (st ? 2 * Math.abs(st.x.pos) : 0);
+export const fmtMm = (v, d = 3) => (v === null || v === undefined || Number.isNaN(v) ? '—' : (Math.abs(v) < 0.5 * 10 ** -d ? 0 : v).toFixed(d));
