@@ -38,8 +38,8 @@ static void shot(KwUi& ui, FileSink& sink, const KwUiState& s, const char* name,
   };
   fprintf(j, "{\"page\":%d,\"field\":%d,", (int) ui.page(), ui.field(s));
   ax("x", s.x); ax("z", s.z);
-  fprintf(j, "\"mode\":%d,\"on\":%d,\"sync\":%d,\"measure\":%d,\"duprDu\":%ld,\"starts\":%d,\"stepDu\":%ld,\"rpm\":%d,\"spinManual\":%d,\"spinWait\":%d,\"angleDeg\":%.4f,\"turns\":%.4f,",
-          s.mode, s.on, s.sync, s.measure, s.duprDu, s.starts, s.stepDu, s.rpm, s.spinManual, s.spinWait, s.angleDeg, s.turns);
+  fprintf(j, "\"mode\":%d,\"on\":%d,\"sync\":%d,\"measure\":%d,\"duprDu\":%ld,\"starts\":%d,\"stepDu\":%ld,\"rpm\":%d,\"spinManual\":%d,\"spinWait\":%d,\"override\":%d,\"angleDeg\":%.4f,\"turns\":%.4f,",
+          s.mode, s.on, s.sync, s.measure, s.duprDu, s.starts, s.stepDu, s.rpm, s.spinManual, s.spinWait, s.override, s.angleDeg, s.turns);
   fprintf(j, "\"setupIndex\":%d,\"lastSetupIndex\":%d,\"aux\":%d,\"passes\":%d,\"op\":%d,\"pick\":%d,\"ctx\":%d,\"numActive\":%d,\"numRaw\":%ld,\"numDu\":%ld,\"promptKind\":%d,\"piConnected\":%d,\"kbdToPi\":%d,",
           s.setupIndex, s.lastSetupIndex, s.aux, s.passes, s.op, s.pick, s.ctx, s.numActive, s.numRaw, s.numDu, s.promptKind, s.piConnected, s.kbdToPi);
   fprintf(j, "\"numText\":%s,\"numTarget\":%s,\"prompt\":%s,\"gcodeName\":%s,\"gcodeCmd\":%s,\"ip\":%s,\"fw\":%s,\"alarm\":%s}\n",
@@ -114,6 +114,7 @@ int main(int argc, char** argv) {
   tap(ui, 740, 40); shot(ui, sink, s, "25-settings", dir); tap(ui, 720, 40);
   s.mode = 9; s.setupIndex = 1; s.lastSetupIndex = 2; s.ctx = KW_CTX_PROGRAM; s.prompt = "bushing-d24 (2 of 4)"; s.promptKind = KW_P_ASK;
   s.gcodeName = "bushing-d24"; s.gcodeCmd = "G0 X26 Z2"; ui.render(s); shot(ui, sink, s, "26-program", dir);
+  s.override = 115; ui.render(s); shot(ui, sink, s, "26b-program-override", dir); s.override = 0;
   s = base(); s.aux = true; s.pick = -1; s.x.hasGuide = true; s.x.guideDu = -120000; s.prompt = "Step 3: go to Ø 24.000"; ui.render(s); shot(ui, sink, s, "27-guide", dir);
   s.mode = 7; s.prompt = "Drive to the target"; s.promptKind = KW_P_PI; ui.render(s); shot(ui, sink, s, "27b-guide-thread", dir);
   { int n, of; expect(kwNextStep(s, &n, &of) == 0, "guided from the Pi: no setup steps"); }

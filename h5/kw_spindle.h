@@ -1,9 +1,10 @@
 // KW fork: logika zadawania obrotow wrzeciona (potencjometr SPEED + program), bez zaleznosci od sprzetu.
 // Zasada: pokretlo nigdy nie powoduje skoku obrotow.
 //  - Praca reczna: pokretlo zadaje obroty (krzywa kwadratowa: drobna regulacja nisko).
-//  - Program podaje obroty (S, G96): pokretlo staje sie override. Pozycja pokretla w chwili przejecia = 100 %,
-//    w gore do konca = 150 %, w dol do konca = 50 %.
-//  - Koniec programu / pauza: obroty zostaja, pokretlo dalej reguluje od tej wartosci (w gore do maks., w dol do 0).
+//  - Program G-code dziala (takze w pauzie): pokretlo staje sie override obrotow I posuwu. Pozycja pokretla przy starcie
+//    programu = 100 %, w gore do konca = 150 %, w dol do konca = 50 %. Bez S w programie 100 % = obroty sprzed startu.
+//    Posuw G95 (mm/obr) idzie za obrotami sam, G94 (mm/min) mnozy sie przez ten sam override. G0 bez zmian.
+//  - Koniec programu: obroty zostaja, pokretlo dalej reguluje od tej wartosci (w gore do maks., w dol do 0).
 //    Gdy pokretlo dojdzie do konca zakresu, mapowanie wraca do zwyklego (bezwzglednego).
 //  - Gwint (G32 albo tryb GWINT wlaczony): override zamrozony.
 // Opis: kw/docs/wrzeciono.md
@@ -11,7 +12,7 @@
 
 struct KwSpindleIn {
   float pot;             // 0..1, <0 = brak pokretla (wtedy obroty tylko z programu, sterowanie niedostepne)
-  bool program;          // program G-code wlaczony (nie w pauzie)
+  bool program;          // program G-code wlaczony (takze w pauzie)
   bool threading;        // G32 albo tryb gwintu wlaczony
   float progRpm;         // S z programu (G97), 0 = program nie zadaje
   float cssVc;           // G96: predkosc skrawania m/min, 0 = wylaczone
@@ -19,11 +20,12 @@ struct KwSpindleIn {
   float capRpm;          // G50 S (0 = brak)
   float maxRpm;          // maks. obroty maszyny / uchwytu
   float minCssDiaMm;     // ponizej tej srednicy G96 nie podnosi juz obrotow (np. 2 mm)
+  bool off = false;      // M5 w programie: wrzeciono stoi, override dotyczy tylko posuwu (live tool)
 };
 
 struct KwSpindleOut {
   float rpm;             // obroty zadane (do DAC albo jako zalecenie)
-  float override;        // 0.5..1.5 gdy program zadaje, 1.0 w pracy recznej
+  float override;        // 0.5..1.5 w programie (obroty i posuw), 1.0 w pracy recznej
   bool fromProgram;      // obroty liczone z programu
   bool frozen;           // override zamrozony (gwint)
   bool relative;         // pokretlo w trybie wzglednym (po przejeciu), nie bezwzglednym
@@ -46,6 +48,7 @@ class KwSpindle {
   float frozenOverride_ = 1;
   bool wasFrozen_ = false;
   float ovBase_ = 1;            // override w chwili zakotwiczenia
+  float baseRpm_ = 0;           // obroty przy starcie programu (gdy program nie podaje S)
 };
 
 // Start i stop wrzeciona z panelu. Jedna zasada: F/0/R tylko wybiera kierunek, wrzeciono rusza WYLACZNIE od START.
@@ -64,6 +67,7 @@ struct KwSpinPanel {
 class KwSpinRun {
  public:
   void update(const KwSpinPanel& p);      // co obieg petli
+  void halt() { run_ = false; }           // M5 na koncu programu: dalej tylko od START
   bool start(const KwSpinPanel& p);       // nacisniety START; true = zuzyty na wrzeciono (nie przekazuj do cyklu)
   int runDir() const { return run_ ? dir_ : 0; }       // kierunek pracy, 0 = stoi
   int jogDir() const { return jog_ ? dir_ : 0; }

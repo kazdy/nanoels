@@ -32,7 +32,8 @@ export class H5Sim {
     this.progs = new Map(opts.programs || []); this.progIndex = 0; this.upload = null;
     this.run = null; this.paused = false; this.pauseMsg = '';
     // spindle: pot 0..1, F/0/R switch, program override anchored at takeover
-    this.pot = 0.45; this.spinSwitch = 1; this.sp = { prog: null, css: 0, cap: 0, base: null, frozenUntil: 0 };
+    this.pot = 0.45; this.spinSwitch = 1; this.sp = { prog: null, css: 0, cap: 0, off: false, frozenUntil: 0 };
+    this.kn = { was: false, rel: false, anchor: 0, base: 1, rpm0: 0, last: 0, lastOv: 1, frozen: false };   // KwSpindle in the firmware
     this.spAuto = true; this.spRun = true; this.power = true;   // SPINDLE AUTO / MANUAL switch, ELS alive
     this.rpm = 0; this.live = false;
     this.lastStatus = ''; this.t = performance.now();
@@ -317,7 +318,7 @@ export class H5Sim {
 
   stopAll() {
     this.on = false; this.run = null; this.paused = false; this.pauseMsg = ''; this.setup = 0; this.held = null; this.moveTo = null;
-    this.sp.prog = null; this.sp.css = 0; this.sp.base = null; this.live = false;
+    this.spProgEnd(); this.live = false;
   }
 
   // ---------------------------------------------------------------- physics
@@ -354,26 +355,46 @@ export class H5Sim {
       if (this.run) this.runTick(dt * this.speed);
     }
     this.spindleTick(dt);
+    // spindle stopped by hand during a program: hold the feed until START (spindle) and START (program)
+    if (this.wasRun && !this.spRun && this.needsSpindle() && !this.paused) { this.paused = true; this.pauseMsg = 'Spindle stopped'; }
+    this.wasRun = this.spRun;
     this.status();
   }
 
+  inProgram() { return !!(this.run && !this.run.cycle); }          // a G-code program, running or paused
+  spProgEnd() { if (this.sp.off) this.spRun = false; Object.assign(this.sp, { prog: null, css: 0, cap: 0, off: false }); }   // after M5 only START runs it again
+  // the program needs a turning spindle: feed per revolution or an S word; not after M5 (live tool, C axis, last retract)
+  needsSpindle() { return this.inProgram() && !this.sp.off && !this.live && !!(this.run.perRev || this.sp.prog || this.sp.css); }
+  axesWait() { return this.needsSpindle() && Math.abs(this.rpm) < 30; }
+
   spindleTick(dt) {
     const s = this.sp;
-    const potRpm = this.pot < 0.01 ? 0 : MAX_RPM * this.pot * this.pot;
-    let cmd = potRpm, ov = 1;
-    let progRpm = s.prog;
-    if (s.css > 0) {
-      const dia = Math.max(2 * Math.abs(this.x), 5);
-      progRpm = Math.min(1000 * s.css / (Math.PI * dia), s.cap || MAX_RPM, MAX_RPM);
+    const k = this.kn, pot = this.pot, inProg = this.inProgram(), hasS = !!(s.prog || s.css > 0);
+    let progRpm = s.prog || 0;
+    if (s.css > 0) progRpm = Math.min(1000 * s.css / (Math.PI * Math.max(2 * Math.abs(this.x), 5)), s.cap || MAX_RPM, MAX_RPM);
+    let cmd, ov = 1;
+    const frozen = now() < s.frozenUntil;
+    if (!this.spAuto) { cmd = progRpm || MAX_RPM * pot; k.was = k.rel = false; k.last = cmd; }   // the program can only recommend
+    else if (inProg) {        // knob = override of speed AND feed, its position at program start is 100 %
+      if (!k.was) { k.anchor = pot; k.base = 1; k.rel = false; k.rpm0 = k.last; k.lastOv = 1; k.frozen = false; }
+      if (k.frozen && !frozen) { k.anchor = pot; k.base = k.lastOv; }
+      ov = pot >= k.anchor ? (k.anchor >= 0.999 ? k.base : k.base + (1.5 - k.base) * (pot - k.anchor) / (1 - k.anchor))
+        : (k.anchor <= 0.001 ? k.base : k.base - (k.base - 0.5) * (k.anchor - pot) / k.anchor);
+      if (frozen) ov = k.lastOv;
+      k.frozen = frozen; k.was = true; k.lastOv = ov;
+      cmd = hasS ? progRpm * ov : k.rpm0 > 0 ? k.rpm0 * ov : MAX_RPM * pot * pot;
+      k.last = cmd;
+      if (s.off) cmd = 0;
+    } else {
+      if (k.was) { k.was = false; k.rel = true; k.anchor = pot; k.rpm0 = k.last; }     // program over: no jump, the knob goes on from here
+      if (k.rel) {
+        cmd = pot >= k.anchor ? (k.anchor >= 0.999 ? k.rpm0 : k.rpm0 + (MAX_RPM - k.rpm0) * (pot - k.anchor) / (1 - k.anchor)) : k.rpm0 * pot / k.anchor;
+        if (pot <= 0.005 || pot >= 0.995) k.rel = false;
+      } else cmd = MAX_RPM * pot * pot;
+      if (cmd < 0.01 * MAX_RPM) cmd = 0;
+      k.last = cmd;
     }
-    if (progRpm) {
-      if (s.base === null) s.base = this.pot;
-      const b = Math.min(0.98, Math.max(0.02, s.base));
-      ov = this.pot >= b ? 1 + 0.5 * (this.pot - b) / (1 - b) : 1 - 0.5 * (b - this.pot) / b;
-      if (now() < s.frozenUntil) ov = s.frozenOv ?? ov; else s.frozenOv = ov;
-      cmd = progRpm * ov;
-    }
-    if (!this.spAuto) { ov = 1; cmd = progRpm || potRpm; }     // the program can only recommend
+    this.ov = ov;
     this.spCmd = Math.round(Math.min(cmd, MAX_RPM)); this.spOv = Math.round(ov * 100);
     if (this.estop) { this.spRun = false; this.spJog = false; }
     if (this.spinSwitch === 0) this.spJog = false;
@@ -400,20 +421,20 @@ export class H5Sim {
       if (!r.move) {
         const cmd = r.next();
         if (cmd && cmd.pass) { this.op = cmd.pass; continue; }
-        if (!cmd) { this.on = false; this.run = null; this.sp.prog = null; this.sp.css = 0; this.sp.base = null; return; }
+        if (!cmd) { this.on = false; this.run = null; this.spProgEnd(); return; }
         this.applyCmd(cmd);
         if (this.paused || !r.move) { if (this.paused) return; continue; }
       }
+      if (this.axesWait()) return;
       const m = r.move;
       if (m.kind === 'C') { this.cTarget = m.c; if (Math.abs(this.c - m.c) < 1e-6) r.move = null; return; }
       let speed;
       if (m.rapid) speed = RAPID_MM_S;
-      else if (m.perRev) speed = Math.max(1, Math.abs(this.rpm)) / 60 * m.f;
-      else speed = m.f / 60;
-      if (m.thread) speed = Math.max(1, Math.abs(this.rpm)) / 60 * m.f;
+      else if (m.perRev || m.thread) speed = Math.abs(this.rpm) / 60 * m.f;     // per revolution: follows the spindle by itself
+      else speed = m.f / 60 * this.ov;                                          // mm/min: the same knob scales it
       const dx = m.x - this.x, dz = m.z - this.z, dist = Math.hypot(dx, dz);
       const step = speed * budget;
-      if (step >= dist) { this.x = m.x; this.z = m.z; budget -= dist / speed; r.move = null; }
+      if (step >= dist) { this.x = m.x; this.z = m.z; budget -= dist / (speed || 1); r.move = null; }
       else { this.x += dx / dist * step; this.z += dz / dist * step; budget = 0; }
     }
   }
@@ -426,7 +447,8 @@ export class H5Sim {
     if (c.css) { this.sp.css = c.s; }
     if (c.g97) this.sp.css = 0;
     if (c.cap !== undefined) this.sp.cap = c.cap;
-    if (c.m5) { this.sp.prog = null; this.sp.css = 0; this.sp.base = null; }
+    if (c.m3) this.sp.off = false;
+    if (c.m5) { this.sp.prog = null; this.sp.css = 0; this.sp.off = true; }
     if (c.thread) this.sp.frozenUntil = now() + 1500;
     if (c.feedMode !== undefined) r.perRev = c.feedMode;
     if (c.c !== undefined) { r.move = { kind: 'C', c: c.c }; return; }
@@ -440,8 +462,10 @@ export class H5Sim {
     if (this.estop) return { text: 'Release the E-stop and press RESET', kind: 3 };
     if (this.num) return { text: this.num.text, kind: 0 };
     if (this.mode === 9) {
+      if (this.paused && this.pauseMsg === 'Spindle stopped' && this.spinWaiting()) return { text: 'Spindle stopped: START runs it again', kind: 1 };
       if (this.paused) return { text: `Pause: ${this.pauseMsg}. START = continue`, kind: 1 };
       if (this.on) {
+        if (this.axesWait()) return { text: 'Spindle stopped: axes wait', kind: 1 };
         if (!this.spAuto && this.sp.prog && Math.abs(Math.abs(this.rpm) - this.spCmd) > 0.15 * this.spCmd) return { text: `Set speed ~${this.spCmd} (now ${Math.round(Math.abs(this.rpm))})`, kind: 2 };
         return { text: this.run ? this.run.cmd : '', kind: 0 };
       }
@@ -480,8 +504,8 @@ export class H5Sim {
         prog: this.run ? this.run.name : (names[this.progIndex] || ''), cmd: this.run ? this.run.cmd : '' } : null,
       guide: this.guide ? { axis: this.guide.axis, target: r4(this.guide.target), dist: r4(this.guide.target - this[this.guide.axis]) } : null,
       c: r2(((this.angle - this.cZero) % 360 + 360) % 360), paused: this.paused, idle: this.idle(),
-      sp: { auto: this.spAuto, wait: this.spinWaiting(), cmd: this.spCmd || 0, ov: this.spOv || 100, prog: !!(this.sp.prog || this.sp.css), frozen: now() < this.sp.frozenUntil,
-        rel: false, ctl: false, css: this.sp.css, cap: this.sp.cap, max: MAX_RPM },
+      sp: { auto: this.spAuto, wait: this.spinWaiting(), cmd: this.spCmd || 0, ov: this.spOv || 100, prog: !!(this.sp.prog || this.sp.css), run: this.inProgram(), frozen: now() < this.sp.frozenUntil,
+        rel: this.kn.rel, ctl: this.spAuto, css: this.sp.css, cap: this.sp.cap, max: MAX_RPM },
       kbd: this.kbd, estop: this.estop, ui: this.ui, fw: 'kw-sim', ip: 'demo',
       // simulator extras (not sent by the firmware): for the mockup
       sim: { power: this.power, pot: this.pot, sw: this.spinSwitch, live: this.live, cAxis: r2(this.c), lock: !!this.spLock },
@@ -527,6 +551,7 @@ class GRun {
       for (const m of w.M || []) {
         if (m === 0 || m === 1) c.pause = comment || 'M0';
         if (m === 5) c.m5 = true;
+        if (m === 3 || m === 4) c.m3 = true;
         if (m === 2 || m === 30) return null;
       }
       if (/LIVE TOOL (AXIAL|RADIAL)/i.test(comment)) c.live = true;

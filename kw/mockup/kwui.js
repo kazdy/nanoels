@@ -188,7 +188,7 @@ export class KwUi {
     this.button(2, M, y, 230, h, BLUE_DK, TXT, F.M, kwModeName(s.mode), 'mode  (tap)', U.MODES);
     this.button(3, 246, y, 110, h, s.sync ? AMBER : (s.on ? GREEN : SURF2), s.on || s.sync ? WHITE : DIM, F.M, s.sync ? 'SYNC' : (s.on ? 'ON' : 'OFF'), '', K.OFF);
     this.panel(4, 364, y, 150, h, s.spinWait ? BLUE_DK : s.spinManual ? AMBER_DK : SURF, F.S, s.spinWait ? WHITE : s.spinManual ? AMBER : DIM,
-      s.spinWait ? (s.spinWait > 0 ? 'START = spin F' : 'START = spin R') : s.spinManual ? 'rpm  MANUAL' : 'rpm  auto', F.L, TXT, String(s.rpm), 0);
+      s.spinWait ? (s.spinWait > 0 ? 'START = spin F' : 'START = spin R') : s.spinManual ? 'rpm  MANUAL' : s.override ? `speed/feed ${s.override}%` : 'rpm  auto', F.L, TXT, String(s.rpm), 0);
     this.panel(5, 522, y, 162, h, SURF, F.S, DIM, 'jog step (tap)', F.L, TXT, kwFmtLen(s.stepDu, s.measure, 3), K.STEP);
     this.button(6, 692, y, 100, h, SURF, s.piConnected ? GREEN : FAINT, F.M, 'MENU', s.piConnected ? 'Pi ok' : '', U.SETTINGS);
   }
@@ -445,7 +445,7 @@ export function stateFromStatus(st, { piConnected = true, alarm = null } = {}) {
   });
   return {
     mode: st.mode, on: st.on, sync: st.sync || 0, measure: st.measure, duprDu: du(st.pitch), starts: st.starts, stepDu: du(st.step),
-    rpm: st.rpm, spinManual: !!st.sp && st.sp.auto === false, spinWait: (st.sp && st.sp.wait) || 0, angleDeg: st.angle, turns: st.turns, x: ax(st.x, st.guide, 'x'), z: ax(st.z, st.guide, 'z'),
+    rpm: st.rpm, spinManual: !!st.sp && st.sp.auto === false, spinWait: (st.sp && st.sp.wait) || 0, override: st.sp && st.sp.run && st.sp.ctl ? st.sp.ov : 0, angleDeg: st.angle, turns: st.turns, x: ax(st.x, st.guide, 'x'), z: ax(st.z, st.guide, 'z'),
     setupIndex: st.setup, lastSetupIndex: st.lastSetup, ctx: st.ctx, aux: st.aux !== false, passes: st.passes, op: st.op, pick: st.pick ?? -1, numText: st.num ? st.num.text || '' : '',
     numActive: st.num && st.num.active, numRaw: st.num ? st.num.raw : 0, numDu: du(st.num ? st.num.value : 0),
     numTarget: st.mode === 3 ? 'TAPER' : 'PITCH',

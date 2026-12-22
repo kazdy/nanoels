@@ -372,8 +372,10 @@ void KwUi::drawTopBar(const KwUiState& s) {
   button(3, 246, y, 110, h, stBg, stFg, KW_F_M, st, "", K_OFF);
   char v[40];
   snprintf(v, sizeof(v), "%d", s.rpm);
+  char ov[32];
+  snprintf(ov, sizeof(ov), "speed/feed %d%%", s.override);
   panel(4, 364, y, 150, h, s.spinWait ? BLUE_DK : s.spinManual ? AMBER_DK : SURF, KW_F_S, s.spinWait ? WHITE : s.spinManual ? AMBER : DIM,
-        s.spinWait ? (s.spinWait > 0 ? "START = spin F" : "START = spin R") : s.spinManual ? "rpm  MANUAL" : "rpm  auto", KW_F_L, TXT, v, 0);
+        s.spinWait ? (s.spinWait > 0 ? "START = spin F" : "START = spin R") : s.spinManual ? "rpm  MANUAL" : s.override ? ov : "rpm  auto", KW_F_L, TXT, v, 0);
   kwFmtLen(v, sizeof(v), s.stepDu, s.measure, 3);
   panel(5, 522, y, 162, h, SURF, KW_F_S, DIM, "jog step (tap)", KW_F_L, TXT, v, K_STEP);
   button(6, 692, y, 100, h, SURF, s.piConnected ? GREEN : FAINT, KW_F_M, "MENU", s.piConnected ? "Pi ok" : "", U_SETTINGS);

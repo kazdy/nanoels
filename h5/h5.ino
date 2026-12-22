@@ -7692,8 +7692,8 @@ void updateAxisSpeeds(long diffX, long diffZ, long diffY) {
 }
 
 void gcodeWaitEpsilon(int epsilon) {
-  // KW fork: czekanie na wrzeciono tylko w G95 (posuw na obrot); w G94 wrzeciono moze stac (live tool, os C)
-  while (isOn && (abs(x.pendingPos) > epsilon || abs(z.pendingPos) > epsilon || abs(y.pendingPos) > epsilon || (SPINDLE_PAUSES_GCODE && kwSpindleRequired() && getApproxRpm() < GCODE_MIN_RPM))) {
+  // KW fork: czekanie na wrzeciono, gdy program go potrzebuje (G95 albo S); po M5 moze stac (live tool, os C)
+  while (isOn && (abs(x.pendingPos) > epsilon || abs(z.pendingPos) > epsilon || abs(y.pendingPos) > epsilon || kwMotionHold())) {
     taskYIELD();
   }
 }
@@ -7721,6 +7721,7 @@ void G00_01(const String& command) {
   long chunks = round(max(max(abs(xDiff), abs(zDiff)), abs(yDiff)) * LINEAR_INTERPOLATION_PRECISION);
   for (long i = 0; i < chunks; i++) {
     if (!isOn) return;
+    if (kwFeedRefresh()) updateAxisSpeeds(xDiff, zDiff, yDiff); // KW fork: pokretlo SPEED dziala tez w trakcie ruchu
     float scale = i / float(chunks);
     stepToContinuous(&x, xStart + xDiff * scale);
     stepToContinuous(&z, zStart + zDiff * scale);

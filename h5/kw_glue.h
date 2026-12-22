@@ -114,35 +114,58 @@ char kwProgCharAt(size_t i) {
 
 // ------------------------------------------------------------------ G95: posuw na obrot
 // Tokarka ma obroty ustawiane recznie, wiec program w mm/obr nie zalezy od tego, czy trafilo sie w obroty.
-// Przed kazdym ruchem G1 predkosc = F * zmierzone obroty. Nie jest to synchronizacja jak w G32: przy zmianie obrotow
-// w trakcie dlugiego ruchu posuw dopasuje sie dopiero na nastepnym ruchu (programy z Pi dziela ruchy na krotkie odcinki).
+// Predkosc G1 = F * zmierzone obroty, odswiezana takze w trakcie ruchu (kwFeedRefresh). Nie jest to synchronizacja jak w G32.
+// W G94 (mm/min) predkosc G1 = F * override z pokretla SPEED, wiec pokretlo zmienia obroty i posuw razem.
 // G0 w trybie G95 jedzie z predkoscia ruchu recznego osi (ograniczenie w updateAxisSpeeds).
 static bool kwPerRev = false;
 static float kwFeedRev = 0;          // w jednostkach programu na obrot
 static int kwModal = 0;              // ostatni jawny G0/G1 (linie bez G w G95 nie moga stac sie szybkim ruchem)
 
-bool kwSpindleRequired() { return kwPerRev; }
+static float kwFeedMinDu = 0;        // G94: F w du/s bez override, 0 = nie podane
+static float kwOverride = 1;         // 0,5..1,5, liczy kwSpindleTick()
+static volatile bool kwHold = false; // wrzeciono zatrzymane przyciskiem w trakcie programu: osie czekaja na START
+static float kwProgRpm = 0, kwCssVc = 0, kwCapRpm = 0;
+static int kwSpinDir = 0;            // 3 = M3, 4 = M4, 5 = M5, 0 = program jeszcze nic nie podal
 
-void kwSetFeedMode(bool perRev) { kwPerRev = perRev; if (!perRev) kwFeedRev = 0; }
+// Program potrzebuje wrzeciona: posuw na obrot albo podane S. Po M5 (live tool, os C, odjazd na koncu) nie.
+bool kwSpindleRequired() { return kwSpinDir != 5 && (kwPerRev || kwProgRpm > 0 || kwCssVc > 0); }
+bool kwMotionHold() { return kwHold || (SPINDLE_PAUSES_GCODE && kwSpindleRequired() && getApproxRpm() < GCODE_MIN_RPM); }
+
+void kwSetFeedMode(bool perRev) { kwPerRev = perRev; if (!perRev) kwFeedRev = 0; else kwFeedMinDu = 0; }
 
 bool kwFeedPerRevSet(float feed) {
-  if (!kwPerRev) return false;
+  if (!kwPerRev) { kwFeedMinDu = feed * gcodeUnitScaleDu() / 60.0; return false; }
   kwFeedRev = feed;
   return true;
+}
+
+static bool kwMoveRapid = false;
+static void kwFeedNow() {
+  if (kwPerRev) {
+    int rpm = getApproxRpm();
+    if (rpm < GCODE_MIN_RPM) rpm = GCODE_MIN_RPM;  // i tak czeka na wrzeciono (kwMotionHold)
+    gcodeFeedDuPerSec = round(kwFeedRev * gcodeUnitScaleDu() * rpm / 60.0);
+  } else if (kwFeedMinDu > 0) gcodeFeedDuPerSec = max(1L, lround(kwFeedMinDu * kwOverride));
 }
 
 void kwBeforeMove(const String& command, int op) {
   bool hasG = command.length() > 0 && command.charAt(0) == 'G';
   if (hasG) kwModal = op;
-  if (!kwPerRev) return;
-  int motion = hasG ? op : kwModal;
-  if (motion == 0) {
-    gcodeFeedDuPerSec = 100000000;   // obciete do predkosci ruchu recznego
-  } else {
-    int rpm = getApproxRpm();
-    if (rpm < GCODE_MIN_RPM) rpm = GCODE_MIN_RPM;  // i tak czeka na wrzeciono (SPINDLE_PAUSES_GCODE)
-    gcodeFeedDuPerSec = round(kwFeedRev * gcodeUnitScaleDu() * rpm / 60.0);
-  }
+  kwMoveRapid = (hasG ? op : kwModal) == 0;
+  if (kwMoveRapid) {
+    if (kwPerRev) gcodeFeedDuPerSec = 100000000;   // obciete do predkosci ruchu recznego
+    else if (kwFeedMinDu > 0) gcodeFeedDuPerSec = round(kwFeedMinDu);   // G94: jak w NanoELS, bez override
+  } else kwFeedNow();
+}
+
+// W trakcie ruchu G1: true = posuw sie zmienil (pokretlo, obroty), trzeba przeliczyc predkosci osi.
+bool kwFeedRefresh() {
+  static unsigned long last = 0;
+  if (kwMoveRapid || millis() - last < 50) return false;
+  last = millis();
+  long old = gcodeFeedDuPerSec;
+  kwFeedNow();
+  return labs(gcodeFeedDuPerSec - old) > old / 50;
 }
 
 // ------------------------------------------------------------------ pauza M0/M1 (indeksowanie reczne, zmiana narzedzia)
@@ -184,9 +207,7 @@ bool kwGcodeOnOff(bool on) {
 #define KW_MAX_RPM 2000                // do potwierdzenia: maks. obroty serwa wrzeciona przez pasek i uchwytu K11-125
 static KwSpindle kwSpin;
 static KwSpindleOut kwSpinOut = {0, 1, false, false, false};
-static float kwProgRpm = 0, kwCssVc = 0, kwCapRpm = 0;
 static unsigned long kwG32At = 0;
-static int kwSpinDir = 0;              // 3 = M3, 4 = M4, 0 = M5 / brak
 
 static float kwSpinHwPot() { return -1; }       // TODO port KW-IO: MCP3204 kanal SPEED, 0..1
 static void kwSpinHwWrite(float rpm) { (void) rpm; }   // TODO port KW-IO: MCP4922, rpm / KW_MAX_RPM * 10 V
@@ -199,12 +220,15 @@ static bool kwSpinPanelRead(KwSpinPanel* p) { (void) p; return false; }   // TOD
 // START z panelu: najpierw wrzeciono (gdy wybrany kierunek, a stoi), dopiero nastepny START nalezy do cyklu.
 bool kwSpinStart() {
   KwSpinPanel p;
-  return kwSpinPanelRead(&p) && kwSpinRun.start(p);
+  if (kwSpinPanelRead(&p) && kwSpinRun.start(p)) return true;
+  if (!kwHold) return false;
+  if (kwSpinRun.runDir() != 0) kwHold = false;   // wrzeciono znowu kreci: program jedzie dalej
+  return true;
 }
 static bool kwSpinHw() { return kwSpinAuto() && kwSpinHwPot() >= 0; }
 
 void kwG32Mark() { kwG32At = millis(); }
-void kwSpindleM(int op) { kwSpinDir = op == 5 ? 0 : op; if (op == 5) { kwProgRpm = 0; kwCssVc = 0; } }
+void kwSpindleM(int op) { kwSpinDir = op; if (op == 5) { kwProgRpm = 0; kwCssVc = 0; } }
 
 void kwGcodeWords(const String& command) {
   bool hasS = command.indexOf('S') >= 0;
@@ -218,12 +242,20 @@ void kwGcodeWords(const String& command) {
 }
 
 static void kwSpindleTick() {
-  bool prog = mode == MODE_GCODE && isOn;
+  bool prog = mode == MODE_GCODE && (isOn || kwPaused);
+  static bool wasProg = false;
+  static int wasRun = 0;
+  if (wasProg && !prog) { if (kwSpinDir == 5) kwSpinRun.halt(); kwSpinDir = 0; kwFeedMinDu = 0; }
+  if (!prog) kwHold = false;
+  else if (wasRun && !kwSpinRun.runDir() && isOn && kwSpindleRequired()) kwHold = true;   // STOP, 0 albo zmiana kierunku w programie
+  wasProg = prog;
+  wasRun = kwSpinRun.runDir();
   if (mode == MODE_GCODE && !isOn && !kwPaused && gcodeProgramCharIndex == 0) { kwProgRpm = 0; kwCssVc = 0; kwCapRpm = 0; }
   KwSpindleIn in;
-  in.pot = kwSpinHwPot();
+  in.pot = kwSpinAuto() ? kwSpinHwPot() : -1;   // MANUAL: pokretlo jedzie prosto do serwa, wiec nie jest tez override posuwu
+  in.off = prog && kwSpinDir == 5;
   in.program = prog;
-  in.threading = prog && millis() - kwG32At < 1500;
+  in.threading = prog && isOn && millis() - kwG32At < 1500;
   in.progRpm = kwProgRpm;
   in.cssVc = kwCssVc;
   in.xDiaMm = fabs(getAxisPosDu(&x)) * 2 / 10000.0;   // du = 0,1 um niezaleznie od jednostek ekranu
@@ -231,6 +263,7 @@ static void kwSpindleTick() {
   in.maxRpm = KW_MAX_RPM;
   in.minCssDiaMm = 2;
   kwSpinOut = kwSpin.update(in);
+  kwOverride = kwSpinOut.override;
   if (kwSpinHw()) kwSpinHwWrite(kwSpinOut.rpm);
 }
 
@@ -612,7 +645,10 @@ static String kwBuildPrompt(long numpadResult, bool spindleStopped, int pitchDir
       *ctx = KW_CTX_NONE;
       r = gcodeCommand.substring(0, 30);
       int now = getApproxRpm();
-      if (!kwSpinHw() && kwSpinOut.fromProgram && kwSpinOut.rpm > 0 && fabs(now - kwSpinOut.rpm) > 0.15 * kwSpinOut.rpm) {
+      if (kwMotionHold()) {
+        r = kwHold && kwSpinRun.runDir() ? "START = continue the program" : "Spindle stopped: axes wait";
+        *kind = KW_P_ASK;
+      } else if (!kwSpinHw() && kwSpinOut.fromProgram && kwSpinOut.rpm > 0 && fabs(now - kwSpinOut.rpm) > 0.15 * kwSpinOut.rpm) {
         r = "Set speed ~" + String((int) kwSpinOut.rpm) + " (now " + String(now) + ")";
         *kind = KW_P_WARN;
       }
@@ -753,6 +789,7 @@ void kwUiTick() {
   KwSpinPanel sp;
   s.spinManual = !kwSpinAuto();
   s.spinWait = 0;
+  s.override = kwSpinHw() && mode == MODE_GCODE && (isOn || kwPaused) ? (int) round(kwOverride * 100) : 0;
   if (kwSpinPanelRead(&sp)) { kwSpinRun.update(sp); s.spinWait = kwSpinRun.waiting(); }
   s.aux = auxForward; s.passes = turnPasses; s.op = opIndex; s.pick = kwPickIdx;
   static char numText[16];
@@ -836,8 +873,8 @@ void kwUiTick() {
   snprintf(b, sizeof(b), "\"c\":%.2f,\"paused\":%s,\"idle\":%s,", kwCAngle(), kwPaused ? "true" : "false",
            kwIdle() ? "true" : "false");
   o += b;
-  snprintf(b, sizeof(b), "\"sp\":{\"auto\":%s,\"wait\":%d,\"cmd\":%d,\"ov\":%d,\"prog\":%s,\"frozen\":%s,\"rel\":%s,\"ctl\":%s,\"css\":%.0f,\"cap\":%.0f,\"max\":%d},",
-           kwSpinAuto() ? "true" : "false", s.spinWait, (int) kwSpinOut.rpm, (int) round(kwSpinOut.override * 100), kwSpinOut.fromProgram ? "true" : "false",
+  snprintf(b, sizeof(b), "\"sp\":{\"auto\":%s,\"wait\":%d,\"cmd\":%d,\"ov\":%d,\"prog\":%s,\"run\":%s,\"frozen\":%s,\"rel\":%s,\"ctl\":%s,\"css\":%.0f,\"cap\":%.0f,\"max\":%d},",
+           kwSpinAuto() ? "true" : "false", s.spinWait, (int) kwSpinOut.rpm, (int) round(kwSpinOut.override * 100), kwSpinOut.fromProgram ? "true" : "false", mode == MODE_GCODE && (isOn || kwPaused) ? "true" : "false",
            kwSpinOut.frozen ? "true" : "false", kwSpinOut.relative ? "true" : "false", kwSpinHw() ? "true" : "false", kwCssVc,
            kwCapRpm, KW_MAX_RPM);
   o += b;

@@ -31,10 +31,10 @@ KwSpindleOut KwSpindle::update(const KwSpindleIn& in) {
   KwSpindleOut o = {0, 1, false, false, false};
   const bool hasPot = in.pot >= 0;
   const float pot = hasPot ? kwClamp(in.pot, 0, 1) : 0;
-  const bool progActive = in.program && (in.progRpm > 0 || in.cssVc > 0);
+  const bool hasS = in.progRpm > 0 || in.cssVc > 0;
 
-  if (progActive) {
-    if (!wasProgram_) { anchorPot_ = pot; ovBase_ = 1; relative_ = false; }   // przejecie: biezaca pozycja = 100 %
+  if (in.program) {
+    if (!wasProgram_) { anchorPot_ = pot; ovBase_ = 1; relative_ = false; baseRpm_ = lastRpm_; }   // przejecie: biezaca pozycja = 100 %
     if (wasFrozen_ && !in.threading) { anchorPot_ = pot; ovBase_ = frozenOverride_; }  // po gwincie bez skoku
     float ov = ovBase_;
     if (hasPot) {
@@ -49,15 +49,18 @@ KwSpindleOut KwSpindle::update(const KwSpindleIn& in) {
     }
     wasFrozen_ = in.threading;
     o.override = kwClamp(ov, 0.5f, 1.5f);
-    o.rpm = kwClamp(programBase(in) * o.override, 0, in.maxRpm);
-    o.fromProgram = true;
+    float rpm = hasS ? programBase(in) * o.override : baseRpm_ > 0 ? baseRpm_ * o.override : curve(pot, in.maxRpm);
+    if (rpm < 0.01f * in.maxRpm) rpm = 0;
+    o.rpm = kwClamp(rpm, 0, in.maxRpm);
+    o.fromProgram = hasS && !in.off;
     wasProgram_ = true;
     lastOverride_ = o.override;
     lastRpm_ = o.rpm;
+    if (in.off) o.rpm = 0;                 // lastRpm_ zostaje: po programie pokretlo reguluje od znanych obrotow
     return o;
   }
 
-  if (wasProgram_) {                       // program sie skonczyl albo pauza: trzymaj obroty, pokretlo wzgledne
+  if (wasProgram_) {                       // program sie skonczyl: trzymaj obroty, pokretlo wzgledne
     wasProgram_ = false;
     wasFrozen_ = false;
     if (hasPot) { relative_ = true; anchorPot_ = pot; anchorRpm_ = lastRpm_; }

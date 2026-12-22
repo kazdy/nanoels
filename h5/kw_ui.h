@@ -60,6 +60,7 @@ struct KwUiState {
   long stepDu;          // krok przejazdu recznego
   int rpm;
   int spinWait;         // kierunek wybrany (1 F, -1 R), wrzeciono czeka na START; 0 = nie
+  int override;         // program G-code: pokretlo SPEED zmienia obroty i posuw, w %; 0 = nie dotyczy
   bool spinManual;      // przelacznik SPINDLE na MANUAL: pokretlo prosto do serwa
   float angleDeg;
   float turns;

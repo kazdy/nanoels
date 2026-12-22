@@ -39,6 +39,18 @@ int main() {
   // brak pokretla: program steruje, bez override
   KwSpindle t; t.reset(); KwSpindleIn n = base(); n.pot = -1; n.program = true; n.progRpm = 700;
   o = t.update(n); assert(near(o.rpm, 700) && near(o.override, 1, 1e-4));
+  // --- program bez S (posuw z F): 100 % = obroty sprzed startu, override dziala na obroty i posuw ---
+  KwSpindle u; u.reset(); KwSpindleIn q = base(); o = u.update(q); assert(near(o.rpm, 500));
+  q.program = true; o = u.update(q); assert(near(o.rpm, 500) && near(o.override, 1, 1e-4) && !o.fromProgram);
+  q.pot = 0.75f; o = u.update(q); assert(near(o.override, 1.25f, 1e-4) && near(o.rpm, 625));
+  // S w trakcie programu: override zostaje, bez nowego zakotwiczenia
+  q.progRpm = 800; o = u.update(q); assert(near(o.override, 1.25f, 1e-4) && near(o.rpm, 1000));
+  // M5 (live tool): wrzeciono 0, override dalej steruje posuwem; kolejne S wraca z tym samym override
+  q.off = true; q.progRpm = 0; o = u.update(q); assert(o.rpm == 0 && near(o.override, 1.25f, 1e-4));
+  q.pot = 0.25f; o = u.update(q); assert(o.rpm == 0 && near(o.override, 0.75f, 1e-4));
+  q.off = false; q.progRpm = 1000; o = u.update(q); assert(near(o.rpm, 750));
+  q.program = false; q.progRpm = 0; o = u.update(q); assert(near(o.rpm, 750) && near(o.override, 1, 1e-4) && o.relative);
+
   // --- start / stop z panelu ---
   KwSpinRun r; KwSpinPanel p = {0, false, false, false, true};
   r.update(p); assert(!r.start(p) && r.runDir() == 0);                 // na 0 START idzie do cyklu, wrzeciono stoi
@@ -59,6 +71,7 @@ int main() {
   assert(!r.start(p) && r.runDir() == 0);
   p.jog = false; r.update(p); assert(r.jogDir() == 0 && r.runDir() == 0);
   p.dir = 1; r.update(p); r.start(p); p.jog = true; r.update(p); assert(r.jogDir() == 0 && r.runDir() == 1);   // w pracy JOG nic nie zmienia
+  r.halt(); assert(r.runDir() == 0); assert(!p.jog || r.jogDir() == 0); p.jog = false; r.update(p); assert(r.start(p));   // M5 na koncu programu
   p.lock = true; r.update(p); assert(r.runDir() == 0 && !r.start(p));
 
   std::puts("spindle OK");

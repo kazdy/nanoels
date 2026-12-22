@@ -77,8 +77,9 @@ export function mount(el, app) {
     c.font = '13px Inter, system-ui'; c.fillStyle = '#8B949E';
     let line = sp && sp.auto === false ? 'MANUAL · knob drives the spindle' : 'rpm · SPEED knob';
     if (sp && sp.wait) line = `press START: spindle ${sp.wait > 0 ? 'forward' : 'reverse'}`;
-    else if (prog && sp.auto !== false) line = sp.frozen ? `thread: speed held` : `program ${Math.round(sp.cmd / (sp.ov / 100))} × pot ${sp.ov}%`;
+    else if (sp && sp.run && sp.ctl) line = sp.frozen ? 'thread: speed held' : prog ? `program ${Math.round(sp.cmd / (sp.ov / 100))} rpm` : 'program running';
     c.fillText(line, cx, cy + 16);
+    if (sp && sp.run && sp.ctl && !sp.frozen && !sp.wait) { c.fillStyle = '#D29922'; c.font = '600 15px Inter, system-ui'; c.fillText(`speed + feed ${sp.ov}%`, cx, cy + 36); }
     if (prog && !sp.ctl && Math.abs(rpm - sp.cmd) > 0.15 * sp.cmd) { c.fillStyle = '#D29922'; c.fillText(`set ~${sp.cmd} by hand`, cx, cy + 34); }
     c.textAlign = 'left'; c.fillStyle = '#8B949E'; c.font = '600 11px Inter, system-ui, sans-serif'; c.fillText('SPINDLE', 10, 18);
   }
