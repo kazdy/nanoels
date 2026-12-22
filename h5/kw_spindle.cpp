@@ -85,18 +85,18 @@ KwSpindleOut KwSpindle::update(const KwSpindleIn& in) {
 
 void KwSpinRun::update(const KwSpinPanel& p) {
   bool ok = p.safe && !p.stop && !p.lock && p.dir != 0;
-  if (!ok || p.dir != dir_) run_ = false;
+  if (!ok || p.dir != dir_ || halt_) run_ = false;
+  halt_ = false;
   dir_ = p.dir;
-  ready_ = ok;
+  // jedno nacisniecie RESET = najwyzej jeden start, w chwili, gdy plytka da zezwolenie (kilka ms po nacisnieciu)
+  if (!p.reset) used_ = false;
+  else if (p.safe && !used_) {
+    used_ = true;
+    if (ok && !p.jog) run_ = true;
+  }
+  wait_ = p.stop || p.lock ? 0 : p.dir ? p.dir : 2;
   // JOG trzymany w chwili wyboru kierunku, puszczenia STOP albo RESET nie rusza sam: trzeba nacisnac od nowa
   if (!p.jog) jogBlocked_ = false;
   else if (!ok || run_) jogBlocked_ = true;
   jog_ = p.jog && ok && !run_ && !jogBlocked_;
-}
-
-bool KwSpinRun::start(const KwSpinPanel& p) {
-  update(p);
-  if (run_ || !ready_ || p.jog) return false;
-  run_ = true;
-  return true;
 }

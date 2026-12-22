@@ -7032,7 +7032,7 @@ int getAndResetPulses(Axis* a) {
 int readJoystickPin(int pin) {
   long total = 0;
   for (int i = 0; i < JOYSTICK_OVERSAMPLES; i++) {
-    total += analogRead(pin);
+    total += kwIoPresent() ? kwIoJoy(pin == JOY_X ? 0 : pin == JOY_Z ? 1 : 2) : analogRead(pin); // KW fork: joystick na KW-IO
   }
   return total / JOYSTICK_OVERSAMPLES;
 }
@@ -7096,7 +7096,7 @@ long getJoystickSpeedFromDeflection(JoystickAxisState* joystickAxis) {
 }
 
 void readJoystickAxis(JoystickAxisState* joystickAxis) {
-  if (!joystickAxisEnabled(joystickAxis)) {
+  if (!joystickAxisEnabled(joystickAxis) || kwIoBlocked()) {
     joystickAxis->deflection = 0;
     joystickAxis->direction = 0;
     return;
@@ -7170,9 +7170,9 @@ void initJoystick() {
   analogReadResolution(12);
   for (int i = 0; i < JOYSTICK_AXIS_COUNT; i++) {
     if (!joystickAxisEnabled(&joystickAxes[i])) continue;
-    pinMode(joystickAxes[i].pin, INPUT_PULLDOWN);
+    if (!kwIoPresent()) pinMode(joystickAxes[i].pin, INPUT_PULLDOWN);
   }
-  pinMode(JOY_BUTTON, INPUT_PULLUP);
+  if (!kwIoPresent()) pinMode(JOY_BUTTON, INPUT_PULLUP);
 
   for (int i = 0; i < JOYSTICK_AXIS_COUNT; i++) {
     if (!joystickAxisEnabled(&joystickAxes[i])) continue;
@@ -7212,7 +7212,7 @@ void taskJoystick(void *param) {
   JoystickAxisState* joystickX = &joystickAxes[JOYSTICK_AXIS_X];
   JoystickAxisState* joystickY = &joystickAxes[JOYSTICK_AXIS_Y];
   while (emergencyStop == ESTOP_NONE && joystickUsable()) {
-    bool rawButtonPressed = digitalRead(JOY_BUTTON) == (INVERT_JOYSTICK_BUTTON ? HIGH : LOW);
+    bool rawButtonPressed = kwIoPresent() ? kwIoJoyButton() : digitalRead(JOY_BUTTON) == (INVERT_JOYSTICK_BUTTON ? HIGH : LOW);
     unsigned long now = micros();
     unsigned long elapsedUs = now - joystickSampleTimeUs;
     joystickSampleTimeUs = now;
@@ -8109,8 +8109,10 @@ void startPulseCounter(PulseCounter pulseCounter, int gpioA, int gpioB) {
 // Attaching interrupt on core 0 to have more time on core 1 where axes are moved.
 void taskAttachInterrupts(void *param) {
   startPulseCounter(PULSE_COUNTER_SPINDLE, ENC_A, ENC_B);
-  startPulseCounter(PULSE_COUNTER_Z, Z_PULSE_A, Z_PULSE_B);
-  startPulseCounter(PULSE_COUNTER_X, X_PULSE_A, X_PULSE_B);
+  if (!kwIoPresent()) { // KW fork: na KW-IO to linie CS
+    startPulseCounter(PULSE_COUNTER_Z, Z_PULSE_A, Z_PULSE_B);
+    startPulseCounter(PULSE_COUNTER_X, X_PULSE_A, X_PULSE_B);
+  }
   startPulseCounter(PULSE_COUNTER_Y, Y_PULSE_A, Y_PULSE_B);
   pulseCountersReady = true;
   vTaskDelete(NULL);
@@ -8375,7 +8377,9 @@ void buttonPlusMinusPress(bool plus) {
 
 void buttonOnOffPress(bool on) {
   resetMillis = millis();
-  if (on && kwSpinStart()) return; // KW fork: pierwszy START uruchamia wrzeciono, nastepny cykl
+  if (on && kwIoBlocked()) { beep(); return; } // KW fork: E-STOP albo alarm serwa
+  if (on && kwStartRefused()) { beep(); return; } // KW fork: najpierw F albo R i RESET
+  if (on && kwHoldStart()) return; // KW fork: START po PAUZIE albo zatrzymanym wrzecionie
   if (kwGcodeOnOff(on)) return; // KW fork: wznowienie albo anulowanie pauzy M0
   bool missingZStops = needZStops() && (z.leftStop == LONG_MAX || z.rightStop == LONG_MIN);
   if (on && isPassMode() && (missingZStops || x.leftStop == LONG_MAX || x.rightStop == LONG_MIN)) {
@@ -8903,6 +8907,7 @@ void processKeypadEvent() {
   }
 
   if (keyCode == 0) return;
+  if (isPress && kwIoBlocked() && (keyCode == B_LEFT || keyCode == B_RIGHT || keyCode == B_UP || keyCode == B_DOWN)) return; // KW fork: E-STOP
 
   // Off button always gets handled.
   if (keyCode == B_OFF) {
@@ -9293,6 +9298,7 @@ void modeTurn(Axis* main, Axis* aux) {
     long auxPos = auxEndStop - (auxEndStop - auxStartStop) * fraction;
     // Bringing X to starting position.
     if (opSubIndex == 0) {
+      if (kwCycleHold()) return; // KW fork: PAUZA, noz wycofany
       stepToFinal(aux, auxPos);
       if (aux->pos == auxPos) {
         opSubIndex = 1;
@@ -9310,6 +9316,10 @@ void modeTurn(Axis* main, Axis* aux) {
     }
     // Doing the pass cut.
     if (opSubIndex == 2) {
+      if (mode != MODE_THREAD && kwCycleHold()) { // KW fork: PAUZA w miejscu; po START krok 0 zsynchronizuje wrzeciono od tej pozycji
+        opSubIndex = 0;
+        return;
+      }
       // In case we were pushed to the next opIndex before finishing the current one.
       long mainTargetPos = posFromSpindle(main, spindlePosAvg, true);
       long auxTargetPos = auxPos;
@@ -9432,6 +9442,7 @@ void modeCut() {
   } else if (opIndex <= turnPasses) {
     // Set spindlePos and x.pos in sync.
     if (opSubIndex == 0) {
+      if (kwCycleHold()) return; // KW fork: PAUZA, noz wycofany
       spindlePosAvg = spindlePos = spindleFromPos(&x, x.pos);
       opSubIndex = 1;
     }
@@ -9439,6 +9450,10 @@ void modeCut() {
     if (opSubIndex == 1) {
       x.speedMax = LONG_MAX;
       long endPos = endStop - (endStop - startStop) / turnPasses * (turnPasses - opIndex);
+      if (kwCycleHold()) { // KW fork: PAUZA w miejscu
+        opSubIndex = 0;
+        return;
+      }
       long xPos = posFromSpindle(&x, spindlePosAvg, true);
       if (dupr > 0 && xPos > endPos) xPos = endPos;
       else if (dupr < 0 && xPos < endPos) xPos = endPos;
@@ -9773,6 +9788,10 @@ void setup() {
     pinMode(Y_ENA, OUTPUT);
     DHIGH(Y_STEP);
   }
+  if (kwIoBegin()) { // KW fork: plytka KW-IO przejmuje piny klawiatury, pokretel i joysticka
+    JOYSTICK_ENABLED = true;
+    delay(60);
+  }
   initJoystick();
 
   Preferences pref;
@@ -9846,7 +9865,7 @@ void setup() {
   kwSetup(); // KW fork
 
   // Initialize the keyboard.
-  keyboard.begin(KEY_DATA, KEY_CLOCK);
+  if (!kwIoPresent()) keyboard.begin(KEY_DATA, KEY_CLOCK); // KW fork: na KW-IO to linie SPI
   xTaskCreatePinnedToCore(taskKeypad, "taskKeypad", 10000 /* stack size */, NULL, 0 /* priority */, NULL, 0 /* core */);
   if (joystickUsable()) xTaskCreatePinnedToCore(taskJoystick, "taskJoystick", 4000 /* stack size */, NULL, 0 /* priority */, NULL, 0 /* core */);
 

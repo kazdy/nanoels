@@ -76,7 +76,7 @@ export function mount(el, app) {
     c.fillStyle = '#E6EDF3'; c.textAlign = 'center'; c.font = '600 40px JetBrains Mono, Menlo, monospace'; c.fillText(String(rpm), cx, cy - 6);
     c.font = '13px Inter, system-ui'; c.fillStyle = '#8B949E';
     let line = sp && sp.auto === false ? 'MANUAL · knob drives the spindle' : 'rpm · SPEED knob';
-    if (sp && sp.wait) line = `press START: spindle ${sp.wait > 0 ? 'forward' : 'reverse'}`;
+    if (sp && sp.wait) line = sp.wait === 2 ? 'F/0/R is at 0' : `press RESET: spindle ${sp.wait > 0 ? 'forward' : 'reverse'}`;
     else if (sp && sp.run && sp.ctl) line = sp.frozen ? 'thread: speed held' : prog ? `program ${Math.round(sp.cmd / (sp.ov / 100))} rpm` : 'program running';
     c.fillText(line, cx, cy + 16);
     if (sp && sp.run && sp.ctl && !sp.frozen && !sp.wait) { c.fillStyle = '#D29922'; c.font = '600 15px Inter, system-ui'; c.fillText(`speed + feed ${sp.ov}%`, cx, cy + 36); }

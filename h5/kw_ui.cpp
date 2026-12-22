@@ -374,8 +374,8 @@ void KwUi::drawTopBar(const KwUiState& s) {
   snprintf(v, sizeof(v), "%d", s.rpm);
   char ov[32];
   snprintf(ov, sizeof(ov), "speed/feed %d%%", s.override);
-  panel(4, 364, y, 150, h, s.spinWait ? BLUE_DK : s.spinManual ? AMBER_DK : SURF, KW_F_S, s.spinWait ? WHITE : s.spinManual ? AMBER : DIM,
-        s.spinWait ? (s.spinWait > 0 ? "START = spin F" : "START = spin R") : s.spinManual ? "rpm  MANUAL" : s.override ? ov : "rpm  auto", KW_F_L, TXT, v, 0);
+  panel(4, 364, y, 150, h, s.spinWait && s.spinWait != 2 ? BLUE_DK : s.spinManual ? AMBER_DK : SURF, KW_F_S, s.spinWait == 2 ? AMBER : s.spinWait ? WHITE : s.spinManual ? AMBER : DIM,
+        s.spinWait ? (s.spinWait == 2 ? "F/0/R is at 0" : s.spinWait > 0 ? "RESET = spin F" : "RESET = spin R") : s.spinManual ? "rpm  MANUAL" : s.override ? ov : "rpm  auto", KW_F_L, TXT, v, 0);
   kwFmtLen(v, sizeof(v), s.stepDu, s.measure, 3);
   panel(5, 522, y, 162, h, SURF, KW_F_S, DIM, "jog step (tap)", KW_F_L, TXT, v, K_STEP);
   button(6, 692, y, 100, h, SURF, s.piConnected ? GREEN : FAINT, KW_F_M, "MENU", s.piConnected ? "Pi ok" : "", U_SETTINGS);
@@ -530,18 +530,19 @@ void KwUi::drawContextBar(const KwUiState& s) {
       }
     }
   } else {
+    if (s.hold == 2) bs[n++] = {"START", "continue", K_ON, 132, GREEN, WHITE};
     if (s.on) bs[n++] = {"STOP", "", K_OFF, 132, RED, WHITE};
-    else bs[n++] = {"START", s.spinWait ? (s.spinWait > 0 ? "spindle F" : "spindle R") : !kwPassMode(s.mode) ? "" : s.setupIndex > 0 ? "run" : "approach", K_ON, 132, GREEN, WHITE};
+    else bs[n++] = {"START", !kwPassMode(s.mode) ? "" : s.spinWait ? "RESET first" : s.setupIndex > 0 ? "run" : "approach", K_ON, 132, GREEN, WHITE};
     switch (s.ctx) {
       case KW_CTX_PITCH:
-        if (kwPassMode(s.mode) && !s.on) break;
+        if ((kwPassMode(s.mode) && !s.on) || s.hold == 2) break;
         bs[n++] = {"+", "feed", K_PLUS, 92, SURF2, TXT};
         bs[n++] = {"-", "feed", K_MINUS, 92, SURF2, TXT};
         break;
       default: break;
     }
   }
-  uint32_t sig = (uint32_t)n * 131u + (uint32_t)s.ctx * 7u + (s.on ? 1u : 0u) + (uint32_t)(step ? bs[0].w : 0) * 1000u;
+  uint32_t sig = (uint32_t)n * 131u + (uint32_t)s.ctx * 7u + (s.on ? 1u : 0u) + (s.hold == 2 ? 3u : 0u) + (uint32_t)(step ? bs[0].w : 0) * 1000u;
   if (sig != ctxSig_ || full_) {
     if (!full_) out("fill 0,%d,%d,%d,%u", y, W, H - y, BG);
     for (int i = 40; i <= 45; i++) cache_[i] = 0;

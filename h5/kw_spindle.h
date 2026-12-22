@@ -51,29 +51,32 @@ class KwSpindle {
   float baseRpm_ = 0;           // obroty przy starcie programu (gdy program nie podaje S)
 };
 
-// Start i stop wrzeciona z panelu. Jedna zasada: F/0/R tylko wybiera kierunek, wrzeciono rusza WYLACZNIE od START.
-//  - 0, STOP, E-STOP / alarm i kazda zmiana kierunku zatrzymuja i kasuja start (potem znowu START; po E-STOP najpierw RESET).
-//  - START, gdy kierunek wybrany, a wrzeciono nie jest uruchomione, tylko je uruchamia (nie rusza cyklu ani programu).
-//  - JOG kreci w wybranym kierunku, dopoki jest trzymany; na 0 nie robi nic.
+// Wrzeciono z panelu. RESET / STOP przy pokretle SPEED to "twarde" wlaczenie i zatrzymanie maszyny (sprzetowo na KW-IO, +24 V z Pilza);
+// START / PAUZA / STOP w rzedzie CYCLE dotycza tylko cyklu i programu i nigdy nie ruszaja wrzeciona.
+//  - F/0/R tylko wybiera kierunek. Wrzeciono rusza WYLACZNIE od RESET.
+//  - STOP, E-STOP, 0, zmiana kierunku i Spindle Lock zatrzymuja; potem znowu RESET (po E-STOP pierwszy RESET tylko zbroi Pilza:
+//    plytka nie daje wtedy zezwolenia PERM, wiec p.safe jest false przez cale to nacisniecie).
+//  - JOG kreci w wybranym kierunku, dopoki jest trzymany; na 0 albo bez zezwolenia nie robi nic.
 //  - M5 w programie nie kasuje startu: program sam wlacza je z powrotem przez M3.
 struct KwSpinPanel {
   int dir;               // przelacznik F / 0 / R: 1, 0, -1
   bool stop;             // czerwony STOP wcisniety
   bool jog;              // JOG wcisniety
   bool lock;             // Spindle Lock (serwo trzyma pozycje)
-  bool safe;             // Pilz uzbrojony, brak alarmu serwa
+  bool safe;             // zezwolenie z KW-IO (PERM): Pilz uzbrojony, RESET nacisniety po ostatnim STOP
+  bool reset;            // RESET wcisniety
 };
 
 class KwSpinRun {
  public:
   void update(const KwSpinPanel& p);      // co obieg petli
-  void halt() { run_ = false; }           // M5 na koncu programu: dalej tylko od START
-  bool start(const KwSpinPanel& p);       // nacisniety START; true = zuzyty na wrzeciono (nie przekazuj do cyklu)
+  void halt() { halt_ = true; }           // M5 na koncu programu: dalej tylko od RESET
   int runDir() const { return run_ ? dir_ : 0; }       // kierunek pracy, 0 = stoi
   int jogDir() const { return jog_ ? dir_ : 0; }
-  int waiting() const { return !run_ && ready_ ? dir_ : 0; }   // kierunek wybrany, czeka na START
+  int waiting() const { return run_ ? 0 : wait_; }     // wrzeciono stoi i czeka: 1 / -1 na RESET (kierunek wybrany), 2 = F/0/R na 0
 
  private:
-  bool run_ = false, jog_ = false, ready_ = false, jogBlocked_ = false;
-  int dir_ = 0;
+  volatile bool run_ = false, jog_ = false, halt_ = false;
+  bool jogBlocked_ = false, used_ = false;
+  volatile int dir_ = 0, wait_ = 0;
 };

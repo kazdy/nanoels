@@ -207,8 +207,9 @@ function simPanel() {
   const hold = (code, label) => h('button.big', { onpointerdown: () => sim.panel(code, true), onpointerup: () => sim.panel(code, false), onpointerleave: () => sim.panel(code, false) }, label);
   back.append(h('div.dialog', { style: { width: '720px' } },
     h('div.np-head', {}, h('div', {}, h('h2', {}, 'Machine panel (simulated)'), h('div.dim.small', {}, 'In the real setup these are the physical controls next to the Nextion screen.')), h('button.ghost', { onclick: () => back.remove() }, '✕')),
-    h('div.row', {}, h('button.big.go.wide', { onclick: () => sim.panel(B.ON) }, 'START'), h('button.big.danger-fill.wide', { onclick: () => sim.panel(B.OFF) }, 'STOP'),
-      h('button.big' + (sim.estop ? '.on' : ''), { onclick: (e) => { sim.setEstop(!sim.estop); e.target.classList.toggle('on'); } }, 'E-STOP')),
+    h('div.row', {}, h('button.big.go.wide', { onclick: () => sim.panel(B.ON) }, 'Cycle START'), h('button.big.wide', { onclick: () => sim.panel(B.OFF) }, 'Cycle STOP'),
+      h('button.big' + (sim.estop ? '.on' : ''), { onclick: () => sim.setEstop(true) }, 'E-STOP')),
+    h('div.label', {}, 'Machine and spindle'), h('div.row', {}, h('button.big.wide', { onclick: () => sim.machineReset() }, 'RESET'), h('button.big.danger-fill.wide', { onclick: () => sim.spindleStop() }, 'STOP')),
     h('div.label', {}, 'Spindle switch'), h('div.seg', {}, sw(1, 'F'), sw(0, '0'), sw(-1, 'R')),
     h('div.label', {}, 'SPEED pot'), pot,
     h('div.label', {}, 'Jog (hold)'), h('div.row', {}, hold(B.LEFT, '◀ Z'), hold(B.RIGHT, 'Z ▶'), hold(B.UP, '▲ X'), hold(B.DOWN, 'X ▼'))));

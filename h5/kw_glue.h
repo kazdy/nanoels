@@ -201,28 +201,36 @@ bool kwGcodeOnOff(bool on) {
 }
 
 // ------------------------------------------------------------------ wrzeciono
-// Logika w kw_spindle.cpp. Sprzet (KW-IO: MCP3204 pokretlo SPEED, MCP4922 0-10 V do serwa A6) dojdzie z portem KW-IO:
-// do tego czasu kwSpinHwPot() zwraca -1, a obroty z programu sa tylko zaleceniem na ekranach (posuw G95 i tak
-// dopasowuje sie do rzeczywistych obrotow).
+// Logika w kw_spindle.cpp, plytka KW-IO v4 w kw_io.cpp (logika) i kw_io_hw.h (SPI). Bez plytki obroty z programu sa tylko
+// zaleceniem na ekranach (posuw G95 i tak dopasowuje sie do rzeczywistych obrotow).
 #define KW_MAX_RPM 2000                // do potwierdzenia: maks. obroty serwa wrzeciona przez pasek i uchwytu K11-125
 static KwSpindle kwSpin;
 static KwSpindleOut kwSpinOut = {0, 1, false, false, false};
 static unsigned long kwG32At = 0;
 
-static float kwSpinHwPot() { return -1; }       // TODO port KW-IO: MCP3204 kanal SPEED, 0..1
-static void kwSpinHwWrite(float rpm) { (void) rpm; }   // TODO port KW-IO: MCP4922, rpm / KW_MAX_RPM * 10 V
-// Przelacznik SPINDLE AUTO / MANUAL na panelu (KW-IO R19: 24 V = AUTO). W MANUAL pokretlo steruje serwem bezposrednio,
-// wyjscia ELS sa odciete sprzetowo, a obroty z programu sa tylko zaleceniem.
-static bool kwSpinAuto() { return true; }      // TODO port KW-IO: wejscie R19
-// Przyciski wrzeciona z panelu (KW-IO: MCP #2). Dopoki portu nie ma, zwraca false i START dziala jak dotad (tylko cykl).
-static KwSpinRun kwSpinRun;
-static bool kwSpinPanelRead(KwSpinPanel* p) { (void) p; return false; }   // TODO port KW-IO: F/0/R, STOP, JOG, Lock, Pilz
-// START z panelu: najpierw wrzeciono (gdy wybrany kierunek, a stoi), dopiero nastepny START nalezy do cyklu.
-bool kwSpinStart() {
-  KwSpinPanel p;
-  if (kwSpinPanelRead(&p) && kwSpinRun.start(p)) return true;
+static volatile bool kwSpinStopped = false;   // M5 w programie: wrzeciono stoi, ale start zostaje (M3 wlacza je z powrotem)
+#include "kw_io_hw.h"
+static float kwSpinHwPot() { return kwIoOk ? kwIoGet().pot : -1; }
+static void kwSpinHwWrite(float rpm) { kwIoRpm = rpm; }
+// Przelacznik SPINDLE AUTO / MANUAL. W MANUAL pokretlo steruje serwem bezposrednio, wyjscia ELS sa odciete sprzetowo,
+// a obroty z programu sa tylko zaleceniem.
+static bool kwSpinAuto() { return !kwIoOk || kwIoGet().autoMode; }
+// Pilz nieuzbrojony albo alarm serwa: naped osi nie dziala, wiec zadnych krokow (zgubilyby pozycje).
+bool kwIoBlocked() { if (!kwIoOk) return false; KwIoState s = kwIoGet(); return !s.pilz || s.alarm; }
+// Cykl z przejsciami (TURN, FACE, CUT, THREAD): PAUZA zatrzymuje posuw od razu, START rusza z tego samego miejsca. Tylko gwint konczy
+// najpierw przejscie i czeka z wycofanym nozem, bo zatrzymanie w srodku zepsuloby zwoje. modeTurn / modeCut pytaja tutaj.
+static volatile bool kwCycleHeld = false;
+bool kwCycleHold() { kwCycleHeld = kwHold && mode != MODE_GCODE; return kwCycleHeld; }
+static bool kwSpinOff() { return kwIoOk && kwSpinRun.runDir() == 0; }
+static const char* kwSpinHint() { return kwSpinRun.waiting() == 2 ? "Spindle off: set F or R, press RESET" : "Spindle off: press RESET"; }
+// START cyklu przy stojacym wrzecionie nie ma sensu: osie czekalyby na obroty i ruszylyby same po RESET.
+bool kwStartRefused() { return isPassMode() && !isOn && kwSpinOff(); }
+// Zielony START to sterowanie cyklem, wrzeciona nie rusza. Program czekajacy po PAUZIE albo zatrzymanym wrzecionie jedzie dalej;
+// gdy potrzebuje wrzeciona, a ono stoi, najpierw trzeba RESET.
+bool kwHoldStart() {
   if (!kwHold) return false;
-  if (kwSpinRun.runDir() != 0) kwHold = false;   // wrzeciono znowu kreci: program jedzie dalej
+  if (kwSpinOff() && (mode != MODE_GCODE || kwSpindleRequired())) beepFlag = true;
+  else kwHold = false;
   return true;
 }
 static bool kwSpinHw() { return kwSpinAuto() && kwSpinHwPot() >= 0; }
@@ -246,14 +254,17 @@ static void kwSpindleTick() {
   static bool wasProg = false;
   static int wasRun = 0;
   if (wasProg && !prog) { if (kwSpinDir == 5) kwSpinRun.halt(); kwSpinDir = 0; kwFeedMinDu = 0; }
-  if (!prog) kwHold = false;
-  else if (wasRun && !kwSpinRun.runDir() && isOn && kwSpindleRequired()) kwHold = true;   // STOP, 0 albo zmiana kierunku w programie
+  if (!isOn && !kwPaused) kwHold = kwCycleHeld = false;
+  // wrzeciono stoi, a program go potrzebuje (STOP, 0, zmiana kierunku albo wcale nie wlaczone): osie czekaja na RESET i START
+  else if (prog && isOn && kwSpinOff() && kwSpindleRequired()) kwHold = true;
   wasProg = prog;
   wasRun = kwSpinRun.runDir();
+  if (kwIoBlocked() && isOn) setIsOnFromTask(false);        // E-STOP albo alarm serwa: program i cykl przerwane
   if (mode == MODE_GCODE && !isOn && !kwPaused && gcodeProgramCharIndex == 0) { kwProgRpm = 0; kwCssVc = 0; kwCapRpm = 0; }
   KwSpindleIn in;
   in.pot = kwSpinAuto() ? kwSpinHwPot() : -1;   // MANUAL: pokretlo jedzie prosto do serwa, wiec nie jest tez override posuwu
   in.off = prog && kwSpinDir == 5;
+  kwSpinStopped = in.off;
   in.program = prog;
   in.threading = prog && isOn && millis() - kwG32At < 1500;
   in.progRpm = kwProgRpm;
@@ -285,6 +296,7 @@ void kwUiFinal() {
   kwUiTick();
 }
 
+bool kwKbdForward(int keyCode, bool isPress);
 static void kwPushAction(int code, bool press) {
   if (!kwActionQ) return;
   KwAction a = {(int16_t)code, press};
@@ -364,7 +376,23 @@ static int kwFindProgram(const String& name) {
   return -1;
 }
 
+// Przyciski i klawiatura z KW-IO. Klawiatura idzie ta sama droga co PS/2 (pola ekranu, przechwyt przez Pi); # tylko zatwierdza liczbe.
+static void kwIoKeys() {
+  KwIoEvent e;
+  while (kwIoQ && xQueueReceive(kwIoQ, &e, 0) == pdTRUE) {
+    if (e.type == KW_EV_START) { kwPushAction(B_ON, e.press); continue; }
+    if (e.type == KW_EV_CSTOP) { kwPushAction(B_OFF, e.press); continue; }
+    if (e.type == KW_EV_PAUSE) { if (isOn && (mode == MODE_GCODE || mode == MODE_TURN || mode == MODE_FACE || mode == MODE_CUT || mode == MODE_THREAD)) kwHold = true; continue; }
+    int c = e.key >= '0' && e.key <= '9' ? B_0 + (e.key - '0') : e.key == '*' ? B_BACKSPACE : e.key == '#' ? B_ON : e.key == 'A' ? B_STEP
+      : e.key == 'B' ? B_REVERSE : e.key == 'C' ? B_DIAMETER : B_MEASURE;
+    if (kwKbdForward(c, e.press)) continue;
+    if (c == B_ON && !inNumpad) continue;
+    kwPushAction(c, e.press);
+  }
+}
+
 void kwKeypadTick() {
+  kwIoKeys();
   if (kwPaused && mode != MODE_GCODE) kwPaused = false;
   if (kwSelectPending && !nextModeFlag) {
     kwSelectPending = false;
@@ -611,6 +639,10 @@ static String kwProgName() {
 }
 
 static const char* kwEstopText() {
+  if (kwIoOk && emergencyStop == ESTOP_NONE && kwIoBlocked()) {
+    KwIoState io = kwIoGet();
+    return io.estopPressed ? "Release the E-stop, press RESET" : !io.pilz ? "Press RESET to arm the machine" : "Servo alarm: RESET clears it";
+  }
   switch (emergencyStop) {
     case ESTOP_NONE: return NULL;
     case ESTOP_POS: return "position outside machine range";
@@ -646,7 +678,7 @@ static String kwBuildPrompt(long numpadResult, bool spindleStopped, int pitchDir
       r = gcodeCommand.substring(0, 30);
       int now = getApproxRpm();
       if (kwMotionHold()) {
-        r = kwHold && kwSpinRun.runDir() ? "START = continue the program" : "Spindle stopped: axes wait";
+        r = kwHold && kwSpindleRequired() && kwSpinOff() ? kwSpinHint() : kwHold ? "Paused: START = continue" : "Waiting for the spindle";
         *kind = KW_P_ASK;
       } else if (!kwSpinHw() && kwSpinOut.fromProgram && kwSpinOut.rpm > 0 && fabs(now - kwSpinOut.rpm) > 0.15 * kwSpinOut.rpm) {
         r = "Set speed ~" + String((int) kwSpinOut.rpm) + " (now " + String(now) + ")";
@@ -671,6 +703,9 @@ static String kwBuildPrompt(long numpadResult, bool spindleStopped, int pitchDir
     if (!inNumpad && missing && !isOn) {
       if (kwGuideOn[0] || kwGuideOn[1]) { r = "Drive to the target"; *kind = KW_P_PI; }
       else { r = "Set the sizes"; *kind = KW_P_WARN; }
+    } else if (!isOn && setupIndex > 0 && kwSpinOff()) {
+      r = kwSpinHint();
+      *kind = KW_P_WARN;
     } else if (!isOn && setupIndex == 1) {
       long p = numpadResult != 0 ? min((long)PASSES_MAX, numpadResult) : turnPasses;
       r = String(p) + (p == 1 ? " pass?" : " passes?");
@@ -695,6 +730,12 @@ static String kwBuildPrompt(long numpadResult, bool spindleStopped, int pitchDir
       *kind = KW_P_ASK;
     } else if (mode == MODE_SLOT && isOn && dupr == 0 && !inNumpad) {
       r = "Set pitch";
+      *kind = KW_P_WARN;
+    } else if (isOn && kwHold) {
+      r = !kwCycleHeld ? "Pausing after this pass" : kwSpinOff() ? kwSpinHint() : "Paused: START = continue";
+      *kind = KW_P_ASK;
+    } else if (!isOn && !missing && kwSpinOff()) {
+      r = kwSpinHint();
       *kind = KW_P_WARN;
     } else if (isOn) {
       r = "Pass " + String(opIndex) + " of " + String(max(opIndex, long(turnPasses * starts)));
@@ -786,11 +827,11 @@ void kwUiTick() {
   kwAxisView(&x, 0, &s.x);
   kwAxisView(&z, 1, &s.z);
   s.setupIndex = setupIndex; s.lastSetupIndex = getLastSetupIndex(); s.ctx = ctx;
-  KwSpinPanel sp;
   s.spinManual = !kwSpinAuto();
   s.spinWait = 0;
+  s.hold = !isOn || !kwHold ? 0 : mode == MODE_GCODE || kwCycleHeld ? 2 : 1;
   s.override = kwSpinHw() && mode == MODE_GCODE && (isOn || kwPaused) ? (int) round(kwOverride * 100) : 0;
-  if (kwSpinPanelRead(&sp)) { kwSpinRun.update(sp); s.spinWait = kwSpinRun.waiting(); }
+  if (kwIoOk && !kwIoBlocked()) s.spinWait = kwSpinRun.waiting();
   s.aux = auxForward; s.passes = turnPasses; s.op = opIndex; s.pick = kwPickIdx;
   static char numText[16];
   kwNumText(numText, sizeof(numText));
@@ -870,11 +911,13 @@ void kwUiTick() {
   } else {
     o += "\"guide\":null,";
   }
-  snprintf(b, sizeof(b), "\"c\":%.2f,\"paused\":%s,\"idle\":%s,", kwCAngle(), kwPaused ? "true" : "false",
+  snprintf(b, sizeof(b), "\"c\":%.2f,\"hold\":%d,\"paused\":%s,\"idle\":%s,", kwCAngle(), s.hold, kwPaused || s.hold == 2 ? "true" : "false",
            kwIdle() ? "true" : "false");
   o += b;
-  snprintf(b, sizeof(b), "\"sp\":{\"auto\":%s,\"wait\":%d,\"cmd\":%d,\"ov\":%d,\"prog\":%s,\"run\":%s,\"frozen\":%s,\"rel\":%s,\"ctl\":%s,\"css\":%.0f,\"cap\":%.0f,\"max\":%d},",
-           kwSpinAuto() ? "true" : "false", s.spinWait, (int) kwSpinOut.rpm, (int) round(kwSpinOut.override * 100), kwSpinOut.fromProgram ? "true" : "false", mode == MODE_GCODE && (isOn || kwPaused) ? "true" : "false",
+  snprintf(b, sizeof(b), "\"io\":{\"ok\":%s,\"err\":%lu},", kwIoOk ? "true" : "false", (unsigned long) kwIoErrors);
+  o += b;
+  snprintf(b, sizeof(b), "\"sp\":{\"auto\":%s,\"wait\":%d,\"cmd\":%d,\"ov\":%d,\"prog\":%s,\"run\":%s,\"perm\":%s,\"frozen\":%s,\"rel\":%s,\"ctl\":%s,\"css\":%.0f,\"cap\":%.0f,\"max\":%d},",
+           kwSpinAuto() ? "true" : "false", s.spinWait, (int) kwSpinOut.rpm, (int) round(kwSpinOut.override * 100), kwSpinOut.fromProgram ? "true" : "false", mode == MODE_GCODE && (isOn || kwPaused) ? "true" : "false", !kwIoOk || kwIoGet().spin.safe ? "true" : "false",
            kwSpinOut.frozen ? "true" : "false", kwSpinOut.relative ? "true" : "false", kwSpinHw() ? "true" : "false", kwCssVc,
            kwCapRpm, KW_MAX_RPM);
   o += b;

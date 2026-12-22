@@ -80,7 +80,9 @@ export function jobPanel(app) {
       advice.append(h('span', {}, `${mat.name}: ~${cd.rpm} rpm${off}${thr ? '' : `, feed ${fmt(cd.f)}`}${n ? `, ${n} passes of ${fmt(depth / n, 2)} mm` : ''}`));
       if (!st.on && !thr && (Math.abs(Math.abs(st.pitch) - cd.f) > 1e-6 || (n && n !== st.passes))) advice.append(h('div.sp'), h('button.sm', { onclick: () => app.els.setup({ pitch: cd.f * (st.pitch < 0 ? -1 : 1), passes: n || st.passes, aux: st.aux !== false }).catch(err) }, 'Use these'));
     }
-    if (st.on) act.append(h('div.jobgo.run', {}, h('b', {}, pm ? `Pass ${st.op} of ${st.passes * st.starts}` : 'Feeding'), h('span', {}, 'STOP is on the machine and at the top right')));
+    if (st.on && st.hold) act.append(h('div.jobgo.wait', {}, h('b', {}, st.prompt), h('span', {}, st.hold === 2 ? 'Green START on the machine goes on, STOP ends the cycle' : 'the tool retracts first, then it waits')));
+    else if (st.on) act.append(h('div.jobgo.run', {}, h('b', {}, pm ? `Pass ${st.op} of ${st.passes * st.starts}` : 'Feeding'), h('span', {}, 'STOP is on the machine and at the top right')));
+    else if (!step && pm && st.sp && st.sp.wait) act.append(h('div.jobgo.wait', {}, h('b', {}, 'The spindle is off'), h('span', {}, st.sp.wait === 2 ? 'Set F/0/R to F or R, press the blue RESET, then START' : 'Press the blue RESET, then START')));
     else if (!step) act.append(h('div.jobgo', {}, h('b', {}, pm ? (st.setup ? st.prompt : 'Ready') : 'Set the feed'), h('span', {}, pm ? 'Press START on the machine: first press shows the approach, second one runs' : 'Press START on the machine to feed along Z')));
     else {
       const role = step.role, go = step.k === 'start' ? 'Drive to the start corner' : step.k === 'thread' ? 'Which thread?' : role === 0 ? 'Drive in front of the part' : role === 1 ? (st.mode === MODE.FACE ? 'Where does facing end?' : 'Drive to the end of the cut') : role === 2 ? 'Drive to the outside Ø' : 'What is the final Ø?';
@@ -101,27 +103,27 @@ export function jobPanel(app) {
     const c = cv.getContext('2d'); c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, w, hh);
     const r = cycleFields(st.mode, st.pitch, st.aux !== false), v = r.map((k) => stopOf(st, k)), xt = Math.abs(st.x.pos), zt = st.z.pos;
     const R = Math.max(8, ...[v[2], v[3]].filter((a) => a !== null).map(Math.abs), Math.min(xt, 60)), L = Math.max(30, ...[v[0], v[1], zt].filter((a) => a !== null)) + 8, front = Math.max(6, -Math.min(0, zt, v[0] ?? 0) + 5);
-    const k = Math.min((w - 40) / (L + front), (hh - 26) / (R * 1.35 + 4)), X = (z) => w - 20 - (z + front) * k, Y = (rad) => hh - 14 - rad * k;
-    c.fillStyle = '#2A313B'; c.fillRect(0, Y(R + 3 / k + 2), Math.max(0, X(L) + 14), hh);
+    const k = Math.min((w - 40) / (L + front), (hh - 26) / (R * 1.35 + 4)), X = (z) => w - 20 - (z + front) * k, Y = (rad) => 14 + rad * k;      // the tool is on the operator's side: below the part
+    c.fillStyle = '#2A313B'; c.fillRect(0, 0, Math.max(0, X(L) + 14), Y(R + 3 / k + 2));
     const bar = v[2] !== null && st.aux !== false ? Math.abs(v[2]) : R * 0.92;
     const g = c.createLinearGradient(0, Y(bar), 0, Y(0)); g.addColorStop(0, '#5E6A76'); g.addColorStop(0.4, '#9AA6B2'); g.addColorStop(1, '#5E6A76');
-    c.fillStyle = g; c.fillRect(X(L), Y(bar), X(0) - X(L), bar * k);
+    c.fillStyle = g; c.fillRect(X(L), Y(0), X(0) - X(L), bar * k);
     c.strokeStyle = '#30363D'; c.setLineDash([12, 4, 2, 4]); c.beginPath(); c.moveTo(0, Y(0)); c.lineTo(w, Y(0)); c.stroke(); c.setLineDash([]);
     if (passMode(st.mode) && v[2] !== null) {
       const x1 = v[3] ?? st.x.pos, z0 = v[0] ?? 0, z1 = v[1] ?? zt, a = Math.abs(v[2]), b = Math.abs(x1), zz0 = st.mode === MODE.CUT ? zt : Math.max(0, Math.min(z0, z1)), zz1 = st.mode === MODE.CUT ? zt + 2 : Math.max(z0, z1);
       c.fillStyle = 'rgba(210,153,34,.45)'; c.strokeStyle = '#D29922'; c.lineWidth = 2;
-      const px = X(zz1), py = Y(Math.max(a, b)), pw = (zz1 - zz0) * k, ph = Math.abs(a - b) * k;
+      const px = X(zz1), py = Y(Math.min(a, b)), pw = (zz1 - zz0) * k, ph = Math.abs(a - b) * k;
       if (pw > 0) { c.fillRect(px, py, pw, ph); c.strokeRect(px, py, pw, ph); }
       if (st.mode === MODE.THREAD && pw > 0) { c.strokeStyle = '#F2CC60'; c.beginPath(); const p = Math.max(Math.abs(st.pitch) * k, 4); for (let q = 0, i = 0; q <= pw; q += p / 2, i++) c.lineTo(px + q, py + (i % 2 ? ph : 0)); c.stroke(); }
     }
-    const tx = X(zt), ty = Y(xt); c.fillStyle = '#F0F6FC'; c.beginPath(); c.moveTo(tx, ty); c.lineTo(tx + 13, ty - 9); c.lineTo(tx + 13, ty - 30); c.lineTo(tx + 1, ty - 30); c.closePath(); c.fill();
+    const tx = X(zt), ty = Y(xt); c.fillStyle = '#F0F6FC'; c.beginPath(); c.moveTo(tx, ty); c.lineTo(tx + 13, ty + 9); c.lineTo(tx + 13, ty + 30); c.lineTo(tx + 1, ty + 30); c.closePath(); c.fill();
     c.strokeStyle = 'rgba(88,166,255,.5)'; c.setLineDash([4, 4]); c.beginPath(); c.moveTo(tx, 0); c.lineTo(tx, hh); c.moveTo(0, ty); c.lineTo(w, ty); c.stroke(); c.setLineDash([]);
   }
 
   return { root, draw,
     status(s) {
       st = s;
-      const k = JSON.stringify([s.on, s.mode, s.pitch, s.starts, s.passes, s.op, s.aux, s.pick, s.setup, s.setup ? s.prompt : '', s.x.stopA, s.x.stopB, s.z.stopA, s.z.stopB, Math.round(s.rpm / 20)]);
+      const k = JSON.stringify([s.on, s.mode, s.pitch, s.starts, s.passes, s.op, s.aux, s.pick, s.setup, s.setup || s.hold ? s.prompt : '', s.hold, s.sp && s.sp.wait, s.x.stopA, s.x.stopB, s.z.stopA, s.z.stopB, Math.round(s.rpm / 20)]);
       if (k !== sig) { sig = k; paint(); }
       else for (const e of act.querySelectorAll('[data-pos]')) e.textContent = [e.dataset.pos.includes('x') ? `Ø${(2 * Math.abs(s.x.pos)).toFixed(3)}` : '', e.dataset.pos.includes('z') ? `Z ${s.z.pos.toFixed(3)}` : ''].filter(Boolean).join('   ');
       draw();

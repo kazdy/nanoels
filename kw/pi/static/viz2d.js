@@ -1,4 +1,5 @@
-// 2D half-section of the part, as the operator sees the lathe: chuck on the left, tailstock on the right.
+// 2D section of the part, as the operator looks down on the lathe: chuck on the left, tailstock on the right, the tool on
+// the operator's side, so BELOW the part. +r is drawn downwards; rectangles that start at the larger r get a negative height.
 // Shows stock, material left after the simulated moves, tool path, the tool, DRO guide target and stops, and lets
 // the operator drag contour points with a finger.
 
@@ -49,12 +50,12 @@ export class Section2D {
     this.k = Math.min(sx, sy);
     // face (z=0) toward the right, chuck on the left
     this.ox = this.w - 30 - (0 - zFront) * this.k;
-    this.oy = this.h * 0.64;
+    this.oy = this.h * 0.36;
   }
   X(z) { return this.ox - z * this.k; }
-  Y(r) { return this.oy - r * this.k; }
+  Y(r) { return this.oy + r * this.k; }
   toZ(px) { return (this.ox - px) / this.k; }
-  toR(py) { return (this.oy - py) / this.k; }
+  toR(py) { return (py - this.oy) / this.k; }
 
   draw() {
     const c = this.ctx, s = this.scene, st = s.stock || { d: 30, len: 60 };
@@ -66,12 +67,12 @@ export class Section2D {
     // chuck jaws
     const jawZ = st.len + 1;
     c.fillStyle = COL.jaw;
-    c.fillRect(this.X(jawZ + 14), this.Y(st.d / 2 + 9), 14 * this.k, 9 * this.k);
-    c.fillRect(this.X(jawZ + 14), this.Y(-st.d / 2), 14 * this.k, 9 * this.k);
-    c.fillStyle = '#2A313B'; c.fillRect(0, this.Y(st.d / 2 + 12), this.X(jawZ + 14), (st.d + 24) * this.k);
+    c.fillRect(this.X(jawZ + 14), this.Y(st.d / 2 + 9), 14 * this.k, -9 * this.k);
+    c.fillRect(this.X(jawZ + 14), this.Y(-st.d / 2), 14 * this.k, -9 * this.k);
+    c.fillStyle = '#2A313B'; c.fillRect(0, this.Y(st.d / 2 + 12), this.X(jawZ + 14), -(st.d + 24) * this.k);
     // stock outline
     c.strokeStyle = COL.stock; c.setLineDash([4, 4]);
-    c.strokeRect(this.X(st.len), this.Y(st.d / 2), st.len * this.k + (s.faceStock || 0) * this.k, st.d * this.k);
+    c.strokeRect(this.X(st.len), this.Y(st.d / 2), st.len * this.k + (s.faceStock || 0) * this.k, -st.d * this.k);
     c.setLineDash([]);
     // material
     const m = s.model;
@@ -106,10 +107,10 @@ export class Section2D {
       }
       // keyways and cross holes (section marks)
       c.fillStyle = 'rgba(188,140,255,0.35)';
-      for (const k of m.keyways) c.fillRect(this.X(k.z1 + k.width / 2), this.Y(m.rAt((k.z0 + k.z1) / 2)), (k.z1 - k.z0 + k.width) * this.k, (m.rAt((k.z0 + k.z1) / 2) - k.dBottom / 2) * this.k);
-      for (const hh of m.radialHoles) c.fillRect(this.X(hh.z + hh.dia / 2), this.Y(m.rAt(hh.z)), hh.dia * this.k, (m.rAt(hh.z) - Math.max(0, hh.dBottom / 2)) * this.k);
-      for (const fh of m.faceHoles) c.fillRect(this.X(fh.depth), this.Y(fh.rad + fh.dia / 2), fh.depth * this.k, fh.dia * this.k);
-      if (m.flats) { const f = m.flats; c.strokeStyle = COL.live; c.setLineDash([3, 3]); c.strokeRect(this.X(f.z1), this.Y(f.af / 2), (f.z1 - f.z0) * this.k, f.af * this.k); c.setLineDash([]); }
+      for (const k of m.keyways) c.fillRect(this.X(k.z1 + k.width / 2), this.Y(m.rAt((k.z0 + k.z1) / 2)), (k.z1 - k.z0 + k.width) * this.k, -(m.rAt((k.z0 + k.z1) / 2) - k.dBottom / 2) * this.k);
+      for (const hh of m.radialHoles) c.fillRect(this.X(hh.z + hh.dia / 2), this.Y(m.rAt(hh.z)), hh.dia * this.k, -(m.rAt(hh.z) - Math.max(0, hh.dBottom / 2)) * this.k);
+      for (const fh of m.faceHoles) c.fillRect(this.X(fh.depth), this.Y(fh.rad + fh.dia / 2), fh.depth * this.k, -fh.dia * this.k);
+      if (m.flats) { const f = m.flats; c.strokeStyle = COL.live; c.setLineDash([3, 3]); c.strokeRect(this.X(f.z1), this.Y(f.af / 2), (f.z1 - f.z0) * this.k, -f.af * this.k); c.setLineDash([]); }
     }
     // tool path
     if (s.moves && s.showPath !== false) this.drawPath(s.moves, s.upto ?? s.moves.length);
@@ -150,17 +151,17 @@ export class Section2D {
       c.fillStyle = on ? '#F0F6FC' : COL.handle;
       c.beginPath(); c.arc(x, y, on ? 13 : 10, 0, Math.PI * 2); c.fill();
       c.strokeStyle = '#0D1117'; c.lineWidth = 2; c.stroke();
-      if (p.c || p.r) { c.fillStyle = COL.thread; c.fillText(p.c ? `C${p.c}` : `R${p.r}`, x, y + 30); }
+      if (p.c || p.r) { c.fillStyle = COL.thread; c.fillText(p.c ? `C${p.c}` : `R${p.r}`, x, y - 20); }
       // diameter label for each step
       if (i < pts.length - 1 && Math.abs(pts[i + 1].d - p.d) < 1e-6 && pts[i + 1].z - p.z > 2) {
         const xm = (x + this.X(pts[i + 1].z)) / 2;
-        c.fillStyle = '#C9D1D9'; c.fillText(`Ø${+p.d.toFixed(2)}`, xm, y - 12);
+        c.fillStyle = '#C9D1D9'; c.fillText(`Ø${+p.d.toFixed(2)}`, xm, y + 24);
       }
     });
     if (this.drag !== null && this.sel !== null) {
       const p = pts[this.sel];
       c.fillStyle = '#F0F6FC'; c.textAlign = 'left';
-      c.fillText(`Ø ${p.d.toFixed(2)}   Z ${p.z.toFixed(2)}`, this.X(p.z) + 18, this.Y(p.d / 2) - 18);
+      c.fillText(`Ø ${p.d.toFixed(2)}   Z ${p.z.toFixed(2)}`, this.X(p.z) + 18, this.Y(p.d / 2) + 32);
     }
     c.textAlign = 'left';
   }
@@ -179,13 +180,13 @@ export class Section2D {
     if (t.live) {
       c.fillStyle = COL.live;
       if (t.live === 'axial') c.fillRect(x - 2, y - (t.td || 4) * this.k / 2, 40, (t.td || 4) * this.k);
-      else c.fillRect(x - (t.td || 4) * this.k / 2, y - 40, (t.td || 4) * this.k, 40);
+      else c.fillRect(x - (t.td || 4) * this.k / 2, y, (t.td || 4) * this.k, 40);
       return;
     }
-    // insert: 55° diamond tip pointing at the cut, shank up-right
+    // insert: 55° diamond tip pointing at the cut, shank towards the operator
     c.fillStyle = COL.tool; c.strokeStyle = '#0D1117'; c.lineWidth = 1.5;
-    c.beginPath(); c.moveTo(x, y); c.lineTo(x + 14, y - 26); c.lineTo(x + 30, y - 22); c.lineTo(x + 8, y - 4); c.closePath(); c.fill(); c.stroke();
-    c.fillStyle = '#6E7681'; c.fillRect(x + 12, y - 70, 22, 46);
+    c.beginPath(); c.moveTo(x, y); c.lineTo(x + 14, y + 26); c.lineTo(x + 30, y + 22); c.lineTo(x + 8, y + 4); c.closePath(); c.fill(); c.stroke();
+    c.fillStyle = '#6E7681'; c.fillRect(x + 12, y + 24, 22, 46);
   }
 
   // contour dragging

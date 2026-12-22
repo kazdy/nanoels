@@ -12,7 +12,14 @@ bool kwNextionMessage(const uint8_t* buf, int len);    // processNextionMessage(
 bool kwReadAction(int* code, bool* press);             // processKeypadEvent(): akcje z ekranu KW i z Pi
 void kwKeypadTick();                                   // processKeypadEvent(): zadania czekajace na zmiane trybu
 bool kwKbdForward(int keyCode, bool isPress);          // klawiatura fizyczna -> Pi (gdy Pi przechwycilo)
-bool kwSpinStart();                                    // buttonOnOffPress: START zuzyty na uruchomienie wrzeciona
+bool kwHoldStart();                                    // buttonOnOffPress: START puszcza program po PAUZIE albo zatrzymanym wrzecionie
+bool kwIoBegin();                                      // setup(): plytka KW-IO; false = nie ma jej, piny zostaja jak w NanoELS
+bool kwStartRefused();                                 // START cyklu przy stojacym wrzecionie: podpowiedz na ekranie zamiast startu
+bool kwCycleHold();                                    // modeTurn / modeCut: PAUZA miedzy przejsciami
+bool kwIoPresent();
+bool kwIoBlocked();                                    // E-STOP albo alarm serwa: zadnych ruchow
+int kwIoJoy(int axis);                                 // joystick z ADC plytki: 0 X, 1 Z, 2 Y
+bool kwIoJoyButton();
 bool kwSkipSetup();                                    // buttonOnOffPress: START od razu do ostatniego kroku
 // Liczby na ekranie KW wpisuje sie po ludzku: 48 = 48 mm, kropka klawiszem D (units) podczas wpisywania.
 bool kwNumDecimal();                                   // czy obowiazuje zapis dziesietny (ekran KW)

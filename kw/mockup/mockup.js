@@ -116,7 +116,7 @@ import { StockModel } from 'kw/stock.js';
   $('#pause').addEventListener('click', () => sim.feedHold());
   let estopDown = false;
   $('#estop').addEventListener('click', () => { estopDown = !estopDown; $('#estop').classList.toggle('down', estopDown); if (estopDown) sim.setEstop(true); });
-  $('#reset').addEventListener('click', () => { if (!estopDown) sim.setEstop(false); });
+  $('#reset').addEventListener('click', () => { if (!estopDown) sim.machineReset(); });
   const fr = $('#fr');
   const setFR = (v) => { sim.setSpindleSwitch(v); fr.querySelectorAll('button').forEach((b) => { b.classList.toggle('on', +b.dataset.v === v); b.setAttribute('aria-checked', +b.dataset.v === v); }); };
   fr.querySelectorAll('button').forEach((b) => { b.setAttribute('role', 'radio'); b.addEventListener('click', () => setFR(+b.dataset.v)); });
@@ -169,8 +169,8 @@ import { StockModel } from 'kw/stock.js';
   const play = (s) => { demo++; sim.held = null; if (s && s.run) s.run(); };
   const press = async (code, ms) => { sim.panel(code, true); await wait(ms); sim.panel(code, false); };
   const nxTap = async (x, y) => { nxAct(ui.touch(x, y, true)); nxDraw(); await wait(160); nxAct(ui.touch(x, y, false)); nxDraw(); };
-  // what the operator does: pick a direction, press START
-  const spinOn = (d = 1) => { if (sim.spinSwitch !== d) setFR(d); sim.spindleStart(); };
+  // what the operator does: pick a direction, press RESET
+  const spinOn = (d = 1) => { if (sim.spinSwitch !== d) setFR(d); if (sim.estop) sim.machineReset(); if (!sim.spRun) sim.machineReset(); };
   const clearStops = () => sim.screenAction(330);
   // clean bar, spindle running, tool in front of it
   const fresh = () => { if (!sim.power) setEls(true); if (!sim.spAuto) setAuto(true); sim.panel(B.OFF); setStock('30x60'); sim.guide = null; sim.num = null; clearStops(); sim.x = -16; sim.z = -1; spinOn(); if (sim.pot < 0.3) { sim.setPot(0.4); showKnob(); } lathe.frame('tool'); };
@@ -179,8 +179,8 @@ import { StockModel } from 'kw/stock.js';
     'G2 X30. Z-26. R2. F0.12', 'G1 X34.', 'G0 Z2.', 'G1 X22. F0.18', 'G1 Z-14.', 'G1 X27.', 'G0 X34. Z2.', 'M9', 'M5', 'M30', '%'].join('\n');
   const STEPS = [
     { t: 'Three parts, one machine', at: '#stage', p: 'The H5 controller is the machine: motion, stops, modes, safety and the programs in its memory. The Nextion and the panel are for everyday turning and work without the Pi. The Pi app adds graphics, the part wizard, programs and guidance, and never moves the machine by itself.' },
-    { t: 'Spindle: pick a direction, press START', at: '#panel', p: 'F/0/R only picks the direction, and 0 stops. The spindle runs only after START, whatever stopped it before: STOP, 0, a change of direction, or E-STOP followed by RESET. JOG turns it slowly the way F/0/R points, while held; at 0 it does nothing. SPEED sets the speed. All of this works on AUTO and on MANUAL.',
-      run: async () => { if (!sim.power) setEls(true); if (!sim.spAuto) setAuto(true); lathe.frame('tool'); setFR(0); sim.setPot(0.35); showKnob(); await wait(700); setFR(1); await wait(1600); sim.panel(B.ON); await wait(1500); for (let i = 0; i < 12; i++) { sim.setPot(0.35 + i * 0.012); showKnob(); await wait(60); } await wait(900); sim.spindleStop(); await wait(1300); setFR(-1); await wait(1500); sim.setSpindleJog(true); await wait(1800); sim.setSpindleJog(false); } },
+    { t: 'RESET runs, STOP stops, F/0/R only points', at: '#panel', p: 'RESET and STOP next to SPEED are the hard pair, wired through the safety relay. Pick F or R, press RESET: the spindle runs, SPEED sets how fast. STOP cuts it in hardware, and after that turning F/0/R does nothing until RESET. JOG turns slowly the way F/0/R points, at 0 it does nothing. After an E-STOP the first RESET only arms the machine, the second one runs.',
+      run: async () => { if (!sim.power) setEls(true); if (!sim.spAuto) setAuto(true); if (sim.estop) sim.machineReset(); lathe.frame('tool'); setFR(0); sim.machineReset(); sim.setPot(0.35); showKnob(); await wait(700); setFR(1); await wait(1600); sim.machineReset(); await wait(1500); for (let i = 0; i < 12; i++) { sim.setPot(0.35 + i * 0.012); showKnob(); await wait(60); } await wait(900); sim.spindleStop(); await wait(1300); setFR(-1); await wait(1500); setFR(0); sim.machineReset(); await wait(500); setFR(-1); sim.setSpindleJog(true); await wait(1800); sim.setSpindleJog(false); } },
     { t: 'Manual turning with the joystick', at: '#joy', see3d: true, p: 'Hold the joystick: X+ moves the tool toward the centre, ◀Z toward the chuck. With the spindle running the tool takes material off the bar. Hold a direction to try it.',
       run: async () => { fresh(); await press(B.UP, 400); await press(B.LEFT, 2600); await press(B.DOWN, 500); await press(B.RIGHT, 2900); } },
     { t: 'Turn to size: drive there, press one button', at: '#nxBox', p: 'The Nextion says where to go and has one big blue button. Start corner: SET START POINT HERE. End of the cut: drive there or type 48. Final Ø: type 24. Then the same place turns into START, and the ELS makes the passes.',
@@ -195,9 +195,9 @@ import { StockModel } from 'kw/stock.js';
       run: async () => { piCmd('template', { id: 'hex-bolt', view: 'create', mode: '3d' }); } },
     { t: 'Dry run: will it hit anything?', at: '#pi', p: 'Before sending, play the G-code on a model of this lathe: 3-jaw, 4-jaw, faceplate or between centres, your bar size and how far it sticks out. Here only 35 mm is out of the jaws, so the tool runs into them: the list names the line, the 3D shows the place. Change "Out of the jaws" to 65 and it runs clean.',
       run: async () => { piCmd('dryrun', { id: 'shaft-thread', setup: { hold: '3jaw', stickOut: 35, tailstock: false } }); } },
-    { t: 'Send to the ELS, start on the machine', at: '#pi', p: 'Programs go to the ELS only while it is stopped, and it runs them from its own memory. The Pi cannot press START: on the machine, START confirms the program, START again runs it (if the spindle is stopped, the first START is for the spindle).',
+    { t: 'Send to the ELS, start on the machine', at: '#pi', p: 'Programs go to the ELS only while it is stopped, and it runs them from its own memory. The Pi cannot press START: on the machine, START confirms the program, START again runs it. START, PAUSE and STOP in the CYCLE row are for the program only; the spindle has its own RESET and STOP.',
       run: async () => { sim.panel(B.OFF); clearStops(); setStock('30x60'); sim.x = -17; sim.z = -3; spinOn(); piCmd('template', { id: 'shaft-thread', view: 'run' }); await wait(300); piCmd('send'); await wait(2500); spot('#start'); } },
-    { t: 'In a program the knob scales speed and feed', at: '#knob', see3d: true, p: 'While G-code runs, SPEED scales the speeds and the feeds of the program together: where the knob stood at the start is 100 %, full up 150 %, full down 50 %. Rapids stay as they are and a thread holds its speed. The red STOP stops the spindle and the axes wait; START runs the spindle again, the next START goes on with the program. At each tool change the program pauses (M0) until START; here the tour confirms for you.',
+    { t: 'In a program the knob scales speed and feed', at: '#knob', see3d: true, p: 'While G-code runs, SPEED scales the speeds and the feeds of the program together: where the knob stood at the start is 100 %, full up 150 %, full down 50 %. Rapids stay as they are and a thread holds its speed. The red STOP cuts the spindle and the axes wait: RESET runs the spindle again, cycle START goes on with the program. At each tool change the program pauses (M0) until START; here the tour confirms for you.',
       run: async () => { for (let i = 0; i < 5 && !(sim.on && sim.run && !sim.paused); i++) { sim.panel(B.ON); await wait(400); } lathe.frame('tool');
         // M0 at each tool change: confirm on the machine, as the operator would
         for (let i = 0; i < 40 && STEPS[step] && STEPS[step].at === '#knob'; i++) { await wait(700); if (sim.paused && !/hold|^Spindle stopped$/i.test(sim.pauseMsg)) sim.panel(B.ON); } } },
@@ -209,8 +209,8 @@ import { StockModel } from 'kw/stock.js';
       run: async () => piCmd('assist', { open: true, text: 'C45, Ø125 OD: speeds and feeds?' }) },
     { t: 'Pull the Pi’s plug', at: '#panel', p: 'Unplug the Pi: the Nextion, the panel, the knob and the program already on the ELS keep working. E-STOP stops everything; release it and press RESET.',
       run: async () => { piCmd('assist', { open: false }); await wait(200); setPi(false); } },
-    { t: 'And if the ELS itself dies?', at: '#spMode', p: 'The Nextion is dark, the axes do not feed, the spindle has stopped. Put SPINDLE on MANUAL: now SPEED, F/0/R, START, STOP and E-STOP work straight on the drive, by the same rules as before. Pick F, press START, and you can turn by hand. AUTO gives the spindle back to the ELS.',
-      run: async () => { setPi(true); fresh(); await wait(1500); setEls(false); await wait(2600); setAuto(false); sim.setPot(0.15); showKnob(); await wait(1500); sim.panel(B.ON); await wait(900); for (let i = 0; i < 12; i++) { sim.setPot(0.15 + i * 0.012); showKnob(); await wait(60); } } },
+    { t: 'And if the ELS itself dies?', at: '#spMode', p: 'The Nextion is dark, the axes do not feed, the spindle has stopped. Put SPINDLE on MANUAL: now SPEED, F/0/R, RESET, STOP and E-STOP work straight on the drive, through relays only, by the same rules. Pick F, press RESET, and you can turn by hand. AUTO gives the spindle back to the ELS.',
+      run: async () => { setPi(true); fresh(); await wait(1500); setEls(false); await wait(2600); setAuto(false); sim.setPot(0.15); showKnob(); if (!sim.spinSwitch) setFR(1); await wait(1500); sim.machineReset(); await wait(900); for (let i = 0; i < 12; i++) { sim.setPot(0.15 + i * 0.012); showKnob(); await wait(60); } } },
   ];
   let step = -1;
   const tour = $('#tour');

@@ -187,8 +187,8 @@ export class KwUi {
     if (s.alarm) { this.button(1, M, y, W - 2 * M, h, RED, WHITE, F.M, `ALARM  ${s.alarm}`, '', 0); return; }
     this.button(2, M, y, 230, h, BLUE_DK, TXT, F.M, kwModeName(s.mode), 'mode  (tap)', U.MODES);
     this.button(3, 246, y, 110, h, s.sync ? AMBER : (s.on ? GREEN : SURF2), s.on || s.sync ? WHITE : DIM, F.M, s.sync ? 'SYNC' : (s.on ? 'ON' : 'OFF'), '', K.OFF);
-    this.panel(4, 364, y, 150, h, s.spinWait ? BLUE_DK : s.spinManual ? AMBER_DK : SURF, F.S, s.spinWait ? WHITE : s.spinManual ? AMBER : DIM,
-      s.spinWait ? (s.spinWait > 0 ? 'START = spin F' : 'START = spin R') : s.spinManual ? 'rpm  MANUAL' : s.override ? `speed/feed ${s.override}%` : 'rpm  auto', F.L, TXT, String(s.rpm), 0);
+    this.panel(4, 364, y, 150, h, s.spinWait && s.spinWait !== 2 ? BLUE_DK : s.spinManual ? AMBER_DK : SURF, F.S, s.spinWait === 2 ? AMBER : s.spinWait ? WHITE : s.spinManual ? AMBER : DIM,
+      s.spinWait ? (s.spinWait === 2 ? 'F/0/R is at 0' : s.spinWait > 0 ? 'RESET = spin F' : 'RESET = spin R') : s.spinManual ? 'rpm  MANUAL' : s.override ? `speed/feed ${s.override}%` : 'rpm  auto', F.L, TXT, String(s.rpm), 0);
     this.panel(5, 522, y, 162, h, SURF, F.S, DIM, 'jog step (tap)', F.L, TXT, kwFmtLen(s.stepDu, s.measure, 3), K.STEP);
     this.button(6, 692, y, 100, h, SURF, s.piConnected ? GREEN : FAINT, F.M, 'MENU', s.piConnected ? 'Pi ok' : '', U.SETTINGS);
   }
@@ -269,10 +269,11 @@ export class KwUi {
       else if (s.numActive) bs.push({ l: `${name} = ${s.numText}`, sub: 'tap, or # on the keypad', code: KW.FIELD_SET + step, w: 320, bg: GREEN, fg: WHITE }, { l: '.', sub: 'point  (D)', code: KW.DOT, w: 112, bg: SURF2, fg: TXT });
       else bs.push({ l: `SET ${name} HERE`, sub: `tool is at ${isX ? 'Ø' : 'Z '}${kwFmtLen(isX ? 2 * Math.abs(s.x.posDu) : s.z.posDu, s.measure, 3)}`, code: KW.FIELD_HERE + step, w: 320, bg: BLUE, fg: WHITE }, { l: 'TYPE', sub: '123', code: U.FIELD + step, w: 112, bg: SURF2, fg: TXT });
     } else {
-      bs.push(s.on ? { l: 'STOP', sub: '', code: K.OFF, w: 132, bg: RED, fg: WHITE } : { l: 'START', sub: s.spinWait ? (s.spinWait > 0 ? 'spindle F' : 'spindle R') : !passMode(s.mode) ? '' : s.setupIndex > 0 ? 'run' : 'approach', code: K.ON, w: 132, bg: GREEN, fg: WHITE });
-      if (s.ctx === CTX.PITCH && (!passMode(s.mode) || s.on)) bs.push({ l: '+', sub: 'feed', code: K.PLUS, w: 92, bg: SURF2, fg: TXT }, { l: '-', sub: 'feed', code: K.MINUS, w: 92, bg: SURF2, fg: TXT });
+      if (s.hold === 2) bs.push({ l: 'START', sub: 'continue', code: K.ON, w: 132, bg: GREEN, fg: WHITE });
+      bs.push(s.on ? { l: 'STOP', sub: '', code: K.OFF, w: 132, bg: RED, fg: WHITE } : { l: 'START', sub: !passMode(s.mode) ? '' : s.spinWait ? 'RESET first' : s.setupIndex > 0 ? 'run' : 'approach', code: K.ON, w: 132, bg: GREEN, fg: WHITE });
+      if (s.ctx === CTX.PITCH && s.hold !== 2 && (!passMode(s.mode) || s.on)) bs.push({ l: '+', sub: 'feed', code: K.PLUS, w: 92, bg: SURF2, fg: TXT }, { l: '-', sub: 'feed', code: K.MINUS, w: 92, bg: SURF2, fg: TXT });
     }
-    const sig = bs.length * 131 + s.ctx * 7 + (s.on ? 1 : 0) + (step ? bs[0].w : 0) * 1000;
+    const sig = bs.length * 131 + s.ctx * 7 + (s.on ? 1 : 0) + (s.hold === 2 ? 3 : 0) + (step ? bs[0].w : 0) * 1000;
     if (sig !== this.ctxSig || this.full) {
       if (!this.full) this.out(`fill 0,${y},${W},${H - y},${BG}`);
       for (let i = 40; i <= 45; i++) this.cache[i] = null;
@@ -445,7 +446,7 @@ export function stateFromStatus(st, { piConnected = true, alarm = null } = {}) {
   });
   return {
     mode: st.mode, on: st.on, sync: st.sync || 0, measure: st.measure, duprDu: du(st.pitch), starts: st.starts, stepDu: du(st.step),
-    rpm: st.rpm, spinManual: !!st.sp && st.sp.auto === false, spinWait: (st.sp && st.sp.wait) || 0, override: st.sp && st.sp.run && st.sp.ctl ? st.sp.ov : 0, angleDeg: st.angle, turns: st.turns, x: ax(st.x, st.guide, 'x'), z: ax(st.z, st.guide, 'z'),
+    rpm: st.rpm, spinManual: !!st.sp && st.sp.auto === false, spinWait: (st.sp && st.sp.wait) || 0, hold: st.on ? st.hold || 0 : 0, override: st.sp && st.sp.run && st.sp.ctl ? st.sp.ov : 0, angleDeg: st.angle, turns: st.turns, x: ax(st.x, st.guide, 'x'), z: ax(st.z, st.guide, 'z'),
     setupIndex: st.setup, lastSetupIndex: st.lastSetup, ctx: st.ctx, aux: st.aux !== false, passes: st.passes, op: st.op, pick: st.pick ?? -1, numText: st.num ? st.num.text || '' : '',
     numActive: st.num && st.num.active, numRaw: st.num ? st.num.raw : 0, numDu: du(st.num ? st.num.value : 0),
     numTarget: st.mode === 3 ? 'TAPER' : 'PITCH',
