@@ -24,13 +24,13 @@ Każdą późniejszą zmianę wyglądu robi się w kodzie firmware, bez Nextion 
 
 | Nr | Nazwa w kodzie | Krój (propozycja, licencja OFL) | Wysokość | Znaki |
 |---|---|---|---|---|
-| 0 | `KW_F_S` | Inter Regular | 20 | ASCII + `ąćęłńóśźżĄĆĘŁŃÓŚŹŻ Ø°×·` |
+| 0 | `KW_F_S` | Inter Regular | 20 | ASCII + `Ø°×·−` |
 | 1 | `KW_F_M` | Inter Medium | 28 | jw. |
 | 2 | `KW_F_L` | JetBrains Mono Medium | 40 | jw. |
 | 3 | `KW_F_XL` | JetBrains Mono Medium | 64 | ASCII + `Ø°` |
 | 4 | `KW_F_XXL` | JetBrains Mono SemiBold | 80 | cyfry, `.`, `-`, `+`, spacja (DRO) |
 
-Jeśli generator nie pozwala wybrać pojedynczych znaków, wygeneruj pełny zakres Latin (rozmiar pliku nie ma znaczenia, ekran ma dużo pamięci).
+Cały interfejs jest po angielsku, więc polskie litery nie są potrzebne. Jeśli generator nie pozwala wybrać pojedynczych znaków, wygeneruj pełny zakres Latin (rozmiar pliku nie ma znaczenia, ekran ma dużo pamięci).
 Kroje: Inter (rsms.me/inter) i JetBrains Mono (jetbrains.com/lp/mono), oba wolne do użytku.
 Symulator (`kw/sim`) używa podobnych czcionek systemowych; po zmianie kroju sprawdź na ekranie, czy napisy mieszczą się w polach.
 

@@ -47,7 +47,7 @@ struct KwUiState {
   bool numActive;       // trwa wpisywanie liczby
   long numRaw;          // cyfry jak liczba calkowita
   long numDu;           // ta sama liczba jako dlugosc
-  const char* numTarget;    // co zrobi ON z ta liczba ("SKOK", "PRZEJŚCIA", "STOŻEK")
+  const char* numTarget;    // co zrobi ON z ta liczba ("PITCH", "PASSES", "TAPER")
   const char* prompt;   // komunikat kreatora po polsku (UTF-8)
   int promptKind;
   const char* gcodeName;    // NULL poza trybem GCODE

@@ -416,110 +416,105 @@ static String kwProgName() {
 static const char* kwEstopText() {
   switch (emergencyStop) {
     case ESTOP_NONE: return NULL;
-    case ESTOP_POS: return "pozycja poza zakresem maszyny";
-    case ESTOP_MARK_ORIGIN: return "nie można ustawić zera";
-    case ESTOP_ON_OFF: return "błąd włączania / wyłączania";
-    case ESTOP_OFF_MANUAL_MOVE: return "wyłączenie w czasie ruchu ręcznego";
-    default: return "zatrzymanie awaryjne ELS";
+    case ESTOP_POS: return "position outside machine range";
+    case ESTOP_MARK_ORIGIN: return "cannot set zero";
+    case ESTOP_ON_OFF: return "on / off error";
+    case ESTOP_OFF_MANUAL_MOVE: return "switched off during a manual move";
+    default: return "ELS emergency stop";
   }
 }
 
-// ------------------------------------------------------------------ komunikaty kreatora po polsku
-static String kwPlural(long n, const char* one, const char* few, const char* many) {
-  long d = n % 10, t = n % 100;
-  const char* w = n == 1 ? one : ((d >= 2 && d <= 4 && (t < 12 || t > 14)) ? few : many);
-  return String(n) + " " + w;
-}
+// ------------------------------------------------------------------ setup prompts (UI text is English)
 
 static String kwBuildPrompt(long numpadResult, bool spindleStopped, int pitchDir, int* kind, int* ctx, const char** numTarget) {
   *kind = KW_P_INFO;
   *ctx = KW_CTX_PITCH;
-  *numTarget = "SKOK";
+  *numTarget = "PITCH";
   String r = "";
-  if (isPassMode() && setupIndex == 1) *numTarget = "PRZEJŚCIA";
-  if ((mode == MODE_CONE && setupIndex == 1) || (mode == MODE_THREAD && setupIndex == 3)) *numTarget = "STOŻEK";
+  if (isPassMode() && setupIndex == 1) *numTarget = "PASSES";
+  if ((mode == MODE_CONE && setupIndex == 1) || (mode == MODE_THREAD && setupIndex == 3)) *numTarget = "TAPER";
 
   if (mode != MODE_JOYSTICK && pitchDir != 0) {
-    r = pitchDir > 0 ? "Skok +" : "Skok -";
+    r = pitchDir > 0 ? "Pitch +" : "Pitch -";
   } else if (mode == MODE_GCODE && kwPaused) {
     *ctx = KW_CTX_NONE;
     *kind = KW_P_ASK;
     const char* c = strstr(kwPauseMsg, "C");
-    r = String("Pauza: ") + (kwPauseMsg[0] ? kwPauseMsg : "M0");
-    if (c && (isdigit((unsigned char) c[1]) || c[1] == '-' || c[1] == '.')) r += " (teraz C" + String(kwCAngle(), 1) + ")";
-    r += ". START = dalej";
+    r = String("Pause: ") + (kwPauseMsg[0] ? kwPauseMsg : "M0");
+    if (c && (isdigit((unsigned char) c[1]) || c[1] == '-' || c[1] == '.')) r += " (now C" + String(kwCAngle(), 1) + ")";
+    r += ". START = continue";
   } else if (mode == MODE_GCODE) {
     if (isOn) {
       *ctx = KW_CTX_NONE;
       r = gcodeCommand.substring(0, 30);
       int now = getApproxRpm();
       if (!kwSpinHw() && kwSpinOut.fromProgram && kwSpinOut.rpm > 0 && fabs(now - kwSpinOut.rpm) > 0.15 * kwSpinOut.rpm) {
-        r = "Ustaw obroty ~" + String((int) kwSpinOut.rpm) + " (teraz " + String(now) + ")";
+        r = "Set speed ~" + String((int) kwSpinOut.rpm) + " (now " + String(now) + ")";
         *kind = KW_P_WARN;
       }
     } else if (setupIndex == 1) {
       *ctx = KW_CTX_PROGRAM;
       *kind = KW_P_ASK;
-      if (gcodeProgramCount == 0) { r = "Brak programów: wyślij z Pi"; *kind = KW_P_WARN; }
-      else if (gcodeProgramIndex >= gcodeProgramCount) r = "Program usunięty";
-      else r = kwProgName() + " (" + String(gcodeProgramIndex + 1) + " z " + String(gcodeProgramCount) + ")";
+      if (gcodeProgramCount == 0) { r = "No programs: send one from the Pi"; *kind = KW_P_WARN; }
+      else if (gcodeProgramIndex >= gcodeProgramCount) r = "Program deleted";
+      else r = kwProgName() + " (" + String(gcodeProgramIndex + 1) + " of " + String(gcodeProgramCount) + ")";
     } else if (setupIndex == 2) {
       *ctx = KW_CTX_NONE;
-      if (spindleStopped) { r = "Włącz wrzeciono"; *kind = KW_P_WARN; }
-      else { r = "Wrzeciono pracuje. Start?"; *kind = KW_P_ASK; }
+      if (spindleStopped) { r = "Start the spindle"; *kind = KW_P_WARN; }
+      else { r = "Spindle running. Start?"; *kind = KW_P_ASK; }
     } else {
-      r = "START: wybór programu";
+      r = "START: select program";
     }
   } else if (isPassMode()) {
     bool missingZ = needZStops() && (z.leftStop == LONG_MAX || z.rightStop == LONG_MIN);
     bool missing = missingZ || x.leftStop == LONG_MAX || x.rightStop == LONG_MIN;
     if (!inNumpad && missing && !isOn) {
-      r = needZStops() ? "Ustaw ograniczniki X i Z" : "Ustaw ograniczniki X";
+      r = needZStops() ? "Set X and Z stops" : "Set X stops";
       *kind = KW_P_WARN;
     } else if (!isOn && setupIndex == 1) {
       long p = numpadResult != 0 ? min((long)PASSES_MAX, numpadResult) : turnPasses;
-      r = kwPlural(p, "przejście", "przejścia", "przejść") + "?";
+      r = String(p) + (p == 1 ? " pass?" : " passes?");
       *kind = KW_P_ASK;
       *ctx = KW_CTX_PASSES;
     } else if (!isOn && setupIndex == 2) {
       *kind = KW_P_ASK;
-      if (mode == MODE_FACE) { r = auxForward ? "Od prawej do lewej?" : "Od lewej do prawej?"; *ctx = KW_CTX_DIRECTION; }
-      else if (mode == MODE_CUT) { r = dupr >= 0 ? "Skok > 0: zewnętrzne?" : "Skok < 0: wewnętrzne?"; *ctx = KW_CTX_PITCH; }
-      else if (mode == MODE_THREAD) { r = auxForward ? "Gwint zewnętrzny?" : "Gwint wewnętrzny?"; *ctx = KW_CTX_STARTS; }
-      else { r = auxForward ? "Zewnętrzne?" : "Wewnętrzne?"; *ctx = KW_CTX_DIRECTION; }
+      if (mode == MODE_FACE) { r = auxForward ? "Right to left?" : "Left to right?"; *ctx = KW_CTX_DIRECTION; }
+      else if (mode == MODE_CUT) { r = dupr >= 0 ? "Pitch > 0: external?" : "Pitch < 0: internal?"; *ctx = KW_CTX_PITCH; }
+      else if (mode == MODE_THREAD) { r = auxForward ? "External thread?" : "Internal thread?"; *ctx = KW_CTX_STARTS; }
+      else { r = auxForward ? "External?" : "Internal?"; *ctx = KW_CTX_DIRECTION; }
     } else if (mode == MODE_THREAD && !isOn && setupIndex == 3) {
-      r = "Stożek " + String(numpadToConeRatio(), 5) + "?";
+      r = "Taper " + String(numpadToConeRatio(), 5) + "?";
       *kind = KW_P_ASK;
     } else if (!isOn && setupIndex == getLastSetupIndex()) {
       long zOff = getPassModeZStart() - z.pos;
       long xOff = getPassModeXStart() - x.pos;
-      r = "Najazd";
+      r = "Approach";
       if (zOff != 0) r += " Z" + printDeciMicrons(stepsToDu(&z, zOff), 2);
       if (xOff != 0) r += " X" + printDeciMicrons(stepsToDu(&x, xOff), 2);
-      r += zOff == 0 && xOff == 0 ? " gotowy. Start?" : ", start?";
+      r += zOff == 0 && xOff == 0 ? " ready. Start?" : ", start?";
       *kind = KW_P_ASK;
     } else if (mode == MODE_SLOT && isOn && dupr == 0 && !inNumpad) {
-      r = "Ustaw skok";
+      r = "Set pitch";
       *kind = KW_P_WARN;
     } else if (isOn) {
-      r = "Przejście " + String(opIndex) + " z " + String(max(opIndex, long(turnPasses * starts)));
+      r = "Pass " + String(opIndex) + " of " + String(max(opIndex, long(turnPasses * starts)));
     } else {
-      r = "START: ustawienia trybu";
+      r = "START: mode setup";
     }
   } else if (mode == MODE_CONE) {
-    if (!isOn && setupIndex == 1) { r = "Stożek " + (numpadResult != 0 ? String(numpadToConeRatio(), 5) : printNoTrailing0(coneRatio)) + "?"; *kind = KW_P_ASK; }
-    else if (!isOn && setupIndex == 2) { r = auxForward ? "Zewnętrzny?" : "Wewnętrzny?"; *kind = KW_P_ASK; *ctx = KW_CTX_DIRECTION; }
+    if (!isOn && setupIndex == 1) { r = "Taper " + (numpadResult != 0 ? String(numpadToConeRatio(), 5) : printNoTrailing0(coneRatio)) + "?"; *kind = KW_P_ASK; }
+    else if (!isOn && setupIndex == 2) { r = auxForward ? "External?" : "Internal?"; *kind = KW_P_ASK; *ctx = KW_CTX_DIRECTION; }
     else if (!isOn && setupIndex == 3) { r = "Start?"; *kind = KW_P_ASK; }
-    else if (isOn) r = "Stożek " + printNoTrailing0(coneRatio);
-    else r = "START: ustawienia stożka";
+    else if (isOn) r = "Taper " + printNoTrailing0(coneRatio);
+    else r = "START: taper setup";
   } else if (mode == MODE_JOYSTICK && !inNumpad) {
-    if (!JOYSTICK_ENABLED) { r = "Joystick wyłączony"; *kind = KW_P_WARN; }
-    else if (!joystickAvailable) { r = "Joystick niepodłączony"; *kind = KW_P_WARN; }
-    else if (dupr == 0) { r = "Ustaw skok"; *kind = KW_P_WARN; }
-    else r = isOn ? "Posuw joystickiem włączony" : "Posuw wyłączony";
+    if (!JOYSTICK_ENABLED) { r = "Joystick disabled"; *kind = KW_P_WARN; }
+    else if (!joystickAvailable) { r = "Joystick not connected"; *kind = KW_P_WARN; }
+    else if (dupr == 0) { r = "Set pitch"; *kind = KW_P_WARN; }
+    else r = isOn ? "Joystick feed on" : "Feed off";
   }
   if (r == "" && millis() - wifiStatusMillis < 7000) r = wifiStatus;
-  if (kwKbdToPi) { *kind = KW_P_PI; if (r == "") r = "Wpisywanie na ekranie Pi"; }
+  if (kwKbdToPi) { *kind = KW_P_PI; if (r == "") r = "Typing on the Pi screen"; }
   return r;
 }
 
@@ -810,39 +805,39 @@ static void kwUpAbort() {
 static void kwHandleProg(uint8_t num, KwJson& j) {
   if (!kwIdle()) {
     if (kwUpClient != 255) kwUpAbort();
-    kwReply(num, j.id, "ELS pracuje: wgrywanie tylko gdy maszyna stoi");
+    kwReply(num, j.id, "ELS is busy: upload only while the machine is stopped");
     return;
   }
   if (j.part == "" || j.part == "begin") {
-    if (!kwValidName(j.name)) { kwReply(num, j.id, "nazwa: 2-40 znakow a-z 0-9 - _"); return; }
+    if (!kwValidName(j.name)) { kwReply(num, j.id, "name: 2-40 chars a-z 0-9 - _"); return; }
     kwUpAbort();
     size_t total = j.part == "" ? j.gcode.length() : (size_t) j.raw;
     size_t freeBytes = LittleFS.totalBytes() - LittleFS.usedBytes();
-    if (total < 2) { kwReply(num, j.id, "program za krotki"); return; }
-    if (total + 8192 > freeBytes) { kwReply(num, j.id, "brak miejsca na ELS"); return; }
+    if (total < 2) { kwReply(num, j.id, "program too short"); return; }
+    if (total + 8192 > freeBytes) { kwReply(num, j.id, "not enough space on the ELS"); return; }
     kwUpFile = LittleFS.open(KW_UP_TMP, "w");
-    if (!kwUpFile) { kwReply(num, j.id, "nie mozna otworzyc pliku"); return; }
+    if (!kwUpFile) { kwReply(num, j.id, "cannot open file"); return; }
     kwUpName = j.name; kwUpSize = total; kwUpGot = 0; kwUpClient = num;
     if (j.part == "begin") { kwReply(num, j.id, NULL); return; }
     j.part = "end";
   }
   if (j.gcode.length() > 0) {
-    if (kwUpClient != num || !kwUpFile) { kwReply(num, j.id, "brak rozpoczetego wgrywania"); return; }
-    if (kwUpGot + j.gcode.length() > kwUpSize) { kwUpAbort(); kwReply(num, j.id, "za duzo danych"); return; }
+    if (kwUpClient != num || !kwUpFile) { kwReply(num, j.id, "no upload in progress"); return; }
+    if (kwUpGot + j.gcode.length() > kwUpSize) { kwUpAbort(); kwReply(num, j.id, "too much data"); return; }
     size_t w = kwUpFile.print(j.gcode);
     kwUpGot += w;
-    if (w != j.gcode.length()) { kwUpAbort(); kwReply(num, j.id, "blad zapisu"); return; }
+    if (w != j.gcode.length()) { kwUpAbort(); kwReply(num, j.id, "write error"); return; }
   }
   if (j.part == "end") {
-    if (kwUpClient != num || !kwUpFile) { kwReply(num, j.id, "brak rozpoczetego wgrywania"); return; }
+    if (kwUpClient != num || !kwUpFile) { kwReply(num, j.id, "no upload in progress"); return; }
     kwUpFile.close();
-    if (kwUpGot != kwUpSize) { kwUpAbort(); kwReply(num, j.id, "niepelny program"); return; }
+    if (kwUpGot != kwUpSize) { kwUpAbort(); kwReply(num, j.id, "incomplete program"); return; }
     String dst = "/" + kwUpName + ".gcode";
     LittleFS.remove(dst);
     bool okRen = LittleFS.rename(KW_UP_TMP, dst);
     kwUpName = ""; kwUpClient = 255;
     gcodeProgramCount = getGcodeProgramCount();
-    kwReply(num, j.id, okRen ? NULL : "blad zapisu");
+    kwReply(num, j.id, okRen ? NULL : "write error");
     return;
   }
   if (j.part != "data") { kwReply(num, j.id, "part: begin|data|end"); return; }
@@ -875,7 +870,7 @@ bool kwHandleWsText(uint8_t num, uint8_t* payload, size_t length) {
   kwSkipWs(p, e);
   if (p >= e || *p != '{') return false;
   KwJson j;
-  if (!kwParseJson(p, e, &j)) { kwReply(num, 0, "zly JSON"); return true; }
+  if (!kwParseJson(p, e, &j)) { kwReply(num, 0, "bad JSON"); return true; }
   kwLastPing = millis();
   if (j.t == "hello") {
     if (num < 32) kwV2Mask |= (1u << num);
@@ -885,8 +880,8 @@ bool kwHandleWsText(uint8_t num, uint8_t* payload, size_t length) {
     // tylko odswiezenie kwLastPing
   } else if (j.t == "act") {
     int code = (int) j.code;
-    if (code < 1 || code > 255) kwReply(num, j.id, "kod akcji 1..255");
-    else if (code == B_ON) kwReply(num, j.id, "start tylko na maszynie");
+    if (code < 1 || code > 255) kwReply(num, j.id, "action code 1..255");
+    else if (code == B_ON) kwReply(num, j.id, "start only on the machine");
     else {
       kwPushAction(code, j.press);
       kwPiHeld = j.press ? code : 0;
@@ -902,34 +897,34 @@ bool kwHandleWsText(uint8_t num, uint8_t* payload, size_t length) {
     else if (measure == MEASURE_METRIC) raw = (long) (fabs(j.value) * 1000 + 0.5);
     else if (measure == MEASURE_INCH) raw = (long) (fabs(j.value) * 10000 + 0.5);
     else raw = (long) (fabs(j.value) + 0.5);
-    if (isOn) kwReply(num, j.id, "tryb wlaczony");
-    else if (raw <= 0 || raw > 9999999) kwReply(num, j.id, "liczba poza zakresem");
+    if (isOn) kwReply(num, j.id, "mode is on");
+    else if (raw <= 0 || raw > 9999999) kwReply(num, j.id, "number out of range");
     else { kwPendingNumRaw = raw; kwPushAction(KW_SET_NUM, true); kwReply(num, j.id, NULL); }
   } else if (j.t == "prog") {
     kwHandleProg(num, j);
   } else if (j.t == "progs") {
     kwSendProgs(num, j.id);
   } else if (j.t == "progdel") {
-    if (!kwIdle()) kwReply(num, j.id, "ELS pracuje");
-    else if (!kwValidName(j.name)) kwReply(num, j.id, "zla nazwa");
+    if (!kwIdle()) kwReply(num, j.id, "ELS is busy");
+    else if (!kwValidName(j.name)) kwReply(num, j.id, "bad name");
     else {
       bool okDel = LittleFS.remove("/" + j.name + ".gcode");
       gcodeProgramCount = getGcodeProgramCount();
-      kwReply(num, j.id, okDel ? NULL : "brak programu");
+      kwReply(num, j.id, okDel ? NULL : "no such program");
     }
   } else if (j.t == "czero") {
     kwCZero = spindleModulo(spindlePos);
     kwReply(num, j.id, NULL);
   } else if (j.t == "select") {
-    if (isOn) kwReply(num, j.id, "tryb wlaczony");
-    else if (!kwValidName(j.name)) kwReply(num, j.id, "zla nazwa");
+    if (isOn) kwReply(num, j.id, "mode is on");
+    else if (!kwValidName(j.name)) kwReply(num, j.id, "bad name");
     else { kwSelectName = j.name; kwPushAction(KW_SELECT_PROG, true); kwReply(num, j.id, NULL); }
   } else if (j.t == "guide") {
     if (j.axisNull || j.axis == "") {
       kwGuideOn[0] = kwGuideOn[1] = false;
       kwReply(num, j.id, NULL);
     } else if (isOn) {
-      kwReply(num, j.id, "tryb wlaczony");
+      kwReply(num, j.id, "mode is on");
     } else if (j.axis == "x" && (j.hasDia || j.hasPos)) {
       long du;
       if (j.hasDia) {
@@ -958,7 +953,7 @@ bool kwHandleWsText(uint8_t num, uint8_t* payload, size_t length) {
     // ogranicznik w pozycji bezwzglednej: side "a" = lewy (Z) / X+, "b" = prawy (Z) / X-; bez pos = usun
     Axis* a = j.axis == "x" ? &x : (j.axis == "z" ? &z : NULL);
     if (!a || (j.name != "a" && j.name != "b")) kwReply(num, j.id, "stopset: axis x|z, side a|b");
-    else if (isOn) kwReply(num, j.id, "tryb wlaczony");
+    else if (isOn) kwReply(num, j.id, "mode is on");
     else {
       bool sideA = j.name == "a";
       if (!j.hasPos) {
@@ -971,13 +966,13 @@ bool kwHandleWsText(uint8_t num, uint8_t* payload, size_t length) {
       kwReply(num, j.id, NULL);
     }
   } else if (j.t == "kbd") {
-    if (j.capture && isOn) kwReply(num, j.id, "tryb wlaczony");
+    if (j.capture && isOn) kwReply(num, j.id, "mode is on");
     else { kwKbdToPi = j.capture; kwKbdLast = millis(); kwReply(num, j.id, NULL); }
   } else if (j.t == "ui") {
     kwPushAction(j.screen == "classic" ? KW_UI_CLASSIC : KW_UI_KW, true);
     kwReply(num, j.id, NULL);
   } else {
-    kwReply(num, j.id, "nieznana komenda");
+    kwReply(num, j.id, "unknown command");
   }
   return true;
 }

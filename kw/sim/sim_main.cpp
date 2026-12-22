@@ -18,7 +18,7 @@ static KwUiState base() {
   s.x = {true, true, -122828, false, false, 0, 0, false, 0};
   s.z = {true, true, -301250, false, false, 0, 0, false, 0};
   s.ctx = KW_CTX_PITCH; s.prompt = "Ø 24.566"; s.promptKind = KW_P_INFO;
-  s.piConnected = true; s.ip = "192.168.1.50"; s.fw = "kw-20261222"; s.numTarget = "SKOK";
+  s.piConnected = true; s.ip = "192.168.1.50"; s.fw = "kw-20261222"; s.numTarget = "PITCH";
   return s;
 }
 
@@ -40,7 +40,7 @@ int main(int argc, char** argv) {
   // 1. Toczenie, kreator: liczba przejsc
   KwUiState s = base();
   s.mode = 4; s.setupIndex = 1; s.lastSetupIndex = 3; s.ctx = KW_CTX_PASSES;
-  s.prompt = "3 przejścia?"; s.promptKind = KW_P_ASK; s.numTarget = "PRZEJŚCIA";
+  s.prompt = "3 passes?"; s.promptKind = KW_P_ASK; s.numTarget = "PASSES";
   s.z.hasStopA = true; s.z.stopADu = 0; s.z.hasStopB = true; s.z.stopBDu = -450000;
   s.x.hasStopA = true; s.x.stopADu = -100000; s.x.hasStopB = true; s.x.stopBDu = -125000;
   s.rpm = 820; s.angleDeg = 123.45f; s.turns = 12.3f;
@@ -54,7 +54,7 @@ int main(int argc, char** argv) {
 
   // 3. Wpisana liczba z klawiatury 4x4 -> ekran liczby
   s = base();
-  s.numActive = true; s.numRaw = 1234; s.numDu = 12340; s.numTarget = "SKOK";
+  s.numActive = true; s.numRaw = 1234; s.numDu = 12340; s.numTarget = "PITCH";
   ui.render(s);  // przejscie na ekran liczby
   shot(ui, sink, s, "03-liczba", dir);
 
@@ -84,18 +84,18 @@ int main(int argc, char** argv) {
   // 8. Program G-code: wybor programu
   ui.touch(700, 40, true); ui.touch(700, 40, false);
   s = base(); s.mode = 9; s.setupIndex = 1; s.lastSetupIndex = 2; s.ctx = KW_CTX_PROGRAM;
-  s.prompt = "tuleja-fi24 (2 z 4)"; s.promptKind = KW_P_ASK; s.gcodeName = "tuleja-fi24"; s.gcodeCmd = "G0 X26 Z2";
+  s.prompt = "bushing-d24 (2 of 4)"; s.promptKind = KW_P_ASK; s.gcodeName = "bushing-d24"; s.gcodeCmd = "G0 X26 Z2";
   ui.render(s);
   shot(ui, sink, s, "08-program", dir);
 
   // 9. Prowadzenie z Pi: cel na X, klawiatura na Pi
   s = base(); s.x.hasGuide = true; s.x.guideDu = -120000; s.kbdToPi = true; s.promptKind = KW_P_PI;
-  s.prompt = "Krok 3: najedź Ø 24.000"; s.ctx = KW_CTX_NONE;
+  s.prompt = "Step 3: go to Ø 24.000"; s.ctx = KW_CTX_NONE;
   ui.render(s);
   shot(ui, sink, s, "09-prowadzenie-pi", dir);
 
   // 10. Alarm
-  s = base(); s.alarm = "Pilz wyzwolony: E-STOP wciśnięty"; s.promptKind = KW_P_ALARM; s.prompt = "Odblokuj grzybek i RESET";
+  s = base(); s.alarm = "Safety relay tripped: E-STOP pressed"; s.promptKind = KW_P_ALARM; s.prompt = "Release the E-stop and press RESET";
   s.ctx = KW_CTX_NONE;
   ui.render(s);
   shot(ui, sink, s, "10-alarm", dir);
