@@ -7,10 +7,11 @@ import path from 'node:path';
 const BASE = process.argv[2] || 'http://127.0.0.1:8099';
 const OUT = process.argv[3] || './shots';
 const CHROME = process.env.CHROME || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+const VW = +(process.env.VW || 1280), VH = +(process.env.VH || 720);
 const PORT = 9300 + Math.floor(Math.random() * 500);
 fs.mkdirSync(OUT, { recursive: true });
 
-const chrome = spawn(CHROME, ['--headless=new', `--remote-debugging-port=${PORT}`, '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--hide-scrollbars', '--window-size=1280,720',
+const chrome = spawn(CHROME, ['--headless=new', `--remote-debugging-port=${PORT}`, '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--hide-scrollbars', `--window-size=${VW},${VH}`,
   `--user-data-dir=${fs.mkdtempSync(path.join(OUT, '.profile-'))}`, 'about:blank'], { stdio: 'ignore' });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let ver;
@@ -27,10 +28,10 @@ ws.addEventListener('message', (e) => {
 });
 const send = (method, params = {}) => new Promise((r, j) => { const i = ++id; const t = setTimeout(() => { pending.delete(i); j(new Error(`${method} timed out`)); }, 20000); pending.set(i, (m) => { clearTimeout(t); r(m); }); ws.send(JSON.stringify({ id: i, method, params })); });
 await send('Runtime.enable'); await send('Page.enable');
-await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 720, deviceScaleFactor: 1, mobile: false });
+await send('Emulation.setDeviceMetricsOverride', { width: VW, height: VH, deviceScaleFactor: 1, mobile: false });
 
 const evalJs = async (expr) => { const r = await send('Runtime.evaluate', { expression: `(async()=>{${expr}})()`, awaitPromise: true, returnByValue: true }); if (r.result.exceptionDetails) throw new Error(`${expr}\n${r.result.exceptionDetails.exception?.description}`); return r.result.result.value; };
-const shot = async (name) => { const r = await send('Page.captureScreenshot', { format: 'png' }); fs.writeFileSync(path.join(OUT, name + '.png'), Buffer.from(r.result.data, 'base64')); console.log('shot', name); };
+const shot = async (name) => { const r = await send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: !!process.env.FULL }); fs.writeFileSync(path.join(OUT, name + '.png'), Buffer.from(r.result.data, 'base64')); console.log('shot', name); };
 const go = async (url) => { await send('Page.navigate', { url: BASE + url }); await sleep(1800); };
 
 const steps = JSON.parse(fs.readFileSync(process.argv[4] || new URL('./tour.json', import.meta.url)));

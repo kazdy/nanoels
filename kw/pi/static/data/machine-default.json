@@ -17,7 +17,13 @@
   "diaMm": 125,
   "maxRpm": 3000
  },
- "toolpost": "Multifix AB (quick change)",
+ "toolpost": {
+  "name": "Multifix AS on the solid eccentric base",
+  "source": "Foremka project 'Toolpost baza mimosrod' (kaz_works_/toolpost)",
+  "centreHeightMm": 71.8,
+  "postOffsetMm": 20,
+  "note": "post 20 mm toward the chuck: the tip sits 1.6 mm ahead of the cross slide side"
+ },
  "encoderPpr": 600,
  "axes": {
   "x": {
@@ -50,5 +56,48 @@
   "clearZ": 2.0,
   "note": "zSign: sign of Z toward the chuck in NanoELS (+1 default, left = +)"
  },
- "rigidity": "light lathe: start at the lower end of each range, roughing depth up to about 1.5 mm radial in steel"
+ "rigidity": "light lathe: start at the lower end of each range, roughing depth up to about 1.5 mm radial in steel",
+ "workholding": {
+  "3jaw": {
+   "name": "SANOU K11-125 3-jaw",
+   "bodyD": 125,
+   "bodyL": 58,
+   "jawL": 26,
+   "jawOut": 15,
+   "maxRpm": 3000
+  },
+  "4jaw": {
+   "name": "4-jaw independent Ø160 (measure yours)",
+   "bodyD": 160,
+   "bodyL": 75,
+   "jawL": 30,
+   "jawOut": 18,
+   "maxRpm": 1500
+  },
+  "faceplate": {
+   "name": "Faceplate Ø200 (measure yours)",
+   "plateD": 200,
+   "plateT": 20,
+   "clampH": 30,
+   "clampReach": 25,
+   "maxRpm": 600
+  },
+  "centers": {
+   "name": "Drive plate + lathe dog",
+   "plateD": 160,
+   "plateT": 15,
+   "dogL": 20,
+   "dogOut": 28,
+   "centreOut": 10,
+   "maxRpm": 1200
+  },
+  "note": "sizes used by the Dry run collision check; jawL = how far the jaws stand proud of the chuck body, jawOut = jaw height above the gripped diameter"
+ },
+ "tailstock": {
+  "liveCentreD": 44,
+  "liveCentreL": 45,
+  "quillD": 32,
+  "quillOut": 40,
+  "note": "for the Dry run; live centre is an assumption, measure yours"
+ }
 }

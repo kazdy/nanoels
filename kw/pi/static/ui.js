@@ -48,14 +48,23 @@ export function confirmBox({ title, text, ok = 'OK', cancel = 'Cancel', danger =
 }
 
 // Number pad: big keys, unit, optional "auto" value, quick chips. Resolves to a number, 'auto', or null (cancel).
+// The panel's 4x4 keypad can type into an open numpad: the app asks the ELS to forward the keys (protocol: kbd capture).
+export const keySource = { els: null };
+
 export function numpad({ title, value = '', unit = '', auto = null, chips = [], allowNeg = false, int = false, hint = '' }) {
   return new Promise((resolve) => {
     const o = overlay();
+    const els = keySource.els && keySource.els.connected ? keySource.els : null;
+    let offKey = null;
+    if (els) {
+      els.kbd(true).catch(() => {});
+      offKey = els.on('key', (k) => { if (/^[0-9.]$/.test(k)) press(k); else if (k === '-') press('±'); else if (k === 'bksp') press('del'); else if (k === 'enter') ok(); else if (k === 'esc') done(null); });
+    }
     let txt = value === 'auto' || value === null || value === undefined ? '' : String(value);
     let fresh = true;
     const disp = h('div.np-value.mono', {}, txt || '0');
     const show = () => { disp.textContent = txt || '0'; };
-    const done = (v) => { o.close(); document.removeEventListener('keydown', onKey); resolve(v); };
+    const done = (v) => { o.close(); document.removeEventListener('keydown', onKey); if (offKey) { offKey(); els.kbd(false).catch(() => {}); } resolve(v); };
     const press = (k) => {
       if (fresh && /[\d.]/.test(k)) { txt = ''; fresh = false; }
       fresh = false;
@@ -73,7 +82,7 @@ export function numpad({ title, value = '', unit = '', auto = null, chips = [], 
     document.addEventListener('keydown', onKey);
     const keys = ['7', '8', '9', '4', '5', '6', '1', '2', '3', allowNeg ? '±' : (int ? '' : '.'), '0', 'del'];
     o.back.append(h('div.dialog.np', {},
-      h('div.np-head', {}, h('div', {}, h('h2', {}, title), hint ? h('div.dim.small', {}, hint) : null), h('button.ghost', { onclick: () => done(null) }, '✕')),
+      h('div.np-head', {}, h('div', {}, h('h2', {}, title), hint || els ? h('div.dim.small', {}, [hint, els ? 'or type on the panel keypad (* delete, # OK)' : ''].filter(Boolean).join(' · ')) : null), h('button.ghost', { onclick: () => done(null) }, '✕')),
       h('div.np-show', {}, disp, h('span.np-unit', {}, unit)),
       chips.length || auto !== null ? h('div.np-chips', {},
         auto !== null ? h('button.chip.auto', { onclick: () => done('auto') }, `auto  ${auto}`) : null,

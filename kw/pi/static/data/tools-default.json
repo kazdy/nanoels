@@ -27,11 +27,12 @@
       "id": "T3",
       "name": "Grooving / parting 2 mm",
       "kind": "groove",
-      "holder": "MGEHR 1212-2",
+      "holder": "Multifix parting blade holder, 2 mm insert blade",
       "insert": "MGMN 200",
       "grade": "P/M",
       "material": "carbide",
       "width": 2.0,
+   "reach": 20,
       "example": true
     },
     {

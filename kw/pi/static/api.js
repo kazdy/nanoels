@@ -5,6 +5,7 @@ let offline = null;
 
 async function probe() {
   if (offline !== null) return offline;
+  if (window.name === 'kwEmbed') return (offline = true);   // inside the mockup page: no server
   try { const r = await fetch('/api/config', { cache: 'no-store' }); offline = !r.ok; } catch { offline = true; }
   return offline;
 }
@@ -16,8 +17,9 @@ async function req(method, path, body) {
   return j;
 }
 
-const lsGet = (k, d) => { try { const v = localStorage.getItem(LS + k); return v ? JSON.parse(v) : d; } catch { return d; } };
-const lsSet = (k, v) => localStorage.setItem(LS + k, JSON.stringify(v));
+const lsGet = (k, d) => { try { const v = localStorage.getItem(LS + k); return v ? JSON.parse(v) : d; } catch { return mem[k] ?? d; } };
+const mem = {};   // when the browser blocks storage (sandboxed page) things last until reload
+const lsSet = (k, v) => { try { localStorage.setItem(LS + k, JSON.stringify(v)); } catch { mem[k] = v; } };
 const data = async (f) => (await fetch(new URL(`./data/${f}`, import.meta.url))).json();
 
 export const api = {

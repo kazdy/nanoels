@@ -2,7 +2,9 @@
 import { api } from './api.js';
 import { Els, B } from './els.js';
 import { H5Sim } from './h5sim.js';
-import { h, $, clear, toast, confirmBox, fmt } from './ui.js';
+import { h, $, clear, toast, confirmBox, fmt, keySource } from './ui.js';
+import { TEMPLATES, fromTemplate } from './templates.js';
+import { generate } from './gen.js';
 import { icon } from './icons.js';
 import { DEFAULT_MACHINE } from './gen.js';
 import * as runView from './views/run.js';
@@ -11,11 +13,12 @@ import * as programsView from './views/programs.js';
 import * as importView from './views/import.js';
 import * as toolsView from './views/tools.js';
 import * as machineView from './views/machine.js';
+import * as dryrunView from './views/dryrun.js';
 import * as assist from './views/assist.js';
 
 const VIEWS = [
   ['run', 'Run', runView], ['create', 'Create', createView], ['programs', 'Programs', programsView],
-  ['import', 'Import', importView], ['tools', 'Tools', toolsView], ['machine', 'Machine', machineView],
+  ['import', 'Import', importView], ['dryrun', 'Dry run', dryrunView], ['tools', 'Tools', toolsView], ['machine', 'Machine', machineView],
 ];
 
 export const app = {
@@ -24,7 +27,7 @@ export const app = {
   views: {}, current: null,
   program: null,          // the wizard program being edited
   guidePlan: null,        // program shown in the Run view's step guide
-  embed: !!window.KW_EMBED,
+  embed: window.name === 'kwEmbed' || !!new URLSearchParams(location.search).get('embed'),
 };
 window.kwApp = app;
 
@@ -43,14 +46,24 @@ async function boot() {
   Object.assign(app, { config, machine: { ...DEFAULT_MACHINE, ...machine }, tools: tools.tools || [], materials: materials.materials || [] });
   app.program = loadDraft();
   buildShell();
+  keySource.els = app.els;
   connect();
+  if (app.embed) embedCommands();
   go(q.get('view') || 'run');
   if (q.get('assist')) assist.toggle(true);
 }
 
+// Embedded in the mockup page: the H5 simulator runs in the parent page and talks to this app through postMessage,
+// exactly the JSON lines a real WebSocket to the H5 would carry.
+function parentBridge() {
+  const fns = new Set();
+  window.addEventListener('message', (e) => { if (e.source === window.parent && e.data && e.data.kwH5) for (const f of fns) f(e.data.kwH5); });
+  return { send: (text) => window.parent.postMessage({ kwPi: text }, '*'), onMessage: (f) => { fns.add(f); return () => fns.delete(f); } };
+}
+
 export function connect() {
   const url = q.get('h5') || app.config.h5;
-  if (app.embed && window.KW_SIM) { app.sim = window.KW_SIM; app.els.useSim(app.sim); return; }
+  if (app.embed) { app.els.useSim(parentBridge()); app.sim = null; app.els.demo = true; return; }
   if (q.get('demo') || url === 'demo' || api.offline || !url) {
     app.sim = app.sim || new H5Sim({ speed: 1, programs: [] });
     app.els.useSim(app.sim);
@@ -124,7 +137,7 @@ function paintTop(st) {
   u.prompt.textContent = st.prompt || (st.on ? '' : 'START is on the machine panel');
   u.prompt.className = 'k' + (st.estop ? 3 : st.promptKind);
   u.sp.firstChild.textContent = st.rpm;
-  u.sp.lastChild.textContent = st.sp && st.sp.prog ? `rpm · program ${st.sp.cmd} · ${st.sp.ov}%` : 'rpm';
+  u.sp.lastChild.textContent = st.sp && st.sp.prog ? `S${st.sp.cmd} · ${st.sp.ov}%` : 'rpm';
 }
 
 // ---------------------------------------------------------------- shared actions
@@ -140,8 +153,30 @@ app.setProgram = (p, { open = true } = {}) => {
   if (open) go('create');
 };
 app.programChanged = () => saveDraft();
+// check a program on the lathe model before sending: src = { name, title, gcode, stock?, material? } or a wizard program
+app.dryrun = (src) => { if (src.ops) app.views.dryrun.openWizard(src); else app.views.dryrun.open(src); go('dryrun'); };
 
 // send G-code to the ELS: only while idle, with the operator's confirmation
+// Commands from the mockup page (guided tour). Only what a person could do by touching the screen.
+function embedCommands() {
+  const ctx = () => ({ machine: app.machine, materials: app.materials, tools: app.tools });
+  const cmds = {
+    go: ({ view }) => go(view),
+    template: ({ id, view = 'create', mode }) => { const t = TEMPLATES.find((x) => x.id === id); if (!t) return; app.setProgram(fromTemplate(t)); go(view); if (mode && app.views.create) app.views.create.setMode(mode); },
+    guide: () => { if (app.program) { app.guide(app.program); go('run'); } },
+    import: ({ name, text }) => { app.views.import.openGcode(name, text); go('import'); },
+    dryrun: ({ id, setup }) => { const t = id && TEMPLATES.find((x) => x.id === id); if (t) app.setProgram(fromTemplate(t), { open: false }); if (app.program) { app.dryrun(app.program); if (setup) app.views.dryrun.change(setup); } },
+    send: async ({ ask = false }) => { if (!app.program) return; const r = generate(app.program, ctx()); if (r.errors.length) { toast(r.errors[0], 'err'); return; } await app.sendToEls(app.program.name || 'part', r.gcode, { ask }); },
+    assist: ({ open, text }) => { assist.toggle(open); if (text) assist.ask(text); },
+    target: ({ axis, value }) => axis === 'x' ? app.els.guideX(value).catch(() => {}) : app.els.guideZ(value).catch(() => {}),
+  };
+  window.addEventListener('message', (e) => {
+    if (e.source !== window.parent || !e.data || !e.data.kwCmd) return;
+    const f = cmds[e.data.kwCmd]; if (f) f(e.data);
+  });
+  window.parent.postMessage({ kwReady: true }, '*');
+}
+
 app.sendToEls = async (name, gcode, { ask = true, select = true } = {}) => {
   const els = app.els;
   if (!els.connected) { toast('ELS not connected', 'err'); return false; }

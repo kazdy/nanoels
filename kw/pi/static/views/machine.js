@@ -12,6 +12,7 @@ export const LIMITS = [
   ['Spindle speed', 'the SPEED pot always works. A program\'s S word is an override (pot 50-150 %). Without the KW-IO DAC the speed is only shown as a recommendation.'],
   ['Live tool speed', 'set by hand on the live spindle; the program pauses and tells you the speed.'],
   ['Programs on the ELS', 'sent only while the ELS is stopped; the ELS runs them from its own memory. START exists only on the machine.'],
+  ['Dry run is a model', 'simplified lathe, Multifix and setup (3-jaw, 4-jaw, faceplate, centres). It catches the usual crashes, not every one: run the first part slowly.'],
   ['Light 1 kW lathe', 'the wizard caps the depth of cut by spindle power; start at the lower end and listen to the cut.'],
 ];
 
@@ -29,7 +30,7 @@ export function mount(el, app) {
   async function render() {
     const m = app.machine;
     clear(left);
-    left.append(h('div.card', {}, h('h2', {}, m.name || 'Lathe'), h('div.small.dim', {}, `swing ${m.swingMm} mm · between centres ${m.betweenCentersMm} mm · ${m.toolpost}`),
+    left.append(h('div.card', {}, h('h2', {}, m.name || 'Lathe'), h('div.small.dim', {}, `swing ${m.swingMm} mm · between centres ${m.betweenCentersMm} mm · ${typeof m.toolpost === 'object' ? m.toolpost.name : m.toolpost}`),
       h('div.label', { style: { marginTop: '10px' } }, 'Spindle'),
       num(m.spindle, 'maxRpm', 'Max speed', 'rpm', true), num(m.spindle, 'minRpm', 'Min speed', 'rpm', true), num(m.spindle, 'powerKw', 'Power', 'kW'),
       num(m.chuck, 'maxRpm', `Chuck limit (${m.chuck.name})`, 'rpm', true),

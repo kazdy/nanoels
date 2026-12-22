@@ -22,6 +22,7 @@ const P = {
   drill: '<path d="M10 3h4v10l-2 8-2-8z"/><path d="M10 7l4 2M10 11l4 2"/>',
   usb: '<rect x="8" y="2" width="8" height="10" rx="1"/><path d="M6 12h12v6a4 4 0 01-4 4h-4a4 4 0 01-4-4z"/>',
   file: '<path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4"/>',
+  dryrun: '<path d="M3 18h18"/><rect x="4" y="8" width="6" height="8" rx="1"/><path d="M10 12h7"/><path d="M15 6l4 6-4 6"/>',
   play: '<path d="M7 5l12 7-12 7z"/>', pause: '<path d="M7 5h3v14H7zM14 5h3v14h-3z"/>',
   mic: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0014 0M12 18v3"/>',
   chip: '<rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/>',

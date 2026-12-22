@@ -8,7 +8,8 @@ import { generate } from '../gen.js';
 import { slug } from './create.js';
 
 let app, root, chat, input, text = '', open = false, es = null, busy = false, provider = 'claude', speak = false, botEl = null, botText = '';
-let session = localStorage.getItem('kw-els:session') || '';
+const remember = (v) => { try { localStorage.setItem('kw-els:session', v); } catch { /* storage blocked */ } };
+let session = ''; try { session = localStorage.getItem('kw-els:session') || ''; } catch { /* storage blocked */ }
 let rec = null, chunks = [], localState = null, agentState = null;
 
 const SUGGEST = ['C45, Ø125 OD: speeds and feeds?', 'Which tool should I mount to finish aluminium?', 'Make an M10 hex bolt from Ø19 S235', 'I have a VCMT 160404 in an SVJBR holder: add it', 'What can this lathe not do?'];
@@ -29,6 +30,7 @@ export function mount(el, a) {
 }
 
 export const isOpen = () => open;
+export function ask(t) { send(t); }
 export function toggle(v) {
   open = v === undefined ? !open : v;
   root.classList.toggle('on', open);
@@ -60,7 +62,7 @@ function connect() {
 }
 
 function handle(ev) {
-  if (ev.type === 'hello') { if (!session) { session = ev.session; localStorage.setItem('kw-els:session', session); } return; }
+  if (ev.type === 'hello') { if (!session) { session = ev.session; remember(session); } return; }
   if (ev.type === 'text') { if (!botEl) { botEl = h('div.msg.bot'); botText = ''; chat.append(botEl); } botText += ev.delta; botEl.textContent = botText; }
   else if (ev.type === 'thinking') { /* summarized thinking is not shown on the small screen */ }
   else if (ev.type === 'tool_start') { botEl = null; }
@@ -80,13 +82,13 @@ const label = (n) => LABELS[n] || n;
 async function send(t) {
   t = (t || '').trim();
   if (!t || busy) return;
-  if (app.api.offline) { note('The assistant runs on the Pi server; this is an offline copy of the app.', 'err'); return; }
+  if (app.api.offline) { demoAnswer(t); return; }
   connect();
   busy = true; text = ''; paintInput();
   chat.append(h('div.msg.user', {}, t)); chat.scrollTop = chat.scrollHeight;
   try {
     const r = await app.api.agentPost('chat', { session, text: t, provider, context: context(), elsBusy: !!(app.els.st && app.els.st.on) });
-    if (r.session && r.session !== session) { session = r.session; localStorage.setItem('kw-els:session', session); if (es) { es.close(); es = null; connect(); } }
+    if (r.session && r.session !== session) { session = r.session; remember(session); if (es) { es.close(); es = null; connect(); } }
   } catch (e) { busy = false; note(e.message, 'err'); }
 }
 
@@ -165,4 +167,32 @@ async function say(t) {
   const ls = localState;
   if (!ls || !ls.installed || !ls.installed.tts || !ls.enabled.tts) return;
   try { const blob = await app.api.tts(t.slice(0, 600), !!(app.els.st && app.els.st.on)); const a = new Audio(URL.createObjectURL(blob)); a.play(); } catch (e) { note(e.message, 'err'); }
+}
+
+// ---------------------------------------------------------------- offline copy (mockup, laptop without the server)
+// No model here: a speeds-and-feeds question is answered from the same cutting data the wizard uses, and marked so.
+const MAT_WORDS = [[/c45|1045/i, 'c45'], [/s235|mild/i, 's235'], [/4140|42crmo4|40hm/i, '40hm'], [/303/i, '303'], [/304|stainless|inox/i, '304'],
+  [/7075/i, 'pa9'], [/alu|6082|6061/i, 'pa4'], [/brass|cw614/i, 'mosiadz'], [/bronze/i, 'braz'], [/pom|delrin|acetal/i, 'pom'], [/cast iron|gjl/i, 'zeliwo'], [/free.?cutting|11smn/i, 'automat']];
+function demoAnswer(t) {
+  chat.append(h('div.msg.user', {}, t));
+  const mid = (MAT_WORDS.find(([re]) => re.test(t)) || [])[1];
+  const dm = t.match(/(?:Ø|dia(?:meter)?\s*|od\s*)(\d+(?:[.,]\d+)?)/i) || t.match(/(\d+(?:[.,]\d+)?)\s*mm/i);
+  const m = mid && app.material(mid);
+  let text;
+  if (m && dm) {
+    const dia = parseFloat(dm[1].replace(',', '.'));
+    const r = cutting({ material: m, toolMat: 'carbide', kind: 'rough', dia, machine: app.machine });
+    const f = cutting({ material: m, toolMat: 'carbide', kind: 'finish', dia, machine: app.machine });
+    chat.append(h('div.toolchip', {}, `✓ ${label('cutting_data')}: ${m.name}, Ø${dia}`));
+    const t1 = app.tool('T1'), t2 = app.tool('T2');
+    text = `${m.name}, Ø${dia} on the OD, carbide:\n` +
+      `• Roughing${t1 ? ` (${t1.id} ${t1.insert})` : ''}: ${r.rpm} rpm (Vc ${r.vc} m/min), ${r.f} mm/rev, up to ${r.ap} mm depth per pass, about ${r.powerKw} kW.\n` +
+      `• Finishing${t2 ? ` (${t2.id} ${t2.insert})` : ''}: ${f.rpm} rpm, ${f.f} mm/rev, ${f.ap} mm.\n` +
+      (r.notes.length ? `Note: ${r.notes.join('; ')}.\n` : '') +
+      `Set the speed with the SPEED knob, or let a program's S word drive it (the knob then works as override).`;
+  } else {
+    text = 'In this offline copy I can only work out speeds and feeds, for example "C45, Ø125 OD: speeds and feeds?". On the Pi the assistant (Claude, or the small local model) also picks tools, builds programs in Create and explains the screens.';
+  }
+  chat.append(h('div.msg.bot', {}, text), h('div.msg.note', {}, 'Sample answer computed in this offline copy, without a model.'));
+  chat.scrollTop = chat.scrollHeight;
 }

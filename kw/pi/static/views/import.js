@@ -24,6 +24,7 @@ export function mount(el, app) {
   const sendBtn = h('button.big.go', { disabled: true, onclick: send }, 'Send to ELS');
   const saveBtn = h('button.big', { disabled: true, onclick: save }, 'Save to library');
   const codeBtn = h('button.big', { disabled: true, onclick: showCode }, 'G-code');
+  const dryBtn = h('button.big', { disabled: true, onclick: () => app.dryrun(current()) }, icon('dryrun', 22), 'Dry run');
 
   el.append(h('div', { style: { display: 'grid', gridTemplateColumns: '400px 1fr', gap: '12px', height: '100%' } },
     h('div.card', { style: { display: 'flex', flexDirection: 'column', gap: '8px', minHeight: 0 } },
@@ -34,7 +35,7 @@ export function mount(el, app) {
       h('div.row', {}, title, h('div.sp'), xMode),
       h('div.canvas', {}, cv),
       h('div.card', { style: { display: 'flex', flexDirection: 'column', minHeight: 0 } }, report),
-      h('div.row.end', {}, codeBtn, saveBtn, sendBtn))));
+      h('div.row.end', {}, codeBtn, saveBtn, dryBtn, sendBtn))));
 
   async function list() {
     clear(files);
@@ -67,7 +68,7 @@ export function mount(el, app) {
     const model = new StockModel(stock);
     for (const p of conv.moves) model.apply({ ...p, tk: 'turn' });
     sec.set({ stock, model: model.finish(), moves: conv.moves, faceStock: 0 });
-    sendBtn.disabled = !conv.report.ok; saveBtn.disabled = false; codeBtn.disabled = false;
+    sendBtn.disabled = !conv.report.ok; saveBtn.disabled = false; codeBtn.disabled = false; dryBtn.disabled = !conv.report.ok;
   }
 
   function renderReport() {
@@ -87,6 +88,8 @@ export function mount(el, app) {
     try { await app.api.saveProgram(slug(name), { kind: 'gcode', title: file.name, gcode: conv.gcode, source: file.path }); toast('Saved', 'ok'); } catch (e) { toast(e.message, 'err'); }
   }
 
+  function current() { return file && conv ? { name: slug(file.name.replace(/\.[^.]+$/, '')), title: file.name, gcode: conv.gcode } : null; }
+
   async function send() { await app.sendToEls(slug(file.name.replace(/\.[^.]+$/, '')), conv.gcode); }
 
   function showCode() {
@@ -97,7 +100,8 @@ export function mount(el, app) {
   }
 
   return {
-    show() { list(); requestAnimationFrame(() => { sec.resize(); sec.draw(); }); },
+    show() { list(); requestAnimationFrame(() => { sec.resize(); if (conv) sec.fit(); sec.draw(); }); },
     openGcode(name, gcode, path) { openText(name, gcode, path || name); },
+    current,
   };
 }

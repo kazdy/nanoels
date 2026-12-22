@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>KW ELS lathe controls</title>
+<meta name="claude:search" content="Interactive mockup of an electronic leadscrew (ELS) conversion for a small metal lathe: the 7-inch Raspberry Pi app, the 5-inch Nextion screen and the physical operator panel, all driving one simulated controller and a 3D lathe that cuts material. A guided tour walks through manual turning, guided machining, the part wizard, a dry run that checks a G-code program for collisions with the chuck or tailstock, and starting it on the machine. Dark control-panel look, like a machine HMI or CNC control simulator.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet">
+<script type="importmap">{ "imports": { "kw/": "../pi/static/" } }</script>
+<style>
+:root{color-scheme:dark;--bg:#0b0e13;--s1:#141920;--s2:#1c232c;--s3:#262f3a;--line:#2b3440;--ink:#e6edf3;--dim:#8b949e;--navy:#22306b;--blue:#1f6feb;--amber:#d29922;--green:#238636;--red:#da3633}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
+button{font:inherit;color:inherit;cursor:pointer}
+button:focus-visible,[tabindex]:focus-visible{outline:3px solid #58a6ff;outline-offset:2px}
+header{display:flex;flex-wrap:wrap;gap:12px 24px;align-items:center;justify-content:space-between;padding:18px max(16px,3vw) 10px}
+h1{margin:0;font-size:clamp(26px,3vw,38px);line-height:1.05;font-weight:700}
+header p{margin:4px 0 0;color:var(--dim);max-width:70ch}
+.hbtn{display:flex;gap:8px;flex-wrap:wrap}
+.btn{min-height:44px;padding:0 16px;border-radius:10px;border:1px solid var(--line);background:var(--s2);font-weight:600}
+.btn.pri{background:var(--blue);border-color:var(--blue)}
+.btn.on{background:#3a2905;border-color:var(--amber);color:#f0c050}
+/* tour */
+html{scroll-padding-top:var(--tour,8px)}
+#tour{position:sticky;top:8px;z-index:20;box-shadow:0 12px 30px rgba(0,0,0,.55);margin:0 max(16px,3vw) 12px;padding:14px 18px;border-radius:14px;background:var(--navy);display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:16px;align-items:center}
+#tour[hidden]{display:none}
+#tour .n{font:600 15px 'JetBrains Mono',monospace;background:#0e1734;border-radius:10px;padding:8px 12px;white-space:nowrap}
+#tour h2{margin:0;font-size:20px;line-height:1.2}
+#tour p{margin:4px 0 0;color:#cfd8f0;max-width:95ch}
+#tour .act{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end}
+#tour .btn{background:#0e1734;border-color:#3a4a8a}
+#tour .btn.pri{background:#e6edf3;color:#0e1734;border-color:#e6edf3}
+.focus{box-shadow:0 0 0 3px #f0c050,0 0 40px 6px rgba(240,192,80,.35)!important;border-radius:14px;transition:box-shadow .25s}
+/* stage */
+#stage{display:grid;grid-template-columns:minmax(0,1fr) 372px;grid-template-areas:"pi panel" "lathe panel";gap:16px;padding:0 max(16px,3vw) 24px;align-items:start}
+.cap{display:flex;justify-content:space-between;gap:12px;align-items:baseline;margin:0 4px 8px;color:var(--dim);font-size:14px}
+.cap b{color:var(--ink);font-weight:600}
+#pi{grid-area:pi}
+.dev{background:#050608;border-radius:18px;padding:14px;border:1px solid #222;position:relative}
+.scr{position:relative;width:100%;aspect-ratio:16/9;overflow:hidden;border-radius:6px;background:#000}
+.scr iframe{position:absolute;left:0;top:0;width:1280px;height:720px;border:0;transform-origin:0 0}
+.off{position:absolute;inset:0;display:none;place-items:center;text-align:center;color:var(--dim);background:#000;padding:20px}
+.dev.unplugged .off{display:grid}
+#lathe{grid-area:lathe}
+.view3d{position:relative;height:clamp(300px,34vw,460px);border-radius:16px;overflow:hidden;background:radial-gradient(ellipse at 50% 30%,#232b3a,#0b0e13 75%);border:1px solid var(--line)}
+.view3d canvas{width:100%;height:100%;display:block;touch-action:none;cursor:grab}
+.ro{position:absolute;left:12px;top:12px;display:flex;gap:8px;flex-wrap:wrap;pointer-events:none}
+.ro span{background:rgba(11,14,19,.8);border:1px solid var(--line);border-radius:8px;padding:4px 10px;font:600 15px 'JetBrains Mono',monospace}
+.ro span i{font-style:normal;color:var(--dim);font:500 12px Inter,sans-serif;margin-right:6px}
+.bar{position:absolute;right:12px;bottom:12px;left:12px;display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end}
+.bar .btn{min-height:38px;padding:0 12px;background:rgba(28,35,44,.92);font-size:14px}
+.bar select{min-height:38px;border-radius:10px;background:rgba(28,35,44,.92);color:var(--ink);border:1px solid var(--line);padding:0 10px;font:500 14px Inter,sans-serif}
+.nogl{position:absolute;inset:0;display:grid;place-items:center;color:var(--dim)}
+/* physical panel (v5): black anodised plate on the headstock */
+#panel{grid-area:panel}
+.plate{background:linear-gradient(#1b1d21,#121316);border-radius:16px;padding:14px;border:1px solid #2a2d33;box-shadow:inset 0 1px 0 #34373e}
+.nx{background:#000;border-radius:10px;padding:8px;border:1px solid #2f3238}
+.nx canvas{width:100%;aspect-ratio:5/3;display:block;border-radius:3px;touch-action:none}
+.lbl{font-size:12px;color:#9aa1ab;text-align:center;line-height:1.2;margin-top:5px}
+.grid{display:grid;grid-template-columns:1.25fr 1fr 1fr;gap:12px 10px;margin-top:14px;align-items:start}
+.kpw{grid-row:span 2}
+.kp{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;background:#2a2c31;padding:6px;border-radius:8px}
+.kp button{aspect-ratio:1;border:0;border-radius:5px;background:#f2f2ee;color:#16181c;font:600 15px Inter,sans-serif;box-shadow:0 2px 0 #9a9a94}
+.kp button.l{background:#3d6fd6;color:#fff;box-shadow:0 2px 0 #23448a}
+.kp button:active{transform:translateY(2px);box-shadow:none}
+.ctl{display:flex;flex-direction:column;align-items:center}
+.pb{width:52px;height:52px;border-radius:50%;border:4px solid #3a3d44;background:radial-gradient(circle at 40% 35%,var(--c2),var(--c) 70%);box-shadow:0 3px 0 #000}
+.pb:active,.pb.lit{transform:translateY(2px);box-shadow:0 1px 0 #000}
+.pb.lit{box-shadow:0 0 18px 4px var(--c),0 1px 0 #000}
+.estop{width:68px;height:68px;border-radius:50%;border:6px solid #e0b400;background:radial-gradient(circle at 40% 35%,#ff5a50,#b01010 70%);box-shadow:0 5px 0 #400}
+.estop.down{transform:scale(.94);box-shadow:0 1px 0 #400}
+.sw3{display:flex;background:#2a2c31;border-radius:8px;padding:3px;gap:2px}
+.sw3 button{min-width:30px;height:40px;border:0;border-radius:6px;background:transparent;font:700 14px Inter,sans-serif;color:#c8ccd2}
+.sw3 button.on{background:#e6e6e0;color:#111}
+.knob{width:62px;height:62px;border-radius:50%;background:radial-gradient(circle at 40% 35%,#4a4d55,#1c1d21 70%);border:3px solid #55585f;position:relative;touch-action:none;cursor:ns-resize}
+.knob::after{content:"";position:absolute;left:50%;top:5px;width:4px;height:18px;margin-left:-2px;border-radius:2px;background:#f0c050;transform-origin:2px 26px;transform:rotate(var(--a,0deg))}
+.tog{width:34px;height:52px;border-radius:8px;background:#2a2c31;border:0;position:relative}
+.tog::after{content:"";position:absolute;left:9px;width:16px;height:22px;border-radius:5px;background:#d7d7d2;top:var(--t,26px);transition:top .12s}
+.tog.on{--t:4px}
+.lower{margin-top:14px;padding:12px;border-radius:12px;background:#0f1012;border:1px solid #26282d;display:grid;grid-template-columns:auto minmax(0,1fr);gap:14px;align-items:center}
+.joy{width:118px;height:118px;border-radius:50%;background:radial-gradient(circle,#2a2c31,#17181b);position:relative;touch-action:none}
+.joy button{position:absolute;width:40px;height:40px;border-radius:10px;border:0;background:#33363d;color:#cfd3d9;font:700 13px Inter,sans-serif}
+.joy button:active,.joy button.held{background:#f0c050;color:#111}
+.joy .u{left:39px;top:2px}.joy .d{left:39px;bottom:2px}.joy .l{left:2px;top:39px}.joy .r{right:2px;top:39px}
+.joy .k{position:absolute;left:44px;top:44px;width:30px;height:30px;border-radius:50%;background:#0b0b0c;border:3px solid #444}
+.tg6{display:grid;grid-template-columns:repeat(3,1fr);gap:10px 6px}
+.tg6 .tog{width:28px;height:42px}.tg6 .tog::after{left:6px;width:16px;height:17px;top:var(--t,21px)}.tg6 .tog.on{--t:4px}
+.note{color:var(--dim);font-size:13px;margin:10px 4px 0}
+footer{padding:0 max(16px,3vw) 28px;color:var(--dim);font-size:14px;display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px}
+footer b{color:var(--ink)}
+@media(max-width:980px){#stage{grid-template-columns:minmax(0,1fr);grid-template-areas:"pi" "panel" "lathe"}#panel{max-width:420px;width:100%;justify-self:center}#tour{grid-template-columns:minmax(0,1fr)}#tour .act{justify-content:flex-start}}
+@media(max-width:600px){#tour{padding:10px 12px;gap:8px}#tour .n{display:none}#tour h2{font-size:17px}#tour p{font-size:14px;line-height:1.35;max-height:5.5em;overflow-y:auto}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body data-app="../pi/static/index.html">
+<header>
+  <div>
+    <h1>KW ELS: lathe controls, live</h1>
+    <p>Pi app, Nextion screen and physical panel driving one simulated H5 controller and the HBM 250×550. Everything is clickable.</p>
+  </div>
+  <div class="hbtn">
+    <button class="btn pri" id="tourBtn">Guided tour</button>
+    <button class="btn" id="piPower" title="Unplug the Raspberry Pi: the lathe keeps working">Pi: on</button>
+    <button class="btn" id="resetAll">Reset</button>
+  </div>
+</header>
+
+<section id="tour" hidden aria-live="polite">
+  <span class="n" id="tourN">1 / 12</span>
+  <div><h2 id="tourT"></h2><p id="tourP"></p></div>
+  <div class="act">
+    <button class="btn" id="tourPrev">Back</button>
+    <button class="btn" id="tourDo">Show me</button>
+    <button class="btn pri" id="tourNext">Next</button>
+    <button class="btn" id="tourClose" aria-label="Close tour">✕</button>
+  </div>
+</section>
+
+<main id="stage">
+  <section id="pi">
+    <div class="cap"><b>Raspberry Pi 5 · Touch Display 2</b><span>7", 1280×720, on the arm above the headstock</span></div>
+    <div class="dev" id="piDev">
+      <div class="scr" id="piScr"><iframe id="piFrame" name="kwEmbed" title="Pi app" src="about:blank"></iframe>
+        <div class="off"><div><b style="color:#e6edf3">Pi unplugged</b><br>Nextion, panel and the H5 keep working: jog, modes, programs already on the ELS, spindle knob.</div></div></div>
+    </div>
+  </section>
+
+  <section id="lathe">
+    <div class="cap"><b>HBM 250×550</b><span>from the Fusion and Foremka models, simplified · drag to turn</span></div>
+    <div class="view3d" id="view3d">
+      <canvas id="c3d" aria-label="3D lathe: chuck, workpiece, carriage, cross slide and tool follow the controller"></canvas>
+      <div class="ro" id="ro"></div>
+      <div class="bar">
+        <select id="stockSel" aria-label="Stock">
+          <option value="30x60">Stock Ø30 × 60</option><option value="11x40">Stock Ø11 × 40</option><option value="62x25">Stock Ø62 × 25</option>
+        </select>
+        <select id="speedSel" aria-label="Simulation speed"><option value="1">Real time</option><option value="4" selected>Program ×4</option><option value="10">Program ×10</option></select>
+        <button class="btn" data-v="overview">Overview</button><button class="btn" data-v="tool">Tool</button><button class="btn" data-v="panel">Panel</button>
+      </div>
+    </div>
+    <p class="note">The H5 here is a simulator in this page; the Pi app talks to it with the same JSON messages it sends the real ELS over the network.</p>
+  </section>
+
+  <section id="panel">
+    <div class="cap"><b>Operator panel</b><span>140 mm plate on the headstock</span></div>
+    <div class="plate">
+      <div class="nx" id="nxBox"><canvas id="nx" aria-label="Nextion 5 inch screen, touch"></canvas></div>
+      <div class="lbl">Nextion 5" · 800×480 · drawn by the H5 firmware</div>
+      <div class="grid">
+        <div class="kpw">
+          <div class="kp" id="kp"></div>
+          <div class="lbl">Keypad 4×4</div>
+        </div>
+        <div class="ctl"><button class="pb" id="reset" style="--c:#1d4fb8;--c2:#5d8cf0" aria-label="RESET"></button><div class="lbl">RESET</div></div>
+        <div class="ctl spindle"><div class="knob" id="knob" role="slider" tabindex="0" aria-label="SPEED" aria-valuemin="0" aria-valuemax="100"></div><div class="lbl">SPEED</div></div>
+        <div class="ctl spindle"><button class="pb" id="spStop" style="--c:#b31b1b;--c2:#ff5c50" aria-label="Spindle STOP"></button><div class="lbl">STOP</div></div>
+        <div class="ctl spindle"><div class="sw3" id="fr" role="radiogroup" aria-label="Spindle direction"><button data-v="1">F</button><button data-v="0" class="on">0</button><button data-v="-1">R</button></div><div class="lbl">F / 0 / R</div></div>
+        <div class="ctl"><button class="estop" id="estop" aria-label="E-STOP"></button><div class="lbl">E-STOP</div></div>
+        <div class="ctl spindle"><button class="pb" id="jog" style="--c:#2d2f34;--c2:#5a5d64" aria-label="Spindle JOG (hold)"></button><div class="lbl">JOG</div></div>
+        <div class="ctl spindle"><button class="pb" id="lock" style="--c:#b06a00;--c2:#ffb340" aria-label="Spindle Lock"></button><div class="lbl">Spindle Lock</div></div>
+        <div class="ctl"><button class="pb" id="start" style="--c:#16702a;--c2:#4cd36a" aria-label="START"></button><div class="lbl">START</div></div>
+        <div class="ctl"><button class="pb" id="pause" style="--c:#b89400;--c2:#ffe14a" aria-label="PAUSE (feed hold)"></button><div class="lbl">PAUSE</div></div>
+        <div class="ctl"><button class="pb" id="cstop" style="--c:#1d4fb8;--c2:#5d8cf0" aria-label="Cycle STOP"></button><div class="lbl">Cycle STOP</div></div>
+        <div class="ctl"><button class="tog" id="mode" aria-label="MODE manual or auto"></button><div class="lbl" id="modeL">MODE M</div></div>
+      </div>
+      <div class="lower">
+        <div><div class="joy" id="joy"><button class="u" data-k="23" aria-label="X toward centre">X+</button><button class="d" data-k="24" aria-label="X toward operator">X−</button><button class="l" data-k="21" aria-label="Z toward chuck">◀Z</button><button class="r" data-k="22" aria-label="Z toward tailstock">Z▶</button><span class="k"></span></div><div class="lbl">Joystick (hold)</div></div>
+        <div class="tg6" id="tg6"></div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div><b>H5 (ESP32-S3)</b>: motion, stops, modes, programs in its own memory, spindle knob and override. Works with the Pi and the network off.</div>
+  <div><b>Nextion + panel</b>: everyday manual turning and all ELS modes; START, PAUSE and E-STOP live only here.</div>
+  <div><b>Pi app</b>: graphics, part wizard, ready programs, CAM import, DRO guidance, tools, assistant. Sends programs only while the ELS is stopped; never moves the machine.</div>
+</footer>
+
+<script type="module" src="./mockup.js"></script>
+</body>
+</html>

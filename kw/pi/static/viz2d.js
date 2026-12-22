@@ -24,7 +24,8 @@ export class Section2D {
     this.scene = {}; this.onChange = opts.onChange || null; this.editable = !!opts.editable;
     this.drag = null; this.sel = null; this.zoom = 1; this.pan = 0;
     this.resize();
-    new ResizeObserver(() => { this.resize(); this.draw(); }).observe(canvas);
+    // a scene set while the view was hidden was fitted to a zero-size canvas: fit again once it has a size
+    new ResizeObserver(() => { const hidden = this.w <= 10; this.resize(); if (hidden && this.w > 10) this.fit(); this.draw(); }).observe(canvas);
     canvas.addEventListener('pointerdown', (e) => this.down(e));
     canvas.addEventListener('pointermove', (e) => this.move(e));
     canvas.addEventListener('pointerup', (e) => this.up(e));

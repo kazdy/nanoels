@@ -133,6 +133,7 @@ Mowa: przytrzymaj przycisk mikrofonu w szufladzie asystenta. *Voice on* czyta od
 node kw/pi/test/gen.test.mjs        # generator G-code z kreatora, plan prowadzenia, dane skrawania
 node kw/pi/test/cam.test.mjs        # import z CAM (Fusion/Fanuc, LinuxCNC)
 node kw/pi/test/stock.test.mjs      # model materiału (symulacja, live tool)
+node kw/pi/test/dryrun.test.mjs     # Dry run: gotowe programy bez kolizji, celowe błędy wykryte
 node kw/pi/test/ws.test.mjs         # aplikacja ↔ udawany H5 po prawdziwym WebSocket
 python3 kw/pi/test/agent_test.py    # pętla asystenta na udawanym kliencie (bez płatnych wywołań)
 python3 kw/pi/test/local_test.py    # lokalne AI na udawanym Ollama
@@ -151,6 +152,7 @@ W terminalu udawanego H5 wpisz `start`, `stop`, `estop`, `pot 0.7` itd., czyli t
 | `localai.py`, `localai_worker.py` | instalacja i uruchamianie modeli lokalnych z limitami |
 | `static/els.js` | klient protokołu v2 (WebSocket do H5 albo symulator) |
 | `static/h5sim.js` | symulator H5 (demo, makieta, testy) |
+| `static/dryrun.js`, `machine3d.js`, `views/dryrun.js` | Dry run: kolizje, model 3D tokarki, ekran |
 | `static/gen.js`, `cutting.js`, `cam.js`, `stock.js` | kreator → G-code, dane skrawania, import CAM, model materiału |
 | `static/views/*.js` | ekrany: Run, Create, Programs, Import, Tools, Machine, asystent |
 | `static/data/*.json` | operacje, materiały, domyślna maszyna i narzędzia |

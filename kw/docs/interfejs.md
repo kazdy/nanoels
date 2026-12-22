@@ -164,6 +164,17 @@ To jest elektroniczna śruba pociągowa z pomocnikami CNC, a nie pełne CNC. Ta 
 - Programy wgrywa się tylko na stojącej maszynie, a H5 wykonuje je z własnej pamięci (zerwanie sieci nie przerywa programu).
 - Lekka tokarka 1 kW: kreator ogranicza głębokość skrawania mocą wrzeciona.
 
+## 4b. Dry run: sprawdzenie programu przed wysłaniem
+
+Ekran *Dry run* odtwarza **ten sam G-code, który dostaje ELS**, na modelu tokarki i pokazuje, co w co uderzy. Nic się przy tym nie rusza na maszynie. Wejście: menu, *Create*, *Import* i lista programów.
+
+- **Ustawienie podaje operator:** uchwyt 3-szczękowy, 4-szczękowy, tarcza tokarska albo kły; średnica i długość pręta, wysięg ze szczęk, naddatek na czole, kieł konika i wysunięcie tulei. Pierwsza propozycja jest zgadywana z programu, potem ustawienie jest pamiętane dla programu.
+- **Kolizje:** ostrze, trzonek, oprawka, głowica Multifix, baza, suport i sanie kontra szczęki, korpus uchwytu, tarcza z dociskami, zabierak, kieł, tuleja, konik i sam detal; ruch G0 w materiał; program głębszy niż wysięg.
+- **Ostrzeżenia:** za głębokie przejście, obroty ponad limit mocowania, za duży wysięg, krótki chwyt, skrawanie przed M3, ruch przecinaka w bok, nóż za osią.
+- **Geometria:** łoże, sanie i konik z modelu Fusion „Tokarka HBM 250x550”; suport, baza z mimośrodem i Multifix z projektu Foremki „Toolpost baza mimośród” (Multifix uproszczony do walca, oprawki i dźwigni). Uchwyt K11-125 z katalogu.
+- **Do zmierzenia** (`workholding` i `tailstock` w `machine.json`): uchwyt 4-szczękowy, tarcza, zabierak i kieł obrotowy mają wymiary założone.
+- **Czego nie widzi:** prawdziwego kształtu szczęk (są liczone jako walec), geometrii płytki, ugięć i miejsca, z którego nóż rusza (zakłada start przed czołem). Brak kolizji to nie gwarancja: pierwszą sztukę puszcza się powoli.
+
 ## 5. Klawiatura 4×4 (KW-IO, MCP23S17)
 
 | Klawisz | Akcja |

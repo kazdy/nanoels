@@ -6,7 +6,7 @@ const KINDS = [['turn', 'Turning'], ['groove', 'Grooving / parting'], ['thread',
 const ICON = { turn: 'turn', groove: 'cutoff', thread: 'thread', drill: 'drill', mill: 'mill' };
 const FIELDS = [
   ['name', 'Name', 'text'], ['kind', 'Kind', 'kind'], ['material', 'Tool material', 'mat'], ['holder', 'Holder', 'text'], ['insert', 'Insert', 'text'],
-  ['grade', 'Grade / coating', 'text'], ['noseR', 'Nose radius', 'mm', ['turn', 'thread']], ['width', 'Width', 'mm', ['groove']],
+  ['grade', 'Grade / coating', 'text'], ['noseR', 'Nose radius', 'mm', ['turn', 'thread']], ['width', 'Width', 'mm', ['groove']], ['reach', 'Blade reach (max groove depth)', 'mm', ['groove']],
   ['dia', 'Diameter', 'mm', ['drill', 'mill']], ['flutes', 'Flutes', 'int', ['mill', 'drill']], ['offX', 'Offset X (optional)', 'mm'], ['offZ', 'Offset Z (optional)', 'mm'], ['notes', 'Notes', 'text'],
 ];
 

@@ -21,6 +21,7 @@ p { margin: 6px 0; }
 .col { display: flex; flex-direction: column; gap: 10px; } .grow { flex: 1; min-width: 0; } .sp { flex: 1; }
 
 button { white-space: nowrap; font: inherit; color: var(--txt); background: var(--surf2); border: 1px solid var(--line); border-radius: 12px; min-height: 54px; padding: 0 18px; cursor: pointer; touch-action: manipulation; display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
+button svg { stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex: none; }
 button:active { background: var(--press); transform: scale(0.98); }
 button.primary { background: var(--blue); border-color: var(--blue); font-weight: 650; }
 button.go { background: var(--green); border-color: var(--green); font-weight: 650; }
@@ -40,7 +41,7 @@ button .sub { display: block; font-size: 12px; color: var(--dim); font-weight: 4
 /* shell */
 #rail { position: absolute; left: 0; top: 0; width: 96px; height: 720px; background: var(--surf); border-right: 1px solid var(--line); display: flex; flex-direction: column; align-items: stretch; padding: 8px 8px; gap: 6px; z-index: 5; }
 #rail .logo { height: 48px; display: flex; align-items: center; justify-content: center; font-weight: 800; letter-spacing: .04em; color: var(--dim); font-size: 13px; }
-#rail button { flex-direction: column; gap: 3px; min-height: 78px; padding: 0; border-radius: 14px; background: transparent; border-color: transparent; font-size: 13px; color: var(--dim); }
+#rail button { flex-direction: column; gap: 3px; min-height: 70px; padding: 0; border-radius: 14px; background: transparent; border-color: transparent; font-size: 13px; color: var(--dim); }
 #rail button svg { width: 30px; height: 30px; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 #rail button.on { background: var(--blue-dk); color: var(--txt); border-color: var(--blue); }
 #rail .sp { flex: 1; }
@@ -223,3 +224,5 @@ button .sub { display: block; font-size: 12px; color: var(--dim); font-weight: 4
 .suggest { display: flex; gap: 6px; flex-wrap: wrap; }
 .suggest button { min-height: 38px; font-size: 13px; padding: 0 12px; border-radius: 19px; }
 .progress { height: 8px; border-radius: 4px; background: var(--surf3); overflow: hidden; } .progress i { display: block; height: 100%; background: var(--violet); }
+
+.create .bottombar { gap: 8px; } .create .bottombar button.big { padding: 0 13px; font-size: 17px; }

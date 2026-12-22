@@ -45,6 +45,16 @@ export class H5Sim {
     if (code === B.ON) { if (press) this.start(); return; }
     this.action(code, press);
   }
+  // panel keypad 4x4: digits, * delete, # confirm, A step, B reverse, C measured diameter, D units.
+  // While the Pi has captured the keypad (kbd = pi) digits, * and # go to the Pi screen instead.
+  keypad(k) {
+    if (this.kbd === 'pi' && /^[0-9*#]$/.test(k)) { this.emit({ t: 'key', k: k === '*' ? 'bksp' : k === '#' ? 'enter' : k }); return; }
+    const map = { '*': B.BACKSPACE, '#': B.ON, A: B.STEP, B: B.REVERSE, C: B.DIAMETER, D: B.MEASURE };
+    if (/^[0-9]$/.test(k)) this.panel(48 + +k); else if (map[k]) this.panel(map[k]);
+  }
+  feedHold() { if (this.run && !this.paused) { this.paused = true; this.pauseMsg = 'Feed hold'; } }
+  setSpindleJog(on) { this.spJog = on; }
+  setSpindleLock(on) { this.spLock = on; }
   setPot(v) { this.pot = Math.max(0, Math.min(1, v)); }
   setSpindleSwitch(v) { this.spinSwitch = v; }
   setEstop(on) { this.estop = on ? 1 : 0; if (on) this.stopAll(); }
@@ -134,6 +144,14 @@ export class H5Sim {
       return;
     }
     if (!press) return;
+    if (code >= 48 && code <= 57) {      // digit from the keypad: typed number in mm (3 decimals), like the firmware
+      if (this.on) return;
+      const raw = (this.num ? this.num.raw : 0) * 10 + (code - 48);
+      if (raw < 1e8) this.num = { raw, value: raw / 1000 };
+      return;
+    }
+    if (code === 301) { this.num = null; return; }                 // KW_NUM_CANCEL
+    if (code === 304) { this.guide = null; return; }               // KW_GUIDE_CLEAR
     const pos = { x: this.x, z: this.z };
     switch (code) {
       case B.OFF: this.stopAll(); break;
@@ -259,7 +277,8 @@ export class H5Sim {
       cmd = progRpm * ov;
     }
     this.spCmd = Math.round(Math.min(cmd, MAX_RPM)); this.spOv = Math.round(ov * 100);
-    const target = this.live || this.spinSwitch === 0 || this.estop ? 0 : this.spCmd * Math.sign(this.spinSwitch);
+    let target = this.live || this.spinSwitch === 0 || this.estop || this.spLock ? 0 : this.spCmd * Math.sign(this.spinSwitch);
+    if (this.spJog && !this.on && !this.estop && !this.spLock && target === 0) target = 30;   // JOG: slow turn while held
     const a = 4000 * dt;
     this.rpm += Math.max(-a, Math.min(a, target - this.rpm));
     if (Math.abs(this.rpm) < 1 && target === 0) this.rpm = 0;
@@ -362,7 +381,7 @@ export class H5Sim {
         rel: false, ctl: false, css: this.sp.css, cap: this.sp.cap, max: MAX_RPM },
       kbd: this.kbd, estop: this.estop, ui: this.ui, fw: 'kw-sim', ip: 'demo',
       // simulator extras (not sent by the firmware): for the mockup
-      sim: { pot: this.pot, sw: this.spinSwitch, live: this.live, cAxis: r2(this.c) },
+      sim: { pot: this.pot, sw: this.spinSwitch, live: this.live, cAxis: r2(this.c), lock: !!this.spLock },
     };
     const key = JSON.stringify(st);
     if (key === this.lastStatus) return;

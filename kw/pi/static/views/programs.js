@@ -32,7 +32,7 @@ export function mount(el, app) {
       mine.append(h('div.item', { onclick: () => open(p) },
         h('div.ic', {}, p.kind === 'gcode' ? icon('file') : icon('create')),
         h('div', { style: { minWidth: 0 } }, h('div.t', {}, p.title), h('div.s', {}, [p.kind === 'gcode' ? 'G-code' : 'wizard', m ? m.name : '', p.updated ? new Date(p.updated * 1000).toLocaleDateString() : ''].filter(Boolean).join(' · '))),
-        h('div.row', {}, h('button.sm', { onclick: (e) => { e.stopPropagation(); quickSend(p); } }, 'Send'),
+        h('div.row', {}, h('button.sm', { onclick: async (e) => { e.stopPropagation(); const full = await app.api.program(p.name); app.dryrun(full.kind === 'gcode' ? { name: p.name, title: full.title || p.name, gcode: full.gcode } : full); } }, 'Dry run'), h('button.sm', { onclick: (e) => { e.stopPropagation(); quickSend(p); } }, 'Send'),
           h('button.sm.danger', { onclick: async (e) => { e.stopPropagation(); if (await confirmBox({ title: `Delete ${p.title}?`, text: 'It goes to the trash folder on the Pi.', ok: 'Delete', danger: true })) { await app.api.deleteProgram(p.name); refresh(); } } }, '✕'))));
     }
   }
