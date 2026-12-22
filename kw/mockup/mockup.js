@@ -32,6 +32,7 @@ import { StockModel } from 'kw/stock.js';
   function nxAct(r) {
     if (!r.code) return;
     if (r.code <= 255 || r.code === KW.NUM_CANCEL || r.code === KW.GUIDE_CLEAR) sim.panel(r.code, r.press);
+    else if (r.code >= KW.FIELD_SET && r.code < 600) { if (r.press) sim.screenAction(r.code); }
     else if (r.code === KW.UI_CLASSIC && r.press) toastNx('Classic h5.tft screen: on the real Nextion only');
   }
   nxCv.addEventListener('pointerdown', (e) => { nxCv.setPointerCapture(e.pointerId); nxAct(ui.touch(...nxXY(e), true)); nxDraw(); });
@@ -87,6 +88,7 @@ import { StockModel } from 'kw/stock.js';
     if (sim) sim.close();
     sim = new H5Sim({ speed: +$('#speedSel').value, programs: [] });
     sim.setSpindleSwitch(0); sim.setPot(0.35);
+    sim.fieldFor = () => { const s = nxState(); return s ? ui.field(s) : 0; };   // # on the keypad: into the field the Nextion asks for
     sim.onMessage((text) => {
       if (piOn && piReady) frame.contentWindow.postMessage({ kwH5: text }, '*');
       if (text.startsWith('{"t":"st"')) { lastText = text; last = JSON.parse(text); onStatus(last); }

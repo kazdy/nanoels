@@ -3,6 +3,8 @@
 // jogging with stops and guide targets, zeroing, modes, number entry, programs in "flash", running a program with M0
 // pauses (START comes from the simulated machine panel only), the spindle pot with program override, and the C axis.
 
+import { PICKS, rootDia, boreDia, threadPasses, cycleFields, passMode } from './threads.js';
+
 export const B = {
   LEFT: 21, RIGHT: 22, UP: 23, DOWN: 24, MINUS: 60, PLUS: 95, ON: 30, OFF: 27, STOPL: 65, STOPR: 68, STOPU: 87, STOPD: 83,
   MULTISTART: 84, STEP: 64, MEASURE: 77, REVERSE: 82, DIAMETER: 79, BACKSPACE: 28, X: 88, Z: 90, X_ENA: 67, Z_ENA: 81,
@@ -25,7 +27,7 @@ export class H5Sim {
     this.on = false; this.mode = 4; this.measure = 0; this.pitch = 0.1; this.starts = 1; this.stepI = 2;
     this.stops = { x: [null, null], z: [null, null] }; this.ena = { x: true, z: true };
     this.held = null; this.guide = null; this.guideHit = 0;
-    this.num = null; this.setup = 0; this.passes = 3; this.op = 0; this.aux = true;
+    this.pick = -1; this.num = null; this.setup = 0; this.passes = 3; this.op = 0; this.aux = true;
     this.kbd = 'els'; this.ui = 'kw'; this.estop = 0; this.seq = 0;
     this.progs = new Map(opts.programs || []); this.progIndex = 0; this.upload = null;
     this.run = null; this.paused = false; this.pauseMsg = '';
@@ -74,7 +76,7 @@ export class H5Sim {
       case 'stop': this.action(B.OFF, true); return ok();
       case 'num':
         if (this.on) return err('mode is on');
-        this.num = j.raw !== undefined ? { raw: Math.round(j.raw), value: j.raw } : { raw: Math.round(Math.abs(j.value) * 1000), value: Math.abs(j.value) };
+        { const v = j.raw !== undefined ? j.raw / 1000 : Math.abs(j.value); this.num = { text: String(Math.round(v * 1000) / 1000) }; this.numSync(); }
         return ok();
       case 'prog': return this.prog(j, ok, err);
       case 'progs': {
@@ -105,6 +107,17 @@ export class H5Sim {
         if (this.on) return err('mode is on');
         const s = this.stops[j.axis]; if (!s) return err('stopset: axis x|z, side a|b');
         s[j.side === 'a' ? 0 : 1] = j.pos === undefined || j.pos === null ? null : j.pos; return ok();
+      }
+      case 'setup': {
+        if (this.on || this.num) return err(this.on ? 'mode is on' : 'busy, try again');
+        this.setup = 0; this.guide = null;
+        if (j.mode !== undefined) this.mode = j.mode;
+        if (j.pitch !== undefined) this.pitch = j.pitch;
+        if (j.aux !== undefined) this.aux = j.aux;
+        if (j.passes !== undefined) this.passes = j.passes;
+        this.starts = j.starts || 1; this.pick = j.pick ?? -1;
+        for (const k of ['zr', 'zl', 'xo', 'xi']) if (j[k] !== undefined) this.setStop(k, j[k]);
+        return ok();
       }
       case 'kbd': this.kbd = j.capture ? 'pi' : 'els'; return ok();
       case 'ui': this.ui = j.screen === 'classic' ? 'classic' : 'kw'; return ok();
@@ -146,12 +159,15 @@ export class H5Sim {
     if (!press) return;
     if (code >= 48 && code <= 57) {      // digit from the keypad: typed number in mm (3 decimals), like the firmware
       if (this.on) return;
-      const raw = (this.num ? this.num.raw : 0) * 10 + (code - 48);
-      if (raw < 1e8) this.num = { raw, value: raw / 1000 };
+      const t = this.num ? this.num.text : '';
+      if (/\.\d{3}$/.test(t) || t.replace('.', '').length >= 7) return;
+      this.num = { text: (t === '0' ? '' : t) + (code - 48) }; this.numSync();
       return;
     }
     if (code === 301) { this.num = null; return; }                 // KW_NUM_CANCEL
     if (code === 304) { this.guide = null; return; }               // KW_GUIDE_CLEAR
+    if (code >= 310) { this.screenAction(code); return; }
+    if (code === B.MEASURE && this.num) { this.screenAction(341); return; }   // D while typing = decimal point
     const pos = { x: this.x, z: this.z };
     switch (code) {
       case B.OFF: this.stopAll(); break;
@@ -175,10 +191,63 @@ export class H5Sim {
       case B.STOPD: this.toggleStop('x', 1, pos.x); break;
       case B.X_ENA: this.ena.x = !this.ena.x; break;
       case B.Z_ENA: this.ena.z = !this.ena.z; break;
-      case B.BACKSPACE: if (this.num) { const r = Math.floor(this.num.raw / 10); this.num = r ? { raw: r, value: r / 1000 } : null; } break;
+      case B.BACKSPACE: if (this.num) { const t = this.num.text.slice(0, -1); if (t) { this.num = { text: t }; this.numSync(); } else this.num = null; } break;
       default: break;
     }
     if (this.num && [B.PLUS, B.MINUS].includes(code)) this.num = null;
+  }
+
+  numSync() { const v = parseFloat(this.num.text) || 0; this.num.value = v; this.num.raw = Number(this.num.text.replace('.', '')) || 0; }
+
+  // stops by name: zr / zl / xo / xi
+  setStop(k, v) { this.stops[k[0]][k === 'zl' || k === 'xi' ? 0 : 1] = v; }
+  getStop(k) { return this.stops[k[0]][k === 'zl' || k === 'xi' ? 0 : 1]; }
+
+  // actions of the KW Nextion screens (codes from h5/kw_ui.h), same meaning as in kw_glue.h
+  screenAction(code) {
+    const F = ['', 'zr', 'zl', 'xo', 'xi'];
+    if (code === 341) { if (this.on) return; if (!this.num) this.num = { text: '0.' }; else if (!this.num.text.includes('.')) this.num.text += '.'; this.numSync(); return; }
+    if (code >= 400 && code < 600) { this.applyPick((code - 400) % 100, code >= 500); return; }
+    if (this.on) return;
+    this.setup = 0;
+    if (code === 340) { this.aux = !this.aux; if (this.mode === 7 && this.pick >= 0) this.threadSizes(PICKS[this.pick]); return; }
+    if (code >= 330) { for (const k of F.slice(1)) if (code === 330 || k === F[code - 330]) this.setStop(k, null); return; }
+    const f = code % 10, typed = code < 320, n = this.num;
+    if (typed) this.num = null;
+    if (typed && !n) return;
+    if (f === 5) { if (n && n.value >= 1) this.passes = Math.min(999, Math.round(n.value)); return; }
+    if (f === 6) { if (n && n.value > 0 && n.value <= 25.4) { this.pitch = n.value * (this.pitch < 0 ? -1 : 1); this.pick = -1; } return; }
+    if (f === 7) { const r = cycleFields(this.mode, this.pitch, this.aux); this.setStop(r[0], this.z); this.setStop(r[2], this.x); return; }
+    const k = F[f]; if (!k) return;
+    this.setStop(k, typed ? (k[0] === 'z' ? n.value : -n.value / 2) : this[k[0]]);
+  }
+  applyPick(i, left) {
+    const p = PICKS[i]; if (!p) return;
+    if (!p.dia) { if (this.on && this.mode === 7) return; if (this.mode === 7) this.mode = 4; this.pitch = p.pitch * (this.pitch < 0 ? -1 : 1); return; }
+    if (this.on) return;
+    this.mode = 7; this.pitch = left ? -p.pitch : p.pitch; this.starts = 1; this.setup = 0; this.pick = i; this.threadSizes(p);
+  }
+  threadSizes(p) { this.setStop('xo', -p.dia / 2); this.setStop('xi', -(this.aux ? rootDia(p) : boreDia(p)) / 2); this.passes = threadPasses(p); }
+
+  // the pass cycles (TURN, FACE, CUT, THREAD) as moves between the stops, like modeTurn() / modeCut()
+  cycleGcode() {
+    const [zs, ze, xs, xe] = cycleFields(this.mode, this.pitch, this.aux).map((k) => this.getStop(k));
+    const f = Math.abs(this.pitch), n = this.passes, out = ['G95 G90'], sgn = Math.sign(xe - xs) || 1, safe = 0.5;
+    if (this.mode === 6) {
+      out.push(`G0 X${xs}`);
+      for (let i = 1; i <= n; i++) out.push(`(PASS ${i})`, `G1 X${xs + (xe - xs) * i / n} F${f}`, `G0 X${xs}`);
+    } else if (this.mode === 5) {
+      const dz = Math.sign(ze - zs) || 1;
+      out.push(`G0 X${xs}`, `G0 Z${zs}`);
+      for (let i = 1; i <= n; i++) { const z = zs + (ze - zs) * i / n; out.push(`(PASS ${i})`, `G0 Z${z}`, `G1 X${xe} F${f}`, `G0 Z${z - dz * safe}`, `G0 X${xs}`); }
+    } else {
+      out.push(`G0 X${xs}`, `G0 Z${zs}`);
+      for (let i = 1; i <= n; i++) {
+        const k = 1 - i / n, x = xe - (xe - xs) * (this.mode === 7 ? k * k : k);
+        out.push(`(PASS ${i})`, `G0 X${x}`, `${this.mode === 7 ? 'G32' : 'G1'} Z${ze} F${f}`, `G0 X${(this.mode === 7 ? xs : x) - sgn * safe}`, `G0 Z${zs}`);
+      }
+    }
+    return out.join('\n');
   }
 
   toggleStop(ax, i, p) { const s = this.stops[ax]; s[i] = s[i] === null ? (this.num ? p + (i === 0 ? 1 : -1) * this.num.value : p) : null; this.num = null; }
@@ -210,11 +279,22 @@ export class H5Sim {
       this.on = true; this.setup = 0; this.run = new GRun(this.progs.get(name), name); this.guide = null;
       return;
     }
-    const last = LAST_SETUP[this.mode] || 0;
-    if (!this.on && this.setup < last) {
-      if (this.setup === 1 && this.num && PASS_MODES.includes(this.mode)) { this.passes = this.num.raw; this.num = null; }
-      this.setup++; return;
+    if (this.num) {   // # on the keypad: the number goes where the screen is asking for it
+      const f = this.fieldFor ? this.fieldFor() : 0;
+      if (f) { this.screenAction(310 + f); return; }
     }
+    const last = LAST_SETUP[this.mode] || 0;
+    if (passMode(this.mode)) {
+      const need = this.mode === 6 ? ['xo', 'xi'] : ['zr', 'zl', 'xo', 'xi'];
+      if (need.some((k) => this.getStop(k) === null)) return;       // beep: sizes missing
+      if (!this.on && this.setup < last) { this.setup = last; return; }   // first START shows the approach, second one runs
+      if (this.on) return;
+      this.on = true; this.setup = 0; this.op = 0; this.guide = null;
+      this.run = new GRun(this.cycleGcode(), 'cycle'); this.run.cycle = true;
+      return;
+    }
+    if (this.num) { this.pitch = this.num.value * (this.pitch < 0 ? -1 : 1); this.num = null; return; }
+    if (!this.on && this.setup < last) { this.setup++; return; }
     this.on = true; this.setup = 0; this.op = 1;
   }
 
@@ -299,6 +379,7 @@ export class H5Sim {
     while (budget > 0 && this.run) {
       if (!r.move) {
         const cmd = r.next();
+        if (cmd && cmd.pass) { this.op = cmd.pass; continue; }
         if (!cmd) { this.on = false; this.run = null; this.sp.prog = null; this.sp.css = 0; this.sp.base = null; return; }
         this.applyCmd(cmd);
         if (this.paused || !r.move) { if (this.paused) return; continue; }
@@ -337,7 +418,7 @@ export class H5Sim {
   // ---------------------------------------------------------------- status
   prompt() {
     if (this.estop) return { text: 'Release the E-stop and press RESET', kind: 3 };
-    if (this.num) return { text: `${this.num.value}`, kind: 0 };
+    if (this.num) return { text: this.num.text, kind: 0 };
     if (this.mode === 9) {
       if (this.paused) return { text: `Pause: ${this.pauseMsg}. START = continue`, kind: 1 };
       if (this.on) {
@@ -353,11 +434,13 @@ export class H5Sim {
     }
     if (PASS_MODES.includes(this.mode)) {
       if (this.on) return { text: `Pass ${this.op} of ${this.passes * this.starts}`, kind: 0 };
-      if (this.setup === 1) return { text: `${this.passes} passes?`, kind: 1 };
-      if (this.setup === 2) return { text: this.aux ? 'External?' : 'Internal?', kind: 1 };
-      if (this.setup === 3) return { text: 'Approach ready. Start?', kind: 1 };
-      if (this.stops.x[0] === null || this.stops.x[1] === null) return { text: 'Set X and Z stops', kind: 2 };
-      return { text: 'START: mode setup', kind: 0 };
+      if (this.setup) {
+        const [zs, , xs] = cycleFields(this.mode, this.pitch, this.aux).map((k) => this.getStop(k));
+        const dz = this.mode === 6 || zs === null ? 0 : zs - this.z, dx = xs === null ? 0 : xs - this.x;
+        return { text: `Approach${Math.abs(dz) > 0.004 ? ` Z${dz.toFixed(2)}` : ''}${Math.abs(dx) > 0.004 ? ` X${dx.toFixed(2)}` : ''}, start?`, kind: 1 };
+      }
+      if (this.stops.x[0] === null || this.stops.x[1] === null || (this.mode !== 6 && (this.stops.z[0] === null || this.stops.z[1] === null))) return { text: 'Set the sizes', kind: 2 };
+      return { text: 'Ready: press START', kind: 0 };
     }
     return { text: '', kind: 0 };
   }
@@ -370,8 +453,8 @@ export class H5Sim {
       t: 'st', on: this.on, sync: 0, mode: this.mode, modeName: MODE_NAMES[this.mode], measure: this.measure,
       pitch: this.pitch, starts: this.starts, step: STEPS[this.stepI], rpm: Math.round(Math.abs(this.rpm)),
       angle: r2(this.angle), turns: r2(this.turns), x: ax('x'), z: ax('z'), y: null,
-      setup: this.setup, lastSetup: LAST_SETUP[this.mode] || 0, passes: this.passes, op: this.op, aux: this.aux, cone: 0,
-      num: { active: !!this.num, raw: this.num ? this.num.raw : 0, value: this.num ? this.num.value : 0 },
+      setup: this.setup, lastSetup: LAST_SETUP[this.mode] || 0, passes: this.passes, pick: this.pick, op: this.op, aux: this.aux, cone: 0,
+      num: { active: !!this.num, raw: this.num ? this.num.raw : 0, value: this.num ? this.num.value : 0, text: this.num ? this.num.text : '' },
       promptKind: this.kbd === 'pi' ? 4 : p.kind, ctx: this.mode === 9 ? 4 : 0, prompt: p.text,
       gc: this.mode === 9 ? { index: this.progIndex, count: names.length, progress: this.run ? r3(this.run.progress()) : 0,
         prog: this.run ? this.run.name : (names[this.progIndex] || ''), cmd: this.run ? this.run.cmd : '' } : null,
@@ -404,6 +487,7 @@ class GRun {
       let line = raw.replace(/;.*$/, '').trim();
       const comment = (line.match(/\(([^)]*)\)/) || [])[1] || '';
       line = line.replace(/\([^)]*\)/g, '').trim().toUpperCase();
+      const ps = comment.match(/^PASS (\d+)$/); if (ps) return { pass: Number(ps[1]) };
       if (!line) continue;
       this.cmd = line.slice(0, 40);
       const w = {};

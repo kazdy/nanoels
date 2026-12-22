@@ -29,6 +29,22 @@ static void shot(KwUi& ui, FileSink& sink, const KwUiState& s, const char* name,
   ui.render(s);
   fclose(sink.f);
   sink.f = 0;
+  // ten sam stan dla testu zgodnosci z makieta (kw/pi/test/nextion.test.mjs)
+  FILE* j = fopen((std::string(dir) + "/" + name + ".json").c_str(), "w");
+  auto q = [](const char* t) { std::string r = "null"; if (t) { r = "\""; for (; *t; t++) { if (*t == '"' || *t == '\\') r += '\\'; r += *t; } r += "\""; } return r; };
+  auto ax = [&](const char* k, const KwAxisView& a) {
+    fprintf(j, "\"%s\":{\"active\":%d,\"enabled\":%d,\"posDu\":%ld,\"hasStopA\":%d,\"hasStopB\":%d,\"stopADu\":%ld,\"stopBDu\":%ld,\"hasGuide\":%d,\"guideDu\":%ld},",
+            k, a.active, a.enabled, a.posDu, a.hasStopA, a.hasStopB, a.stopADu, a.stopBDu, a.hasGuide, a.guideDu);
+  };
+  fprintf(j, "{\"page\":%d,\"field\":%d,", (int) ui.page(), ui.field(s));
+  ax("x", s.x); ax("z", s.z);
+  fprintf(j, "\"mode\":%d,\"on\":%d,\"sync\":%d,\"measure\":%d,\"duprDu\":%ld,\"starts\":%d,\"stepDu\":%ld,\"rpm\":%d,\"angleDeg\":%.4f,\"turns\":%.4f,",
+          s.mode, s.on, s.sync, s.measure, s.duprDu, s.starts, s.stepDu, s.rpm, s.angleDeg, s.turns);
+  fprintf(j, "\"setupIndex\":%d,\"lastSetupIndex\":%d,\"aux\":%d,\"passes\":%d,\"op\":%d,\"pick\":%d,\"ctx\":%d,\"numActive\":%d,\"numRaw\":%ld,\"numDu\":%ld,\"promptKind\":%d,\"piConnected\":%d,\"kbdToPi\":%d,",
+          s.setupIndex, s.lastSetupIndex, s.aux, s.passes, s.op, s.pick, s.ctx, s.numActive, s.numRaw, s.numDu, s.promptKind, s.piConnected, s.kbdToPi);
+  fprintf(j, "\"numText\":%s,\"numTarget\":%s,\"prompt\":%s,\"gcodeName\":%s,\"gcodeCmd\":%s,\"ip\":%s,\"fw\":%s,\"alarm\":%s}\n",
+          q(s.numText).c_str(), q(s.numTarget).c_str(), q(s.prompt).c_str(), q(s.gcodeName).c_str(), q(s.gcodeCmd).c_str(), q(s.ip).c_str(), q(s.fw).c_str(), q(s.alarm).c_str());
+  fclose(j);
 }
 
 // dotkniecie srodka przycisku o danym kodzie nie jest potrzebne: testy ponizej klikaja w piksele jak operator
@@ -82,7 +98,7 @@ int main(int argc, char** argv) {
   expect(tap(ui, 600, 430) == KW_FIELD_HERE + KW_FD_ZR, "thread start Z");
   s.z.hasStopB = true; s.z.stopBDu = -40000; s.z.hasStopA = true; s.z.stopADu = 190000; s.prompt = "Ready: press START";
   shot(ui, sink, s, "13-thread-ready", dir);
-  tap(ui, 100, 340); tap(ui, 330, 40); ui.render(s); shot(ui, sink, s, "14-pick-inch", dir); tap(ui, 740, 40); ui.render(s);
+  tap(ui, 100, 340); ui.render(s); tap(ui, 330, 40); ui.render(s); shot(ui, sink, s, "14-pick-inch", dir); tap(ui, 740, 40); ui.render(s);
 
   // FACE, CUT, program, osie, ustawienia, tryby, cel z Pi, alarm
   s = base(); s.aux = true; s.passes = 3; s.pick = -1; s.prompt = ""; s.mode = 5; shot(ui, sink, s, "20-face", dir);

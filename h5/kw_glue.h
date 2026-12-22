@@ -791,9 +791,9 @@ void kwUiTick() {
   kwJsonAxis(&o, "x", s.x);
   kwJsonAxis(&o, "z", s.z);
   snprintf(b, sizeof(b), "\"y\":null,\"setup\":%ld,\"lastSetup\":%d,\"passes\":%d,\"pick\":%d,\"op\":%ld,\"aux\":%s,\"cone\":%.5f,"
-           "\"num\":{\"active\":%s,\"raw\":%ld,\"value\":%.4f},\"promptKind\":%d,\"ctx\":%d,", (long)setupIndex,
+           "\"num\":{\"active\":%s,\"raw\":%ld,\"value\":%.4f,\"text\":\"%s\"},\"promptKind\":%d,\"ctx\":%d,", (long)setupIndex,
            s.lastSetupIndex, turnPasses, kwPickIdx, (long)opIndex, auxForward ? "true" : "false", coneRatio, inNumpad ? "true" : "false",
-           numpadResult, s.numDu / 10000.0, kind, ctx);
+           numpadResult, s.numDu / 10000.0, s.numActive ? s.numText : "", kind, ctx);
   o += b;
   kwJsonStr(&o, "prompt", prompt);
   if (mode == MODE_GCODE) {
