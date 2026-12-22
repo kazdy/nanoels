@@ -29,6 +29,14 @@ Wyjście DAC (MCP4922 → 0–10 V do serwa A6) i odczyt pokrętła (MCP3204) na
 - obroty z programu są **zaleceniem**: gdy rzeczywiste obroty różnią się o ponad 15 %, Nextion i Pi pokazują ostrzeżenie `Set speed ~N (now M)`, a operator kręci pokrętłem. Posuw `G95` (mm/obr) jest i tak liczony z enkodera, więc wiór się zgadza przy każdych obrotach;
 - pokrętło steruje serwem bezpośrednio, jak dotąd.
 
+## Przełącznik ELS / MANUAL (szafa)
+
+W pozycji MANUAL serwo wrzeciona słucha panelu bezpośrednio, a wyjścia ELS są odcięte sprzętowo. Sygnał o trybie wchodzi na KW-IO `R19` (24 V = MANUAL). Obsługa KW-IO musi (jeszcze niezrobione):
+
+- przy MANUAL trzymać SP_RUN, SP_REV i SP_POS wyłączone, a DAC na 0;
+- po powrocie na ELS nie ruszać, dopóki F/0/R nie był na 0;
+- pokazać „MANUAL” zamiast źródła obrotów; posuw i gwinty dalej liczyć z enkodera.
+
 ## Status (protokół v2)
 
 `"sp":{"cmd":600,"ov":100,"prog":true,"frozen":false,"rel":false,"ctl":false,"css":0,"cap":0,"max":2000}`
