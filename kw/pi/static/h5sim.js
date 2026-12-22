@@ -38,7 +38,7 @@ export class H5Sim {
 
   close() { clearInterval(this.timer); }
   onMessage(fn) { this.listeners.add(fn); return () => this.listeners.delete(fn); }
-  emit(obj) { const s = JSON.stringify(obj); for (const fn of this.listeners) fn(s); }
+  emit(obj) { const s = JSON.stringify(obj); queueMicrotask(() => { for (const fn of this.listeners) fn(s); }); }
 
   // ---------------------------------------------------------------- machine panel (physical buttons, mockup only)
   panel(code, press = true) {
@@ -103,7 +103,7 @@ export class H5Sim {
   }
 
   prog(j, ok, err) {
-    if (!this.idle()) { this.upload = null; return err('ELS is busy: upload only while the machine is stopped'); }
+    if (this.on) { this.upload = null; return err('ELS is busy: upload only while the machine is stopped'); }
     if (!j.part || j.part === 'begin') {
       if (!NAME_RE.test(j.name || '')) return err('name: 2-40 chars a-z 0-9 - _');
       const size = j.part ? j.size : new TextEncoder().encode(j.gcode || '').length;
@@ -122,7 +122,7 @@ export class H5Sim {
     return ok();
   }
 
-  idle() { return !this.on && !this.upload; }
+  idle() { return !this.on && !this.paused; }   // same rule as kwIdle() in the firmware
 
   action(code, press) {
     if (MODE_BY_CODE[code] !== undefined) { if (press && !this.on) { this.mode = MODE_BY_CODE[code]; this.setup = 0; } return; }

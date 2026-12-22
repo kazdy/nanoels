@@ -1,0 +1,168 @@
+// Assistant drawer: chat with Claude (online) or the small local model, by on-screen keyboard or voice (hold the mic).
+// The server runs the model loop; tools that need the screen run here (live state, cutting data, preview, wizard,
+// sending to the ELS after the operator confirms). The assistant cannot move the machine.
+import { h, clear, keyboard, toast } from '../ui.js';
+import { icon } from '../icons.js';
+import { cutting } from '../cutting.js';
+import { generate } from '../gen.js';
+import { slug } from './create.js';
+
+let app, root, chat, input, text = '', open = false, es = null, busy = false, provider = 'claude', speak = false, botEl = null, botText = '';
+let session = localStorage.getItem('kw-els:session') || '';
+let rec = null, chunks = [], localState = null, agentState = null;
+
+const SUGGEST = ['C45, Ø125 OD: speeds and feeds?', 'Which tool should I mount to finish aluminium?', 'Make an M10 hex bolt from Ø19 S235', 'I have a VCMT 160404 in an SVJBR holder: add it', 'What can this lathe not do?'];
+
+export function mount(el, a) {
+  app = a; root = el;
+  const provSeg = h('div.seg', {}, h('button.on', { 'data-p': 'claude', onclick: () => setProvider('claude') }, 'Claude'), h('button', { 'data-p': 'local', onclick: () => setProvider('local') }, 'Local'));
+  const speakBtn = h('button.sm', { onclick: () => { speak = !speak; speakBtn.classList.toggle('on', speak); speakBtn.textContent = speak ? 'Voice on' : 'Voice off'; } }, 'Voice off');
+  chat = h('div.chat');
+  input = h('div.input', {}, h('span.dim', {}, 'Ask about speeds, tools, a part…'));
+  const mic = h('button.mic', { onpointerdown: (e) => startRec(e, mic), onpointerup: () => stopRec(mic), onpointerleave: () => stopRec(mic) }, icon('mic', 26));
+  const suggest = h('div.suggest', {}, SUGGEST.map((s) => h('button', { onclick: () => send(s) }, s)));
+  const compose = h('div.compose', {}, suggest, h('div.field', {}, input, mic));
+  keyboard(compose, { onKey: (k) => { text = k === '\b' ? text.slice(0, -1) : text + k; paintInput(); }, onEnter: () => send(text) });
+  el.append(h('div.head', {}, h('h2', {}, 'Assistant'), provSeg, h('div.sp'), speakBtn,
+    h('button.sm', { onclick: reset }, 'New chat'), h('button.sm.ghost', { onclick: () => toggle(false) }, '✕')), chat, compose);
+  note('Claude needs internet and a Console sign-in on the Pi. Local runs on the Pi after you download it in Machine.');
+}
+
+export const isOpen = () => open;
+export function toggle(v) {
+  open = v === undefined ? !open : v;
+  root.classList.toggle('on', open);
+  document.querySelector('#rail button[data-v="assist"]').classList.toggle('on', open);
+  if (open) { connect(); refreshStatus(); }
+}
+export function status() { /* live state is read on demand */ }
+
+async function refreshStatus() {
+  agentState = await app.api.agentStatus().catch(() => null);
+  localState = await app.api.localStatus().catch(() => null);
+  const localOk = localState && localState.installed && localState.installed.llm && localState.enabled.llm;
+  root.querySelector('[data-p="local"]').disabled = !localOk;
+  if (provider === "claude" && agentState && !agentState.available && localOk) setProvider("local");
+  if (agentState && !agentState.available && provider === "claude" && !chat.querySelector(".msg.user")) note(`Claude: ${agentState.reason}`);
+}
+
+function setProvider(p) { provider = p; for (const b of root.querySelectorAll('[data-p]')) b.classList.toggle('on', b.dataset.p === p); }
+
+function paintInput() { clear(input); input.append(text ? text : h('span.dim', {}, 'Ask about speeds, tools, a part…'), h('span.caret')); }
+
+function note(t, cls = 'note') { chat.append(h('div.msg.' + cls, {}, t)); chat.scrollTop = chat.scrollHeight; }
+
+function connect() {
+  if (es || app.api.offline) return;
+  es = new EventSource(`/api/agent/events?session=${encodeURIComponent(session)}`);
+  es.onmessage = (e) => handle(JSON.parse(e.data));
+  es.onerror = () => { es.close(); es = null; setTimeout(() => open && connect(), 3000); };
+}
+
+function handle(ev) {
+  if (ev.type === 'hello') { if (!session) { session = ev.session; localStorage.setItem('kw-els:session', session); } return; }
+  if (ev.type === 'text') { if (!botEl) { botEl = h('div.msg.bot'); botText = ''; chat.append(botEl); } botText += ev.delta; botEl.textContent = botText; }
+  else if (ev.type === 'thinking') { /* summarized thinking is not shown on the small screen */ }
+  else if (ev.type === 'tool_start') { botEl = null; }
+  else if (ev.type === 'tool') chat.append(h('div.toolchip', {}, `${ev.ok ? '✓' : '✕'} ${label(ev.name)}${ev.summary ? ': ' + ev.summary : ''}`));
+  else if (ev.type === 'ui_call') runUiTool(ev);
+  else if (ev.type === 'notice') note(ev.text);
+  else if (ev.type === 'error') note(ev.text, 'err');
+  else if (ev.type === 'done') { busy = false; const said = botText; botEl = null; botText = ''; if (speak && said) say(said); }
+  chat.scrollTop = chat.scrollHeight;
+}
+
+const LABELS = { get_machine: 'read machine config', get_tool_library: 'read tool magazine', save_tool: 'saved a tool', delete_tool: 'removed a tool', get_material: 'read material data',
+  list_programs: 'listed programs', get_program: 'opened a program', save_program: 'saved a program', get_live_state: 'read the ELS', cutting_data: 'cutting data',
+  preview_program: 'checked a program', open_in_wizard: 'opened it in Create', send_program_to_els: 'send to ELS', show_view: 'switched screen' };
+const label = (n) => LABELS[n] || n;
+
+async function send(t) {
+  t = (t || '').trim();
+  if (!t || busy) return;
+  if (app.api.offline) { note('The assistant runs on the Pi server; this is an offline copy of the app.', 'err'); return; }
+  connect();
+  busy = true; text = ''; paintInput();
+  chat.append(h('div.msg.user', {}, t)); chat.scrollTop = chat.scrollHeight;
+  try {
+    const r = await app.api.agentPost('chat', { session, text: t, provider, context: context(), elsBusy: !!(app.els.st && app.els.st.on) });
+    if (r.session && r.session !== session) { session = r.session; localStorage.setItem('kw-els:session', session); if (es) { es.close(); es = null; connect(); } }
+  } catch (e) { busy = false; note(e.message, 'err'); }
+}
+
+async function reset() { if (busy) return; await app.api.agentPost('reset', { session }).catch(() => {}); clear(chat); note('New chat.'); }
+
+function context() {
+  const p = app.program;
+  return { screen: app.current, els: liveState(), wizard: p ? { title: p.title, material: p.material, stock: p.stock, ops: p.ops.map((o) => o.op) } : null, machine: app.machine.name };
+}
+
+function liveState() {
+  const st = app.els.st;
+  if (!app.els.connected || !st) return { connected: false };
+  return { connected: true, demo: app.els.demo, mode: st.modeName, running: st.on, paused: st.paused, idle: st.idle, estop: !!st.estop,
+    x_diameter: +(2 * Math.abs(st.x.pos)).toFixed(3), z: st.z.pos, rpm: st.rpm, spindle: st.sp, c_deg: st.c, guide: st.guide, program: st.gc, prompt: st.prompt };
+}
+
+// ---------------------------------------------------------------- browser-side tools
+async function runUiTool(ev) {
+  let result, isError = false;
+  try { result = await UI_TOOLS[ev.name](ev.input || {}); } catch (e) { result = String(e.message || e); isError = true; }
+  await app.api.agentPost('ui_result', { session, id: ev.id, result, is_error: isError }).catch(() => {});
+}
+
+const ctx = () => ({ machine: app.machine, materials: app.materials, tools: app.tools });
+const summarize = (r) => ({ errors: r.errors, warnings: r.warnings, cycle_min: +r.stats.timeMin.toFixed(1), gcode_lines: r.stats.lines,
+  pauses: r.gcode.split('\n').filter((l) => l.startsWith('M0')).map((l) => l.slice(3, 90)), first_lines: r.gcode.split('\n').slice(0, 14) });
+const asProgram = (p) => ({ kind: 'wizard', name: p.name || slug(p.title || 'part'), title: p.title || p.name || 'Part', material: p.material, stock: p.stock || { d: 30, len: 60 }, ops: p.ops || [] });
+
+const UI_TOOLS = {
+  get_live_state: async () => liveState(),
+  cutting_data: async ({ material, kind, dia, tool_material, tool_id }) => {
+    const m = app.material(material); if (!m) throw new Error(`unknown material ${material}`);
+    const t = tool_id ? app.tool(tool_id) : null;
+    const r = cutting({ material: m, toolMat: tool_material || (t ? t.material : 'carbide'), kind, dia, machine: app.machine, toolDia: t && t.dia, flutes: (t && t.flutes) || 2 });
+    return { ...r, material: m.name, machine_max_rpm: app.machine.spindle.maxRpm, spindle_kw: app.machine.spindle.powerKw };
+  },
+  preview_program: async ({ program }) => summarize(generate(asProgram(program), ctx())),
+  open_in_wizard: async ({ program }) => { const p = asProgram(program); app.setProgram(p); return { opened: true, ...summarize(generate(p, ctx())) }; },
+  send_program_to_els: async ({ name }) => {
+    let p;
+    if (app.program && (app.program.name === name)) p = app.program; else p = await app.api.program(name);
+    const gcode = p.kind === 'gcode' ? p.gcode : (() => { const r = generate(p, ctx()); if (r.errors.length) throw new Error(r.errors.join('; ')); return r.gcode; })();
+    const ok = await app.sendToEls(name, gcode, { ask: true });
+    return ok ? { sent: true, note: 'the operator presses START on the machine' } : { sent: false, note: 'not sent (declined, ELS busy or not connected)' };
+  },
+  show_view: async ({ view }) => { app.go(view); return { shown: view }; },
+};
+
+// ---------------------------------------------------------------- voice
+async function startRec(e, btn) {
+  e.preventDefault();
+  if (rec) return;
+  const ls = localState;
+  if (!ls || !ls.installed || !ls.installed.stt || !ls.enabled.stt) { toast('Speech to text is off: download it in Machine > Local AI', 'warn', 3500); return; }
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+    chunks = [];
+    rec = new MediaRecorder(stream);
+    rec.ondataavailable = (ev) => chunks.push(ev.data);
+    rec.onstop = async () => {
+      stream.getTracks().forEach((t) => t.stop());
+      const blob = new Blob(chunks, { type: rec.mimeType || 'audio/webm' });
+      rec = null;
+      if (blob.size < 2000) return;
+      note('…listening');
+      try { const r = await app.api.stt(blob, '', !!(app.els.st && app.els.st.on)); chat.lastChild.remove(); if (r.text) send(r.text); else note('Did not catch that.'); } catch (err) { chat.lastChild.remove(); note(err.message, 'err'); }
+    };
+    rec.start();
+    btn.classList.add('rec');
+  } catch (err) { toast(`Microphone: ${err.message}`, 'err'); rec = null; }
+}
+function stopRec(btn) { btn.classList.remove('rec'); if (rec && rec.state === 'recording') rec.stop(); }
+
+async function say(t) {
+  const ls = localState;
+  if (!ls || !ls.installed || !ls.installed.tts || !ls.enabled.tts) return;
+  try { const blob = await app.api.tts(t.slice(0, 600), !!(app.els.st && app.els.st.on)); const a = new Audio(URL.createObjectURL(blob)); a.play(); } catch (e) { note(e.message, 'err'); }
+}

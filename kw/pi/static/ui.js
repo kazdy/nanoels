@@ -1,8 +1,10 @@
 // Small DOM helpers and touch dialogs: number pad, on-screen keyboard, pick list, confirm, toast.
 
 export function h(tag, attrs = {}, ...kids) {
-  const [name, ...cls] = tag.split('.');
+  const [head, ...cls] = tag.split('.');
+  const [name, id] = head.split('#');
   const el = document.createElement(name || 'div');
+  if (id) el.id = id;
   if (cls.length) el.className = cls.join(' ');
   for (const [k, v] of Object.entries(attrs || {})) {
     if (v === undefined || v === null || v === false) continue;

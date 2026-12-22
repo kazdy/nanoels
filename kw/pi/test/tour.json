@@ -1,0 +1,15 @@
+[
+  {"url": "/?demo=1&view=run", "js": "localStorage.clear();", "wait": 300},
+  {"url": "/?demo=1&view=run", "wait": 800, "shot": "01-run"},
+  {"js": "kwApp.go('programs');", "wait": 900, "shot": "02-programs"},
+  {"js": "const {TEMPLATES, fromTemplate} = await import('./templates.js'); kwApp.setProgram(fromTemplate(TEMPLATES.find(t=>t.id==='hex-bolt')));", "wait": 900, "shot": "03-create-hex"},
+  {"js": "kwApp.views.create.setMode('3d');", "wait": 1200, "shot": "04-create-3d"},
+  {"js": "kwApp.views.create.setMode('sim'); document.querySelector('.scrub').value=550; document.querySelector('.scrub').dispatchEvent(new Event('input'));", "wait": 900, "shot": "05-create-sim"},
+  {"js": "const {TEMPLATES, fromTemplate} = await import('./templates.js'); kwApp.setProgram(fromTemplate(TEMPLATES.find(t=>t.id==='shaft-thread'))); kwApp.views.create.setMode('2d'); document.querySelectorAll('.op')[1].click();", "wait": 900, "shot": "06-create-contour"},
+  {"js": "kwApp.guide(kwApp.program); kwApp.go('run'); kwApp.sim.setPot(0.5); await kwApp.els.guideX(24);", "wait": 1500, "shot": "07-run-guided"},
+  {"js": "const g = `%\\nO1001\\nG21 G18 G99\\nG50 S2000\\nT0101\\nG96 S180 M3\\nG0 X32. Z2.\\nG1 X24. F0.2\\nZ-20.\\nG2 X28. Z-22. I2. K0.\\nG1 X30. Z-23.\\nG0 X40.\\nG28 U0. W0.\\nT0303\\nG97 S500 M3\\nG0 X20. Z2.\\nG33 Z-15. K1.5\\nG76 P010060 Q50 R0.02\\nM30\\n%`; await kwApp.api.upload('fusion-shaft.nc', g); kwApp.go('import'); await new Promise(r=>setTimeout(r,400)); document.querySelector('.view.on .item').click();", "wait": 900, "shot": "08-import"},
+  {"js": "kwApp.go('tools'); document.querySelector('.view.on .tile').click();", "wait": 600, "shot": "09-tools"},
+  {"js": "kwApp.go('machine');", "wait": 900, "shot": "10-machine"},
+  {"js": "document.querySelector('#rail button[data-v=assist]').click();", "wait": 900, "shot": "11-assist"},
+  {"js": "document.querySelector('#rail button[data-v=assist]').click(); kwApp.go('create'); document.querySelectorAll('.param button')[3].click();", "wait": 500, "shot": "12-numpad"}
+]

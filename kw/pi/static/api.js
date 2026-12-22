@@ -53,4 +53,15 @@ export const api = {
   },
   async agentStatus() { if (await probe()) return { available: false, reason: 'the assistant runs on the Pi server (this is an offline copy)' }; return req('GET', '/api/agent/status'); },
   agentPost(action, body) { return req('POST', `/api/agent/${action}`, body); },
+  async localStatus() { if (await probe()) return { supported: false, why: 'local AI runs on the Pi server (this is an offline copy)' }; return req('GET', '/api/local/status'); },
+  localPost(action, body) { return req('POST', `/api/local/${action}`, body); },
+  async stt(blob, lang, busy) {
+    const r = await fetch(`/api/voice/stt?lang=${lang || ''}&busy=${busy ? 1 : 0}`, { method: 'POST', body: blob });
+    const j = await r.json(); if (!r.ok) throw new Error(j.error || 'speech recognition failed'); return j;
+  },
+  async tts(text, busy) {
+    const r = await fetch('/api/voice/tts', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text, busy }) });
+    if (!r.ok) { const j = await r.json().catch(() => ({})); throw new Error(j.error || 'voice failed'); }
+    return r.blob();
+  },
 };

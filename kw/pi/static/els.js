@@ -71,9 +71,9 @@ export class Els {
   cmd(obj, timeout = 3000) {
     const id = this.nextId++;
     return new Promise((resolve, reject) => {
-      if (!this.raw({ ...obj, id })) { reject(new Error('ELS not connected')); return; }
       const timer = setTimeout(() => { this.waiting.delete(id); reject(new Error('no answer from ELS')); }, timeout);
       this.waiting.set(id, { resolve, reject, timer });
+      if (!this.raw({ ...obj, id })) { clearTimeout(timer); this.waiting.delete(id); reject(new Error('ELS not connected')); }
     });
   }
 
@@ -106,7 +106,7 @@ export class Els {
     for (let i = 0; i < gcode.length; i += CHUNK) parts.push(gcode.slice(i, i + CHUNK));
     await this.cmd({ t: 'prog', name, part: 'begin', size: enc.encode(gcode).length });
     for (let i = 0; i < parts.length; i++) {
-      if (!this.idle) throw new Error('ELS started working: upload stopped');
+      if (!this.st || this.st.on) throw new Error('ELS started working: upload stopped');
       await this.cmd({ t: 'prog', part: 'data', gcode: parts[i] }, 5000);
       onProgress((i + 1) / parts.length);
     }

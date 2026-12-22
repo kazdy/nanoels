@@ -1,0 +1,36 @@
+// Line icons (24x24 viewBox), drawn for this app.
+const P = {
+  run: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  create: '<path d="M3 17h4v-5h5V8h5v9h4"/><path d="M3 20h18"/>',
+  programs: '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/>',
+  import: '<path d="M12 3v12M7 10l5 5 5-5"/><path d="M5 21h14"/>',
+  tools: '<path d="M4 20l7-7"/><path d="M14 4l6 6-4 1-3-3z"/><path d="M11 13l2-2"/>',
+  machine: '<rect x="3" y="9" width="18" height="8" rx="1"/><circle cx="7" cy="13" r="2"/><path d="M11 13h8M5 17v3M19 17v3"/>',
+  assist: '<path d="M12 3l2.2 5.3L20 9l-4.5 3.8L17 19l-5-3-5 3 1.5-6.2L4 9l5.8-.7z"/>',
+  face: '<path d="M14 4v16"/><path d="M6 6h8v12H6z"/><path d="M18 8l-4 4 4 4"/>',
+  contour: '<path d="M3 17h5v-4h5v-3h8"/><path d="M3 20h18"/>',
+  groove: '<path d="M3 9h7v5h4V9h7"/><path d="M3 17h18"/>',
+  cutoff: '<path d="M3 9h18M3 17h18"/><path d="M12 4v10"/><path d="M10 4h4"/>',
+  thread: '<path d="M3 15l2-4 2 4 2-4 2 4 2-4 2 4 2-4 2 4"/><path d="M3 19h18"/>',
+  drillFace: '<circle cx="12" cy="12" r="8"/><circle cx="12" cy="6.5" r="1.4"/><circle cx="17.5" cy="12" r="1.4"/><circle cx="12" cy="17.5" r="1.4"/><circle cx="6.5" cy="12" r="1.4"/>',
+  drillRadial: '<rect x="3" y="8" width="18" height="8" rx="1"/><path d="M12 2v10"/><path d="M10 4h4"/>',
+  keyway: '<rect x="3" y="8" width="18" height="8" rx="1"/><rect x="8" y="8" width="8" height="3" rx="1.5"/>',
+  flats: '<path d="M12 3l7.8 4.5v9L12 21l-7.8-4.5v-9z"/>',
+  slotFace: '<circle cx="12" cy="12" r="8"/><path d="M4 11h16v2H4z"/>',
+  turn: '<path d="M4 18l6-10 4 2-6 10z"/><path d="M10 8l2-4h4l-2 6"/>',
+  mill: '<rect x="9" y="3" width="6" height="11"/><path d="M9 14l3 7 3-7"/><path d="M9 6l6 2M9 10l6 2"/>',
+  drill: '<path d="M10 3h4v10l-2 8-2-8z"/><path d="M10 7l4 2M10 11l4 2"/>',
+  usb: '<rect x="8" y="2" width="8" height="10" rx="1"/><path d="M6 12h12v6a4 4 0 01-4 4h-4a4 4 0 01-4-4z"/>',
+  file: '<path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4"/>',
+  play: '<path d="M7 5l12 7-12 7z"/>', pause: '<path d="M7 5h3v14H7zM14 5h3v14h-3z"/>',
+  mic: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0014 0M12 18v3"/>',
+  chip: '<rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/>',
+  send: '<path d="M4 12l16-8-6 16-2-6z"/>',
+};
+export function icon(name, size) {
+  const s = size ? ` width="${size}" height="${size}"` : '';
+  const span = document.createElement('span');
+  span.style.display = 'inline-flex';
+  span.innerHTML = `<svg viewBox="0 0 24 24"${s}>${P[name] || P.file}</svg>`;
+  return span.firstChild;
+}

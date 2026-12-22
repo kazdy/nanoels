@@ -43,7 +43,7 @@ const live = { name: 'sruba', material: 's235', stock: { d: 19, len: 40 }, ops: 
 r = generate(live, { ...ctx, tools: [...tools, { id: 'T6x', name: 'frez 12', kind: 'mill', material: 'carbide', dia: 12, flutes: 3 }] });
 assert.deepEqual(r.errors, []); check(r.gcode);
 assert.ok(r.gcode.includes('G94'), 'live tool w G94 (wrzeciono stoi)');
-assert.equal((r.gcode.match(/G0 Y/g) || []).length, 6, '6 podziałów C');
+assert.equal((r.gcode.match(/G0 Y/g) || []).length, 6, '6 C divisions');
 // za wąski frez
 r = generate(live, { ...ctx, tools: [...tools, { id: 'T6x', name: 'frez 4', kind: 'mill', material: 'carbide', dia: 4 }] });
 assert.equal(r.errors.length, 1); assert.match(r.errors[0], /too narrow/);
@@ -64,4 +64,4 @@ for (const k of Object.keys(OPS)) assert.ok(generate({ name: 't', material: 'c45
 const steps = manualPlan(shaft, ctx);
 assert.ok(steps.some((s) => s.axis === 'x' && s.dia === 16));
 assert.ok(steps.some((s) => s.stop));
-console.log(`OK: ${Object.keys(OPS).length} operacji, wałek ${generate(shaft, ctx).stats.lines} linii ~${generate(shaft, ctx).stats.timeMin.toFixed(1)} min, plan ${steps.length} kroków, C45 Ø125: ${cd.rpm} obr/min ap ${cd.ap}`);
+console.log(`OK: ${Object.keys(OPS).length} operations, shaft ${generate(shaft, ctx).stats.lines} lines ~${generate(shaft, ctx).stats.timeMin.toFixed(1)} min, plan ${steps.length} steps, C45 Ø125: ${cd.rpm} rpm ap ${cd.ap}`);
