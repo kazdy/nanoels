@@ -5186,6 +5186,10 @@ int getGcodeProgramCount() {
 }
 
 bool saveGcode() {
+  if (!kwFlashWriteAllowed()) { // KW fork: zapis do flash tylko gdy maszyna stoi
+    writeBuffer(&outBuffer, "error: ELS is running, save programs only when stopped\n");
+    return false;
+  }
   if (gcodeSaveName.length() < 2) {
     writeBuffer(&outBuffer, "error: name must be at least 2 chars\n");
     return false;
@@ -7879,7 +7883,9 @@ bool handleGcode(const String& command) {
 
 bool handleMcode(const String& command) {
   int op = getInt(command, 'M');
-  if (op == 0 || op == 1 || op == 2 || op == 30) {
+  if (op == 0 || op == 1) {
+    kwGcodePause(); // KW fork: M0/M1 = pauza, START wznawia od nastepnej linii
+  } else if (op == 2 || op == 30) {
     setIsOnFromTask(false);
   } else {
     setIsOnFromTask(false);
@@ -7936,8 +7942,8 @@ void taskGcode(void *param) {
     // Implementing a relevant subset of RS274 (Gcode) and GRBL (state management) covering basic use cases.
     char receivedChar = '\0';
     bool isWebSocket = false;
-    if (mode == MODE_GCODE && isOn && gcodeProgramCharIndex < gcodeProgram.length()) {
-      receivedChar = gcodeProgram.charAt(gcodeProgramCharIndex);
+    if (mode == MODE_GCODE && isOn && gcodeProgramCharIndex < kwProgLength()) { // KW fork: duze programy czytane z pliku
+      receivedChar = kwProgCharAt(gcodeProgramCharIndex);
       gcodeProgramCharIndex++;
     } else if (bufferAvailable(&inBuffer)) {
       isWebSocket = true;
@@ -7947,6 +7953,7 @@ void taskGcode(void *param) {
     if (charCode > 0) {
       if (gcodeInBrace) {
         if (receivedChar == ')') gcodeInBrace = false;
+        else if (!isWebSocket) kwCommentChar(receivedChar); // KW fork: tekst komentarza dla pauzy M0
       } else if (wsInKeycode) {
         if (charCode < 32) {
           if (wsKeycode == 0) {
@@ -7963,6 +7970,7 @@ void taskGcode(void *param) {
         }
       } else if (receivedChar == '(') {
         gcodeInBrace = true;
+        if (!isWebSocket) kwCommentChar(0); // KW fork
       } else if (receivedChar == ';' /* start of comment till end of line */) {
         gcodeInSemicolon = true;
       } else if (gcodeInSemicolon && charCode >= 32) {
@@ -8046,7 +8054,7 @@ void taskGcode(void *param) {
         // to flush any commands coming after an error
       }
     }
-    if (mode == MODE_GCODE && isOn && gcodeProgramCharIndex > 0 && gcodeProgramCharIndex == gcodeProgram.length()) {
+    if (mode == MODE_GCODE && isOn && gcodeProgramCharIndex > 0 && gcodeProgramCharIndex == kwProgLength()) {
       setIsOnFromTask(false);
     }
     taskYIELD();
@@ -8350,6 +8358,7 @@ void buttonPlusMinusPress(bool plus) {
 
 void buttonOnOffPress(bool on) {
   resetMillis = millis();
+  if (kwGcodeOnOff(on)) return; // KW fork: wznowienie albo anulowanie pauzy M0
   bool missingZStops = needZStops() && (z.leftStop == LONG_MAX || z.rightStop == LONG_MIN);
   if (on && isPassMode() && (missingZStops || x.leftStop == LONG_MAX || x.rightStop == LONG_MIN)) {
     beep();
@@ -8372,11 +8381,9 @@ void buttonOnOffPress(bool on) {
       beep();
     } else {
       gcodeProgramCharIndex = 0;
-      gcodeProgram = readGcodeProgram(name);
-      if (gcodeProgram.length() == 0) {
+      if (kwProgLoad(name) == 0) { // KW fork: male programy w RAM, duze strumieniowo z pliku
         beep();
       } else {
-        gcodeProgram += '\n'; // ensures the last line is executed
         resetGcodeState();
         setIsOnFromTask(true);
       }

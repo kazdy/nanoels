@@ -18,3 +18,10 @@ bool kwHandleWsText(uint8_t num, uint8_t* payload, size_t length);  // WebSocket
 void kwWsConnected(uint8_t num, bool connected);
 void kwWifiLoop();                                     // taskWiFi: wysylka statusu do klientow v2
 void kwRegisterRoutes();                               // registerWebRoutes(): /kw
+size_t kwProgLoad(const String& name);                 // START w trybie programu: zwraca dlugosc (0 = blad)
+size_t kwProgLength();
+char kwProgCharAt(size_t i);
+void kwCommentChar(char c);                            // taskGcode: znaki komentarza (0 = poczatek)
+void kwGcodePause();                                   // M0/M1
+bool kwGcodeOnOff(bool on);                            // buttonOnOffPress: obsluga pauzy
+bool kwFlashWriteAllowed();                            // saveGcode(): zapis programow tylko gdy maszyna stoi

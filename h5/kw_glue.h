@@ -58,6 +58,98 @@ static KwNextionSink kwSink;
 
 bool kwUiActive() { return kwActive; }
 
+// ------------------------------------------------------------------ zrodlo programu: RAM albo plik
+// Programy do KW_PROG_RAM_MAX bajtow ida do RAM jak w NanoELS (zero dostepu do flash w trakcie pracy).
+// Wieksze (np. z CAM) sa czytane z LittleFS blokami po 1 KB w trakcie pracy. Plytka nie ma PSRAM do uzycia
+// (GPIO 35-37 zajete), wiec caly duzy plik nie zmiescilby sie w RAM.
+#define KW_PROG_RAM_MAX 49152
+static bool kwProgStream = false;
+static File kwProgFile;
+static size_t kwProgSize = 0;              // z wirtualnym '\n' na koncu
+static char kwProgBuf[1024];
+static size_t kwProgBufStart = 0, kwProgBufLen = 0;
+
+size_t kwProgLoad(const String& name) {
+  if (kwProgFile) kwProgFile.close();
+  kwProgStream = false;
+  gcodeProgram = "";
+  File f = LittleFS.open("/" + name + ".gcode", "r");
+  if (!f) return 0;
+  size_t size = f.size();
+  if (size == 0) { f.close(); return 0; }
+  if (size <= KW_PROG_RAM_MAX) {
+    f.close();
+    gcodeProgram = readGcodeProgram(name);
+    if (gcodeProgram.length() == 0) return 0;
+    gcodeProgram += '\n';  // ostatnia linia tez sie wykona
+    return gcodeProgram.length();
+  }
+  kwProgFile = f;
+  kwProgStream = true;
+  kwProgSize = size + 1;
+  kwProgBufStart = 0;
+  kwProgBufLen = 0;
+  return kwProgSize;
+}
+
+size_t kwProgLength() { return kwProgStream ? kwProgSize : gcodeProgram.length(); }
+
+char kwProgCharAt(size_t i) {
+  if (!kwProgStream) return gcodeProgram.charAt(i);
+  if (i + 1 == kwProgSize) return '\n';
+  if (i < kwProgBufStart || i >= kwProgBufStart + kwProgBufLen) {
+    if (!kwProgFile || !kwProgFile.seek(i)) return '\n';
+    kwProgBufStart = i;
+    kwProgBufLen = kwProgFile.read((uint8_t*) kwProgBuf, sizeof(kwProgBuf));
+    if (kwProgBufLen == 0) return '\n';
+  }
+  return kwProgBuf[i - kwProgBufStart];
+}
+
+// ------------------------------------------------------------------ pauza M0/M1 (indeksowanie reczne, zmiana narzedzia)
+static volatile bool kwPaused = false;
+static char kwComment[48] = "";
+static int kwCommentLen = 0;
+static char kwPauseMsg[48] = "";
+static long kwCZero = 0;                   // kat wrzeciona uznany za C = 0 (kroki enkodera)
+
+void kwCommentChar(char c) {
+  if (c == 0) { kwCommentLen = 0; kwComment[0] = 0; return; }
+  if (kwCommentLen < (int) sizeof(kwComment) - 1 && (uint8_t) c >= 32) { kwComment[kwCommentLen++] = c; kwComment[kwCommentLen] = 0; }
+}
+
+void kwGcodePause() {
+  strncpy(kwPauseMsg, kwComment, sizeof(kwPauseMsg) - 1);
+  kwPauseMsg[sizeof(kwPauseMsg) - 1] = 0;
+  kwPaused = true;
+  setIsOnFromTask(false);
+  beepFlag = true;
+}
+
+bool kwGcodeOnOff(bool on) {
+  if (!kwPaused) return false;
+  if (mode != MODE_GCODE) { kwPaused = false; return false; }
+  if (on && !isOn) {
+    kwPaused = false;                      // START: dalej od nastepnej linii, stan G-code (G90/G91, F, jednostki) zostaje
+    setIsOnFromTask(true);
+    return true;
+  }
+  if (!on) { kwPaused = false; gcodeProgramCharIndex = 0; }   // STOP w pauzie: koniec programu
+  return false;
+}
+
+// Kat C z enkodera wrzeciona wzgledem zera ustawionego z Pi, 0..360.
+static float kwCAngle() {
+  long m = spindleModulo(spindlePos - kwCZero);
+  return m * 360.0 / ENCODER_STEPS_FLOAT;
+}
+
+// Maszyna stoi: wolno pisac do flash (zapis LittleFS wstrzymuje cache obu rdzeni i zaburzylby kroki).
+static bool kwIdle() {
+  return !isOn && !kwPaused && !x.movingManually && !z.movingManually && !y.movingManually;
+}
+bool kwFlashWriteAllowed() { return kwIdle(); }
+
 // Po zatrzymaniu awaryjnym petla ekranu sie konczy: narysuj alarm jeszcze raz.
 void kwUiFinal() {
   kwLastTick = 0;
@@ -144,6 +236,7 @@ static int kwFindProgram(const String& name) {
 }
 
 void kwKeypadTick() {
+  if (kwPaused && mode != MODE_GCODE) kwPaused = false;
   if (kwSelectPending && !nextModeFlag) {
     kwSelectPending = false;
     if (mode == MODE_GCODE && !isOn) {
@@ -269,6 +362,13 @@ static String kwBuildPrompt(long numpadResult, bool spindleStopped, int pitchDir
 
   if (mode != MODE_JOYSTICK && pitchDir != 0) {
     r = pitchDir > 0 ? "Skok +" : "Skok -";
+  } else if (mode == MODE_GCODE && kwPaused) {
+    *ctx = KW_CTX_NONE;
+    *kind = KW_P_ASK;
+    const char* c = strstr(kwPauseMsg, "C");
+    r = String("Pauza: ") + (kwPauseMsg[0] ? kwPauseMsg : "M0");
+    if (c && (isdigit((unsigned char) c[1]) || c[1] == '-' || c[1] == '.')) r += " (teraz C" + String(kwCAngle(), 1) + ")";
+    r += ". START = dalej";
   } else if (mode == MODE_GCODE) {
     if (isOn) {
       *ctx = KW_CTX_NONE;
@@ -458,7 +558,7 @@ void kwUiTick() {
   o += b;
   kwJsonStr(&o, "prompt", prompt);
   if (mode == MODE_GCODE) {
-    int len = gcodeProgram.length();
+    size_t len = kwProgLength();
     snprintf(b, sizeof(b), "\"gc\":{\"index\":%d,\"count\":%d,\"progress\":%.3f,", gcodeProgramIndex, gcodeProgramCount,
              isOn && len > 0 ? (float) gcodeProgramCharIndex / len : 0.0);
     o += b;
@@ -479,6 +579,14 @@ void kwUiTick() {
   } else {
     o += "\"guide\":null,";
   }
+  snprintf(b, sizeof(b), "\"c\":%.2f,\"paused\":%s,\"idle\":%s,", kwCAngle(), kwPaused ? "true" : "false",
+           kwIdle() ? "true" : "false");
+  o += b;
+  if (ACTIVE_Y) {
+    KwAxisView yv;
+    kwAxisView(&y, -1, &yv);
+    kwJsonAxis(&o, "yax", yv);
+  }
   snprintf(b, sizeof(b), "\"kbd\":\"%s\",\"estop\":%d,\"ui\":\"%s\",\"fw\":\"%s\",", kwKbdToPi ? "pi" : "els", emergencyStop,
            kwActive ? "kw" : "classic", KW_FW_VERSION);
   o += b;
@@ -486,6 +594,7 @@ void kwUiTick() {
   uint32_t h = 2166136261u;
   for (unsigned int i = 0; i < o.length(); i++) { h ^= (uint8_t)o.charAt(i); h *= 16777619u; }
   if (h == kwStatusHash && now - kwStatusAt < 1000) return;
+  if (isOn && now - kwStatusAt < 100) return;   // w pracy najwyzej 10 razy na sekunde
   kwStatusHash = h;
   kwStatusAt = now;
   static uint32_t seq = 0;
@@ -501,7 +610,7 @@ void kwUiTick() {
 
 // ------------------------------------------------------------------ protokol v2: komendy (watek WiFi)
 struct KwJson {
-  String t, name, gcode, axis, screen;
+  String t, name, gcode, axis, screen, part;
   double code = 0, value = 0, dia = 0, pos = 0, raw = 0;
   long id = 0;
   bool press = true, capture = false, hasValue = false, hasDia = false, hasPos = false, hasRaw = false, axisNull = false;
@@ -513,6 +622,7 @@ static void kwSkipWs(const char*& p, const char* e) { while (p < e && (*p == ' '
 static bool kwParseStr(const char*& p, const char* e, String* out) {
   if (p >= e || *p != '"') return false;
   p++;
+  if (out && e - p > 256) out->reserve(e - p);
   while (p < e && *p != '"') {
     char c = *p++;
     if (c == '\\' && p < e) {
@@ -552,6 +662,8 @@ static bool kwParseJson(const char* p, const char* e, KwJson* j) {
       else if (key == "gcode") j->gcode = v;
       else if (key == "axis") j->axis = v;
       else if (key == "screen") j->screen = v;
+      else if (key == "side") j->name = v;
+      else if (key == "part") j->part = v;
     } else if (*p == 't' || *p == 'f') {
       bool v = *p == 't';
       p += v ? 4 : 5;
@@ -571,6 +683,7 @@ static bool kwParseJson(const char* p, const char* e, KwJson* j) {
       else if (key == "raw") { j->raw = v; j->hasRaw = true; }
       else if (key == "dia") { j->dia = v; j->hasDia = true; }
       else if (key == "pos") { j->pos = v; j->hasPos = true; }
+      else if (key == "size") j->raw = v;
     }
     kwSkipWs(p, e);
     if (p < e && *p == ',') { p++; continue; }
@@ -586,6 +699,83 @@ static bool kwValidName(const String& n) {
     if (!isalnum((unsigned char)c) && c != '-' && c != '_') return false;
   }
   return true;
+}
+
+// Wgrywanie programu: {"t":"prog","name","part":"begin","size"} / {"part":"data","gcode"} (do 8 KB) / {"part":"end"}.
+// Bez "part" = caly program w jednej wiadomosci. Kazdy zapis tylko gdy maszyna stoi; ruszenie maszyny przerywa wgrywanie.
+static File kwUpFile;
+static String kwUpName = "";
+static size_t kwUpSize = 0, kwUpGot = 0;
+static uint8_t kwUpClient = 255;
+#define KW_UP_TMP "/kwupload.tmp"
+
+static void kwUpAbort() {
+  if (kwUpFile) kwUpFile.close();
+  LittleFS.remove(KW_UP_TMP);
+  kwUpName = "";
+  kwUpClient = 255;
+}
+
+static void kwHandleProg(uint8_t num, KwJson& j) {
+  if (!kwIdle()) {
+    if (kwUpClient != 255) kwUpAbort();
+    kwReply(num, j.id, "ELS pracuje: wgrywanie tylko gdy maszyna stoi");
+    return;
+  }
+  if (j.part == "" || j.part == "begin") {
+    if (!kwValidName(j.name)) { kwReply(num, j.id, "nazwa: 2-40 znakow a-z 0-9 - _"); return; }
+    kwUpAbort();
+    size_t total = j.part == "" ? j.gcode.length() : (size_t) j.raw;
+    size_t freeBytes = LittleFS.totalBytes() - LittleFS.usedBytes();
+    if (total < 2) { kwReply(num, j.id, "program za krotki"); return; }
+    if (total + 8192 > freeBytes) { kwReply(num, j.id, "brak miejsca na ELS"); return; }
+    kwUpFile = LittleFS.open(KW_UP_TMP, "w");
+    if (!kwUpFile) { kwReply(num, j.id, "nie mozna otworzyc pliku"); return; }
+    kwUpName = j.name; kwUpSize = total; kwUpGot = 0; kwUpClient = num;
+    if (j.part == "begin") { kwReply(num, j.id, NULL); return; }
+    j.part = "end";
+  }
+  if (j.gcode.length() > 0) {
+    if (kwUpClient != num || !kwUpFile) { kwReply(num, j.id, "brak rozpoczetego wgrywania"); return; }
+    if (kwUpGot + j.gcode.length() > kwUpSize) { kwUpAbort(); kwReply(num, j.id, "za duzo danych"); return; }
+    size_t w = kwUpFile.print(j.gcode);
+    kwUpGot += w;
+    if (w != j.gcode.length()) { kwUpAbort(); kwReply(num, j.id, "blad zapisu"); return; }
+  }
+  if (j.part == "end") {
+    if (kwUpClient != num || !kwUpFile) { kwReply(num, j.id, "brak rozpoczetego wgrywania"); return; }
+    kwUpFile.close();
+    if (kwUpGot != kwUpSize) { kwUpAbort(); kwReply(num, j.id, "niepelny program"); return; }
+    String dst = "/" + kwUpName + ".gcode";
+    LittleFS.remove(dst);
+    bool okRen = LittleFS.rename(KW_UP_TMP, dst);
+    kwUpName = ""; kwUpClient = 255;
+    gcodeProgramCount = getGcodeProgramCount();
+    kwReply(num, j.id, okRen ? NULL : "blad zapisu");
+    return;
+  }
+  if (j.part != "data") { kwReply(num, j.id, "part: begin|data|end"); return; }
+  kwReply(num, j.id, NULL);
+}
+
+static void kwSendProgs(uint8_t num, long id) {
+  String o = String("{\"t\":\"progs\",\"id\":") + id + ",\"free\":" + String((unsigned long) (LittleFS.totalBytes() - LittleFS.usedBytes())) + ",\"list\":[";
+  File root = LittleFS.open("/");
+  bool first = true;
+  File f = root ? root.openNextFile() : File();
+  while (f) {
+    String n = f.name();
+    if (n.endsWith(".gcode")) {
+      if (!first) o += ",";
+      first = false;
+      o += "{\"name\":\"" + n.substring(0, n.length() - 6) + "\",\"size\":" + String((unsigned long) f.size()) + "}";
+    }
+    f.close();
+    f = root.openNextFile();
+  }
+  o += "]}";
+  // lista moze byc dluzsza niz kolejka (120 znakow): wyslij od razu, jestesmy w watku WiFi
+  webSocket.sendTXT(num, o);
 }
 
 bool kwHandleWsText(uint8_t num, uint8_t* payload, size_t length) {
@@ -625,13 +815,20 @@ bool kwHandleWsText(uint8_t num, uint8_t* payload, size_t length) {
     else if (raw <= 0 || raw > 9999999) kwReply(num, j.id, "liczba poza zakresem");
     else { kwPendingNumRaw = raw; kwPushAction(KW_SET_NUM, true); kwReply(num, j.id, NULL); }
   } else if (j.t == "prog") {
-    if (!kwValidName(j.name)) kwReply(num, j.id, "nazwa: 2-40 znakow a-z 0-9 - _");
-    else if (mode == MODE_GCODE && isOn) kwReply(num, j.id, "program w toku");
+    kwHandleProg(num, j);
+  } else if (j.t == "progs") {
+    kwSendProgs(num, j.id);
+  } else if (j.t == "progdel") {
+    if (!kwIdle()) kwReply(num, j.id, "ELS pracuje");
+    else if (!kwValidName(j.name)) kwReply(num, j.id, "zla nazwa");
     else {
-      gcodeSaveName = j.name;
-      gcodeSaveValue = j.gcode;
-      kwReply(num, j.id, saveGcode() ? NULL : "zapis nieudany");
+      bool okDel = LittleFS.remove("/" + j.name + ".gcode");
+      gcodeProgramCount = getGcodeProgramCount();
+      kwReply(num, j.id, okDel ? NULL : "brak programu");
     }
+  } else if (j.t == "czero") {
+    kwCZero = spindleModulo(spindlePos);
+    kwReply(num, j.id, NULL);
   } else if (j.t == "select") {
     if (isOn) kwReply(num, j.id, "tryb wlaczony");
     else if (!kwValidName(j.name)) kwReply(num, j.id, "zla nazwa");
@@ -666,6 +863,22 @@ bool kwHandleWsText(uint8_t num, uint8_t* payload, size_t length) {
     } else {
       kwReply(num, j.id, "guide: axis x (dia|pos) albo z (pos)");
     }
+  } else if (j.t == "stopset") {
+    // ogranicznik w pozycji bezwzglednej: side "a" = lewy (Z) / X+, "b" = prawy (Z) / X-; bez pos = usun
+    Axis* a = j.axis == "x" ? &x : (j.axis == "z" ? &z : NULL);
+    if (!a || (j.name != "a" && j.name != "b")) kwReply(num, j.id, "stopset: axis x|z, side a|b");
+    else if (isOn) kwReply(num, j.id, "tryb wlaczony");
+    else {
+      bool sideA = j.name == "a";
+      if (!j.hasPos) {
+        if (sideA) setLeftStop(a, LONG_MAX); else setRightStop(a, LONG_MIN);
+      } else {
+        long du = (long) (j.pos * 10000 + (j.pos >= 0 ? 0.5 : -0.5));
+        long steps = duToSteps(a, du) - a->originPos;
+        if (sideA) setLeftStop(a, steps); else setRightStop(a, steps);
+      }
+      kwReply(num, j.id, NULL);
+    }
   } else if (j.t == "kbd") {
     if (j.capture && isOn) kwReply(num, j.id, "tryb wlaczony");
     else { kwKbdToPi = j.capture; kwKbdLast = millis(); kwReply(num, j.id, NULL); }
@@ -680,6 +893,7 @@ bool kwHandleWsText(uint8_t num, uint8_t* payload, size_t length) {
 
 void kwWsConnected(uint8_t num, bool connected) {
   if (connected || num >= 32) return;
+  if (kwUpClient == num) kwUpAbort();
   kwV2Mask &= ~(1u << num);
   if (kwV2Mask == 0) {
     if (kwPiHeld) { kwPushAction(kwPiHeld, false); kwPiHeld = 0; }
