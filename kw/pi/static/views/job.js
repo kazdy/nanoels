@@ -2,7 +2,7 @@
 // it says where to drive the tool and has one big button, "SET ... HERE". Typing a size is always the alternative.
 import { h, clear, fmt, numpad, toast } from '../ui.js';
 import { B } from '../els.js';
-import { MODE, PICKS, passMode, cycleFields, TAPERS, halfAngle, ratioOf, taperName, checkSize, prepDia } from '../threads.js';
+import { MODE, PICKS, passMode, cycleFields, TAPERS, halfAngle, ratioOf, taperName, checkSize, prepDia, taperEnd } from '../threads.js';
 import { cutting } from '../cutting.js';
 import { openPicker, threadSetup, prepSetup } from './picker.js';
 
@@ -21,7 +21,7 @@ export function jobStep(st) {
   return !has[a] ? { k: r[a], n: 2, of: 3, role: a } : !has[b] ? { k: r[b], n: 3, of: 3, role: b } : null;
 }
 const NAMES = { [MODE.TURN]: ['Start Z', 'End Z', 'Start Ø', 'Final Ø'], [MODE.FACE]: ['Start Z', 'Final Z', 'Start Ø', 'End Ø'], [MODE.CUT]: ['', '', 'Start Ø', 'Bottom Ø'] };
-const names = (st) => NAMES[st.mode] || (st.aux !== false ? ['Start Z', 'Thread end Z', 'Outside Ø', 'Root Ø'] : ['Start Z', 'Thread end Z', 'Bore Ø', 'Thread Ø']);
+const names = (st) => NAMES[st.mode] || (st.mode === MODE.TAPER ? ['Start Z', 'End Z', 'Start Ø', st.aux !== false ? 'Thin end Ø' : 'Wide end Ø'] : null) || (st.aux !== false ? ['Start Z', 'Thread end Z', 'Outside Ø', 'Root Ø'] : ['Start Z', 'Thread end Z', 'Bore Ø', 'Thread Ø']);
 
 export function jobPanel(app) {
   let st = null, sig = '';
@@ -59,28 +59,36 @@ export function jobPanel(app) {
 
   const tile = (l, v, sub, fn, cls = '') => h('button.jobtile' + cls, { onclick: fn }, h('span', {}, l), h('b', {}, v), sub ? h('i', {}, sub) : null);
 
+  // what comes out at end Z of a taper
+  function taperNote(r) {
+    const [zs, ze, xs, xe] = r.map((k) => stopOf(st, k));
+    if (st.mode !== MODE.TAPER || zs === null || ze === null || xs === null || xe === null) return '';
+    const e = taperEnd(zs, ze, xs, xe, st.cone, st.aux !== false);
+    return e.out ? `runs out at Z ${e.z.toFixed(2)}` : `Ø ${(2 * Math.abs(e.x)).toFixed(3)} there`;
+  }
+
   function paint() {
+    const put = (...e) => opts.append(...e.filter(Boolean));
     const pm = passMode(st.mode), r = cycleFields(st.mode, st.pitch, st.aux !== false), nm = names(st), step = jobStep(st), thr = st.mode === MODE.THREAD;
     for (const b of tabs.children) { b.classList.toggle('on', Number(b.dataset.m) === st.mode); b.disabled = st.on; }
     clear(dims); clear(opts); clear(advice); clear(act);
     if (pm) for (const i of st.mode === MODE.CUT ? [2, 3] : [2, 3, 0, 1]) {
       const k = r[i], v = stopOf(st, k), ask = step && (step.k === k || (step.k === 'start' && v === null && (i === 0 || i === 2)));
-      dims.append(tile(nm[i], v === null ? '—' : i < 2 ? fmt(v) : `Ø${fmt(2 * Math.abs(v))}`, '', () => typeSize(k, nm[i]), ask ? '.ask' : v !== null ? '.set' : ''));
+      dims.append(tile(nm[i], v === null ? '—' : i < 2 ? fmt(v) : `Ø${fmt(2 * Math.abs(v))}`, i === 1 ? taperNote(r) : '', () => typeSize(k, nm[i]), ask ? '.ask' : v !== null ? '.set' : ''));
     }
-    if (st.mode === MODE.TAPER) dims.append(tile(`Taper ${taperName(st.cone)}`, `${halfAngle(st.cone).toFixed(3)}°`, 'half angle · tap', pickTaper, '.main'), tile('Big end', st.aux !== false ? 'at chuck' : 'at tailstock', 'tap to swap', () => app.els.setup({ aux: st.aux === false }).catch(err)));
-    if (!pm) for (const [k, l] of st.mode === 1 ? [['xo', 'Start Ø'], ['xi', 'End Ø']] : st.mode === MODE.FEED || st.mode === MODE.TAPER ? [['zr', 'Start Z'], ['zl', 'End Z']] : [['xo', 'Start Ø'], ['xi', 'End Ø'], ['zr', 'Start Z'], ['zl', 'End Z']]) {
+    if (!pm) for (const [k, l] of st.mode === 1 ? [['xo', 'Start Ø'], ['xi', 'End Ø']] : st.mode === MODE.FEED ? [['zr', 'Start Z'], ['zl', 'End Z']] : [['xo', 'Start Ø'], ['xi', 'End Ø'], ['zr', 'Start Z'], ['zl', 'End Z']]) {
       const v = stopOf(st, k);
       dims.append(tile(l, v === null ? 'no limit' : k[0] === 'z' ? fmt(v) : `Ø${fmt(2 * Math.abs(v))}`, '', () => typeSize(k, l), v !== null ? '.set' : '.none'));
     }
     if (thr) {
       const p = PICKS[st.pick], known = p && Math.abs(p.pitch - Math.abs(st.pitch)) < 1e-4;
-      opts.append(tile('Thread', known ? p.label : `p ${fmt(Math.abs(st.pitch))}`, 'tap to pick', pickThread, '.main'),
+      put(tile('Thread', known ? p.label : `p ${fmt(Math.abs(st.pitch))}`, 'tap to pick', pickThread, '.main'),
         tile(st.aux !== false ? 'First: the bar' : 'First: the hole', known ? `Ø${fmt(prepDia(p, st.aux !== false), 2)}` : '—', st.aux !== false ? 'turn it to size' : 'bore or drill it', () => known && app.els.setup(prepSetup(p, st.aux !== false)).catch(err)), tile('Hand', st.pitch < 0 ? 'Left' : 'Right', '', () => app.els.tap(B.REVERSE).catch(err)), st.starts > 1 ? tile('Starts', st.starts, '', () => app.els.tap(B.MULTISTART).catch(err)) : null);
-    } else opts.append(tile('Feed', fmt(Math.abs(st.pitch)), 'mm/rev · tap', pickFeed, '.main'));
+    } else put(st.mode === MODE.TAPER ? tile(`Taper ${taperName(st.cone)}`, `${halfAngle(st.cone).toFixed(3)}°`, 'half angle · tap', pickTaper, '.main') : null, tile('Feed', fmt(Math.abs(st.pitch)), 'mm/rev · tap', pickFeed, '.main'));
     if (st.mode === MODE.TURN && PICKS[st.pick] && PICKS[st.pick].dia) { const p = PICKS[st.pick]; opts.append(tile('Then', p.label, 'cut the thread', () => app.els.setup({ ...threadSetup(p, { aux: st.aux !== false }) }).catch(err), '.main')); }
     if (pm) {
       opts.append(tile('Passes', st.on ? `${st.op}/${st.passes}` : st.passes, '', async () => { const v = await numpad({ title: 'Passes', int: true, value: st.passes, chips: [1, 2, 3, 5, 8, 12] }); if (v >= 1) app.els.setup({ passes: v, aux: st.aux !== false, pick: st.pick, starts: st.starts }).catch(err); }));
-      if (st.mode === MODE.TURN || thr) opts.append(tile('Side', st.aux !== false ? 'Outside' : 'Inside', '', () => { const p = PICKS[st.pick]; app.els.setup(thr && p ? threadSetup(p, { left: st.pitch < 0, aux: st.aux === false }) : { aux: st.aux === false, passes: st.passes }).catch(err); }));
+      if (st.mode === MODE.TURN || st.mode === MODE.TAPER || thr) opts.append(tile('Side', st.aux !== false ? 'Outside' : 'Inside', '', () => { const p = PICKS[st.pick]; app.els.setup(thr && p ? threadSetup(p, { left: st.pitch < 0, aux: st.aux === false }) : { aux: st.aux === false, passes: st.passes }).catch(err); }));
       if (['zr', 'zl', 'xo', 'xi'].some((k) => stopOf(st, k) !== null)) opts.append(tile('Clear', 'All', '', () => { for (const k of ['zr', 'zl', 'xo', 'xi']) set(k, null); }));
     } else for (const f of [0.05, 0.1, 0.15, 0.2, 0.3]) opts.append(tile('', f.toFixed(2), '', () => setFeed(f), Math.abs(Math.abs(st.pitch) - f) < 1e-6 ? '.on' : ''));
 
@@ -89,7 +97,7 @@ export function jobPanel(app) {
     const dia = Math.max(5, 2 * Math.abs(start !== null ? start : st.x.pos)), kind = thr ? 'thread' : st.mode === MODE.CUT ? 'groove' : 'rough';
     const cd = mat && cutting({ material: mat, kind, dia, machine: app.machine });
     if (cd && !cd.error) {
-      const depth = start !== null && end !== null ? Math.abs(end - start) : 0, n = cd.ap && depth && st.mode === MODE.TURN ? Math.max(1, Math.ceil(depth / cd.ap)) : 0;
+      const depth = start !== null && end !== null ? Math.abs(end - start) : 0, n = cd.ap && depth && (st.mode === MODE.TURN || st.mode === MODE.TAPER) ? Math.max(1, Math.ceil(depth / cd.ap)) : 0;
       const off = !st.rpm ? '' : Math.abs(st.rpm - cd.rpm) > 0.25 * cd.rpm ? ` (now ${st.rpm})` : ' ✓';
       advice.append(h('span', {}, `${mat.name}: ~${cd.rpm} rpm${off}${thr ? '' : `, feed ${fmt(cd.f)}`}${n ? `, ${n} passes of ${fmt(depth / n, 2)} mm` : ''}`));
       if (!st.on && !thr && (Math.abs(Math.abs(st.pitch) - cd.f) > 1e-6 || (n && n !== st.passes))) advice.append(h('div.sp'), h('button.sm', { onclick: () => app.els.setup({ pitch: cd.f * (st.pitch < 0 ? -1 : 1), passes: n || st.passes, aux: st.aux !== false }).catch(err) }, 'Use these'));
@@ -97,10 +105,10 @@ export function jobPanel(app) {
     if (st.on && st.hold) act.append(h('div.jobgo.wait', {}, h('b', {}, st.prompt), h('span', {}, st.hold === 2 ? 'Green START on the machine goes on, STOP ends the cycle' : 'the tool retracts first, then it waits')));
     else if (st.on) act.append(h('div.jobgo.run', {}, h('b', {}, pm ? `Pass ${st.op} of ${st.passes * st.starts}` : 'Feeding'), h('span', {}, 'STOP is on the machine and at the top right')));
     else if (!step && pm && st.sp && st.sp.wait) act.append(h('div.jobgo.wait', {}, h('b', {}, 'The spindle is off'), h('span', {}, st.sp.wait === 2 ? 'Set F/0/R to F or R, press the blue RESET, then START' : 'Press the blue RESET, then START')));
-    else if (!step) act.append(h('div.jobgo', {}, h('b', {}, pm ? (st.setup ? st.prompt : 'Ready') : st.mode === MODE.TAPER ? 'Ready' : 'Set the feed'), h('span', {}, pm ? 'Press START on the machine: first press shows the approach, second one runs' : 'Press START on the machine to feed along Z')));
+    else if (!step) act.append(h('div.jobgo', {}, h('b', {}, pm ? (st.setup ? st.prompt : 'Ready') : 'Set the feed'), h('span', {}, pm ? 'Press START on the machine: first press shows the approach, second one runs' : 'Press START on the machine to feed along Z')));
     else {
-      const role = step.role, go = step.k === 'start' ? 'Drive to the start corner' : step.k === 'thread' ? 'Which thread?' : role === 0 ? 'Drive in front of the part' : role === 1 ? (st.mode === MODE.FACE ? 'Where does facing end?' : 'Drive to the end of the cut') : role === 2 ? 'Drive to the outside Ø' : 'What is the final Ø?';
-      const tip = step.k === 'start' ? 'outside the diameter, just off the face' : step.k === 'thread' ? 'the size sets pitch, diameters and passes' : 'or type it';
+      const role = step.role, go = step.k === 'start' ? 'Drive to the start corner' : step.k === 'thread' ? 'Which thread?' : role === 0 ? 'Drive in front of the part' : role === 1 ? (st.mode === MODE.FACE ? 'Where does facing end?' : 'Drive to the end of the cut') : role === 2 ? 'Drive to the outside Ø' : st.mode === MODE.TAPER ? `What is the ${nm[3].toLowerCase()}?`.replace('ø', 'Ø') : 'What is the final Ø?';
+      const tip = step.k === 'start' ? (st.mode === MODE.TAPER ? 'where the taper starts: not at the face if you only want a part of it' : 'outside the diameter, just off the face') : step.k === 'thread' ? 'the size sets pitch, diameters and passes' : 'or type it';
       const x = `Ø${(2 * Math.abs(st.x.pos)).toFixed(3)}`, z = `Z ${st.z.pos.toFixed(3)}`, name = role !== undefined ? nm[role] : '';
       act.append(h('div.jobsay', {}, h('span', {}, `${step.n} of ${step.of}`), h('b', {}, go), h('i', {}, tip)),
         step.k === 'thread' ? h('button.jobset', { onclick: pickThread }, h('b', {}, 'Pick the thread'), h('span', {}, 'M / UN / G'))
@@ -126,13 +134,13 @@ export function jobPanel(app) {
     if (passMode(st.mode) && v[2] !== null) {
       const x1 = v[3] ?? st.x.pos, z0 = v[0] ?? 0, z1 = v[1] ?? zt, a = Math.abs(v[2]), b = Math.abs(x1), zz0 = st.mode === MODE.CUT ? zt : Math.max(0, Math.min(z0, z1)), zz1 = st.mode === MODE.CUT ? zt + 2 : Math.max(z0, z1);
       c.fillStyle = 'rgba(210,153,34,.45)'; c.strokeStyle = '#D29922'; c.lineWidth = 2;
+      if (st.mode === MODE.TAPER && st.x && v[3] !== null) {      // only the piece between start Z and end Z
+        const e = taperEnd(z0, z1, v[2], v[3], st.cone, st.aux !== false), P = [[z0, a], [z0, b], [e.z, Math.abs(e.x)], [e.out ? e.z : z1, a]];
+        c.beginPath(); for (const [z, rad] of P) c.lineTo(X(z), Y(rad)); c.closePath(); c.fill(); c.stroke();
+      }
       const px = X(zz1), py = Y(Math.min(a, b)), pw = (zz1 - zz0) * k, ph = Math.abs(a - b) * k;
-      if (pw > 0) { c.fillRect(px, py, pw, ph); c.strokeRect(px, py, pw, ph); }
+      if (pw > 0 && st.mode !== MODE.TAPER) { c.fillRect(px, py, pw, ph); c.strokeRect(px, py, pw, ph); }
       if (st.mode === MODE.THREAD && pw > 0) { c.strokeStyle = '#F2CC60'; c.beginPath(); const p = Math.max(Math.abs(st.pitch) * k, 4); for (let q = 0, i = 0; q <= pw; q += p / 2, i++) c.lineTo(px + q, py + (i % 2 ? ph : 0)); c.stroke(); }
-    }
-    if (st.mode === MODE.TAPER) {                      // the cut goes from the tool along the taper
-      const z0 = zt, z1 = v[1] ?? L - 8, rr = (z) => xt + (z - z0) * st.cone / 2 * (st.aux !== false ? 1 : -1);
-      c.strokeStyle = '#D29922'; c.lineWidth = 3; c.beginPath(); c.moveTo(X(z0), Y(rr(z0))); c.lineTo(X(z1), Y(Math.max(0, rr(z1)))); c.stroke();
     }
     const tx = X(zt), ty = Y(xt); c.fillStyle = '#F0F6FC'; c.beginPath(); c.moveTo(tx, ty); c.lineTo(tx + 13, ty + 9); c.lineTo(tx + 13, ty + 30); c.lineTo(tx + 1, ty + 30); c.closePath(); c.fill();
     c.strokeStyle = 'rgba(88,166,255,.5)'; c.setLineDash([4, 4]); c.beginPath(); c.moveTo(tx, 0); c.lineTo(tx, hh); c.moveTo(0, ty); c.lineTo(w, ty); c.stroke(); c.setLineDash([]);

@@ -133,7 +133,7 @@ function paintTop(st) {
   let cls = 'pill', txt = 'OFF';
   if (st.estop) { cls = 'pill alarm'; txt = 'E-STOP'; }
   else if (st.paused) { cls = 'pill pause'; txt = 'PAUSED'; }
-  else if (st.on) { cls = 'pill run'; txt = 'RUNNING'; }
+  else if (st.on) { cls = 'pill going'; txt = 'RUNNING'; }
   u.state.className = cls; u.state.textContent = txt;
   u.prompt.textContent = st.prompt || (st.on ? '' : 'START is on the machine panel');
   u.prompt.className = 'k' + (st.estop ? 3 : st.promptKind);

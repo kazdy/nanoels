@@ -6202,10 +6202,12 @@ String joystickLatheDirectionText(int zDirection, int xDirection) {
 }
 
 bool needZStops() {
+  if (kwConeCycle()) return true;
   return mode == MODE_TURN || mode == MODE_FACE || mode == MODE_THREAD || mode == MODE_ELLIPSE || mode == MODE_SLOT;
 }
 
 bool isPassMode() {
+  if (kwConeCycle()) return true; // KW fork: TAPER to cykl z przejsciami, jak TURN
   return mode == MODE_TURN || mode == MODE_FACE || mode == MODE_CUT || mode == MODE_THREAD || mode == MODE_ELLIPSE || mode == MODE_SLOT;
 }
 
@@ -6214,7 +6216,7 @@ bool isGearboxMode() {
 }
 
 bool manualMovesAllowedWhenOn() {
-  return isGearboxMode() || mode == MODE_ASYNC || mode == MODE_CONE || mode == MODE_Y || mode == MODE_JOYSTICK;
+  return isGearboxMode() || mode == MODE_ASYNC || (mode == MODE_CONE && !kwConeCycle()) || mode == MODE_Y || mode == MODE_JOYSTICK;
 }
 
 bool manualMovesIgnoredWhenOn() {
@@ -6237,6 +6239,7 @@ int getJoystickPitchStatusDirection() {
 }
 
 int getLastSetupIndex() {
+  if (kwConeCycle()) return 3;
   if (mode == MODE_CONE || mode == MODE_GCODE) return 2;
   if (mode == MODE_THREAD) return 4;
   if (mode == MODE_TURN || mode == MODE_FACE || mode == MODE_CUT || mode == MODE_ELLIPSE || mode == MODE_SLOT) return 3;
@@ -6252,7 +6255,7 @@ bool isGearboxManualMove(Axis* a) {
 }
 
 long getPassModeZStart() {
-  if (mode == MODE_TURN || mode == MODE_THREAD) return dupr > 0 ? z.rightStop : z.leftStop;
+  if (mode == MODE_TURN || mode == MODE_THREAD || kwConeCycle()) return dupr > 0 ? z.rightStop : z.leftStop;
   if (mode == MODE_SLOT) return z.rightStop;
   if (mode == MODE_FACE) return auxForward ? z.rightStop : z.leftStop;
   if (mode == MODE_ELLIPSE) return dupr > 0 ? z.leftStop : z.rightStop;
@@ -6260,7 +6263,7 @@ long getPassModeZStart() {
 }
 
 long getPassModeXStart() {
-  if (mode == MODE_TURN || mode == MODE_THREAD) return auxForward ? x.rightStop : x.leftStop;
+  if (mode == MODE_TURN || mode == MODE_THREAD || kwConeCycle()) return auxForward ? x.rightStop : x.leftStop;
   if (mode == MODE_SLOT) return auxForward ? x.rightStop : x.leftStop;
   if (mode == MODE_FACE || mode == MODE_CUT) return dupr > 0 ? x.rightStop : x.leftStop;
   if (mode == MODE_ELLIPSE) return x.rightStop;
@@ -8138,7 +8141,7 @@ void applyDupr() {
   if (nextDupr == dupr) {
     return;
   }
-  bool signReverse = isOn && (isGearboxMode() || mode == MODE_CONE) && dupr != 0 && nextDupr == -dupr;
+  bool signReverse = isOn && (isGearboxMode() || (mode == MODE_CONE && !kwConeCycle())) && dupr != 0 && nextDupr == -dupr;
   bool joystickSamePitchMagnitude = mode == MODE_JOYSTICK && abs(nextDupr) == abs(dupr);
   dupr = nextDupr;
   if (mode == MODE_SLOT) {
@@ -9263,6 +9266,9 @@ void modeTurn(Axis* main, Axis* aux) {
     return;
   }
 
+  // KW fork: stozek tylko w THREAD i w cyklu TAPER. Zapamietany stozek nie moze konczyc przejsc w TURN.
+  bool cone = coneRatio != 0 && (mode == MODE_THREAD || mode == MODE_CONE);
+
   // Variables below have to be re-calculated every time because origin can change
   // while TURN is running e.g. due to dupr change.
   long mainStartStop = opDuprSign > 0 ? main->rightStop : main->leftStop;
@@ -9296,9 +9302,12 @@ void modeTurn(Axis* main, Axis* aux) {
     float fraction = (turnPasses - ceil(opIndex / float(starts))) / turnPasses;
     if (mode == MODE_THREAD) fraction = fraction * fraction; // make initial passed larger, final passes smaller
     long auxPos = auxEndStop - (auxEndStop - auxStartStop) * fraction;
+    // KW fork: X stozka liczone od poczatku przejscia (mainStartStop), wiec PAUZA i zmiana posuwu w polowie stozka nie cofaja noza w material.
+    float coneEffectRatio = cone ? -coneRatio / 2 / main->motorSteps * aux->motorSteps / aux->screwPitch * main->screwPitch * (auxForward ? 1 : -1) : 0;
     // Bringing X to starting position.
     if (opSubIndex == 0) {
       if (kwCycleHold()) return; // KW fork: PAUZA, noz wycofany
+      if (cone) auxPos = min(aux->leftStop, max(aux->rightStop, auxPos + lround((main->pos - mainStartStop) * coneEffectRatio)));
       stepToFinal(aux, auxPos);
       if (aux->pos == auxPos) {
         opSubIndex = 1;
@@ -9323,9 +9332,8 @@ void modeTurn(Axis* main, Axis* aux) {
       // In case we were pushed to the next opIndex before finishing the current one.
       long mainTargetPos = posFromSpindle(main, spindlePosAvg, true);
       long auxTargetPos = auxPos;
-      if (mode == MODE_THREAD && coneRatio != 0) {
-        float coneEffectRatio = -coneRatio / 2 / main->motorSteps * aux->motorSteps / aux->screwPitch * main->screwPitch * (auxForward ? 1 : -1);
-        auxTargetPos = auxPos + round(mainTargetPos * coneEffectRatio);
+      if (cone) {
+        auxTargetPos = auxPos + lround((mainTargetPos - mainStartStop) * coneEffectRatio);
       }
 
       if (auxTargetPos > aux->leftStop) auxTargetPos = aux->leftStop;
@@ -9333,13 +9341,13 @@ void modeTurn(Axis* main, Axis* aux) {
 
       stepToContinuous(main, mainTargetPos);
       stepToContinuous(aux, auxTargetPos);
-      if (main->pos == mainEndStop || (coneRatio != 0 && aux->pos == (opDuprSign > 0 ? auxStartStop : auxEndStop))) {
+      if (main->pos == mainEndStop || (cone && aux->pos == (opDuprSign > 0 ? auxStartStop : auxEndStop))) {
         opSubIndex = 3;
       }
     }
     // Retracting the tool
     if (opSubIndex == 3) {
-      long auxTargetPos = (mode == MODE_THREAD ? auxStartStop : auxPos) + auxSafeDistance;
+      long auxTargetPos = (mode == MODE_THREAD || mode == MODE_CONE ? auxStartStop : auxPos) + auxSafeDistance; // stozek: noz jest juz na wiekszej srednicy
       stepToFinal(aux, auxTargetPos);
       if (aux->pos == auxTargetPos) {
         opSubIndex = 4;
@@ -9624,7 +9632,7 @@ void discountFullSpindleTurns() {
   // This allows to avoid waiting when spindle direction reverses
   // and reduces the chance of the skipped stepper steps since
   // after a reverse the spindle starts slow.
-  if (dupr != 0 && (isGearboxMode() || mode == MODE_CONE)) {
+  if (dupr != 0 && (isGearboxMode() || (mode == MODE_CONE && !kwConeCycle()))) {
     Axis* a = getPitchAxis();
     if (stepperIsRunning(a)) return;
     int spindlePosDiff = 0;
@@ -9917,6 +9925,8 @@ void loop() {
     modeCut();
   } else if (mode == MODE_SLOT) {
     modeSlot();
+  } else if (kwConeCycle()) {
+    modeTurn(&z, &x);
   } else if (mode == MODE_CONE) {
     modeCone();
   } else if (mode == MODE_THREAD) {

@@ -218,7 +218,7 @@ export function mount(el, app) {
     const pts = o && o.op === 'contour' ? o.points : null;
     const faceOp = prog.ops.find((x) => x.op === 'face');
     sec.editable = mode === '2d' && !!pts;
-    sec.set({ stock: prog.stock, model: mode === 'sim' ? simModel() : model, tint: tintFor(prog.material), moves: result ? result.moves : null,
+    sec.set({ pad: 76, stock: prog.stock, model: mode === 'sim' ? simModel() : model, tint: tintFor(prog.material), moves: result ? result.moves : null,
       upto: mode === 'sim' ? simAt : undefined, showPath: mode !== '3d', points: pts, faceStock: faceOp ? Number(faceOp.p && faceOp.p.depth) || 1 : 0,
       tool: mode === 'sim' && result ? toolAt(simAt) : null });
     hint.textContent = mode === '2d' ? (pts ? 'Drag the blue points · tap one to edit it exactly' : 'Section view · select the contour to edit it') : mode === '3d' ? (p3.failed ? '3D needs WebGL (on the Pi it is on): use Section' : 'Drag to turn the part') : '';

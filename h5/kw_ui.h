@@ -17,6 +17,7 @@ enum KwAdapterCode {
   KW_FIELD_HERE = 320,   // 320 + KwField: ogranicznik tu, gdzie stoi noz
   KW_FIELD_CLEAR = 330,  // 330 + KwField: usun ogranicznik; 330 = usun wszystkie
   KW_PREP = 346,         // przygotowanie pod gwint: TURN na Ø walka albo otworu, potem powrot do gwintu
+  KW_ZIS = 347,          // wpisana liczba to pozycja Z tutaj
   KW_PROG = 600,         // 600 + n: wybierz program n z pamieci
   KW_SIDE = 340,         // zewnatrz / wewnatrz
   KW_DOT = 341,          // kropka dziesietna we wpisywanej liczbie
@@ -131,8 +132,6 @@ class KwUi {
   bool rounded_ = true;
   bool full_ = true;
   bool xDia_ = true;
-  bool numPad_ = false;     // cyfry na ekranie (zapas, gdy klawiatura 4x4 nie dziala)
-  bool numOpenedByTouch_ = false;
   int field_ = 0;
   int lastMode_ = 0;
   int pickTab_ = 0;         // 0 posuwy, 1 gwinty metryczne, 2 calowe / G
@@ -140,7 +139,6 @@ class KwUi {
   bool lastNumActive_ = false;
   bool lastAlarm_ = false;
   uint32_t ctxSig_ = 0xFFFFFFFFu;
-  uint32_t areaSig_ = 0xFFFFFFFFu;
   Page page_ = MAIN;
   int progPage_ = 0;
   bool more_ = false;          // lista trybow: rzadkie
@@ -177,7 +175,11 @@ class KwUi {
   void drawField(const KwUiState& s);
   void drawAxisPage(const KwUiState& s, bool isX);
   void drawSettings(const KwUiState& s);
-  void drawHeader(int slot, const char* title);
+  void drawHeader(int slot, const char* title, int back = 0);
+  void tile(int slot, int x, int y, int w, int h, const char* label, const char* value, int vfont, int code, int st);
+  void sizeTile(const KwUiState& s, int slot, int x, int y, int w, int f, int big);
+  void nowTile(const KwUiState& s, int slot, int x, int y, int w, bool isX, int font);
+  void entry(const KwUiState& s, const char* title, const char* label, const char* value, int back);
 };
 
 // Formatowanie (uzywa tez adapter i Pi-protokol).

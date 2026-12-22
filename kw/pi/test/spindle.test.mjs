@@ -35,13 +35,25 @@ s.setPot(0.5); s.stopAll(); s.setSpindleSwitch(1); await go('G21 G90 G95\nG97 S6
 
 // cycle START / PAUSE / STOP on a pass cycle; with F/0/R at 0 the screen says what to do
 s.stopAll(); s.mode = 4; s.pitch = 0.5; s.passes = 3; s.x = -16; s.z = -1; s.setStop('zr', -1); s.setStop('zl', 6); s.setStop('xo', -15); s.setStop('xi', -13.5); s.setPot(0.9);
-s.setSpindleSwitch(0); await w(200); assert.match(s.prompt().text, /set F or R, press RESET/); s.panel(B.ON); s.panel(B.ON); assert.equal(s.on, false, 'no cycle without the spindle');
+s.setSpindleSwitch(0); await w(200); assert.match(s.prompt().text, /Set F or R, then RESET/); s.panel(B.ON); s.panel(B.ON); assert.equal(s.on, false, 'no cycle without the spindle');
 s.setSpindleSwitch(1); assert.match(s.prompt().text, /Spindle off: press RESET/); reset(); await w(600); assert.match(s.prompt().text, /Ready/); s.panel(B.ON); s.panel(B.ON); await w(200); assert.ok(s.on);
 s.feedHold(); assert.ok(s.paused && s.on, 'PAUSE at once'); assert.match(s.prompt().text, /START = continue/);
 { const z = s.z, op = s.op; await w(300); assert.equal(s.z, z); s.panel(B.ON); await w(400); assert.ok(!s.paused && s.on && s.op === op && s.z !== z, 'START goes on in the same pass'); }
 for (let i = 0; i < 120 && s.on; i++) await w(100); assert.equal(s.on, false, 'cycle finishes');
 s.mode = 7; s.pitch = 1; s.panel(B.ON); s.panel(B.ON); await w(300); s.feedHold(); assert.match(s.prompt().text, /Pausing after this pass/); for (let i = 0; i < 80 && !s.paused; i++) await w(100); assert.ok(s.paused && s.on, 'a thread pauses between passes'); { const op = s.op; s.panel(B.ON); await w(300); assert.equal(s.op, op + 1); }
 await go('G21 G90 G94\nG97 S600 M3\nG1 Z500 F300\nM2'); s.feedHold(); await w(50); assert.equal(await speed(), 0, 'PAUSE in a program'); s.panel(B.ON); await w(50); near(await speed(), 300, 'START goes on after PAUSE');
-s.stopAll(); s.spindleStop(); s.setSpindleSwitch(0); load('G21 G90 G94\nG97 S600 M3\nG1 Z500 F300\nM2'); for (let i = 0; i < 3; i++) s.panel(B.ON); await w(200); assert.ok(s.paused); assert.match(s.prompt().text, /set F or R/); s.setSpindleSwitch(1); reset(); await w(400); assert.equal(await speed(), 0); s.panel(B.ON); await w(50); near(await speed(), 300, 'program after RESET and START');
+s.stopAll(); s.spindleStop(); s.setSpindleSwitch(0); load('G21 G90 G94\nG97 S600 M3\nG1 Z500 F300\nM2'); for (let i = 0; i < 3; i++) s.panel(B.ON); await w(200); assert.ok(s.paused); assert.match(s.prompt().text, /Set F or R/); s.setSpindleSwitch(1); reset(); await w(400); assert.equal(await speed(), 0); s.panel(B.ON); await w(50); near(await speed(), 300, 'program after RESET and START');
 console.log('cycle buttons OK (pause and resume, spindle off is explained)');
-console.log('program knob OK (speed and feed, STOP holds the axes)'); console.log('spindle panel OK (AUTO, MANUAL, dead ELS)'); process.exit(0);
+console.log('program knob OK (speed and feed, STOP holds the axes)'); console.log('spindle panel OK (AUTO, MANUAL, dead ELS)');
+
+// TAPER: only the piece between start Z and end Z, in passes
+{
+  const t = new H5Sim(); t.setPot(0.5); t.setSpindleSwitch(1); t.machineReset(); await w(400); t.speed = 40;
+  Object.assign(t, { mode: 3, cone: 0.1, aux: true, passes: 3, pitch: 0.2, x: -16, z: 8 });
+  t.setStop('zr', 10); t.setStop('zl', 30); t.setStop('xo', -15); t.setStop('xi', -10);
+  t.panel(B.ON); await w(60); assert.ok(!t.on && t.setup, 'first START shows the approach'); t.panel(B.ON); await w(60); assert.ok(t.on, 'taper runs');
+  let end = 0, zmax = 0; for (let i = 0; i < 400 && t.on; i++) { await w(20); if (t.op === 3 && t.z > zmax) { zmax = t.z; end = 2 * Math.abs(t.x); } }
+  assert.ok(!t.on, 'taper ends'); near(zmax, 30, 'end Z'); assert.ok(end >= 21 && end <= 31.1, `Ø at the end ${end}`);
+  console.log('taper cycle OK');
+}
+process.exit(0);

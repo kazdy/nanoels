@@ -224,8 +224,9 @@ bool kwIoBlocked() { if (!kwIoOk) return false; KwIoState s = kwIoGet(); return 
 static volatile bool kwCycleHeld = false;
 bool kwCycleHold() { kwCycleHeld = kwHold && mode != MODE_GCODE; return kwCycleHeld; }
 static bool kwSpinOff() { return kwIoOk && kwSpinRun.runDir() == 0; }
-static const char* kwSpinHint() { return kwSpinRun.waiting() == 2 ? "Spindle off: set F or R, press RESET" : "Spindle off: press RESET"; }
+static const char* kwSpinHint() { return kwSpinRun.waiting() == 2 ? "Set F or R, then RESET" : "Spindle off: press RESET"; }
 // START cyklu przy stojacym wrzecionie nie ma sensu: osie czekalyby na obroty i ruszylyby same po RESET.
+bool kwConeCycle() { return kwActive && mode == MODE_CONE; }   // TAPER z naszego ekranu: przejscia miedzy wymiarami
 bool kwStartRefused() { return isPassMode() && !isOn && kwSpinOff(); }
 // Zielony START to sterowanie cyklem, wrzeciona nie rusza. Program czekajacy po PAUZIE albo zatrzymanym wrzecionie jedzie dalej;
 // gdy potrzebuje wrzeciona, a ono stoi, najpierw trzeba RESET.
@@ -354,6 +355,7 @@ static void kwSavePref(const char* key, bool value) {
 
 static void kwSetActive(bool on) {
   if (on == kwActive) return;
+  if (isOn) { beep(); return; }                    // TAPER ma w kazdym interfejsie inny cykl
   kwSavePref(KW_PREF_UI, on);
   kwActive = on;
   if (on) kwNeedInit = true;
@@ -392,7 +394,7 @@ static void kwIoKeys() {
   while (kwIoQ && xQueueReceive(kwIoQ, &e, 0) == pdTRUE) {
     if (e.type == KW_EV_START) { kwPushAction(B_ON, e.press); continue; }
     if (e.type == KW_EV_CSTOP) { kwPushAction(B_OFF, e.press); continue; }
-    if (e.type == KW_EV_PAUSE) { if (isOn && (mode == MODE_GCODE || mode == MODE_TURN || mode == MODE_FACE || mode == MODE_CUT || mode == MODE_THREAD)) kwHold = true; continue; }
+    if (e.type == KW_EV_PAUSE) { if (isOn && (mode == MODE_GCODE || mode == MODE_TURN || mode == MODE_FACE || mode == MODE_CUT || mode == MODE_CONE || mode == MODE_THREAD)) kwHold = true; continue; }
     int c = e.key >= '0' && e.key <= '9' ? B_0 + (e.key - '0') : e.key == '*' ? B_BACKSPACE : e.key == '#' ? B_ON : e.key == 'A' ? B_STEP
       : e.key == 'B' ? B_REVERSE : e.key == 'C' ? B_DIAMETER : B_MEASURE;
     if (kwKbdForward(c, e.press)) continue;
@@ -481,14 +483,14 @@ static bool kwOtherStop(int i, long* du) {
 }
 static void kwClearStop(int i);
 static bool kwTryStop(int i, long du) {
-  if (!kwSizeOk(i, du)) { kwSay(i < 2 ? "Z is outside the lathe" : "The lathe swings 250 mm at most"); return false; }
+  if (!kwSizeOk(i, du)) { kwSay(i < 2 ? "Z is outside the lathe" : "Ø 250 is the maximum"); return false; }
   long o;
   if (kwOtherStop(i, &o) && !kwPairOk(i, du, o)) {
     int ro[4];
     kwCycleFields(kwLastState, ro);
     bool start = kwPassMode(mode) ? ro[0] == i + 1 || ro[2] == i + 1 : i == 0 || i == 2;
     if (start) kwClearStop(i ^ 1);
-    else { char t[64]; snprintf(t, sizeof(t), "%s must be %s than %s", kwFieldName(kwLastState, i + 1), i == 1 || i == 2 ? "larger" : "smaller", kwFieldName(kwLastState, (i ^ 1) + 1)); kwSay(t); return false; }
+    else { char t[64]; snprintf(t, sizeof(t), "%s: %s than %s", kwFieldName(kwLastState, i + 1), i == 1 || i == 2 ? "more" : "less", kwFieldName(kwLastState, (i ^ 1) + 1)); kwSay(t); return false; }
   }
   kwSetStopDu(i, du);
   return true;
@@ -640,10 +642,10 @@ static void kwSetupApply() {
 // START na ekranie KW: wszystko (przejscia, zewnatrz / wewnatrz) jest widoczne, wiec od razu ostatni krok "podjazd, start?".
 // Wolane z buttonOnOffPress, gdy ogranicznikow nie brakuje. Drugi START rusza.
 bool kwSkipSetup() {
-  if (kwActive && mode == MODE_CONE && !inNumpad) { setupIndex = getLastSetupIndex(); return false; }   // stozek i strona sa na ekranie: START od razu rusza
   if (kwActive && mode == MODE_GCODE && setupIndex < 2 && gcodeProgramIndex < gcodeProgramCount) { setupIndex = 2; return true; }   // program widac na ekranie
   if (!kwActive || !isPassMode() || setupIndex != 0 || inNumpad) return false;
   if (mode == MODE_THREAD) setConeRatio(0);
+  if (mode == MODE_CONE) { if (dupr < 0) setDupr(-dupr); if (starts != 1) setStarts(1); }   // TAPER idzie zawsze od konika do uchwytu
   setupIndex = getLastSetupIndex();
   return true;
 }
@@ -679,6 +681,7 @@ bool kwReadAction(int* code, bool* press) {
       case KW_SETUP: kwSetupApply(); continue;
       case KW_POSSET: kwPosApply(); continue;
       case KW_PREP: kwPrepThread(); continue;
+      case KW_ZIS: if (!isOn && inNumpad) { z.originPos = duToSteps(&z, numpadToDeciMicrons()) - z.pos; resetNumpad(); inNumpad = false; } continue;
       case KW_SELECT_PROG:
         if (!isOn) {
           if (mode != MODE_GCODE) setModeFromTask(MODE_GCODE);
@@ -768,7 +771,7 @@ static String kwProgName() {
 static const char* kwEstopText() {
   if (kwIoOk && emergencyStop == ESTOP_NONE && kwIoBlocked()) {
     KwIoState io = kwIoGet();
-    return io.estopPressed ? "Release the E-stop, press RESET" : !io.pilz ? "Press RESET to arm the machine" : "Servo alarm: RESET clears it";
+    return io.estopPressed ? "Release E-STOP, press RESET" : !io.pilz ? "Press RESET to switch on" : "Servo alarm: RESET clears it";
   }
   switch (emergencyStop) {
     case ESTOP_NONE: return NULL;
@@ -814,16 +817,16 @@ static String kwBuildPrompt(long numpadResult, bool spindleStopped, int pitchDir
     } else if (setupIndex == 1) {
       *ctx = KW_CTX_PROGRAM;
       *kind = KW_P_ASK;
-      if (gcodeProgramCount == 0) { r = "No programs: send one from the Pi"; *kind = KW_P_WARN; }
+      if (gcodeProgramCount == 0) { r = "No programs yet"; *kind = KW_P_WARN; }
       else if (gcodeProgramIndex >= gcodeProgramCount) r = "Program deleted";
       else r = kwProgName() + " (" + String(gcodeProgramIndex + 1) + " of " + String(gcodeProgramCount) + ")";
     } else if (setupIndex == 2) {
       *ctx = KW_CTX_NONE;
       if (kwSpinOff()) { r = kwSpinHint(); *kind = KW_P_WARN; }
       else if (spindleStopped) { r = "Start the spindle"; *kind = KW_P_WARN; }
-      else { r = "START again = run it"; *kind = KW_P_ASK; }
+      else { r = "Checked: run it?"; *kind = KW_P_ASK; }
     } else {
-      r = !kwActive ? "START: select program" : gcodeProgramCount == 0 ? "No programs: send one from the Pi" : "START twice runs this program";
+      r = !kwActive ? "START: select program" : gcodeProgramCount == 0 ? "No programs yet" : "Ready";
     }
   } else if (isPassMode()) {
     bool missingZ = needZStops() && (z.leftStop == LONG_MAX || z.rightStop == LONG_MIN);
@@ -868,14 +871,13 @@ static String kwBuildPrompt(long numpadResult, bool spindleStopped, int pitchDir
     } else if (isOn) {
       r = "Pass " + String(opIndex) + " of " + String(max(opIndex, long(turnPasses * starts)));
     } else {
-      r = "Ready: press START";
+      r = "Ready";
     }
   } else if (mode == MODE_CONE) {
     if (!isOn && setupIndex == 1) { r = "Taper " + (numpadResult != 0 ? String(numpadToConeRatio(), 5) : printNoTrailing0(coneRatio)) + "?"; *kind = KW_P_ASK; }
     else if (!isOn && setupIndex == 2) { r = auxForward ? "External?" : "Internal?"; *kind = KW_P_ASK; *ctx = KW_CTX_DIRECTION; }
     else if (!isOn && setupIndex == 3) { r = "Start?"; *kind = KW_P_ASK; }
     else if (isOn) r = "Taper " + printNoTrailing0(coneRatio);
-    else if (kwActive) { r = kwSpinOff() ? kwSpinHint() : "START: Z feeds, X follows the taper"; if (kwSpinOff()) *kind = KW_P_WARN; }
     else r = "START: taper setup";
   } else if (mode == MODE_JOYSTICK && !inNumpad) {
     if (!JOYSTICK_ENABLED) { r = "Joystick disabled"; *kind = KW_P_WARN; }

@@ -23,15 +23,22 @@ export const threadPasses = (p) => Math.max(5, Math.floor((p.dia - rootDia(p)) /
 
 // H5 stops in display coordinates: zr / zl = Z right / left, xo / xi = X- (outside) / X+ (toward the centre).
 export const MODE = { FEED: 0, XFEED: 1, ASYNC: 2, TAPER: 3, TURN: 4, FACE: 5, CUT: 6, THREAD: 7, ELLIPSE: 8, PROGRAM: 9, Y: 10, JOYSTICK: 11, SLOT: 12 };
-export const passMode = (m) => [4, 5, 6, 7, 8, 12].includes(m);
+export const passMode = (m) => [3, 4, 5, 6, 7, 8, 12].includes(m);
 // roles of the stops in the cycle, like kwCycleFields() in the firmware: [Z start, Z end, X start, X end]
 export function cycleFields(mode, pitch, aux) {
-  const fwd = pitch >= 0;
+  const fwd = pitch >= 0 || mode === 3;     // a taper always goes from the tailstock to the chuck
   let zs, xs;
   if (mode === 5) { xs = fwd ? 'xo' : 'xi'; zs = aux ? 'zr' : 'zl'; }
   else if (mode === 6) { xs = fwd ? 'xo' : 'xi'; zs = 'zr'; }
   else { zs = fwd ? 'zr' : 'zl'; xs = aux ? 'xo' : 'xi'; }
   return [zs, zs === 'zr' ? 'zl' : 'zr', xs, xs === 'xo' ? 'xi' : 'xo'];
+}
+
+// The cut line of a taper pass: from Ø x at start Z along the taper, until end Z or until it runs out at the start Ø.
+// sizes as radii with the machine sign (x < 0), outside: thick end at the chuck; inside: wide end at the mouth
+export function taperEnd(zs, ze, xs, x, ratio, aux) {
+  const dir = aux ? -1 : 1, x1 = x + dir * ratio / 2 * (ze - zs);
+  return dir * (x1 - xs) > 0 ? { x: xs, z: zs + Math.abs(xs - x) / (ratio / 2), out: true } : { x: x1, z: ze, out: false };
 }
 
 // ready tapers: change of diameter per mm of length (kwTapers in h5/kw_ui.cpp)

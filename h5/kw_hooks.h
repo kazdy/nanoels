@@ -14,6 +14,7 @@ void kwKeypadTick();                                   // processKeypadEvent(): 
 bool kwKbdForward(int keyCode, bool isPress);          // klawiatura fizyczna -> Pi (gdy Pi przechwycilo)
 bool kwHoldStart();                                    // buttonOnOffPress: START puszcza program po PAUZIE albo zatrzymanym wrzecionie
 bool kwIoBegin();                                      // setup(): plytka KW-IO; false = nie ma jej, piny zostaja jak w NanoELS
+bool kwConeCycle();
 bool kwStartRefused();                                 // START cyklu przy stojacym wrzecionie: podpowiedz na ekranie zamiast startu
 bool kwCycleHold();                                    // modeTurn / modeCut: PAUZA miedzy przejsciami
 bool kwIoPresent();

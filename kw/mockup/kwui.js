@@ -10,7 +10,7 @@ export const K = {
   MODE_GEARS: 97, MODE_TURN: 98, MODE_FACE: 99, MODE_CONE: 100, MODE_CUT: 101, MODE_THREAD: 102, MODE_ASYNC: 103,
   MODE_ELLIPSE: 104, MODE_GCODE: 105, MODE_Y: 106, MODE_JOYSTICK: 108, MODE_XGEAR: 109, MODE_SLOT: 110,
 };
-export const KW = { NUM_CANCEL: 301, UI_CLASSIC: 302, XDIA_TOGGLE: 303, GUIDE_CLEAR: 304, FIELD_SET: 310, FIELD_HERE: 320, FIELD_CLEAR: 330, SIDE: 340, DOT: 341, TAPER_HALF: 350, TAPER_FULL: 351, TAPER_RATIO: 352, TAPER: 360, PREP: 346, PROG: 600, PICK: 400 };
+export const KW = { NUM_CANCEL: 301, UI_CLASSIC: 302, XDIA_TOGGLE: 303, GUIDE_CLEAR: 304, FIELD_SET: 310, FIELD_HERE: 320, FIELD_CLEAR: 330, SIDE: 340, DOT: 341, TAPER_HALF: 350, TAPER_FULL: 351, TAPER_RATIO: 352, TAPER: 360, PREP: 346, ZIS: 347, PROG: 600, PICK: 400 };
 const FD = { ZR: 1, ZL: 2, XOUT: 3, XIN: 4, PASSES: 5, FEED: 6, START: 7, THREAD: 8 };
 const U = { MAIN: 1001, MODES: 1002, SETTINGS: 1003, AXIS_X: 1004, AXIS_Z: 1005, NUM_PAD: 1006, NUM_GRID: 1007, NUM_OPEN: 1008, PICK: 1009, TAB_FEED: 1010, TAB_METRIC: 1011, TAB_INCH: 1012, PICK_HAND: 1013, DRO: 1014, TAPER: 1015, PROGS: 1016, PROG_PREV: 1017, PROG_NEXT: 1018, MORE: 1019, FIELD: 1100 };
 const P = { INFO: 0, ASK: 1, WARN: 2, ALARM: 3, PI: 4 };
@@ -55,9 +55,9 @@ function fieldName(s, f) {
   if (f === FD.PASSES) return 'passes';
   if (f === FD.FEED) return s.mode === 7 ? 'pitch' : 'feed';
   const gen = ['', 'start Z', 'end Z', 'start Ø', 'end Ø'];
-  if (![4, 5, 6, 7].includes(s.mode) || (s.mode === 6 && f <= 2)) return gen[f] || '';
+  if (![3, 4, 5, 6, 7].includes(s.mode) || (s.mode === 6 && f <= 2)) return gen[f] || '';
   const k = cyc(s).indexOf(f);
-  return { 4: ['start Z', 'end Z', 'start Ø', 'final Ø'], 5: ['start Z', 'final Z', 'start Ø', 'end Ø'], 6: ['', '', 'start Ø', 'bottom Ø'],
+  return { 3: ['start Z', 'end Z', 'start Ø', s.aux ? 'thin end Ø' : 'wide end Ø'], 4: ['start Z', 'end Z', 'start Ø', 'final Ø'], 5: ['start Z', 'final Z', 'start Ø', 'end Ø'], 6: ['', '', 'start Ø', 'bottom Ø'],
     7: s.aux ? ['start Z', 'thread end Z', 'outside Ø', 'root Ø'] : ['start Z', 'thread end Z', 'bore Ø', 'thread Ø'] }[s.mode][k] || '';
 }
 function fieldStop(s, f) { const a = f <= 2 ? s.z : s.x, isA = f === FD.ZL || f === FD.XIN; return { has: isA ? a.hasStopA : a.hasStopB, du: isA ? a.stopADu : a.stopBDu }; }
@@ -69,6 +69,18 @@ export function nextStep(s) {
   if (!has[0] || !has[2]) return { f: FD.START, n: 1, of: 3 };
   const b = s.mode === 5 ? ro[3] : ro[1], c = s.mode === 5 ? ro[1] : ro[3];
   return !fieldStop(s, b).has ? { f: b, n: 2, of: 3 } : !fieldStop(s, c).has ? { f: c, n: 3, of: 3 } : { f: 0 };
+}
+
+const ST = { SET: 0, EMPTY: 1, NEXT: 2, READ: 3, ON: 4 };
+const R1 = 80, R2 = 184, R3 = 288, RH = 96, BAR = 392, BARH = 80, PX = 472, PW = 320, LY = 72, LS = 100, LH = 92, EX = 396, EW = 396, EY = 172, ES = 75, EH = 67;
+
+// taper: which Ø comes out at the end, or where the taper reaches the start Ø
+function taperEnd(s) {
+  const [a, b, c, d] = cyc(s).map((f) => fieldStop(s, f)), len = (du) => kwFmtLen(du, s.measure, 3);
+  if (s.coneE5 <= 0 || !a.has || !b.has || !d.has) return 'end Z';
+  const d0 = 2 * Math.abs(d.du), d1 = d0 + (s.aux ? 1 : -1) * (b.du - a.du) * s.coneE5 / 100000, ds = 2 * Math.abs(c.du);
+  if (c.has && (s.aux ? d1 > ds : d1 < ds)) return `end Z, taper runs out at ${len(Math.round(a.du + Math.abs(ds - d0) * 100000 / s.coneE5))}`;
+  return `end Z, there Ø ${len(Math.round(d1))}`;
 }
 
 export class KwUi {
@@ -114,7 +126,7 @@ export class KwUi {
     this.xstr(x + 10, y + 26, w - 22, h - 30, vfont, vfg, bg, 2, value);
   }
   // where a typed number goes on # (0 = plain confirm)
-  field(s) { if (this.page === PAGE.FIELD) return this.fieldId; if (this.page === PAGE.TAPER || (this.page === PAGE.MAIN && s.mode === 3)) return KW.TAPER_HALF - KW.FIELD_SET; const f = this.page === PAGE.MAIN ? nextStep(s).f : 0; return f >= 1 && f <= 4 ? f : 0; }
+  field(s) { if (this.page === PAGE.FIELD) return this.fieldId; if (this.page === PAGE.TAPER) return KW.TAPER_HALF - KW.FIELD_SET; const f = this.page === PAGE.MAIN ? nextStep(s).f : 0; return f >= 1 && f <= 4 ? f : 0; }
   go(p) { if (p !== this.page) { this.page = p; this.full = true; } }
 
   touch(x, y, press) {
@@ -134,9 +146,7 @@ export class KwUi {
         case U.SETTINGS: this.go(PAGE.SETTINGS); return r;
         case U.AXIS_X: this.go(PAGE.AXIS_X); return r;
         case U.AXIS_Z: this.go(PAGE.AXIS_Z); return r;
-        case U.NUM_PAD: this.numPad = true; this.full = true; return r;
-        case U.NUM_GRID: this.numPad = false; this.full = true; return r;
-        case U.NUM_OPEN: this.numPad = true; this.numOpenedByTouch = true; this.go(PAGE.NUM); return r;
+        case U.NUM_OPEN: this.go(PAGE.NUM); return r;
         case U.PICK: this.pickTab = this.lastMode === 7 ? (this.pickTab || 1) : 0; this.go(PAGE.PICK); return r;
         case U.TAB_FEED: case U.TAB_METRIC: case U.TAB_INCH: this.pickTab = h.code - U.TAB_FEED; this.full = true; return r;
         case U.TAPER: this.go(PAGE.TAPER); return r;
@@ -148,7 +158,7 @@ export class KwUi {
       if (h.code >= K.MODE_GEARS && h.code <= K.MODE_SLOT) this.go(PAGE.MAIN);
       if (h.code > U.FIELD && h.code <= U.FIELD + 6) { this.fieldId = h.code - U.FIELD; this.page = PAGE.MAIN; this.go(PAGE.FIELD); return r; }
       if ((h.code >= KW.PICK && h.code < KW.PICK + 200) || (h.code >= KW.FIELD_SET && h.code < KW.SIDE) || (h.code >= KW.TAPER_HALF && h.code < KW.TAPER + TAPERS.length) || (h.code >= KW.PROG && h.code < 1000)) this.go(PAGE.MAIN);
-      if (h.code === KW.NUM_CANCEL) { this.numOpenedByTouch = false; this.go(PAGE.MAIN); }
+      if (h.code === KW.NUM_CANCEL || h.code === KW.ZIS) this.go(PAGE.MAIN);
       r.code = h.code; this.pressedCode = h.code;
       return r;
     }
@@ -157,13 +167,11 @@ export class KwUi {
 
   render(s) {
     this.lastMode = s.mode;
-    if (s.numActive && !this.lastNumActive && this.page !== PAGE.NUM && this.field(s) === 0) { this.numPad = false; this.go(PAGE.NUM); }
-    if (!s.numActive && this.lastNumActive && this.page === PAGE.NUM) { this.numOpenedByTouch = false; this.go(PAGE.MAIN); }
-    if (s.numActive && !this.lastNumActive && this.page === PAGE.MAIN && s.mode === 3) this.go(PAGE.TAPER);
+    if (s.numActive && !this.lastNumActive && this.page !== PAGE.NUM && this.field(s) === 0) this.go(PAGE.NUM);
+    if (!s.numActive && this.lastNumActive && this.page === PAGE.NUM) this.go(PAGE.MAIN);
     if (this.page === PAGE.TAPER && s.mode !== 3) this.go(PAGE.MAIN);
     if (s.on && [PAGE.FIELD, PAGE.PICK, PAGE.TAPER, PAGE.PROGS].includes(this.page)) this.go(PAGE.MAIN);
     this.lastNumActive = s.numActive;
-    if (s.numActive) this.numOpenedByTouch = false;
     const al = !!s.alarm;
     if (al !== this.lastAlarm) { this.full = true; this.lastAlarm = al; }
     if (this.page !== this.drawnPage) this.full = true;
@@ -186,322 +194,236 @@ export class KwUi {
     this.full = false;
   }
 
-  drawHeader(slot, title) {
-    this.text(slot, M + 8, M, 600, 56, F.M, TXT, BG, 0, title);
-    this.button(slot + 1, W - M - 150, M, 150, 56, SURF2, TXT, F.M, 'BACK', '', U.MAIN);
+  // One layout everywhere (see kw_ui.cpp): row 1 = Ø, row 2 = Z, row 3 = how, row 4 = what now + ONE main button, always in the same place.
+  tile(slot, x, y, w, h, label, value, vfont, code, st) {
+    const bg = st === ST.NEXT ? BLUE_DK : st === ST.ON ? BLUE : code ? SURF2 : SURF;
+    this.panel(slot, x, y, w, h, bg, F.S, st === ST.NEXT || st === ST.ON ? WHITE : DIM, label, vfont, st === ST.EMPTY ? FAINT : st === ST.READ ? DIM : st === ST.SET ? TXT : WHITE, value, code);
   }
-  drawMain(s) { this.drawTopBar(s); if (this.dro) { this.drawAxisRow(s, true, 80); this.drawAxisRow(s, false, 184); } else this.drawTiles(s); this.drawModeArea(s); this.drawContextBar(s); }
+  drawHeader(slot, title, back) {
+    this.text(slot, M + 8, M, 600, 56, F.M, TXT, BG, 0, title);
+    this.button(slot + 1, 642, M, 150, 56, SURF2, TXT, F.M, 'BACK', '', back || U.MAIN);
+  }
+  drawMain(s) { this.drawTopBar(s); if (this.dro) { this.drawAxisRow(s, true, R1); this.drawAxisRow(s, false, R2); } else this.drawTiles(s); this.drawModeArea(s); this.drawContextBar(s); }
 
   drawTopBar(s) {
-    const y = M, h = 64;
-    if (s.alarm) { this.button(1, M, y, W - 2 * M, h, RED, WHITE, F.M, `ALARM  ${s.alarm}`, '', 0); return; }
-    this.button(2, M, y, 230, h, BLUE_DK, TXT, F.M, kwModeName(s.mode), 'mode  (tap)', U.MODES);
-    this.button(3, 246, y, 110, h, s.sync ? AMBER : (s.on ? GREEN : SURF2), s.on || s.sync ? WHITE : DIM, F.M, s.sync ? 'SYNC' : (s.on ? 'ON' : 'OFF'), '', K.OFF);
-    this.panel(4, 364, y, 150, h, s.spinWait && s.spinWait !== 2 ? BLUE_DK : s.spinManual ? AMBER_DK : SURF, F.S, s.spinWait === 2 ? AMBER : s.spinWait ? WHITE : s.spinManual ? AMBER : DIM,
-      s.spinWait ? (s.spinWait === 2 ? 'F/0/R is at 0' : s.spinWait > 0 ? 'RESET = spin F' : 'RESET = spin R') : s.spinManual ? 'rpm  MANUAL' : s.override ? `speed/feed ${s.override}%` : 'rpm  auto', F.L, TXT, String(s.rpm), 0);
-    this.button(5, 522, y, 162, h, this.dro ? BLUE : s.piConnected ? SURF2 : AMBER_DK, this.dro ? WHITE : s.piConnected ? TXT : AMBER, F.M, 'DRO',
-      this.dro ? 'tap to hide' : s.piConnected ? 'show X and Z' : 'Pi is off: show', U.DRO);
-    this.button(6, 692, y, 100, h, SURF, s.piConnected ? GREEN : FAINT, F.M, 'MENU', s.piConnected ? 'Pi ok' : '', U.SETTINGS);
+    const h = 64;
+    if (s.alarm) { this.button(1, M, M, W - 2 * M, h, RED, WHITE, F.M, s.alarm, '', 0); return; }
+    this.button(2, M, M, 262, h, SURF2, TXT, F.M, kwModeName(s.mode), s.on ? '' : 'tap to change', s.on ? 0 : U.MODES);
+    const l = s.spinWait ? (s.spinWait === 2 ? 'off: F/0/R is at 0' : s.spinWait > 0 ? 'off: RESET runs it F' : 'off: RESET runs it R') : s.spinManual ? 'rpm, MANUAL' : s.override ? `rpm, program at ${s.override}%` : 'rpm';
+    this.panel(4, 278, M, 238, h, SURF, F.S, s.spinWait || s.spinManual ? AMBER : DIM, l, F.L, TXT, String(s.rpm), 0);
+    this.button(5, 524, M, 130, h, this.dro ? BLUE_DK : SURF2, this.dro ? WHITE : s.piConnected ? TXT : AMBER, F.M, 'DRO', this.dro ? 'hide' : s.piConnected ? 'show X, Z' : 'Pi is off', U.DRO);
+    this.button(6, 662, M, 130, h, SURF2, TXT, F.M, 'MENU', s.piConnected ? 'Pi connected' : 'no Pi', U.SETTINGS);
   }
 
-  // without the DRO: the sizes of the job on big fields (or the program); positions are on the big screen
+  sizeTile(s, slot, x, y, w, f, big) {
+    const ro = cyc(s), next = nextStep(s).f, isX = f === FD.XOUT || f === FD.XIN, pm = passMode(s.mode), { has, du } = fieldStop(s, f);
+    const ask = f === next || (next === FD.START && !has && (f === ro[0] || f === ro[2]));
+    this.tile(slot, x, y, w, RH, s.mode === 3 && f === ro[1] && w > 200 ? taperEnd(s) : fieldName(s, f), has ? kwFmtLen(isX && this.xDia ? 2 * Math.abs(du) : du, s.measure, 3) : pm ? '-' : 'no limit', has || pm ? big : F.M, (isX ? s.x : s.z).active && !s.on ? U.FIELD + f : 0, has ? ST.SET : ask ? ST.NEXT : ST.EMPTY);
+  }
+  nowTile(s, slot, x, y, w, isX, font) { this.tile(slot, x, y, w, RH, isX ? 'tool now, Ø' : 'tool now, Z', kwFmtLen(isX && this.xDia ? 2 * Math.abs(s.x.posDu) : isX ? s.x.posDu : s.z.posDu, s.measure, 3), font, 0, ST.READ); }
+
   drawTiles(s) {
+    const x2 = M + 396, w = 388;
     if (s.mode === 9) {
-      this.panel(12, M, 80, W - 2 * M, 96, s.on ? SURF : BLUE_DK, F.S, s.on ? DIM : TXT, s.on ? 'program' : 'program (tap to choose)', F.L, WHITE, s.gcodeName || 'none', s.on ? 0 : U.PROGS);
-      this.panel(13, M, 184, W - 2 * M, 96, SURF, F.S, DIM, 'line', F.L, s.on ? WHITE : DIM, s.gcodeCmd || '-', 0);
+      this.tile(12, M, R1, W - 2 * M, RH, s.on ? 'program' : 'program, tap to choose', s.gcodeName || 'none chosen', F.L, s.on ? 0 : U.PROGS, s.gcodeName ? ST.SET : ST.NEXT);
+      this.tile(22, M, R2, W - 2 * M, RH, 'line', s.gcodeCmd || '-', F.L, 0, s.on ? ST.SET : ST.READ);
       return;
     }
-    const ro = cyc(s), next = nextStep(s).f, gen = [FD.XOUT, FD.XIN, FD.ZR, FD.ZL];
-    if (s.mode === 3) {
-      this.panel(12, M, 80, 388, 96, BLUE_DK, F.S, TXT, `taper ${taperName(s.coneE5 / 1e5)}, half angle (tap)`, F.XL, WHITE, `${halfAngle(s.coneE5 / 1e5).toFixed(3)}°`, s.on ? 0 : U.TAPER);
-      this.button(13, M + 396, 80, 388, 96, SURF2, TXT, F.L, s.aux ? 'BIG AT CHUCK' : 'SMALL AT CHUCK', 'tap to swap the ends', s.on ? 0 : KW.SIDE);
-    }
-    for (let k = 0; k < 4; k++) {
-      if (s.mode === 3 && k < 2) continue;
-      if ((s.mode === 0 && k < 2) || (s.mode === 1 && k > 1)) {
-        if (k % 2 === 0) {
-          const base = (k < 2 ? 12 : 20) + k, yy = k < 2 ? 80 : 184;
-          this.button(base, M, yy, 388, 96, SURF2, TXT, F.L, s.mode === 0 ? (s.duprDu >= 0 ? 'TO THE CHUCK' : 'TO THE TAIL') : (s.duprDu >= 0 ? 'TO THE CENTRE' : 'OUTWARD'), 'feed direction, tap to turn round', s.on ? 0 : K.REVERSE);
-          this.panel(base + 1, M + 396, yy, 388, 96, SURF, F.S, DIM, 'the tool stands at', F.M, DIM, `Ø${kwFmtLen(2 * Math.abs(s.x.posDu), s.measure, 3)}  Z ${kwFmtLen(s.z.posDu, s.measure, 3)}`, 0);
-        }
-        continue;
-      }
-      if (s.mode === 6 && k > 1) { if (k === 2) this.panel(22, M, 184, W - 2 * M, 96, SURF, F.S, DIM, 'groove is at Z (where the tool stands)', F.XL, DIM, kwFmtLen(s.z.posDu, s.measure, 3), 0); continue; }
-      const f = passMode(s.mode) ? ro[(k + 2) % 4] : gen[k], isX = f === FD.XOUT || f === FD.XIN;
-      const { has, du } = fieldStop(s, f), ask = f === next || (next === FD.START && !has && (f === ro[0] || f === ro[2]));
-      this.panel((k < 2 ? 12 : 20) + k, M + (k % 2) * 396, k < 2 ? 80 : 184, 388, 96, has ? AMBER_DK : ask ? BLUE : SURF, F.S, has ? AMBER : ask ? WHITE : DIM,
-        fieldName(s, f), has || passMode(s.mode) ? F.XL : F.L, has ? TXT : ask ? WHITE : FAINT, has ? kwFmtLen(isX && this.xDia ? 2 * Math.abs(du) : du, s.measure, 3) : passMode(s.mode) ? '-' : 'no limit', (isX ? s.x : s.z).active && !s.on ? U.FIELD + f : 0);
-    }
+    const ro = cyc(s), pm = passMode(s.mode);
+    if (s.mode === 0) { this.nowTile(s, 12, M, R1, w, true, F.XL); this.nowTile(s, 13, x2, R1, w, false, F.XL); }
+    else { this.sizeTile(s, 12, M, R1, w, pm ? ro[2] : FD.XOUT, F.XL); this.sizeTile(s, 13, x2, R1, w, pm ? ro[3] : FD.XIN, F.XL); }
+    if (s.mode === 6 || s.mode === 1) { this.nowTile(s, 22, M, R2, w, true, F.XL); this.nowTile(s, 23, x2, R2, w, false, F.XL); }
+    else { this.sizeTile(s, 22, M, R2, w, pm ? ro[0] : FD.ZR, F.XL); this.sizeTile(s, 23, x2, R2, w, pm ? ro[1] : FD.ZL, F.XL); }
   }
 
   drawAxisRow(s, isX, y) {
-    const a = isX ? s.x : s.z, base = isX ? 10 : 20, h = 96, on = a.active && a.enabled;
-    this.button(base, M, y, 88, h, on ? SURF2 : BG, on ? TXT : FAINT, F.XL, isX ? 'X' : 'Z',
-      !a.active ? 'none' : (!a.enabled ? 'off' : (isX ? (this.xDia ? 'Ø' : 'r') : '')), isX ? U.AXIS_X : U.AXIS_Z);
+    const a = isX ? s.x : s.z, base = isX ? 10 : 20, h = RH, on = a.active && a.enabled;
+    this.button(base, M, y, 88, h, SURF2, on ? TXT : FAINT, F.XL, isX ? 'X' : 'Z', !a.active ? 'none' : (!a.enabled ? 'off' : (isX ? (this.xDia ? 'Ø' : 'radius') : '')), isX ? U.AXIS_X : U.AXIS_Z);
     const v = on ? kwFmtLen(isX && this.xDia ? 2 * Math.abs(a.posDu) : a.posDu, s.measure, 3) : '-';
     const g = a.hasGuide && a.active ? `to go ${kwFmtLen(isX && this.xDia ? 2 * (Math.abs(a.guideDu) - Math.abs(a.posDu)) : a.guideDu - a.posDu, s.measure, 3)}` : '';
     if (this.dirty(base + 1, `v${y}|${v}|${g}|${on}`)) {
-      this.rrect(104, y, 392, h, 12, SURF);
+      this.rrect(104, y, 392, h, 10, SURF);
       if (g) { this.xstr(118, y + 6, 364, 30, F.M, on ? TXT : FAINT, SURF, 0, v); this.xstr(114, y + 36, 372, 56, F.L, AMBER, SURF, 2, g); }
       else this.xstr(112, y + 8, 372, h - 16, F.XXL, on ? TXT : FAINT, SURF, 2, v);
     }
     this.hit(104, y, 392, h, isX ? U.AXIS_X : U.AXIS_Z, base + 1);
-    const ro = cyc(s), next = nextStep(s).f;
-    for (let k = 0; k < 2; k++) {
-      const f = isX ? (passMode(s.mode) ? ro[2 + k] : (k === 0 ? FD.XOUT : FD.XIN)) : (passMode(s.mode) ? (k === 0 ? FD.ZL : FD.ZR) : (k === 0 ? FD.ZR : FD.ZL));
-      const { has, du } = fieldStop(s, f), ask = f === next || (next === FD.START && !has && (f === ro[0] || f === ro[2]));
-      this.panel(base + 2 + k, 504 + k * 148, y, 140, h, has ? AMBER_DK : ask ? BLUE : SURF, F.S, has ? AMBER : ask ? WHITE : DIM, fieldName(s, f),
-        F.M, has ? AMBER : ask ? WHITE : FAINT, has ? kwFmtLen(isX && this.xDia ? 2 * Math.abs(du) : du, s.measure, 3) : 'set', a.active && !s.on ? U.FIELD + f : 0);
-    }
+    const ro = cyc(s), pm = passMode(s.mode);
+    for (let k = 0; k < 2; k++) this.sizeTile(s, base + 2 + k, 504 + k * 148, y, 140, pm ? ro[(isX ? 2 : 0) + k] : isX ? (k === 0 ? FD.XOUT : FD.XIN) : (k === 0 ? FD.ZR : FD.ZL), F.M);
   }
 
   drawModeArea(s) {
-    const y = 288, h = 104, x = M, sig = 7000 + s.mode * 4 + (s.gcodeName ? 1 : 0) + (this.dro ? 2 : 0);
-    if (sig !== this.areaSig || this.full) { if (!this.full) this.out(`fill 0,${y},${W},${h},${BG}`); for (let i = 30; i <= 38; i++) this.cache[i] = null; this.areaSig = sig; }
-    const p = kwFmtPitch(Math.abs(s.duprDu), s.measure), off = (c) => (s.on ? 0 : c);
+    const cell = (i, lab, val, font, code, st) => this.tile(30 + i, M + i * 198, R3, 190, RH, lab, val, font, s.on && i !== 0 ? 0 : code, st);
+    const p = kwFmtPitch(Math.abs(s.duprDu), s.measure), len = (du, d = 3) => kwFmtLen(du, s.measure, d);
     if (s.mode === 9) {
-      if (this.dro) this.panel(30, x, y, 520, h, SURF, F.S, DIM, s.gcodeName || 'program', F.M, TXT, s.gcodeCmd || '', 0);
-      else this.panel(30, x, y, 520, h, SURF, F.S, DIM, 'tool', F.L, TXT, `Ø${kwFmtLen(2 * Math.abs(s.x.posDu), s.measure, 3)}  Z ${kwFmtLen(s.z.posDu, s.measure, 3)}`, 0);
-      this.button(31, 536, y, 256, h, SURF2, TXT, F.M, 'PROGRAMS', `${s.progCount} on the ELS`, s.on ? 0 : U.PROGS);
+      cell(0, 'speed and feed', `${s.override || 100}%`, F.L, 0, s.override ? ST.SET : ST.READ);
+      cell(1, 'tool now, Ø', len(2 * Math.abs(s.x.posDu)), F.L, 0, ST.READ); cell(2, 'tool now, Z', len(s.z.posDu), F.L, 0, ST.READ);
+      cell(3, 'programs here', String(s.progCount), F.L, U.PROGS, ST.SET);
       return;
     }
-    if (s.mode === 7) {
-      const q = PICKS[s.pick], known = q && q.dia && Math.round(q.pitch * 10000) === Math.abs(s.duprDu);
-      this.panel(30, x, y, 252, h, BLUE_DK, F.S, TXT, known ? `thread (tap)  p ${p}` : 'pick a thread (tap)', F.L, WHITE, known ? q.label : p, off(U.PICK));
-      this.button(31, 268, y, 100, h, SURF2, TXT, F.M, s.duprDu >= 0 ? 'RIGHT' : 'LEFT', 'hand', off(K.REVERSE));
-      this.button(32, 376, y, 132, h, SURF2, TXT, F.M, s.aux ? 'OUTSIDE' : 'INSIDE', s.aux ? 'bolt' : 'nut', off(KW.SIDE));
-      if (known) this.button(33, 516, y, 172, h, AMBER_DK, AMBER, F.M, s.aux ? 'BAR FIRST' : 'HOLE FIRST', `${s.aux ? 'turn' : 'bore'} Ø${kwFmtLen(Math.round(prepDia(q, s.aux) * 1e4), s.measure, 2)}`, off(KW.PREP));
-      else this.button(33, 516, y, 172, h, SURF, FAINT, F.M, '', '', 0);
-      this.panel(34, 696, y, 96, h, SURF2, F.S, DIM, s.on ? 'pass' : 'passes', F.L, TXT, s.on ? `${s.op}/${s.passes * s.starts}` : String(s.passes), off(U.FIELD + FD.PASSES));
-      return;
+    const q = PICKS[s.pick], thr = s.mode === 7, pm = passMode(s.mode); let known = !!(q && q.dia);
+    if (thr) {
+      known = known && Math.round(q.pitch * 10000) === Math.abs(s.duprDu);
+      cell(0, known ? `${s.duprDu < 0 ? 'LEFT thread' : 'thread'}, pitch ${p}` : `${s.duprDu < 0 ? 'LEFT thread' : 'thread'}, pitch`, known ? q.label : p, F.L, s.on ? 0 : U.PICK, known ? ST.SET : ST.EMPTY);
+    } else cell(0, s.measure === 0 ? 'feed, mm/rev' : s.measure === 1 ? 'feed, inch/rev' : 'feed, TPI', p, F.L, U.PICK, ST.SET);
+    if (pm) {
+      cell(1, s.on ? 'pass' : 'passes', s.on ? `${s.op}/${s.passes * (thr ? s.starts : 1)}` : String(s.passes), F.L, U.FIELD + FD.PASSES, ST.SET);
+      if (s.mode === 5) cell(2, 'direction', s.duprDu >= 0 ? 'to the centre' : 'outward', F.M, K.REVERSE, ST.SET);
+      else { const ext = s.mode === 6 ? s.duprDu >= 0 : s.aux; cell(2, thr ? (ext ? 'bolt' : 'nut') : 'side', ext ? 'outside' : 'inside', F.M, s.mode === 6 ? K.REVERSE : KW.SIDE, ST.SET); }
+      if (s.mode === 3) { cell(3, `taper ${taperName(s.coneE5 / 1e5)}`, `${halfAngle(s.coneE5 / 1e5).toFixed(3)}°`, F.L, U.TAPER, ST.SET); return; }
+      if (thr && known) { cell(3, s.aux ? 'first turn the bar to' : 'first bore the hole to', `Ø${len(Math.round(prepDia(q, s.aux) * 1e4), 2)}`, F.M, KW.PREP, ST.SET); return; }
+      if (s.mode === 4 && known) { cell(3, 'then cut the thread', q.label, F.L, KW.PICK + s.pick, ST.SET); return; }
+    } else {
+      cell(1, 'direction', s.mode === 1 ? (s.duprDu >= 0 ? 'to the centre' : 'outward') : s.duprDu >= 0 ? 'to the chuck' : 'to the tail', F.M, K.REVERSE, ST.SET);
+      cell(2, 'arrow key step', len(s.stepDu), F.M, K.STEP, ST.SET);
     }
-    const unit = s.measure === 0 ? 'feed mm/rev (tap)' : (s.measure === 1 ? 'feed in/rev (tap)' : 'feed TPI (tap)');
-    this.panel(30, x, y, 252, h, BLUE_DK, F.S, TXT, unit, F.L, WHITE, p, U.PICK);
-    if (passMode(s.mode)) {
-      this.panel(31, 268, y, 168, h, SURF2, F.S, DIM, s.on ? 'pass' : 'passes', F.L, TXT, s.on ? `${s.op}/${s.passes}` : String(s.passes), off(U.FIELD + FD.PASSES));
-      if (s.mode === 5) this.button(32, 444, y, 172, h, SURF2, TXT, F.M, s.duprDu >= 0 ? 'TO CENTRE' : 'OUTWARD', 'facing direction', off(K.REVERSE));
-      else if (s.mode === 6) this.button(32, 444, y, 172, h, SURF2, TXT, F.M, s.duprDu >= 0 ? 'OUTSIDE' : 'INSIDE', 'groove', off(K.REVERSE));
-      else if (s.mode === 4 && s.pick >= 12) this.button(32, 444, y, 172, h, BLUE_DK, WHITE, F.M, `THEN ${PICKS[s.pick].label}`, 'cut the thread', off(KW.PICK + s.pick));
-      else this.button(32, 444, y, 172, h, SURF2, TXT, F.M, s.aux ? 'OUTSIDE' : 'INSIDE', s.aux ? 'turning' : 'boring', off(KW.SIDE));
-      const any = s.x.hasStopA || s.x.hasStopB || s.z.hasStopA || s.z.hasStopB;
-      this.button(33, 624, y, 168, h, SURF, any ? AMBER : FAINT, F.M, 'CLEAR ALL', 'start over', s.on || !any ? 0 : KW.FIELD_CLEAR);
-      return;
-    }
-    [1, 3, 5, 7, 9].forEach((qi, i) => {
-      const q = PICKS[qi], cur = Math.round(q.pitch * 10000) === Math.abs(s.duprDu);
-      this.button(31 + i, 268 + i * 106, y, 100, h, cur ? BLUE : SURF2, cur ? WHITE : TXT, F.M, q.label, '', KW.PICK + qi);
-    });
+    const any = s.x.hasStopA || s.x.hasStopB || s.z.hasStopA || s.z.hasStopB;
+    cell(3, 'all sizes', any ? 'clear' : 'empty', F.M, any ? KW.FIELD_CLEAR : 0, any ? ST.SET : ST.EMPTY);
   }
 
   drawContextBar(s) {
-    const y = 400, h = 72, bs = [];
-    const st = s.kbdToPi || s.promptKind === P.ALARM ? { f: 0 } : nextStep(s), step = st.f;
-    let lab = '', txt = s.prompt || '';
+    const nx = nextStep(s), step = s.kbdToPi || s.promptKind === P.ALARM || s.on ? 0 : nx.f, pm = passMode(s.mode), side = [];
+    let txt = s.prompt || '', lab = s.kbdToPi ? 'the keypad types on the big screen' : kwModeHint(s.mode), main = ['', '', 0, SURF, FAINT];
     if (step) {
       const isX = step === FD.XOUT || step === FD.XIN, ro = cyc(s), name = fieldName(s, step).replace(/[a-z]/g, (c) => c.toUpperCase());
-      let go, tip;
-      if (step === FD.START) { go = 'Drive to the start corner'; tip = s.aux || s.mode === 5 ? 'outside Ø, just off the face' : 'bore Ø, just off the face'; }
-      else if (step === FD.THREAD) { go = 'Which thread?'; tip = 'size sets pitch, both Ø, passes'; }
-      else if (step === ro[0]) { go = 'Drive in front of the part'; tip = 'or type Z'; }
-      else if (step === ro[1]) { go = s.mode === 5 ? 'Type the final Z' : 'Drive to the end of cut'; tip = s.mode === 5 ? 'or drive there' : 'or type the length'; }
-      else if (step === ro[2]) { go = 'Drive to the outside Ø'; tip = 'or type it'; }
-      else { go = s.mode === 5 ? 'Type the end Ø' : s.mode === 6 ? 'Type the bottom Ø' : 'Type the final Ø'; tip = s.mode === 5 ? '0 = centre, or drive there' : 'or drive there'; }
-      txt = go; lab = `${st.n} of ${st.of}   ${tip}`;
-      if (step === FD.THREAD) bs.push({ l: 'PICK THE THREAD', sub: 'M  /  UN  /  G', code: U.PICK, w: 440, bg: BLUE, fg: WHITE });
-      else if (step === FD.START) bs.push({ l: 'SET START POINT HERE', sub: `Ø${kwFmtLen(2 * Math.abs(s.x.posDu), s.measure, 3)}   Z ${kwFmtLen(s.z.posDu, s.measure, 3)}`, code: KW.FIELD_HERE + FD.START, w: 440, bg: BLUE, fg: WHITE });
-      else if (s.numActive) bs.push({ l: `${name} = ${s.numText}`, sub: 'tap, or # on the keypad', code: KW.FIELD_SET + step, w: 320, bg: GREEN, fg: WHITE }, { l: '.', sub: 'point  (D)', code: KW.DOT, w: 112, bg: SURF2, fg: TXT });
-      else bs.push({ l: `SET ${name} HERE`, sub: `tool is at ${isX ? 'Ø' : 'Z '}${kwFmtLen(isX ? 2 * Math.abs(s.x.posDu) : s.z.posDu, s.measure, 3)}`, code: KW.FIELD_HERE + step, w: 320, bg: BLUE, fg: WHITE }, { l: 'TYPE', sub: '123', code: U.FIELD + step, w: 112, bg: SURF2, fg: TXT });
-    } else {
-      if (s.hold === 2) bs.push({ l: 'START', sub: 'continue', code: K.ON, w: 132, bg: GREEN, fg: WHITE });
-      bs.push(s.on ? { l: 'STOP', sub: '', code: K.OFF, w: 132, bg: RED, fg: WHITE } : { l: 'START', sub: !passMode(s.mode) ? '' : s.spinWait ? 'RESET first' : s.setupIndex > 0 ? 'run' : 'approach', code: K.ON, w: 132, bg: GREEN, fg: WHITE });
-      if (s.ctx === CTX.PITCH && s.hold !== 2 && (!passMode(s.mode) || s.on)) bs.push({ l: '+', sub: 'feed', code: K.PLUS, w: 92, bg: SURF2, fg: TXT }, { l: '-', sub: 'feed', code: K.MINUS, w: 92, bg: SURF2, fg: TXT });
+      const [go, tip] = step === FD.START ? ['Drive to the start corner', s.mode === 3 ? (s.aux ? 'over the Ø, where the taper starts' : 'in the bore, where the taper starts') : s.aux || s.mode === 5 ? 'over the Ø, just off the face' : 'in the bore, just off the face']
+        : step === FD.THREAD ? ['Which thread?', 'it sets the pitch, both Ø and passes'] : step === ro[0] ? ['Drive off the face', 'or type Z']
+          : step === ro[1] ? [s.mode === 5 ? 'How far in Z?' : 'Drive to the end', 'or type it'] : step === ro[2] ? ['Drive to the outside Ø', 'or type it']
+            : s.mode === 3 ? (s.aux ? ['Which thin end Ø?', 'at start Z, 0 = a sharp point'] : ['Which wide end Ø?', 'at start Z']) : [s.mode === 5 ? 'To which Ø? 0 = centre' : s.mode === 6 ? 'How deep? Bottom Ø' : 'Which final Ø?', 'type it or drive there'];
+      txt = s.numActive ? 'Is this right?' : go; lab = `step ${nx.n} of ${nx.of}: ${tip}`;
+      const X = kwFmtLen(2 * Math.abs(s.x.posDu), s.measure, 3), Z = kwFmtLen(s.z.posDu, s.measure, 3);
+      if (step === FD.THREAD) main = ['CHOOSE', 'metric, UN or G', U.PICK, BLUE, WHITE];
+      else if (step === FD.START) main = ['SET START HERE', `Ø${X}   Z ${Z}`, KW.FIELD_HERE + FD.START, BLUE, WHITE];
+      else if (s.numActive) { main = [`${name} = ${s.numText}`, 'or # on the keypad', KW.FIELD_SET + step, BLUE, WHITE]; side.push(['.', 'point', KW.DOT, SURF2, TXT]); }
+      else { main = [`SET ${name} HERE`, isX ? `Ø${X}` : `Z ${Z}`, KW.FIELD_HERE + step, BLUE, WHITE]; side.push(['TYPE', '123', U.FIELD + step, SURF2, TXT]); }
+    } else if (s.hold === 2) { main = ['START', 'goes on', K.ON, GREEN, WHITE]; side.push(['STOP', 'end it', K.OFF, RED_DK, WHITE]); }
+    else if (s.on) {
+      main = ['STOP', s.sync ? 'waiting for the spindle mark' : pm || s.mode === 9 ? 'end it' : 'stop the feed', K.OFF, RED, WHITE];
+      if (s.mode !== 7 && s.mode !== 9) side.push(['+', 'feed', K.PLUS, SURF2, TXT], ['-', 'feed', K.MINUS, SURF2, TXT]);
+    } else if (s.promptKind !== P.ALARM) {
+      const none = s.mode === 9 && !s.progCount, off = !!s.spinWait && pm, miss = pm && cyc(s).slice(s.mode === 6 ? 2 : 0).some((f) => !fieldStop(s, f).has), dull = none || miss || off;
+      main = ['START', none ? 'send a program first' : miss ? 'sizes are missing' : off ? 'the spindle is off' : pm ? (s.setupIndex > 0 ? 'run it' : 'first shows the approach') : s.mode === 9 ? (s.setupIndex > 0 ? 'run it' : 'first a check, then it runs') : 'feed', none || miss ? 0 : K.ON, dull ? SURF2 : GREEN, dull ? DIM : WHITE];
     }
-    const sig = bs.length * 131 + s.ctx * 7 + (s.on ? 1 : 0) + (s.hold === 2 ? 3 : 0) + (step ? bs[0].w : 0) * 1000;
-    if (sig !== this.ctxSig || this.full) {
-      if (!this.full) this.out(`fill 0,${y},${W},${H - y},${BG}`);
-      for (let i = 40; i <= 45; i++) this.cache[i] = null;
-      this.ctxSig = sig;
-    }
-    let x = W - M;
-    for (let i = 0; i < 4; i++) {
-      if (i < bs.length) { const b = bs[i]; x -= b.w; this.button(40 + i, x, y, b.w, h, b.bg, b.fg, b.l.length === 1 ? F.L : F.M, b.l, b.sub, b.code); x -= 8; }
-      else this.cache[40 + i] = null;
-    }
-    const pw = x - M;
-    let bg = SURF, fg = TXT;
-    if (s.promptKind === P.ASK || s.promptKind === P.WARN) { bg = AMBER_DK; fg = AMBER; }
-    else if (s.promptKind === P.ALARM) { bg = RED_DK; fg = RED; }
-    else if (s.promptKind === P.PI) { bg = BLUE_DK; fg = TXT; }
-    if (step) { bg = BLUE_DK; fg = WHITE; }
-    else if (s.kbdToPi) lab = 'keypad: Pi screen';
-    else if (!s.on && s.lastSetupIndex > 0 && s.setupIndex > 0) lab = `step ${s.setupIndex} of ${s.lastSetupIndex}`;
-    else lab = kwModeHint(s.mode);
-    if (this.dirty(45, `c${pw}|${bg}|${lab}|${txt}`)) {
-      this.rrect(M, y, pw, h, 10, bg);
-      this.xstr(M + 14, y + 4, pw - 28, 22, F.S, fg === TXT ? DIM : fg, bg, 0, lab);
-      this.xstr(M + 14, y + 28, pw - 28, 40, F.M, fg, bg, 0, txt);
+    const sig = side.length * 7 + (main[2] ? 1 : 0);
+    if (sig !== this.ctxSig || this.full) { if (!this.full) this.out(`fill 0,${BAR},${PX - 8},${H - BAR},${BG}`); for (let i = 41; i <= 45; i++) this.cache[i] = null; this.ctxSig = sig; }
+    this.button(40, PX, BAR, PW, BARH, main[3], main[4], F.M, main[0], main[1], main[2]);
+    let x = PX - 8;
+    side.forEach((b, i) => { x -= 104; this.button(41 + i, x, BAR, 104, BARH, b[3], b[4], b[0].length === 1 ? F.L : F.M, b[0], b[1], b[2]); x -= 8; });
+    const pw = x - M, bg = s.promptKind === P.ALARM ? RED_DK : SURF, fg = !step && (s.promptKind === P.WARN || s.hold) ? AMBER : TXT;
+    if (this.dirty(45, `c${pw}|${bg}|${fg}|${lab}|${txt}`)) {
+      this.rrect(M, BAR, pw, BARH, 10, bg);
+      this.xstr(M + 14, BAR + 6, pw - 24, 22, F.S, DIM, bg, 0, lab); this.xstr(M + 14, BAR + 32, pw - 24, 40, F.M, fg, bg, 0, clean(txt));
     }
   }
 
+  drawModes(s) {
+    const main8 = [4, 5, 7, 6, 3, 0, 1, 9], rare = [2, 8, 12];
+    const codes = [K.MODE_GEARS, K.MODE_XGEAR, K.MODE_ASYNC, K.MODE_CONE, K.MODE_TURN, K.MODE_FACE, K.MODE_CUT, K.MODE_THREAD, K.MODE_ELLIPSE, K.MODE_GCODE, K.MODE_Y, K.MODE_JOYSTICK, K.MODE_SLOT];
+    this.drawHeader(50, this.more ? 'Rarely used' : 'What do you want to do?');
+    this.button(60, 484, M, 150, 56, SURF2, TXT, F.M, this.more ? 'MAIN' : 'MORE', '', U.MORE);
+    (this.more ? rare : main8).forEach((m, i) => { const cur = m === s.mode; this.button(52 + i, M + (i % 2) * 396, LY + Math.floor(i / 2) * LS, 388, LH, cur ? BLUE_DK : SURF2, cur ? WHITE : TXT, F.M, kwModeName(m), kwModeHint(m), codes[m]); });
+  }
+
   drawPick(s) {
-    const tw = [116, 132, 140], t = this.pickTab;
-    let x = M;
-    ['FEED', 'METRIC', 'INCH / G'].forEach((l, i) => { this.button(50 + i, x, M, tw[i], 56, t === i ? BLUE : SURF2, t === i ? WHITE : TXT, F.M, l, '', U.TAB_FEED + i); x += tw[i] + 8; });
-    if (t > 0) this.button(53, x, M, 140, 56, this.pickLeft ? AMBER_DK : SURF2, this.pickLeft ? AMBER : TXT, F.M, this.pickLeft ? 'LEFT H.' : 'RIGHT H.', '', U.PICK_HAND);
-    this.button(54, 572, M, 104, 56, SURF2, TXT, F.M, 'TYPE', '', U.FIELD + FD.FEED);
-    this.button(55, 684, M, 108, 56, SURF2, TXT, F.M, 'BACK', '', U.MAIN);
-    const from = [0, 12, 28][t], cnt = t === 0 ? 12 : 16, bh = t === 0 ? 128 : 94;
+    const t = this.pickTab;
+    ['FEED', 'METRIC', 'INCH, G'].forEach((l, i) => this.button(50 + i, M + i * 128, M, 120, 56, t === i ? BLUE_DK : SURF2, t === i ? WHITE : TXT, F.M, l, '', U.TAB_FEED + i));
+    if (t > 0) this.button(53, 484, M, 150, 56, SURF2, this.pickLeft ? AMBER : TXT, F.M, this.pickLeft ? 'LEFT' : 'RIGHT', '', U.PICK_HAND);
+    this.button(55, 642, M, 150, 56, SURF2, TXT, F.M, 'BACK', '', U.MAIN);
+    const from = [0, 12, 28][t], cnt = t === 0 ? 12 : 16;
     for (let i = 0; i < cnt; i++) {
       const q = PICKS[from + i], cur = Math.round(q.pitch * 10000) === Math.abs(s.duprDu) && (q.dia === 0 ? s.mode !== 7 : s.mode === 7 && s.pick === from + i);
-      this.button(56 + i, M + (i % 4) * 198, 72 + Math.floor(i / 4) * (bh + 8), 190, bh, cur ? BLUE : SURF, cur ? WHITE : TXT, q.label.length <= 4 ? F.L : F.M, q.label, q.sub, KW.PICK + (q.dia && this.pickLeft ? 100 : 0) + from + i);
+      this.button(56 + i, M + (i % 4) * 198, LY + Math.floor(i / 4) * LS, 190, LH, cur ? BLUE_DK : SURF2, cur ? WHITE : TXT, F.M, q.label, q.sub, KW.PICK + (q.dia && this.pickLeft ? 100 : 0) + from + i);
     }
+    if (t === 0) this.button(68, M, LY + 3 * LS, W - 2 * M, LH, SURF2, TXT, F.M, 'ANOTHER FEED', 'type it', U.FIELD + FD.FEED);
   }
 
   drawProgs(s) {
     const pages = Math.floor((s.progCount + 7) / 8);
     if (this.progPage >= pages) this.progPage = Math.max(0, pages - 1);
-    this.drawHeader(50, `Programs on the ELS: ${s.progCount}`);
+    this.drawHeader(50, 'Which program?');
     if (pages > 1) {
-      this.button(60, 440, M, 90, 56, SURF2, this.progPage > 0 ? TXT : FAINT, F.M, '<', '', this.progPage > 0 ? U.PROG_PREV : 0);
-      this.button(61, 538, M, 90, 56, SURF2, this.progPage < pages - 1 ? TXT : FAINT, F.M, '>', '', this.progPage < pages - 1 ? U.PROG_NEXT : 0);
+      this.button(60, 484, M, 71, 56, SURF2, this.progPage > 0 ? TXT : FAINT, F.M, '<', '', this.progPage > 0 ? U.PROG_PREV : 0);
+      this.button(61, 563, M, 71, 56, SURF2, this.progPage < pages - 1 ? TXT : FAINT, F.M, '>', '', this.progPage < pages - 1 ? U.PROG_NEXT : 0);
     }
-    if (!s.progCount) { this.text(62, M + 8, 200, W - 2 * M - 16, 60, F.M, DIM, BG, 1, 'Nothing here yet: send a program from the Raspberry Pi'); return; }
+    if (!s.progCount) { this.text(62, M + 8, 200, W - 2 * M - 16, 60, F.M, DIM, BG, 1, 'Nothing here yet: send a program from the big screen'); return; }
     for (let i = 0; i < 8; i++) {
       const idx = this.progPage * 8 + i, nm = s.progAll ? s.progAll[idx] : s.progPage === this.progPage ? s.progs[i] : null, cur = nm && idx === s.progIndex;
-      if (idx < s.progCount) this.button(52 + i, M + (i % 2) * 396, 72 + Math.floor(i / 2) * 100, 388, 92, cur ? BLUE : SURF2, cur ? WHITE : TXT, F.M, nm || '...', cur ? 'chosen' : '', nm ? KW.PROG + idx : 0);
+      if (idx < s.progCount) this.button(52 + i, M + (i % 2) * 396, LY + Math.floor(i / 2) * LS, 388, LH, cur ? BLUE_DK : SURF2, cur ? WHITE : TXT, F.M, nm || '...', cur ? 'chosen now' : '', nm ? KW.PROG + idx : 0);
       else this.cache[52 + i] = null;
     }
   }
 
-  drawTaper(s) {
-    this.drawHeader(50, 'Set the taper');
-    const v = s.numActive ? s.numText : `${halfAngle(s.coneE5 / 1e5).toFixed(3)}°`, hint = s.numActive ? 'what is this number?' : `now ${taperName(s.coneE5 / 1e5)}, half angle`;
-    if (this.dirty(52, `t${v}|${hint}|${s.numActive}`)) { this.rrect(M, 72, W - 2 * M, 100, 12, SURF); this.xstr(M + 16, 78, 420, 26, F.S, DIM, SURF, 0, hint); this.xstr(M + 300, 84, W - 2 * M - 316, 84, F.XL, s.numActive ? WHITE : TXT, SURF, 2, v); }
-    ['1', '2', '3', '4', '5', '6', '7', '8', '9', 'DEL', '0', '.'].forEach((l, i) => this.button(54 + i, M + (i % 3) * 122, 184 + Math.floor(i / 3) * 73, 116, 66, SURF2, TXT, i === 9 ? F.M : F.L, l, '', [49, 50, 51, 52, 53, 54, 55, 56, 57, K.BACKSPACE, 48, KW.DOT][i]));
-    if (this.dirty(66, s.numActive ? 'n' : 'p')) { if (!this.full) this.out(`fill 384,184,${W - 384},286,${BG}`); for (let i = 67; i < 67 + TAPERS.length; i++) this.cache[i] = null; }
-    const x = 384, w = W - M - x;
-    if (s.numActive) {
-      this.button(67, x, 184, w, 90, GREEN, WHITE, F.L, 'HALF ANGLE', 'degrees, as on the compound slide  (#)', KW.TAPER_HALF);
-      this.button(68, x, 282, w, 90, BLUE_DK, TXT, F.L, 'FULL ANGLE', 'degrees, both sides together', KW.TAPER_FULL);
-      this.button(69, x, 380, w, 90, BLUE_DK, TXT, F.L, '1 : N', 'Ø changes 1 mm on N mm of length', KW.TAPER_RATIO);
-      return;
-    }
-    TAPERS.forEach((t, i) => { const cur = Math.abs(Math.round(t.ratio * 1e5) - s.coneE5) <= 1; this.button(67 + i, x + (i % 3) * 138, 184 + Math.floor(i / 3) * 73, 132, 66, cur ? BLUE : SURF2, cur ? WHITE : TXT, F.M, t.label, t.sub, KW.TAPER + i); });
-  }
-
-  drawField(s) {
-    const f = this.fieldId, stop = f >= 1 && f <= 4, isX = f === FD.XOUT || f === FD.XIN;
-    this.drawHeader(50, `Set ${fieldName(s, f)}`);
-    const { has, du } = stop ? fieldStop(s, f) : { has: false, du: 0 };
-    const v = s.numActive ? s.numText : stop ? (has ? kwFmtLen(isX ? 2 * Math.abs(du) : du, s.measure, 3) : '-') : f === FD.PASSES ? String(s.passes) : kwFmtPitch(Math.abs(s.duprDu), s.measure);
-    const hint = !stop ? 'type it on the keypad  (D = point, # = set)' : isX ? 'type the diameter  (D = point, # = set)' : 'type Z from the face  (D = point, # = set)';
-    if (this.dirty(52, `f${f}|${v}|${hint}|${s.numActive}`)) {
-      this.rrect(M, 72, W - 2 * M, 100, 12, SURF);
-      this.xstr(M + 16, 78, 420, 26, F.S, DIM, SURF, 0, hint);
-      this.xstr(M + 300, 84, W - 2 * M - 316, 84, F.XL, s.numActive ? WHITE : DIM, SURF, 2, v);
-    }
-    ['1', '2', '3', '4', '5', '6', '7', '8', '9', 'DEL', '0', '.'].forEach((l, i) => this.button(54 + i, M + (i % 3) * 122, 184 + Math.floor(i / 3) * 73, 116, 66, SURF2, TXT, i === 9 ? F.M : F.L, l, '', [49, 50, 51, 52, 53, 54, 55, 56, 57, K.BACKSPACE, 48, KW.DOT][i]));
-    const x = 384, w = W - M - x;
-    if (stop) {
-      const a = isX ? s.x : s.z;
-      this.button(71, x, 184, w, 139, s.numActive ? BLUE_DK : BLUE, WHITE, F.L, 'SET HERE', `${fieldName(s, f)} here, tool is at ${isX ? 'Ø' : 'Z '}${kwFmtLen(isX ? 2 * Math.abs(a.posDu) : a.posDu, s.measure, 3)}`, KW.FIELD_HERE + f);
-      this.button(70, x, 330, w, 66, s.numActive ? GREEN : SURF, s.numActive ? WHITE : FAINT, F.M, 'SET TYPED  (#)', '', s.numActive ? KW.FIELD_SET + f : 0);
-      this.button(72, x, 403, w, 66, SURF2, has ? AMBER : FAINT, F.M, `CLEAR ${fieldName(s, f)}`, '', has ? KW.FIELD_CLEAR + f : 0);
-    } else this.button(70, x, 184, w, 96, s.numActive ? GREEN : SURF, s.numActive ? WHITE : FAINT, F.M, 'SET', 'typed number  (#)', s.numActive ? KW.FIELD_SET + f : 0);
-  }
-
-  drawModes(s) {
-    const main8 = [4, 5, 7, 6, 3, 0, 1, 9], rare = [2, 8, 12];
-    const codes = [K.MODE_GEARS, K.MODE_XGEAR, K.MODE_ASYNC, K.MODE_CONE, K.MODE_TURN, K.MODE_FACE, K.MODE_CUT, K.MODE_THREAD,
-      K.MODE_ELLIPSE, K.MODE_GCODE, K.MODE_Y, K.MODE_JOYSTICK, K.MODE_SLOT];
-    this.drawHeader(50, this.more ? 'Rarely used' : 'What do you want to do?');
-    (this.more ? rare : main8).forEach((m, i) => { const cur = m === s.mode; this.button(52 + i, M + (i % 2) * 396, 72 + Math.floor(i / 2) * 84, 388, 76, cur ? BLUE : SURF2, cur ? WHITE : TXT, F.M, kwModeName(m), kwModeHint(m), codes[m]); });
-    this.button(60, M, 72 + 4 * 84, W - 2 * M, 56, SURF, DIM, F.M, this.more ? 'BACK TO THE MAIN ONES' : 'MORE', '', U.MORE);
-  }
-
-  drawNum(s) {
-    const v = s.numActive ? s.numText : '-';
-    if (this.dirty(70, `n|${v}|${s.measure}`)) {
-      this.rrect(M, M, 540, 104, 12, SURF);
-      this.xstr(M + 14, M + 6, 300, 22, F.S, DIM, SURF, 0, s.numActive ? 'entered' : 'type a number on the keypad');
-      this.xstr(M + 14, M + 26, 440, 74, F.XL, TXT, SURF, 2, v);
-      this.xstr(M + 462, M + 60, 70, 30, F.S, DIM, SURF, 0, s.measure === 0 ? 'mm' : (s.measure === 1 ? 'in' : 'TPI'));
-    }
-    this.button(71, 556, M, 112, 104, SURF2, TXT, F.M, 'DEL', 'digit', K.BACKSPACE);
-    this.button(72, 676, M, 116, 104, SURF2, TXT, F.M, 'CANCEL', '', s.numActive ? KW.NUM_CANCEL : U.MAIN);
-    const gx = M, gy = 144, bw = 190, bh = 76;
-    if (this.numPad) {
-      this.text(73, M + 6, 116, 600, 24, F.S, DIM, BG, 0, 'digits (fallback if the panel keypad fails)');
-      const keys = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0', '.', 'DONE'];
-      const codes = [49, 50, 51, 52, 53, 54, 55, 56, 57, 48, KW.DOT, U.NUM_GRID];
-      for (let i = 0; i < 12; i++) {
-        const col = i % 4, row = Math.floor(i / 4);
-        this.button(74 + i, gx + col * (bw + 8), gy + row * (bh + 8) + 12, bw, bh + 10, i === 11 ? BLUE_DK : SURF2, TXT, i < 10 ? F.L : F.M, keys[i], '', codes[i]);
-      }
-      for (let i = 12; i < 16; i++) this.cache[74 + i] = null;
-      return;
-    }
-    this.text(73, M + 6, 116, 600, 24, F.S, DIM, BG, 0, 'what is this number?');
-    const pm = passMode(s.mode), ro = pm ? cyc(s) : [FD.ZR, FD.ZL, FD.XOUT, FD.XIN], bs = [];
-    if (pm || s.mode !== 0) for (const f of ro.slice(2)) bs.push([fieldName(s, f), 'at this Ø', KW.FIELD_SET + f, BLUE_DK]);
-    if (pm ? s.mode !== 6 : s.mode !== 1) for (const f of ro.slice(0, 2)) bs.push([fieldName(s, f), 'at this Z', KW.FIELD_SET + f, BLUE_DK]);
-    bs.push([s.mode === 7 ? 'PITCH' : 'FEED', 'mm per rev', KW.FIELD_SET + FD.FEED, SURF2]);
-    if (pm) bs.push(['PASSES', 'how many', KW.FIELD_SET + FD.PASSES, SURF2]);
-    bs.push(['MEASURED Ø', 'the part here has this Ø', K.DIAMETER, SURF2]);
-    if (bs.length < 8) bs.push(['123', 'digits on the screen', U.NUM_PAD, SURF]);
-    for (let i = 0; i < 8; i++) {
-      if (i >= bs.length) { this.cache[74 + i] = null; continue; }
-      const [l, sub, code, bg] = bs[i], en = s.numActive || code === U.NUM_PAD;
-      this.button(74 + i, M + (i % 2) * 396, 144 + Math.floor(i / 2) * 82, 388, 74, en ? bg : SURF, en ? TXT : FAINT, F.M, l, sub, en ? code : 0);
-    }
+  drawSettings(s) {
+    this.drawHeader(50, 'Menu');
+    const w = 388, x2 = M + 396;
+    this.tile(52, M, LY, w, LH, 'units', s.measure === 0 ? 'mm' : s.measure === 1 ? 'inch' : 'TPI', F.M, K.MEASURE, ST.SET);
+    this.tile(53, x2, LY, w, LH, 'X is shown as', this.xDia ? 'diameter' : 'radius', F.M, KW.XDIA_TOGGLE, ST.SET);
+    this.tile(54, M, LY + LS, w, LH, 'arrow key step', kwFmtLen(s.stepDu, s.measure, 3), F.M, K.STEP, ST.SET);
+    this.tile(55, x2, LY + LS, w, LH, 'thread starts', String(s.starts), F.M, K.MULTISTART, ST.SET);
+    this.tile(56, M, LY + 2 * LS, w, LH, 'network address', s.ip || 'no network', F.M, 0, ST.READ);
+    this.tile(57, x2, LY + 2 * LS, w, LH, 'big screen', s.piConnected ? 'connected' : 'not connected', F.M, 0, ST.READ);
+    this.tile(58, M, LY + 3 * LS, w, LH, 'firmware', s.fw || '', F.M, 0, ST.READ);
+    this.tile(59, x2, LY + 3 * LS, w, LH, 'old NanoELS screens', 'switch', F.M, KW.UI_CLASSIC, ST.SET);
   }
 
   drawAxisPage(s, isX) {
-    const a = isX ? s.x : s.z;
-    this.drawHeader(90, isX ? 'X axis  (cross slide)' : 'Z axis  (carriage)');
-    let v = '-', r = '';
-    if (a.active && a.enabled) {
-      let du = a.posDu; if (isX && this.xDia) du = 2 * Math.abs(du);
-      v = kwFmtLen(du, s.measure, 3);
-      if (isX) { const t = kwFmtLen(this.xDia ? a.posDu : 2 * Math.abs(a.posDu), s.measure, 3); r = this.xDia ? `radius ${t}` : `Ø ${t}`; }
-    }
-    if (this.dirty(92, `a${isX}|${v}|${r}`)) {
-      this.rrect(M, 72, W - 2 * M, 120, 12, SURF);
-      this.xstr(M + 16, 80, 300, 28, F.M, DIM, SURF, 0, isX ? (this.xDia ? 'Ø' : 'radius') : 'position');
-      this.xstr(M + 16, 150, 300, 30, F.S, DIM, SURF, 0, r);
-      this.xstr(M + 300, 90, W - 2 * M - 320, 96, F.XXL, TXT, SURF, 2, v);
-    }
-    const bw = 252, bh = 120, y1 = 208, y2 = 208 + bh + 12;
-    const ena = a.enabled;
-    if (isX) {
-      this.button(93, M, y1, bw, bh, SURF2, TXT, F.M, 'ZERO X', 'position = 0', K.X);
-      this.button(94, M + bw + 12, y1, bw, bh, SURF2, TXT, F.M, 'MEASURED Ø', 'enter diameter', U.NUM_OPEN);
-      this.button(95, M + 2 * (bw + 12), y1, bw, bh, ena ? SURF2 : AMBER_DK, ena ? TXT : AMBER, F.M, ena ? 'DISABLE AXIS' : 'ENABLE AXIS', ena ? 'move by handwheel' : 'axis disabled', K.X_ENA);
-      this.button(96, M, y2, bw, bh, a.hasStopA ? AMBER_DK : SURF, a.hasStopA ? AMBER : TXT, F.M, 'END Ø', a.hasStopA ? 'clear' : 'set here', K.STOPU);
-      this.button(97, M + bw + 12, y2, bw, bh, a.hasStopB ? AMBER_DK : SURF, a.hasStopB ? AMBER : TXT, F.M, 'START Ø', a.hasStopB ? 'clear' : 'set here', K.STOPD);
-      this.button(98, M + 2 * (bw + 12), y2, bw, bh, a.hasGuide ? AMBER_DK : SURF, a.hasGuide ? AMBER : TXT, F.M, this.xDia ? 'SHOW RADIUS' : 'SHOW Ø', a.hasGuide ? 'Pi target active' : 'display mode', KW.XDIA_TOGGLE);
-    } else {
-      this.button(93, M, y1, bw, bh, SURF2, TXT, F.M, 'ZERO Z', 'position = 0', K.Z);
-      this.button(94, M + bw + 12, y1, bw, bh, SURF2, TXT, F.M, 'ZERO Z + VALUE', 'zero ahead of tool', U.NUM_OPEN);
-      this.button(95, M + 2 * (bw + 12), y1, bw, bh, ena ? SURF2 : AMBER_DK, ena ? TXT : AMBER, F.M, ena ? 'DISABLE AXIS' : 'ENABLE AXIS', ena ? 'move by handwheel' : 'axis disabled', K.Z_ENA);
-      this.button(96, M, y2, bw, bh, a.hasStopA ? AMBER_DK : SURF, a.hasStopA ? AMBER : TXT, F.M, 'END Z', a.hasStopA ? 'clear' : 'set here', K.STOPL);
-      this.button(97, M + bw + 12, y2, bw, bh, a.hasStopB ? AMBER_DK : SURF, a.hasStopB ? AMBER : TXT, F.M, 'START Z', a.hasStopB ? 'clear' : 'set here', K.STOPR);
-      this.button(98, M + 2 * (bw + 12), y2, bw, bh, a.hasGuide ? AMBER_DK : SURF, a.hasGuide ? AMBER : FAINT, F.M, 'CLEAR TARGET', a.hasGuide ? 'guide target from Pi' : 'no target', a.hasGuide ? KW.GUIDE_CLEAR : 0);
-    }
+    const a = isX ? s.x : s.z, w = 388, x2 = M + 396;
+    this.drawHeader(90, isX ? 'X, cross slide' : 'Z, carriage');
+    this.tile(92, M, LY, W - 2 * M, LH, isX ? (this.xDia ? 'now, Ø' : 'now, radius') : 'now', a.active && a.enabled ? kwFmtLen(isX && this.xDia ? 2 * Math.abs(a.posDu) : a.posDu, s.measure, 3) : '-', F.XL, 0, ST.SET);
+    this.button(93, M, LY + LS, w, LH, SURF2, TXT, F.M, isX ? 'ZERO HERE' : 'THE FACE IS HERE', isX ? 'X = 0, the tool is on the centre line' : 'Z = 0', isX ? K.X : K.Z);
+    this.button(94, x2, LY + LS, w, LH, SURF2, TXT, F.M, isX ? 'MEASURED Ø' : 'Z IS...', 'type it', U.NUM_OPEN);
+    this.button(95, M, LY + 2 * LS, w, LH, SURF2, a.hasStopB ? AMBER : TXT, F.M, isX ? 'START Ø' : 'START Z', a.hasStopB ? 'clear' : 'set here', isX ? K.STOPD : K.STOPR);
+    this.button(96, x2, LY + 2 * LS, w, LH, SURF2, a.hasStopA ? AMBER : TXT, F.M, isX ? 'END Ø' : 'END Z', a.hasStopA ? 'clear' : 'set here', isX ? K.STOPU : K.STOPL);
+    this.button(97, M, LY + 3 * LS, w, LH, SURF2, a.enabled ? TXT : AMBER, F.M, a.enabled ? 'MOTOR OFF' : 'MOTOR ON', a.enabled ? 'to move it by hand' : 'now it is off', isX ? K.X_ENA : K.Z_ENA);
+    this.button(98, x2, LY + 3 * LS, w, LH, a.hasGuide ? SURF2 : SURF, a.hasGuide ? TXT : FAINT, F.M, 'DROP THE TARGET', a.hasGuide ? 'sent from the big screen' : 'there is none', a.hasGuide ? KW.GUIDE_CLEAR : 0);
   }
 
-  drawSettings(s) {
-    this.drawHeader(50, 'Settings');
-    const bw = 252, bh = 110, y1 = 72, y2 = 72 + bh + 12;
-    this.button(52, M, y1, bw, bh, SURF2, TXT, F.M, 'UNITS', s.measure === 0 ? 'now: mm' : (s.measure === 1 ? 'now: inch' : 'now: TPI'), K.MEASURE);
-    this.button(53, M + bw + 12, y1, bw, bh, SURF2, TXT, F.M, 'JOG STEP', `now: ${kwFmtLen(s.stepDu, s.measure, 3)}`, K.STEP);
-    this.button(54, M + 2 * (bw + 12), y1, bw, bh, SURF2, TXT, F.M, 'MULTI-START', `now: ×${s.starts}`, K.MULTISTART);
-    this.button(55, M, y2, bw, bh, SURF2, TXT, F.M, 'REVERSE PITCH', 'left / right hand', K.REVERSE);
-    this.button(56, M + bw + 12, y2, bw, bh, SURF2, TXT, F.M, this.xDia ? 'X: DIAMETER' : 'X: RADIUS', 'change display', KW.XDIA_TOGGLE);
-    this.button(57, M + 2 * (bw + 12), y2, bw, bh, SURF, DIM, F.M, 'CLASSIC SCREEN', 'NanoELS h5.tft', KW.UI_CLASSIC);
-    const info = `IP ${s.ip || 'no network'}   ·   Pi: ${s.piConnected ? 'connected' : 'none'}   ·   firmware ${s.fw || ''}`;
-    if (this.dirty(58, `i|${info}`)) { this.rrect(M, 316, W - 2 * M, 72, 12, SURF); this.xstr(M + 16, 316, W - 2 * M - 32, 72, F.S, DIM, SURF, 0, info); }
-    this.text(59, M + 8, 400, W - 2 * M - 16, 72, F.S, FAINT, BG, 0, '4x4 keypad: digits, D point, * delete, # confirm, A jog step, B reverse, C measured Ø.');
+  // typing a number: always the same page (value on top, keypad on the left, what to do with it on the right)
+  entry(s, title, label, value, back) {
+    this.drawHeader(50, title, back);
+    this.tile(52, M, LY, W - 2 * M, LH, s.numActive ? 'typed' : label, s.numActive ? s.numText : value, F.XL, 0, s.numActive ? ST.SET : ST.READ);
+    ['1', '2', '3', '4', '5', '6', '7', '8', '9', 'DEL', '0', '.'].forEach((l, i) => this.button(54 + i, M + (i % 3) * 124, 172 + Math.floor(i / 3) * 75, 116, 67, SURF2, TXT, i === 9 ? F.M : F.L, l, '', [49, 50, 51, 52, 53, 54, 55, 56, 57, K.BACKSPACE, 48, KW.DOT][i]));
+    if (this.dirty(66, s.numActive ? 'n' : 'p')) { if (!this.full) this.out(`fill 384,172,${W - 384},300,${BG}`); for (let i = 67; i < 80; i++) this.cache[i] = null; }
+  }
+
+  drawTaper(s) {
+    this.entry(s, 'Which taper?', `now ${taperName(s.coneE5 / 1e5)}, half angle`, `${halfAngle(s.coneE5 / 1e5).toFixed(3)}°`, 0);
+    if (s.numActive) {
+      this.button(67, EX, EY, EW, EH + ES, BLUE, WHITE, F.M, 'HALF ANGLE', 'degrees, as on the compound slide, or #', KW.TAPER_HALF);
+      this.button(68, EX, EY + 2 * ES, EW, EH, SURF2, TXT, F.M, 'FULL ANGLE', 'degrees, both sides', KW.TAPER_FULL);
+      this.button(69, EX, EY + 3 * ES, EW, EH, SURF2, TXT, F.M, '1 : N', '1 mm on the Ø per N mm', KW.TAPER_RATIO);
+      return;
+    }
+    TAPERS.forEach((t, i) => { const cur = Math.abs(Math.round(t.ratio * 1e5) - s.coneE5) <= 1; this.button(67 + i, EX + (i % 3) * 134, EY + Math.floor(i / 3) * ES, 128, EH, cur ? BLUE_DK : SURF2, cur ? WHITE : TXT, F.M, t.label, t.sub, KW.TAPER + i); });
+  }
+
+  drawField(s) {
+    const f = this.fieldId, stop = f >= 1 && f <= 4, isX = f === FD.XOUT || f === FD.XIN, { has, du } = stop ? fieldStop(s, f) : { has: false, du: 0 };
+    const v = stop ? (has ? kwFmtLen(isX ? 2 * Math.abs(du) : du, s.measure, 3) : '-') : f === FD.PASSES ? String(s.passes) : kwFmtPitch(Math.abs(s.duprDu), s.measure);
+    this.entry(s, fieldName(s, f).replace(/^[a-z]/, (c) => c.toUpperCase()), stop ? (isX ? 'now, Ø' : 'now, from the face') : f === FD.PASSES ? 'now' : 'now, mm per rev', v, 0);
+    if (!stop) { this.button(67, EX, EY, EW, EH + ES, s.numActive ? BLUE : SURF, s.numActive ? WHITE : FAINT, F.M, s.numActive ? 'SET' : 'TYPE A NUMBER', s.numActive ? 'or # on the keypad' : 'here or on the keypad', s.numActive ? KW.FIELD_SET + f : 0); return; }
+    const sub = `the tool is at ${isX ? 'Ø' : 'Z '}${kwFmtLen(isX ? 2 * Math.abs(s.x.posDu) : s.z.posDu, s.measure, 3)}`;
+    if (s.numActive) {
+      this.button(67, EX, EY, EW, EH + ES, BLUE, WHITE, F.M, 'SET THE NUMBER', 'or # on the keypad', KW.FIELD_SET + f);
+      this.button(68, EX, EY + 2 * ES, EW, EH, SURF2, TXT, F.M, 'SET HERE', sub, KW.FIELD_HERE + f);
+    } else {
+      this.button(67, EX, EY, EW, EH + ES, BLUE, WHITE, F.M, 'SET HERE', sub, KW.FIELD_HERE + f);
+      this.button(68, EX, EY + 2 * ES, EW, EH, SURF, FAINT, F.M, 'OR TYPE A NUMBER', '', 0);
+    }
+    this.button(69, EX, EY + 3 * ES, EW, EH, has ? SURF2 : SURF, has ? TXT : FAINT, F.M, has ? 'CLEAR' : 'NOT SET', has ? 'only this one' : '', has ? KW.FIELD_CLEAR + f : 0);
+  }
+
+  drawNum(s) {
+    this.entry(s, 'What is this number?', 'type a number', '-', s.numActive ? KW.NUM_CANCEL : 0);
+    const pm = passMode(s.mode), ro = pm ? cyc(s) : [FD.ZR, FD.ZL, FD.XOUT, FD.XIN], bs = [];
+    if (pm || s.mode !== 0) for (const f of ro.slice(2)) bs.push([fieldName(s, f), 'Ø', KW.FIELD_SET + f]);
+    if (pm ? s.mode !== 6 : s.mode !== 1) for (const f of ro.slice(0, 2)) bs.push([fieldName(s, f), 'from the face', KW.FIELD_SET + f]);
+    bs.push([s.mode === 7 ? 'pitch' : 'feed', 'mm per rev', KW.FIELD_SET + FD.FEED]);
+    if (pm) bs.push(['passes', 'how many', KW.FIELD_SET + FD.PASSES]);
+    bs.push(['measured Ø', 'sets X here', K.DIAMETER], ['Z here', 'the tool is there', KW.ZIS]);
+    for (let i = 0; i < 8; i++) {
+      if (i >= bs.length) { this.cache[67 + i] = null; continue; }
+      this.button(67 + i, EX + (i % 2) * 202, EY + Math.floor(i / 2) * ES, 194, EH, s.numActive ? SURF2 : SURF, s.numActive ? TXT : FAINT, F.M, bs[i][0], bs[i][1], s.numActive ? bs[i][2] : 0);
+    }
   }
 }
 

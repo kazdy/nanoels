@@ -3,7 +3,7 @@
 // jogging with stops and guide targets, zeroing, modes, number entry, programs in "flash", running a program with M0
 // pauses (START comes from the simulated machine panel only), the spindle pot with program override, and the C axis.
 
-import { PICKS, rootDia, boreDia, threadPasses, cycleFields, passMode, TAPERS, ratioOf, checkSize, OTHER, pairOk, prepDia, MAX_DIA } from './threads.js';
+import { PICKS, rootDia, boreDia, threadPasses, cycleFields, passMode, TAPERS, ratioOf, checkSize, OTHER, pairOk, prepDia, MAX_DIA, taperEnd } from './threads.js';
 
 export const B = {
   LEFT: 21, RIGHT: 22, UP: 23, DOWN: 24, MINUS: 60, PLUS: 95, ON: 30, OFF: 27, STOPL: 65, STOPR: 68, STOPU: 87, STOPD: 83,
@@ -13,8 +13,8 @@ export const B = {
 };
 export const MODE_BY_CODE = { 97: 0, 109: 1, 103: 2, 100: 3, 98: 4, 99: 5, 101: 6, 102: 7, 104: 8, 105: 9, 106: 10, 108: 11, 110: 12 };
 export const MODE_NAMES = ['FEED', 'FEED X', 'ASYNC', 'TAPER', 'TURN', 'FACE', 'GROOVE', 'THREAD', 'ELLIPSE', 'PROGRAM', 'Y AXIS', 'JOYSTICK', 'SLOT'];
-const PASS_MODES = [4, 5, 6, 7, 8, 12];
-const LAST_SETUP = { 4: 3, 5: 3, 6: 3, 7: 4, 8: 3, 9: 2, 12: 3 };
+const PASS_MODES = [3, 4, 5, 6, 7, 8, 12];
+const LAST_SETUP = { 3: 3, 4: 3, 5: 3, 6: 3, 7: 4, 8: 3, 9: 2, 12: 3 };
 const STEPS = [0.001, 0.01, 0.1, 1.0];
 const JOG_MM_S = 6, RAPID_MM_S = 25, C_DEG_S = 180, MAX_RPM = 2000;
 const NAME_RE = /^[A-Za-z0-9_-]{2,40}$/;
@@ -59,7 +59,7 @@ export class H5Sim {
   }
   // PAUSE stops the feed at once and START goes on from there. Only a thread finishes its pass first and waits retracted.
   feedHold() { if (!this.run || this.paused) return; if (this.run.cycle && this.mode === 7) this.pausing = true; else { this.paused = true; this.pauseMsg = this.run.cycle ? `in pass ${this.op}` : 'Feed hold'; } }
-  spinHint() { return this.spinSwitch ? 'Spindle off: press RESET' : 'Spindle off: set F or R, press RESET'; }
+  spinHint() { return this.spinSwitch ? 'Spindle off: press RESET' : 'Set F or R, then RESET'; }
   // RESET / STOP next to SPEED are the "hard" pair (relays on the KW-IO board, +24 V from the Pilz): STOP takes the permit
   // away, RESET gives it back and runs the spindle the way F/0/R points. After an E-stop the first RESET only arms the Pilz.
   // START / PAUSE / STOP of the cycle never touch the spindle. SPINDLE AUTO / MANUAL: same rules, MANUAL works without the ELS.
@@ -251,6 +251,7 @@ export class H5Sim {
     if (this.on) return;
     this.setup = 0;
     if (code >= 600) { this.mode = 9; this.progIndex = Math.min(code - 600, this.progs.size - 1); this.setup = 0; return; }
+    if (code === 347) { if (this.num) { const v = this.num.value; this.num = null; this.shiftOrigin('z', v); } return; }
     if (code === 346) {                                              // before the thread: the bar or the hole on size
       const p = PICKS[this.pick]; if (!p || !p.dia) return;
       this.mode = 4; this.pitch = 0.1; this.starts = 1; this.passes = 3; this.setStop(this.aux ? 'xo' : 'xi', null); this.setStop(this.aux ? 'xi' : 'xo', -prepDia(p, this.aux) / 2); return;
@@ -291,6 +292,12 @@ export class H5Sim {
       const dz = Math.sign(ze - zs) || 1;
       out.push(`G0 X${xs}`, `G0 Z${zs}`);
       for (let i = 1; i <= n; i++) { const z = zs + (ze - zs) * i / n; out.push(`(PASS ${i})`, `G0 Z${z}`, `G1 X${xe} F${f}`, `G0 Z${z - dz * safe}`, `G0 X${xs}`); }
+    } else if (this.mode === 3) {
+      out.push(`G0 X${xs}`, `G0 Z${zs}`);
+      for (let i = 1; i <= n; i++) {
+        const x = xe - (xe - xs) * (1 - i / n), e = taperEnd(zs, ze, xs, x, this.cone, this.aux);
+        out.push(`(PASS ${i})`, `G0 X${x}`, `G1 X${e.x} Z${e.z} F${f}`, `G0 X${xs - sgn * safe}`, `G0 Z${zs}`);
+      }
     } else {
       out.push(`G0 X${xs}`, `G0 Z${zs}`);
       for (let i = 1; i <= n; i++) {
@@ -389,10 +396,9 @@ export class H5Sim {
         if (!Object.keys(this.moveTo).length) this.moveTo = null;
       }
       if (this.run) this.runTick(dt * this.speed);
-      else if (this.on && [0, 1, 3].includes(this.mode)) {           // FEED, FEED X, TAPER: the axis follows the spindle; TAPER: X follows Z
-        const d = this.rpm / 60 * dt * this.speed * this.pitch, k = this.mode === 1 ? 'x' : 'z', was = this[k];
+      else if (this.on && [0, 1].includes(this.mode)) {           // FEED, FEED X: the axis follows the spindle
+        const d = this.rpm / 60 * dt * this.speed * this.pitch, k = this.mode === 1 ? 'x' : 'z';
         if (d) this[k] = this.clampMove(k, this[k], this[k] + d, Math.sign(d));
-        if (this.mode === 3) this.x -= (this[k] - was) * this.cone / 2 * (this.aux ? 1 : -1);
       }
     }
     // a thread pitch must not stay as the feed of the next mode
@@ -503,7 +509,7 @@ export class H5Sim {
   // ---------------------------------------------------------------- status
   prompt() {
     if (this.note && performance.now() < this.note.until && !this.estop) return { text: this.note.text, kind: 2 };
-    if (this.estop) return { text: 'Release the E-stop, press RESET', kind: 3 };
+    if (this.estop) return { text: 'Release E-STOP, press RESET', kind: 3 };
     if (this.num) return { text: this.num.text, kind: 0 };
     const names9 = [...this.progs.keys()];
     if (this.mode === 9) {
@@ -517,10 +523,10 @@ export class H5Sim {
       }
       if (this.setup === 1) {
         const names = [...this.progs.keys()].sort();
-        return names.length ? { text: `${names[this.progIndex]} (${this.progIndex + 1} of ${names.length})`, kind: 1 } : { text: 'No programs: send one from the Pi', kind: 2 };
+        return names.length ? { text: `${names[this.progIndex]} (${this.progIndex + 1} of ${names.length})`, kind: 1 } : { text: 'No programs yet', kind: 2 };
       }
-      if (this.setup === 2) return Math.abs(this.rpm) < 5 && this.live === false ? { text: this.spinHint(), kind: 2 } : { text: 'START again = run it', kind: 1 };
-      return names9.length ? { text: 'START twice runs this program', kind: 0 } : { text: 'No programs: send one from the Pi', kind: 2 };
+      if (this.setup === 2) return Math.abs(this.rpm) < 5 && this.live === false ? { text: this.spinHint(), kind: 2 } : { text: 'Checked: run it?', kind: 1 };
+      return names9.length ? { text: 'Ready', kind: 0 } : { text: 'No programs yet', kind: 2 };
     }
     if (PASS_MODES.includes(this.mode)) {
       if (!this.on && this.setup && !this.spRun) return { text: this.spinHint(), kind: 2 };
@@ -534,9 +540,8 @@ export class H5Sim {
       }
       if (this.stops.x[0] === null || this.stops.x[1] === null || (this.mode !== 6 && (this.stops.z[0] === null || this.stops.z[1] === null))) return this.guide ? { text: 'Drive to the target', kind: 4 } : { text: 'Set the sizes', kind: 2 };
       if (!this.spRun) return { text: this.spinHint(), kind: 2 };
-      return { text: 'Ready: press START', kind: 0 };
+      return { text: 'Ready', kind: 0 };
     }
-    if (this.mode === 3 && !this.on) return this.spRun ? { text: 'START: Z feeds, X follows the taper', kind: 0 } : { text: this.spinHint(), kind: 2 };
     return { text: '', kind: 0 };
   }
 
@@ -621,7 +626,7 @@ class GRun {
 }
 
 const FIELD_NAMES = (mode, pitch, aux) => {
-  const n = { 4: ['start Z', 'end Z', 'start Ø', 'final Ø'], 5: ['start Z', 'final Z', 'start Ø', 'end Ø'], 6: ['start Z', 'end Z', 'start Ø', 'bottom Ø'], 7: aux ? ['start Z', 'thread end Z', 'outside Ø', 'root Ø'] : ['start Z', 'thread end Z', 'bore Ø', 'thread Ø'] }[mode] || ['start Z', 'end Z', 'start Ø', 'end Ø'];
+  const n = { 3: ['start Z', 'end Z', 'start Ø', aux ? 'thin end Ø' : 'wide end Ø'], 4: ['start Z', 'end Z', 'start Ø', 'final Ø'], 5: ['start Z', 'final Z', 'start Ø', 'end Ø'], 6: ['start Z', 'end Z', 'start Ø', 'bottom Ø'], 7: aux ? ['start Z', 'thread end Z', 'outside Ø', 'root Ø'] : ['start Z', 'thread end Z', 'bore Ø', 'thread Ø'] }[mode] || ['start Z', 'end Z', 'start Ø', 'end Ø'];
   return Object.fromEntries(cycleFields(mode, pitch, aux).map((k, i) => [k, n[i]]));
 };
 const now = () => performance.now();

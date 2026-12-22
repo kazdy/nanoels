@@ -25,7 +25,7 @@ export function mount(el, app) {
     q('ZERO X', 'here = 0', () => app.els.tap(B.X)),
     q('MEASURED Ø', 'set X from Ø', async () => { const v = await numpad({ title: 'Measured diameter', unit: 'mm', hint: 'Touch the part, measure it, type the diameter: X is set so the DRO shows Ø.' }); if (v > 0) { await app.els.num(v); await app.els.tap(B.DIAMETER); } }),
     q('ZERO Z', 'here = 0', () => app.els.tap(B.Z)),
-    q('Z = value', 'type it', async () => { const v = await numpad({ title: 'Z here equals', unit: 'mm', allowNeg: true }); if (v !== null && v !== 'auto') { await app.els.num(Math.abs(v)); await app.els.tap(B.Z); } }),
+    q('Z = value', 'type it', async () => { const v = await numpad({ title: 'Z here equals', unit: 'mm', allowNeg: true }); if (v !== null && v !== 'auto') await app.els.pos('z', Number(v)); }),
     q('GO TO Ø', 'stops there', async () => { const v = await numpad({ title: 'Go to diameter', unit: 'mm', hint: 'Jog X: the axis stops exactly there.' }); if (v > 0) app.goTo('x', v); }),
     q('GO TO Z', 'stops there', async () => { const v = await numpad({ title: 'Go to Z', unit: 'mm', allowNeg: true }); if (v !== null && v !== 'auto' && v !== '') app.goTo('z', Number(v)); }),
     q('STEP', 'jog step', () => app.els.tap(B.STEP)),

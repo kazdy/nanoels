@@ -1,5 +1,5 @@
 // 2D section of the part, as the operator looks down on the lathe: chuck on the left, tailstock on the right, the tool on
-// the operator's side, so BELOW the part. +r is drawn downwards; rectangles that start at the larger r get a negative height.
+// the operator's side, so BELOW the part. Only that half is drawn: the axis is near the top edge, everything else would repeat it. +r is drawn downwards; rectangles that start at the larger r get a negative height.
 // Shows stock, material left after the simulated moves, tool path, the tool, DRO guide target and stops, and lets
 // the operator drag contour points with a finger.
 
@@ -43,14 +43,14 @@ export class Section2D {
   set(scene) { Object.assign(this.scene, scene); this.fit(); this.draw(); }
 
   fit() {
-    const s = this.scene, st = s.stock || { d: 30, len: 60 };
-    const zFront = -(s.faceStock || 0) - 6, zBack = (st.len || 60) + 10;
-    const rMax = st.d / 2 * 1.25 + 4;
-    const sx = (this.w - 60) / (zBack - zFront), sy = (this.h - 50) / (rMax * 1.6);
-    this.k = Math.min(sx, sy);
-    // face (z=0) toward the right, chuck on the left
-    this.ox = this.w - 30 - (0 - zFront) * this.k;
-    this.oy = this.h * 0.36;
+    const s = this.scene, st = s.stock || { d: 30, len: 60 }, pad = s.pad || 0;      // pad: covered at the bottom (buttons)
+    const zFront = -(s.faceStock || 0) - 6, zBack = (st.len || 60) + 10, top = 30;
+    const room = Math.max(8, st.d * 0.22);                                          // below the bar: jaw, tool, labels
+    this.k = Math.min((this.w - 70) / (zBack - zFront), (this.h - top - pad - 8) / (st.d / 2 + room));
+    // face (z=0) toward the right, chuck on the left; a short part stays in the middle with a short piece of the chuck
+    const used = (zBack + 16 - zFront) * this.k;
+    this.ox = this.w - Math.max(30, (this.w - used) / 2) - (0 - zFront) * this.k;
+    this.oy = top + 0.3 * Math.max(0, this.h - top - pad - 8 - (st.d / 2 + room) * this.k);
   }
   X(z) { return this.ox - z * this.k; }
   Y(r) { return this.oy + r * this.k; }
@@ -58,6 +58,19 @@ export class Section2D {
   toR(py) { return (py - this.oy) / this.k; }
 
   draw() {
+    this.half();
+  }
+  // everything is drawn as a full section, then the far half is covered: the part ends at its axis
+  half() {
+    const c = this.ctx;
+    this.full();
+    if (!this.scene.whole) {
+      c.fillStyle = COL.bg; c.fillRect(0, 0, this.w, this.oy - 1);
+      c.strokeStyle = COL.dim; c.lineWidth = 1.5; c.setLineDash([14, 5, 3, 5]); c.beginPath(); c.moveTo(0, this.oy - 0.5); c.lineTo(this.w, this.oy - 0.5); c.stroke(); c.setLineDash([]);
+      c.fillStyle = COL.dim; c.font = '12px Inter, system-ui'; c.fillText(this.scene.label || 'axis', 10, this.oy - 9);
+    }
+  }
+  full() {
     const c = this.ctx, s = this.scene, st = s.stock || { d: 30, len: 60 };
     c.fillStyle = COL.bg; c.fillRect(0, 0, this.w, this.h);
     // grid every 5 mm
@@ -70,7 +83,7 @@ export class Section2D {
     c.fillStyle = COL.jaw;
     c.fillRect(this.X(jawZ + 14), this.Y(st.d / 2 + 9), 14 * this.k, -9 * this.k);
     c.fillRect(this.X(jawZ + 14), this.Y(-st.d / 2), 14 * this.k, -9 * this.k);
-    c.fillStyle = '#2A313B'; c.fillRect(0, this.Y(st.d / 2 + 12), this.X(jawZ + 14), -(st.d + 24) * this.k);
+    c.fillStyle = '#2A313B'; c.fillRect(Math.max(0, this.X(jawZ + 44)), 0, this.X(jawZ + 14) - Math.max(0, this.X(jawZ + 44)), this.Y(st.d / 2 + 12));
     // stock outline
     c.strokeStyle = COL.stock; c.setLineDash([4, 4]);
     c.strokeRect(this.X(st.len), this.Y(st.d / 2), st.len * this.k + (s.faceStock || 0) * this.k, -st.d * this.k);
@@ -123,7 +136,6 @@ export class Section2D {
     if (s.marks) this.drawMarks(s.marks);
     if (s.guide) this.drawGuide(s.guide);
     if (s.tool) this.drawTool(s.tool);
-    if (s.label) { c.fillStyle = COL.dim; c.font = '14px Inter, system-ui'; c.fillText(s.label, 12, 22); }
   }
 
   drawPath(moves, upto) {
