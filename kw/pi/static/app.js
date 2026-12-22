@@ -163,7 +163,7 @@ function embedCommands() {
   const cmds = {
     go: ({ view }) => go(view),
     template: ({ id, view = 'create', mode }) => { const t = TEMPLATES.find((x) => x.id === id); if (!t) return; app.setProgram(fromTemplate(t)); go(view); if (mode && app.views.create) app.views.create.setMode(mode); },
-    guide: () => { if (app.program) { app.guide(app.program); go('run'); } },
+    guide: ({ style, step } = {}) => { if (app.program) { go('run'); app.guide(app.program); app.guideView.at(style, step); } },
     import: ({ name, text }) => { app.views.import.openGcode(name, text); go('import'); },
     dryrun: ({ id, setup }) => { const t = id && TEMPLATES.find((x) => x.id === id); if (t) app.setProgram(fromTemplate(t), { open: false }); if (app.program) { app.dryrun(app.program); if (setup) app.views.dryrun.change(setup); } },
     send: async ({ ask = false }) => { if (!app.program) return; const r = generate(app.program, ctx()); if (r.errors.length) { toast(r.errors[0], 'err'); return; } await app.sendToEls(app.program.name || 'part', r.gcode, { ask }); },

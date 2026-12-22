@@ -1,0 +1,9 @@
+[
+ {
+  "url": "/index.html?view=run",
+  "wait": 2500
+ },
+ {
+  "js": "const t = await import('/templates.js'); const w = (ms) => new Promise((r) => setTimeout(r, ms)); const S = kwApp.sim, G = kwApp.guideView; S.setSpindleSwitch(1); S.setPot(0.8); S.speed = 40; const p = t.fromTemplate(t.TEMPLATES[0]); S.x = -17; S.z = -3; kwApp.guide(p); const log = []; const t0 = performance.now(); let last = -1, touched = 0; while (G.step && performance.now() - t0 < 17000) { const s = G.step, st = kwApp.els.st; if (G.index !== last) { log.push(s.phase); last = G.index; } if (['tool', 'measure', 'note'].includes(s.phase)) { [...document.querySelectorAll('.gfoot button')].pop().click(); touched++; await w(30); continue; } if (s.phase === 'cycle') { if (!st.on) { S.panel(30); } await w(60); continue; } const d = s.axis === 'x' ? -s.dia / 2 - S.x : s.pos - S.z; if (Math.abs(d) > 0.004) { const v = Math.sign(d) * Math.min(Math.abs(d), 2.5); const n = S.clampMove(s.axis, S[s.axis], S[s.axis] + v, Math.sign(d)); S[s.axis] = n; } await w(25); } const st = kwApp.els.st; if (G.step) throw new Error(`stuck at ${G.index}: ${JSON.stringify(G.step)} x=${S.x} z=${S.z} on=${S.on} setup=${S.setup} ${JSON.stringify(st.guide)}`); return { done: true, steps: log.length, screenTouches: touched, phases: log.join(' ') };"
+ }
+]

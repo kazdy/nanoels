@@ -93,7 +93,7 @@ button .sub { display: block; font-size: 12px; color: var(--dim); font-weight: 4
 .axis.arrived .val { border-color: var(--green-l); box-shadow: 0 0 0 2px var(--green) inset; }
 .axis .dist { font: 600 22px/24px var(--mono); color: var(--amber); }
 .axis.arrived .dist { color: var(--green-l); }
-.quick { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.quick { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
 .quick button { min-height: 58px; font-size: 15px; flex-direction: column; gap: 0; }
 .gauges { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .gauge { position: relative; height: 100%; min-height: 0; }
@@ -234,3 +234,41 @@ button .sub { display: block; font-size: 12px; color: var(--dim); font-weight: 4
 .param .row button.danger { flex: none; min-width: 38px; }
 .param.pt { grid-template-columns: 22px minmax(0,1fr) minmax(0,1fr) 44px 44px 36px; gap: 4px; padding: 4px 4px 4px 8px; }
 .param.pt button { min-width: 0 !important; width: 100%; padding: 0 2px; justify-content: center; }
+
+/* RUN: job panel (one per mode) */
+.job { display: grid; grid-template-rows: 54px minmax(0, 1fr) auto auto auto 92px; gap: 8px; min-width: 0; min-height: 0; }
+.jobtabs { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
+.jobtabs button { padding: 0; font-weight: 650; } .jobtabs button.on { background: var(--blue); }
+.jobpic { position: relative; min-height: 0; border: 1px solid var(--line); border-radius: var(--r); background: var(--bg); overflow: hidden; } .jobpic canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.jobdims, .jobopts { display: flex; gap: 8px; } .jobdims:empty { display: none; }
+.jobtile { flex: 1 1 0; min-width: 0; min-height: 74px; padding: 6px 4px; flex-direction: column; gap: 1px; border-radius: 12px; }
+.jobtile span, .jobtile i { font-size: 13px; color: var(--dim); font-style: normal; } .jobtile b { font: 650 20px var(--mono); letter-spacing: -.04em; }
+.jobtile.set b { color: #F2CC60; } .jobtile.ask { background: var(--blue); border-color: var(--blue-l); } .jobtile.ask span { color: #fff; }
+.jobtile.main { flex: 1.5 1 0; background: var(--blue-dk); border-color: var(--blue); } .jobtile.main b { font-size: 25px; } .jobtile.on { background: var(--blue); }
+.jobadvice { display: flex; align-items: center; gap: 8px; min-height: 42px; font-size: 15px; color: var(--dim); }
+.jobact { display: flex; gap: 8px; min-width: 0; }
+.jobsay { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; justify-content: center; gap: 2px; padding: 0 4px; } .jobsay span { font-size: 13px; color: var(--blue-l); font-weight: 650; } .jobsay b { font-size: 19px; line-height: 1.15; } .jobsay i { font-style: normal; font-size: 13px; color: var(--dim); }
+.jobset { flex: 0 0 262px; flex-direction: column; gap: 2px; background: var(--blue); border-color: var(--blue-l); padding: 0 8px; } .jobset b { font-size: 20px; } .jobset span { font: 500 15px var(--mono); }
+.jobtype { flex: 0 0 74px; padding: 0; }
+.jobgo { flex: 1; display: flex; flex-direction: column; justify-content: center; gap: 4px; padding: 0 18px; border-radius: var(--r); background: var(--green-dk); border: 1px solid var(--green); } .jobgo b { font-size: 22px; } .jobgo span { font-size: 14px; color: var(--dim); }
+.jobgo.run { background: var(--green); } .jobgo.run span { color: #fff; }
+.picktiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.picktile { min-height: 94px; flex-direction: column; gap: 2px; } .picktile b { font: 650 26px var(--mono); } .picktile span { font-size: 14px; color: var(--dim); } .picktile i { font-style: normal; font-size: 13px; color: var(--green-l); font-weight: 650; } .picktile i.off { color: var(--faint); font-weight: 400; }
+/* DRO guiding mode: readable from two metres */
+.guidefs { display: grid; grid-template-rows: 60px 8px minmax(0, 1fr) 72px; gap: 10px; height: 100%; min-width: 0; }
+.ghead, .gfoot { display: flex; align-items: center; gap: 10px; min-width: 0; } .ghead h2 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gbar { background: var(--surf2); border-radius: 4px; overflow: hidden; } .gbar i { display: block; height: 100%; background: var(--blue); transition: width .3s; }
+.gmain { display: grid; grid-template-columns: minmax(0, 1fr) 330px; gap: 12px; min-height: 0; }
+.gleft { display: flex; flex-direction: column; justify-content: space-between; gap: 6px; min-width: 0; min-height: 0; padding: 18px 24px; border-radius: 20px; background: var(--surf); border: 3px solid var(--line); transition: border-color .15s, background .15s; }
+.guidefs.hit .gleft { border-color: var(--green-l); background: var(--green-dk); }
+.gword { flex: none; font-weight: 750; font-size: 20px; padding: 6px 14px; border-radius: 10px; background: var(--blue-dk); } .gword.cut, .gword.cycle { background: #7A4B00; } .gword.retract { background: var(--surf3); } .gword.ok { background: var(--green); }
+.gsay { font-size: 27px; font-weight: 650; line-height: 1.15; min-width: 0; }
+.gbig { display: flex; align-items: center; justify-content: flex-end; gap: 22px; min-width: 0; height: 190px; }
+.garrow { font-size: 110px; line-height: 1; color: var(--blue-l); }
+.gnum { font: 700 176px/1 var(--mono); letter-spacing: -.05em; white-space: nowrap; } .gnum.txt { font: 750 120px/1 var(--sans); letter-spacing: -.02em; } .gnum.close { color: #F2CC60; } .gnum.near { color: #FFA657; } .gnum.ok { color: var(--green-l); }
+.gunit { font-size: 22px; color: var(--dim); text-align: right; min-height: 28px; }
+.gprox { height: 22px; border-radius: 11px; background: var(--surf3); overflow: hidden; } .gprox i { display: block; height: 100%; width: 0; background: var(--blue); } .gprox i.near { background: #FFA657; } .gprox i.ok { background: var(--green-l); }
+.gextra { display: flex; align-items: center; gap: 10px; min-height: 64px; } .gchip { padding: 8px 14px; border-radius: 10px; background: var(--surf2); font-size: 18px; } .gchip.warn { background: var(--amber-dk); color: #F2CC60; }
+.gright { display: grid; grid-template-rows: 200px minmax(0, 1fr); gap: 10px; min-height: 0; } .gsec { position: relative; border: 1px solid var(--line); border-radius: var(--r); overflow: hidden; } .gsec canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.gnext { display: flex; flex-direction: column; gap: 8px; overflow: hidden; } .gnext div { padding: 8px 12px; border-radius: 10px; background: var(--surf); font-size: 15px; line-height: 1.25; } .gnext b { display: block; font-size: 12px; color: var(--dim); }
+.gdro { font: 600 26px var(--mono); white-space: pre; padding-left: 12px; }

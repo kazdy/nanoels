@@ -52,6 +52,7 @@ Klient przełącza się na v2 wiadomością `{"t":"hello","v":2,"client":"kw-pi"
 - `stopA` / `stopB`: ograniczniki (`leftStop` / `rightStop` w firmware: Z lewy / prawy, X górny / dolny), `null` gdy nie ustawione.
 - `scale`: pozycja z liniału, `null` dopóki firmware nie czyta liniałów.
 - `promptKind`: 0 informacja, 1 pytanie (czeka na START), 2 ostrzeżenie, 3 alarm, 4 wpisywanie na Pi. `ctx`: przyciski kontekstowe (0 skok, 1 przejścia, 2 wejścia gwintu, 3 kierunek, 4 wybór programu, 5 brak).
+- `num.text`: wpisana liczba tak, jak ją widać (`0.15`). `pick`: ostatnio wybrany gwint albo −1. `op`: numer przejścia.
 - `kbd`: `els` albo `pi` (komu idą cyfry z klawiatury 4×4).
 - `c`: kąt wrzeciona / osi C w stopniach od zera operatora (`czero`). `paused`: program stoi na `M0`/`M1`. `idle`: wolno wgrywać programy (nic nie jedzie, brak pauzy).
 - `sp`: wrzeciono, opis pól w [wrzeciono.md](wrzeciono.md).
@@ -78,6 +79,7 @@ Klient przełącza się na v2 wiadomością `{"t":"hello","v":2,"client":"kw-pi"
 | `{"t":"guide","id":5,"axis":"x","dia":24.0}` / `{"axis":"z","pos":-35.0}` | cel prowadzenia: ruch ręczny osi (joystick, przyciski) zatrzymuje się dokładnie na celu | gdy tryb wyłączony |
 | `{"t":"guide","id":6,"axis":null}` | usunięcie celu | zawsze |
 | `{"t":"stopset","id":9,"axis":"x","side":"a","pos":-12.0}` | ogranicznik osi na pozycji `pos` (mm, w układzie wyświetlanym; X jako promień). Bez `pos` = usuń. `a` = Z lewy / X+, `b` = Z prawy / X− | gdy tryb wyłączony |
+| `{"t":"setup","mode":7,"pitch":1.5,"starts":1,"passes":12,"aux":true,"pick":17,"zr":-3,"zl":19,"xo":-5,"xi":-4.08}` | cały cykl jedną komendą; każde pole opcjonalne. `pitch` w mm (ujemny = lewy), `zr`/`zl` ogranicznik Z prawy / lewy, `xo`/`xi` X na zewnątrz / do osi (promień ze znakiem), `pick` indeks z tabeli gwintów. START i tak tylko na maszynie | gdy tryb wyłączony |
 | `{"t":"czero","id":10}` | zero kąta C w bieżącej pozycji wrzeciona | gdy tryb wyłączony |
 | `{"t":"kbd","capture":true}` | klawiatura 4×4 do Pi (auto-zwolnienie po 30 s bez naciśnięcia) | gdy tryb wyłączony |
 | `{"t":"ping"}` | utrzymanie połączenia (co 1 s); po 3 s ciszy H5 zwalnia przytrzymane akcje Pi i przechwyt klawiatury | zawsze |
@@ -99,13 +101,31 @@ Zasady wyglądu:
 - cyfr i strzałek nie ma na stałe: są na klawiaturze 4×4 i joysticku. Na ekranie pojawia się numpad tylko po dotknięciu pola liczby (zapas, gdy klawiatura nie działa);
 - napisy po angielsku (krótkie, bez polskich znaków: czcionki Nextion mają ASCII + `Ø°×·−`).
 
+**Zasada: ekran mówi, dokąd jechać, i ma jeden duży przycisk.** Nie ma „ustaw ograniczniki”: są wymiary (Ø start, Ø końcowa, Z start, Z koniec), a ograniczniki H5 są tylko ich realizacją.
+
 Ekrany:
 
-1. **Główny**: pasek trybu (tryb, stan ON/OFF/SYNC, skok, jednostki, połączenie z Pi), dwa wiersze DRO (X Ø, Z) z ogranicznikami po prawej, pasek obrotów (obr/min, kąt, obroty, krok), pasek kreatora trybu (pytanie + ◀ − + ▶).
-2. **Tryby**: kafelki 4×3 z nazwą i krótkim opisem.
-3. **Liczba**: wpisana wartość dużymi cyframi i przyciski „użyj jako”: skok, Ø X, zero Z, zero X, krok, ogranicznik, przejazd o wartość. To zastępuje ukryte „Use 1.234?” z oryginału.
-4. **Oś** (dotknięcie litery X albo Z): zero, włącz / wyłącz oś, ograniczniki, Ø z pomiaru.
-5. **Ustawienia**: jednostki, krok, pokaz kąta / obrotów, IP, wersja, przełącznik interfejsu.
+1. **Główny**: tryb, stan, obroty, krok; dwa wiersze DRO z polami trybu (skąd, dokąd); **środek ekranu zależy od trybu**; na dole prowadzenie albo START.
+
+   | Tryb | Kroki ustawiania | Środek ekranu |
+   |---|---|---|
+   | TURN | 1. narożnik startowy (*SET START POINT HERE* ustawia X i Z naraz), 2. koniec Z, 3. końcowa Ø | posuw, przejścia, OUTSIDE / INSIDE, CLEAR |
+   | FACE | 1. narożnik startowy, 2. końcowa Ø (0 = środek), 3. końcowe Z | posuw, przejścia, kierunek, CLEAR |
+   | CUT | 1. Ø start, 2. Ø dna | posuw, przejścia, OUTSIDE / INSIDE |
+   | THREAD | 1. wybór gwintu (skok, obie średnice i przejścia ustawiają się same), 2. Z start, 3. koniec gwintu | gwint, prawy / lewy, śruba / nakrętka, wejścia, przejścia |
+   | FEED i inne ciągłe | nic | posuw i 5 najczęstszych pod palcem, działa też w ruchu |
+
+   Zamiast dojeżdżać można wpisać liczbę: niebieski przycisk zmienia się wtedy w zielony, np. *END Z = 48*. `#` robi to samo.
+2. **Wybór posuwu / gwintu** (dotknięcie posuwu albo gwintu): 12 posuwów, 16 gwintów metrycznych, 16 calowych i G, lewy / prawy.
+3. **Pole** (dotknięcie wymiaru): wpisz liczbę, *USE TOOL POSITION* albo *CLEAR*.
+4. **Liczba** (cyfra wpisana bez kontekstu): „what is this number?” i przyciski z nazwami pól trybu.
+5. **Tryby**, **Oś**, **Ustawienia** bez większych zmian.
+
+**Liczby wpisuje się po ludzku:** `48` to 48 mm. Kropka: klawisz `D` podczas wpisywania. W oryginalnym NanoELS (i w klasycznym ekranie) `48` to 0,048 mm.
+
+**START** nie pyta o przejścia i kierunek, bo widać je na ekranie: pierwsze naciśnięcie pokazuje dojazd, drugie rusza.
+
+Średnice wymagają prawdziwego zera X (*MEASURED Ø* po pierwszym pomiarze) i noża po stronie operatora (X ujemne).
 
 ## 4. Raspberry Pi: aplikacja `kw/pi`
 
@@ -117,11 +137,10 @@ albo udawany H5 po prawdziwym WebSocket (`node kw/pi/test/ws_h5.mjs`).
 Pasek po lewej (pola dotykowe ≥ 64 px) prowadzi do zakładek:
 
 1. **Run**:
-   - DRO (X jako Ø) z ogranicznikami i drogą do celu;
-   - szybkie akcje: ZERO X / MEASURED Ø / ZERO Z / Z = value / TARGET Ø / TARGET Z / CLEAR / STEP;
-   - wskaźnik wrzeciona (pasmo override 50–150 %, obroty z programu) i tarcza C (dotknięcie = zero C);
-   - prowadzenie krok po kroku z planu operacji. Każdy krok ustawia cel `guide`, więc joystick zatrzyma oś dokładnie na wymiarze. Przy pracy korbami prowadzenie tylko pokazuje drogę;
-   - przekrój z narzędziem na żywo.
+   - DRO, zerowanie, wrzeciono i tarcza C po lewej;
+   - po prawej panel trybu (TURN, FACE, GROOVE, THREAD, FEED) z rysunkiem i tą samą zasadą co na Nextionie: dokąd jechać i jeden przycisk. Podpowiada obroty, posuw i liczbę przejść dla materiału (*Use these*);
+   - wybór posuwu (z teoretycznym Ra) i gwintu dużymi kafelkami;
+   - **GUIDE ME**: prowadzenie na cały ekran. Jedna liczba „ile jeszcze”, strzałka kierunku, pasek dojazdu. Oś zatrzymuje się na wymiarze, a ekran sam przechodzi do następnego kroku. *ELS cuts*: aplikacja wysyła wymiary (`setup`), a przejścia robi ELS po START; *By hand*: każde przejście prowadzi operator. *GO TO Ø / Z* to samo dla jednego wymiaru.
 2. **Create**: kreator części (conversational):
    - operacje: planowanie, kontur (punkty Ø/Z z fazką i promieniem, przeciągane na rysunku), rowek, przecinanie, gwint, wiercenie na osi; live tool: otwory na czole po okręgu, otwory poprzeczne, płaszczyzny / sześciokąt, rowek na czole, rowek wpustowy;
    - parametry „auto” liczone z materiału, narzędzia i mocy wrzeciona (pasek mocy);

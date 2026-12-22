@@ -88,6 +88,7 @@ export class Els {
   guideZ(pos) { return this.cmd({ t: 'guide', axis: 'z', pos }); }
   clearGuide() { return this.cmd({ t: 'guide', axis: null }); }
   stopSet(axis, side, pos) { return this.cmd(pos === null || pos === undefined ? { t: 'stopset', axis, side } : { t: 'stopset', axis, side, pos }); }
+  setup(o) { return this.cmd({ t: 'setup', ...o }); }   // whole cycle: mode, pitch, starts, passes, aux, pick, zr, zl, xo, xi
   czero() { return this.cmd({ t: 'czero' }); }
   select(name) { return this.cmd({ t: 'select', name }); }
   progs() { return this.cmd({ t: 'progs' }); }

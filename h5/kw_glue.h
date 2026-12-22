@@ -622,8 +622,8 @@ static String kwBuildPrompt(long numpadResult, bool spindleStopped, int pitchDir
     bool missingZ = needZStops() && (z.leftStop == LONG_MAX || z.rightStop == LONG_MIN);
     bool missing = missingZ || x.leftStop == LONG_MAX || x.rightStop == LONG_MIN;
     if (!inNumpad && missing && !isOn) {
-      r = needZStops() ? "Set X and Z stops" : "Set X stops";
-      *kind = KW_P_WARN;
+      if (kwGuideOn[0] || kwGuideOn[1]) { r = "Drive to the target"; *kind = KW_P_PI; }
+      else { r = "Set the sizes"; *kind = KW_P_WARN; }
     } else if (!isOn && setupIndex == 1) {
       long p = numpadResult != 0 ? min((long)PASSES_MAX, numpadResult) : turnPasses;
       r = String(p) + (p == 1 ? " pass?" : " passes?");

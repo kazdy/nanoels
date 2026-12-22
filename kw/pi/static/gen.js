@@ -400,77 +400,89 @@ export function generate(program, ctxIn = {}) {
   return { gcode: lines.join('\n') + '\n', moves: sim, errors, warnings, stats: { len, timeMin, lines: lines.length }, stock, profile: ctx.profile, flats: ctx.flats, cfg };
 }
 
-// ------------------------------------------------------------------ plan ręczny (prowadzenie DRO)
-// step = { axis:'x'|'z'|'c', dia?, pos?, c?, text, stop?:{axis,side,pos}, stopText? }
-export function manualPlan(program, ctxIn = {}) {
-  const machine = ctxIn.machine || DEFAULT_MACHINE;
-  const zSign = (machine.gcode && machine.gcode.zSign) || 1, clearX = 1, clearZ = 2;
-  const zSide = zSign > 0 ? 'a' : 'b';
-  const material = (ctxIn.materials || []).find((m) => m.id === program.material) || null;
-  const tools = ctxIn.tools || [];
-  const stock = { d: Number(program.stock && program.stock.d) || 30 };
+// Steps for turning by hand with the big DRO (views/guide.js). Every step has one target, so the app can move on by
+// itself when the tool gets there. style 'cycle': the ELS cuts each cylinder / thread by itself between stops the app
+// sets (one START); 'hand': the operator feeds every pass.
+// step: { op, title, phase: tool|move|cut|retract|cycle|measure|index|note, axis?, dia|pos|c?, text, pass?, passes?, feed?, rpm?, setup? }
+export function guidePlan(program, ctxIn = {}, { style = 'cycle' } = {}) {
+  const machine = ctxIn.machine || DEFAULT_MACHINE, zSign = (machine.gcode && machine.gcode.zSign) || 1, clearX = 1, clearZ = 2;
+  const material = (ctxIn.materials || []).find((m) => m.id === program.material) || null, tools = ctxIn.tools || [];
+  const stock = { d: Number(program.stock && program.stock.d) || 30 }, ctx = { machine, material, stock };
   const steps = [];
-  for (const o of program.ops) {
-    const p = getP(o), tool = tools.find((t) => t.id === o.tool) || null;
-    const ctx = { machine, material, stock };
-    if (tool) steps.push({ axis: 'none', text: `Mount ${tool.id}: ${tool.name}`, tool: tool.id });
+  let lastTool = null;
+  program.ops.forEach((o, op) => {
+    const p = getP(o), tool = tools.find((t) => t.id === o.tool) || null, title = OPS[o.op].name;
+    const add = (phase, text, x = {}) => steps.push({ op, title, phase, text, ...x });
+    const z = (v) => ({ axis: 'z', pos: zSign * v }), xd = (d) => ({ axis: 'x', dia: d });
+    if (tool && tool.id !== lastTool) { add('tool', `Mount ${tool.id}: ${tool.name}. Touch off, then MEASURED Ø and ZERO Z`, { tool: tool.id }); lastTool = tool.id; }
     if (o.op === 'contour') {
-      const pts = o.points || [];
-      if (pts.length < 2) continue;
-      const cr = cutFor(ctx, o, 'rough', stock.d, tool);
+      const pts = (o.points || []).map((q) => ({ ...q, d: Number(q.d), z: Number(q.z) }));
+      if (pts.length < 2) return;
+      const cr = cutFor(ctx, o, 'rough', stock.d, tool), cf = cutFor(ctx, o, 'finish', stock.d, tool);
       auto(p, 'doc', cr ? cr.ap : FALLBACK.doc);
-      let dPrev = stock.d;
-      // każdy walcowy odcinek Ø d kończący się na z: przejścia od czoła do z, od większej średnicy w dół
-      const steps0 = [];
-      for (let i = 0; i < pts.length - 1; i++) {
-        if (Number(pts[i + 1].d) === Number(pts[i].d) && Number(pts[i + 1].z) > Number(pts[i].z)) steps0.push({ d: Number(pts[i].d), zEnd: Number(pts[i + 1].z) });
+      const rough = { feed: cr ? cr.f : FALLBACK.f, rpm: cr ? cr.rpm : FALLBACK.rpm }, fin = { feed: cf ? cf.f : FALLBACK.ff, rpm: cf ? cf.rpm : FALLBACK.rpm };
+      const cyl = [];
+      for (let i = 0; i < pts.length - 1; i++) if (pts[i + 1].d === pts[i].d && pts[i + 1].z > pts[i].z) cyl.push({ d: pts[i].d, z: pts[i + 1].z });
+      cyl.sort((a, b) => b.d - a.d);
+      let from = stock.d;
+      const FIN = 0.4;                                    // left on the diameter for the finishing pass
+      for (const s of cyl) {
+        if (s.d >= from - 1e-6) continue;
+        const to = Math.min(from, s.d + FIN), n = Math.max(1, Math.ceil((from - to) / 2 / p.doc - 1e-6));
+        const cyc = (a, b, passes, cd) => ({ setup: { mode: 4, pitch: cd.feed, passes, aux: true, zr: -zSign * clearZ, zl: zSign * s.z, xo: -a / 2, xi: -b / 2 }, passes, ...cd });
+        if (from - s.d > FIN + 1e-6) {
+          if (style === 'cycle') add('cycle', `Rough to Ø${fmt(to)}, length ${fmt(s.z)}`, cyc(from, to, n, rough));
+          else for (let k = 1; k <= n; k++) {
+            const d = r3(from - (from - to) * k / n), g = { pass: k, passes: n, ...rough };
+            add('move', 'In front of the face', { ...z(-clearZ), ...g }); add('move', `Infeed to Ø${fmt(d)}`, { ...xd(d), ...g });
+            add('cut', `Cut to Z ${fmt(s.z)}`, { ...z(s.z), ...g }); add('retract', 'Back off', { ...xd(d + 2 * clearX), ...g });
+          }
+          add('measure', `Measure the part: it should be Ø${fmt(to)}`, { dia: to });
+        }
+        if (style === 'cycle') add('cycle', `Finish Ø${fmt(s.d)}, length ${fmt(s.z)}`, cyc(to, s.d, 1, fin));
+        else {
+          add('move', 'In front of the face', { ...z(-clearZ), ...fin }); add('move', `Final size Ø${fmt(s.d)}`, { ...xd(s.d), ...fin });
+          add('cut', `Finish to Z ${fmt(s.z)}`, { ...z(s.z), ...fin }); add('retract', 'Back off', { ...xd(s.d + 2 * clearX), ...fin });
+        }
+        from = s.d;
       }
-      steps0.sort((a, b) => b.d - a.d);
-      for (const s of steps0) {
-        steps.push({ axis: 'z', pos: -clearZ, text: `Step Ø${fmt(s.d)} to length ${fmt(s.zEnd)}: move in front of the face`,
-          stop: { axis: 'z', side: zSide, pos: zSign * s.zEnd }, stopText: `Z stop at ${fmt(s.zEnd)}` });
-        let d = dPrev;
-        while (d > s.d + 1e-6) { d = Math.max(s.d, d - 2 * p.doc); steps.push({ axis: 'x', dia: d, text: d > s.d ? `Infeed to Ø${fmt(d)}, feed to the stop` : `Last: Ø${fmt(s.d)} (measure and correct)` }); }
-        dPrev = s.d;
-      }
+      const edges = pts.filter((q) => q.c > 0 || q.r > 0);
+      if (edges.length) add('note', `Edges: ${edges.map((q) => `${q.c > 0 ? `chamfer ${fmt(q.c)}` : `radius ${fmt(q.r)}`} at Ø${fmt(q.d)}`).join(', ')}`);
     } else if (o.op === 'face') {
-      steps.push({ axis: 'x', dia: stock.d + 2 * clearX, text: 'Move outside the stock diameter' });
-      let z = -p.depth;
-      while (z < -1e-6) { z = Math.min(0, z + (p.doc === 'auto' || !(p.doc > 0) ? 0.5 : p.doc)); steps.push({ axis: 'z', pos: zSign * z, text: `Infeed Z ${fmt(z)}, face to center` }); }
-    } else if (o.op === 'groove') {
-      const tw = tool && tool.width ? tool.width : 2;
-      steps.push({ axis: 'z', pos: zSign * (p.z - tw), text: `Groove: tool right edge at Z ${fmt(p.z - tw)}` });
-      steps.push({ axis: 'x', dia: p.dg, text: `Plunge to Ø${fmt(p.dg)}` });
-      if (p.w > tw) steps.push({ axis: 'z', pos: zSign * (p.z - p.w), text: `Widen the groove to Z ${fmt(p.z - p.w)}` });
-    } else if (o.op === 'cutoff') {
-      steps.push({ axis: 'z', pos: zSign * p.z, text: `Part off at length ${fmt(p.z)}` });
-      steps.push({ axis: 'x', dia: p.dEnd, text: `Plunge to Ø${fmt(p.dEnd)}` });
+      const cr = cutFor(ctx, o, 'rough', stock.d, tool); auto(p, 'doc', cr ? Math.min(cr.ap, 1) : FALLBACK.doc);
+      const cd = { feed: cr ? cr.f : FALLBACK.f, rpm: cr ? cr.rpm : FALLBACK.rpm }, n = Math.max(1, Math.ceil(p.depth / p.doc - 1e-6)), out = stock.d + 2 * clearX;
+      if (style === 'cycle') add('cycle', `Face ${fmt(p.depth)} mm off, to Z 0`, { setup: { mode: 5, pitch: cd.feed, passes: n, aux: true, zr: -zSign * p.depth, zl: 0, xo: -out / 2, xi: -(p.di || 0) / 2 }, passes: n, ...cd });
+      else for (let k = 1; k <= n; k++) {
+        const zz = r3(-p.depth + p.depth * k / n), g = { pass: k, passes: n, ...cd };
+        add('move', 'Outside the stock', { ...xd(out), ...g }); add('move', `Infeed to Z ${fmt(zz)}`, { ...z(zz), ...g });
+        add('cut', p.di > 0 ? `Face to Ø${fmt(p.di)}` : 'Face to the centre', { ...xd(p.di || 0), ...g }); add('retract', 'Back off', { ...z(zz - 1), ...g });
+      }
+    } else if (o.op === 'groove' || o.op === 'cutoff') {
+      const tw = tool && tool.width ? tool.width : 2, cd0 = cutFor(ctx, o, 'groove', p.d || stock.d, tool), cd = { feed: cd0 ? cd0.f : FALLBACK.fg, rpm: cd0 ? cd0.rpm : 300 };
+      const safe = (p.d || stock.d) + 2 * clearX, bottom = o.op === 'groove' ? p.dg : p.dEnd, zs = [];
+      if (o.op === 'cutoff') zs.push(p.z); else { for (let q = p.z - tw; q > p.z - p.w + 1e-6; q -= tw * 0.8) zs.push(r3(q)); zs.push(r3(p.z - p.w)); }
+      [...new Set(zs)].forEach((q, k, all) => {
+        const g = { pass: k + 1, passes: all.length, ...cd };
+        add('move', 'Outside the part', { ...xd(safe), ...g }); add('move', o.op === 'cutoff' ? `Blade to Z ${fmt(q)}` : `Blade edge to Z ${fmt(q)}`, { ...z(q), ...g });
+        add('cut', `Plunge to Ø${fmt(bottom)}`, { ...xd(bottom), ...g }); add('retract', 'Out of the groove', { ...xd(safe), ...g });
+      });
     } else if (o.op === 'thread') {
-      steps.push({ axis: 'z', pos: -zSign * 2 * p.p, text: `Thread: THREAD mode, pitch ${fmt(p.p)}, depth ${fmt(0.6134 * p.p)} (radial)`,
-        stop: { axis: 'z', side: zSide, pos: zSign * p.len }, stopText: `Z stop at thread length ${fmt(p.len)}` });
-    } else if (o.op === 'drillFace') {
-      for (let k = 0; k < p.n; k++) {
-        const a = p.a0 + k * 360 / p.n;
-        steps.push({ axis: 'c', c: a, text: `Hole ${k + 1}/${p.n}: index to C ${fmt(a)}°` });
-        if (k === 0) steps.push({ axis: 'x', dia: p.pcd, text: `X to bolt circle Ø${fmt(p.pcd)}` });
-        steps.push({ axis: 'z', pos: zSign * p.depth, text: `Drill to Z ${fmt(p.depth)}` });
-        steps.push({ axis: 'z', pos: -zSign * clearZ, text: 'Retract in front of the face' });
-      }
-    } else if (o.op === 'drillRadial' || o.op === 'keyway' || o.op === 'flats') {
-      const n = p.n || 1;
+      const cd = cutFor(ctx, null, 'thread', p.d, tool), h = 0.6134 * p.p, n = Math.max(5, Math.floor(h / 0.1) + 3);
+      add('cycle', `Thread Ø${fmt(p.d)} × ${fmt(p.p)}, length ${fmt(p.len)}`, { setup: { mode: 7, pitch: p.p, passes: n, aux: true, zr: -zSign * Math.max(clearZ, 2 * p.p), zl: zSign * p.len, xo: -p.d / 2, xi: -r3(p.d / 2 - h) }, passes: n, feed: p.p, rpm: cd ? cd.rpm : 300 });
+      add('measure', 'Try the nut. Not yet? Run the cycle again from Back', {});
+    } else {
+      const n = p.n || 1, a0 = p.a0 || 0;
       for (let k = 0; k < n; k++) {
-        const a = p.a0 + k * 360 / n;
-        steps.push({ axis: 'c', c: a, text: `${OPS[o.op].name} ${k + 1}/${n}: index to C ${fmt(a)}°` });
-        if (o.op === 'drillRadial') steps.push({ axis: 'x', dia: p.depth > 0 ? p.d - 2 * p.depth : 0, text: 'Drill radially' });
-        if (o.op === 'keyway') { steps.push({ axis: 'z', pos: zSign * p.z0, text: `Keyway start Z ${fmt(p.z0)}` }); steps.push({ axis: 'x', dia: p.d - 2 * p.t, text: `Depth: Ø${fmt(p.d - 2 * p.t)}` }); steps.push({ axis: 'z', pos: zSign * p.z1, text: `Mill to Z ${fmt(p.z1)}` }); }
-        if (o.op === 'flats') { steps.push({ axis: 'x', dia: p.af, text: `Flat: X to Ø${fmt(p.af)} (across flats)` }); steps.push({ axis: 'z', pos: zSign * p.z1, text: `Mill to Z ${fmt(p.z1)}` }); }
+        const g = { pass: k + 1, passes: n }, a = a0 + k * 360 / n;
+        add('index', `Turn the spindle to ${fmt(a)}°, Spindle Lock on`, { axis: 'c', c: a, ...g });
+        if (o.op === 'drillFace') { if (k === 0) add('move', `To the bolt circle Ø${fmt(p.pcd)}`, { ...xd(p.pcd), ...g }); add('cut', `Drill to Z ${fmt(p.depth)}`, { ...z(p.depth), ...g }); add('retract', 'Out of the hole', { ...z(-clearZ), ...g }); }
+        else if (o.op === 'drillRadial') { add('move', `Over the hole, Z ${fmt(p.z)}`, { ...z(p.z), ...g }); add('cut', 'Drill', { ...xd(p.depth > 0 ? p.d - 2 * p.depth : 0), ...g }); add('retract', 'Out of the hole', { ...xd(p.d + 2 * clearX), ...g }); }
+        else if (o.op === 'keyway') { add('move', `Start of the keyway, Z ${fmt(p.z0)}`, { ...z(p.z0), ...g }); add('cut', `Depth: Ø${fmt(p.d - 2 * p.t)}`, { ...xd(p.d - 2 * p.t), ...g }); add('cut', `Mill to Z ${fmt(p.z1)}`, { ...z(p.z1), ...g }); add('retract', 'Out', { ...xd(p.d + 2 * clearX), ...g }); }
+        else if (o.op === 'flats') { add('move', 'In front of the flat', { ...z(p.z0 - 5), ...g }); add('move', `Across flats: X at Ø${fmt(p.af)}`, { ...xd(p.af), ...g }); add('cut', `Mill to Z ${fmt(p.z1)}`, { ...z(p.z1), ...g }); add('retract', 'Out', { ...xd(p.d + 2 * clearX), ...g }); }
+        else { add('move', 'Beside the part', { ...xd((p.d || stock.d) + 6), ...g }); add('cut', `Depth Z ${fmt(p.depth)}`, { ...z(p.depth), ...g }); add('cut', 'Across to the centre', { ...xd(0), ...g }); add('retract', 'In front of the face', { ...z(-clearZ), ...g }); }
       }
-    } else if (o.op === 'slotFace') {
-      steps.push({ axis: 'c', c: p.a0, text: `Slot: C ${fmt(p.a0)}°` });
-      steps.push({ axis: 'z', pos: zSign * p.depth, text: `Depth Z ${fmt(p.depth)}` });
-      steps.push({ axis: 'x', pos: (p.d + 4) / 2, text: 'Traverse X through the center to the far side' });
     }
-  }
+  });
   return steps;
 }
 

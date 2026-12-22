@@ -111,6 +111,8 @@ int main(int argc, char** argv) {
   s.mode = 9; s.setupIndex = 1; s.lastSetupIndex = 2; s.ctx = KW_CTX_PROGRAM; s.prompt = "bushing-d24 (2 of 4)"; s.promptKind = KW_P_ASK;
   s.gcodeName = "bushing-d24"; s.gcodeCmd = "G0 X26 Z2"; ui.render(s); shot(ui, sink, s, "26-program", dir);
   s = base(); s.aux = true; s.pick = -1; s.x.hasGuide = true; s.x.guideDu = -120000; s.prompt = "Step 3: go to Ø 24.000"; ui.render(s); shot(ui, sink, s, "27-guide", dir);
+  s.mode = 7; s.prompt = "Drive to the target"; s.promptKind = KW_P_PI; ui.render(s); shot(ui, sink, s, "27b-guide-thread", dir);
+  { int n, of; expect(kwNextStep(s, &n, &of) == 0, "guided from the Pi: no setup steps"); }
   s.alarm = "Safety relay tripped: E-STOP pressed"; s.promptKind = KW_P_ALARM; s.prompt = "Release the E-stop and press RESET"; s.ctx = KW_CTX_NONE;
   ui.render(s); shot(ui, sink, s, "28-alarm", dir);
 

@@ -1,5 +1,5 @@
 // node kw/pi/test/gen.test.mjs : testy generatora i danych skrawania
-import { generate, manualPlan, expandContour, OPS } from '../static/gen.js';
+import { generate, guidePlan, expandContour, OPS } from '../static/gen.js';
 import { cutting } from '../static/cutting.js';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -60,8 +60,13 @@ r = generate({ name: 'x', material: 'c45', stock: { d: 30 }, ops: [{ op: 'contou
 assert.match(r.errors[0], /undercut/);
 // wszystkie operacje mają budowniczego
 for (const k of Object.keys(OPS)) assert.ok(generate({ name: 't', material: 'c45', stock: { d: 30 }, ops: [{ op: k, tool: { turn: 'T1', groove: 'T3', thread: 'T4', drill: 'T7', mill: 'T6' }[OPS[k].toolKinds[0]], p: {}, points: [{ d: 20, z: 0 }, { d: 20, z: 10 }, { d: 30, z: 10 }] }] }, ctx).moves.length > 0, k);
-// plan ręczny
-const steps = manualPlan(shaft, ctx);
-assert.ok(steps.some((s) => s.axis === 'x' && s.dia === 16));
-assert.ok(steps.some((s) => s.stop));
-console.log(`OK: ${Object.keys(OPS).length} operations, shaft ${generate(shaft, ctx).stats.lines} lines ~${generate(shaft, ctx).stats.timeMin.toFixed(1)} min, plan ${steps.length} steps, C45 Ø125: ${cd.rpm} rpm ap ${cd.ap}`);
+// guided steps: every step that waits for the tool has one reachable target, cycles have all four stops
+const steps = guidePlan(shaft, ctx), hand = guidePlan(shaft, ctx, { style: 'hand' });
+for (const st of [steps, hand]) for (const s of st) {
+  if (['move', 'cut', 'retract'].includes(s.phase)) assert.ok((s.axis === 'x' && s.dia >= 0) || (s.axis === 'z' && Number.isFinite(s.pos)), JSON.stringify(s));
+  if (s.phase === 'cycle') for (const k of ['mode', 'pitch', 'passes', 'zr', 'zl', 'xo', 'xi']) assert.ok(Number.isFinite(s.setup[k]), `${s.text}: ${k}`);
+  if (s.phase === 'cycle') assert.ok(s.setup.zr < s.setup.zl + 1e-9 && s.setup.xo < s.setup.xi, `${s.text}: stops the wrong way round`);
+}
+assert.ok(steps.some((s) => s.phase === 'cycle' && s.setup.xi === -8), 'finishing cycle ends at Ø16');
+assert.ok(hand.some((s) => s.axis === 'x' && s.dia === 16) && hand.length > steps.length);
+console.log(`OK: ${Object.keys(OPS).length} operations, shaft ${generate(shaft, ctx).stats.lines} lines ~${generate(shaft, ctx).stats.timeMin.toFixed(1)} min, guide ${steps.length} steps (by hand ${hand.length}), C45 Ø125: ${cd.rpm} rpm ap ${cd.ap}`);

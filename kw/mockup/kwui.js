@@ -62,7 +62,7 @@ function fieldName(s, f) {
 }
 function fieldStop(s, f) { const a = f <= 2 ? s.z : s.x, isA = f === FD.ZL || f === FD.XIN; return { has: isA ? a.hasStopA : a.hasStopB, du: isA ? a.stopADu : a.stopBDu }; }
 export function nextStep(s) {
-  if (s.on || !passMode(s.mode)) return { f: 0 };
+  if (s.on || !passMode(s.mode) || s.x.hasGuide || s.z.hasGuide) return { f: 0 };
   const ro = cyc(s), has = ro.map((f) => fieldStop(s, f).has);
   if (s.mode === 6) return !has[2] ? { f: ro[2], n: 1, of: 2 } : !has[3] ? { f: ro[3], n: 2, of: 2 } : { f: 0 };
   if (s.mode === 7) return !has[2] || !has[3] ? { f: FD.THREAD, n: 1, of: 3 } : !has[0] ? { f: ro[0], n: 2, of: 3 } : !has[1] ? { f: ro[1], n: 3, of: 3 } : { f: 0 };

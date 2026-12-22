@@ -439,7 +439,7 @@ export class H5Sim {
         const dz = this.mode === 6 || zs === null ? 0 : zs - this.z, dx = xs === null ? 0 : xs - this.x;
         return { text: `Approach${Math.abs(dz) > 0.004 ? ` Z${dz.toFixed(2)}` : ''}${Math.abs(dx) > 0.004 ? ` X${dx.toFixed(2)}` : ''}, start?`, kind: 1 };
       }
-      if (this.stops.x[0] === null || this.stops.x[1] === null || (this.mode !== 6 && (this.stops.z[0] === null || this.stops.z[1] === null))) return { text: 'Set the sizes', kind: 2 };
+      if (this.stops.x[0] === null || this.stops.x[1] === null || (this.mode !== 6 && (this.stops.z[0] === null || this.stops.z[1] === null))) return this.guide ? { text: 'Drive to the target', kind: 4 } : { text: 'Set the sizes', kind: 2 };
       return { text: 'Ready: press START', kind: 0 };
     }
     return { text: '', kind: 0 };

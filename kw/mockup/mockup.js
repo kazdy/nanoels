@@ -158,9 +158,15 @@ import { StockModel } from 'kw/stock.js';
   $('#resetAll').addEventListener('click', () => { boot(); setStock('30x60'); if (!piOn) setPi(true); else loadPi(); lathe.frame('overview'); });
 
   // ---------------------------------------------------------------- guided tour
-  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  // a demo stops by itself when another step starts
+  let demo = 0;
+  const wait = (ms) => { const id = demo; return new Promise((r) => setTimeout(() => { if (id === demo) r(); }, ms)); };
+  const play = (s) => { demo++; sim.held = null; if (s && s.run) s.run(); };
   const press = async (code, ms) => { sim.panel(code, true); await wait(ms); sim.panel(code, false); };
   const nxTap = async (x, y) => { nxAct(ui.touch(x, y, true)); nxDraw(); await wait(160); nxAct(ui.touch(x, y, false)); nxDraw(); };
+  const clearStops = () => sim.screenAction(330);
+  // clean bar, spindle running, tool in front of it
+  const fresh = () => { sim.panel(B.OFF); setStock('30x60'); sim.guide = null; sim.num = null; clearStops(); sim.x = -16; sim.z = -1; setFR(1); if (sim.pot < 0.3) { sim.setPot(0.4); showKnob(); } lathe.frame('tool'); };
   // a short lathe post output with things the ELS has to convert or refuse
   const CAM_SAMPLE = ['%', 'O1001 (BUSHING)', 'G21 G90 G18 G99', 'G50 S1800', 'T0101 (OD ROUGH)', 'G96 S140 M3', 'G0 X34. Z2.', 'M8', 'G1 X26. F0.18', 'G1 Z-24.',
     'G2 X30. Z-26. R2. F0.12', 'G1 X34.', 'G0 Z2.', 'G1 X22. F0.18', 'G1 Z-14.', 'G1 X27.', 'G0 X34. Z2.', 'M9', 'M5', 'M30', '%'].join('\n');
@@ -169,19 +175,21 @@ import { StockModel } from 'kw/stock.js';
     { t: 'Spindle: the SPEED knob always works', at: '#panel', p: 'Flip F/0/R to F and turn SPEED. The chuck turns in 3D, the rpm shows on the Nextion and on the Pi. Later a program can ask for a speed; the knob then becomes an override, without a jump.',
       run: async () => { setFR(1); for (let i = 0; i < 12; i++) { sim.setPot(0.2 + i * 0.02); showKnob(); await wait(60); } lathe.frame('tool'); } },
     { t: 'Manual turning with the joystick', at: '#joy', see3d: true, p: 'Hold the joystick: X+ moves the tool toward the centre, ◀Z toward the chuck. With the spindle running the tool takes material off the bar. Hold a direction to try it.',
-      run: async () => { sim.panel(B.OFF); setStock('30x60'); sim.x = -16; sim.z = -1; setFR(1); if (sim.pot < 0.3) { sim.setPot(0.4); showKnob(); } lathe.frame('tool'); await press(B.UP, 400); await press(B.LEFT, 2600); await press(B.DOWN, 500); await press(B.RIGHT, 2900); await press(B.UP, 750); await press(B.LEFT, 1500); await press(B.DOWN, 900); await press(B.RIGHT, 1600); } },
-    { t: 'The Nextion, redrawn', at: '#nxBox', p: 'Big Ø and Z, stops you can see and touch, the mode bar, a prompt line that says what START will do. The firmware draws it, so the same layout runs on the real screen. Tap the mode button to pick a mode.',
-      run: async () => { await nxTap(110, 40); await wait(1400); await nxTap(500, 120); } },
-    { t: 'Typed numbers, no hidden menus', at: '#kp', p: 'Type a number on the keypad and the Nextion asks what to use it for: pitch, measured Ø, zero, stop, move by. Here 30 is used as the measured diameter.',
-      run: async () => { for (const k of ['3', '0', '0', '0', '0']) { sim.keypad(k); await wait(180); } await wait(900); sim.keypad('C'); } },
-    { t: 'Guided machining on the Pi', at: '#pi', p: 'Pick a program and the Pi walks you through it step by step. Each step sets a target on the H5, so the joystick stops the axis exactly on size, and both screens show the distance to go.',
-      run: async () => { piCmd('template', { id: 'shaft-thread', view: 'run' }); piCmd('guide'); await wait(400); piCmd('target', { axis: 'x', value: 24 }); } },
+      run: async () => { fresh(); await press(B.UP, 400); await press(B.LEFT, 2600); await press(B.DOWN, 500); await press(B.RIGHT, 2900); } },
+    { t: 'Turn to size: drive there, press one button', at: '#nxBox', p: 'The Nextion says where to go and has one big blue button. Start corner: SET START POINT HERE. End of the cut: drive there or type 48. Final Ø: type 24. Then the same place turns into START, and the ELS makes the passes.',
+      run: async () => { fresh(); sim.mode = 4; sim.pitch = 0.2; sim.passes = 3; clearStops(); sim.x = -15.3; sim.z = -2; await wait(1500); await nxTap(570, 436); await wait(1500);
+        for (const k of '48#') { sim.keypad(k); await wait(500); } await wait(700); for (const k of '24#') { sim.keypad(k); await wait(500); } await wait(900); $('#view3d').scrollIntoView({ block: 'nearest' }); sim.panel(B.ON); await wait(1300); sim.panel(B.ON); } },
+    { t: 'Threads: pick M16 and the numbers are done', at: '#nxBox', p: 'THREAD mode has its own screen. Tap the size: pitch, outside Ø, root Ø and the number of passes are set. What is left is where the thread starts and how long it is. Inch, UNF and G threads, left hand and nuts are one tap away. Feeds work the same way.',
+      run: async () => { sim.panel(B.OFF); clearStops(); sim.pick = -1; sim.mode = 7; sim.x = -14; sim.z = -4; await wait(1300); await nxTap(570, 436); await wait(1800); await nxTap(690, 220); await wait(1500); await nxTap(640, 436); await wait(1000); for (const k of '19#') { sim.keypad(k); await wait(500); } } },
+    { t: 'DRO guiding: read it from the handwheels', at: '#pi', p: 'GUIDE ME takes you through a whole part. One huge number says how far to go, the arrow says which way, and the axis stops on size by itself. When you arrive, the next step comes up: no touching the screen. The ELS makes the roughing, finishing and threading passes from one START, or switch to By hand.',
+      run: async () => { fresh(); clearStops(); sim.x = -19; sim.z = -6; piCmd('template', { id: 'shaft-thread', view: 'run' }); await wait(300); piCmd('guide', { style: 'hand', step: 1 }); await wait(1800);
+        for (const [ax, to] of [['x', -16], ['z', -0.5], ['x', 0]]) { while (Math.abs(to - sim[ax]) > 0.004 && !sim.on && STEPS[step] && /DRO/.test(STEPS[step].t)) { const d = to - sim[ax]; sim[ax] = sim.clampMove(ax, sim[ax], sim[ax] + Math.sign(d) * Math.min(Math.abs(d), 0.09), Math.sign(d)); await wait(20); } await wait(1100); } } },
     { t: 'Create: draw the part, the app writes the program', at: '#pi', p: 'Operations from a palette, a contour you drag, feeds and speeds worked out from the material, tool and the 1 kW spindle. Live-tool work (hex, holes, keyways) with C indexing. Section, 3D and a simulation that removes material.',
       run: async () => { piCmd('template', { id: 'hex-bolt', view: 'create', mode: '3d' }); } },
     { t: 'Dry run: will it hit anything?', at: '#pi', p: 'Before sending, play the G-code on a model of this lathe: 3-jaw, 4-jaw, faceplate or between centres, your bar size and how far it sticks out. Here only 35 mm is out of the jaws, so the tool runs into them: the list names the line, the 3D shows the place. Change "Out of the jaws" to 65 and it runs clean.',
       run: async () => { piCmd('dryrun', { id: 'shaft-thread', setup: { hold: '3jaw', stickOut: 35, tailstock: false } }); } },
     { t: 'Send to the ELS, start on the machine', at: '#pi', p: 'Programs go to the ELS only while it is stopped, and it runs them from its own memory. The Pi cannot press START: on the machine, START confirms the program, START again runs it.',
-      run: async () => { sim.panel(B.OFF); setStock('30x60'); sim.x = -17; sim.z = -3; setFR(1); piCmd('template', { id: 'shaft-thread', view: 'run' }); await wait(300); piCmd('send'); await wait(2500); spot('#start'); } },
+      run: async () => { sim.panel(B.OFF); clearStops(); setStock('30x60'); sim.x = -17; sim.z = -3; setFR(1); piCmd('template', { id: 'shaft-thread', view: 'run' }); await wait(300); piCmd('send'); await wait(2500); spot('#start'); } },
     { t: 'Program speed, knob as override', at: '#knob', see3d: true, p: 'While the program runs its S words set the speed and the knob is anchored at 100 %: full up is 150 %, full down 50 %. During a thread the override is frozen. At each tool change the program pauses (M0) until START; here the tour confirms for you.',
       run: async () => { for (let i = 0; i < 3 && !(sim.on && sim.run && !sim.paused); i++) { sim.panel(B.ON); await wait(400); } lathe.frame('tool');
         // M0 at each tool change: confirm on the machine, as the operator would
@@ -207,13 +215,13 @@ import { StockModel } from 'kw/stock.js';
     document.documentElement.style.setProperty('--tour', `${tour.hidden ? 8 : tour.offsetHeight + 16}px`);
     spot(s.at);
     if (s.see3d) showLathe();
-    if (s.run) s.run();
+    play(s);
   }
   $('#tourBtn').addEventListener('click', () => { tour.hidden = false; show(0); });
   $('#tourNext').addEventListener('click', () => { if (step === STEPS.length - 1) { tour.hidden = true; spot('none'); } else show(step + 1); });
   $('#tourPrev').addEventListener('click', () => show(step - 1));
-  $('#tourDo').addEventListener('click', () => { const s = STEPS[step]; if (s && s.run) s.run(); });
-  $('#tourClose').addEventListener('click', () => { tour.hidden = true; spot('none'); });
+  $('#tourDo').addEventListener('click', () => { play(STEPS[step]); });
+  $('#tourClose').addEventListener('click', () => { demo++; tour.hidden = true; spot('none'); });
 
   boot();
   setStock('30x60');

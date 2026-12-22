@@ -90,7 +90,7 @@ static bool fieldStop(const KwUiState& s, int f, long* du) {
 }
 
 int kwNextStep(const KwUiState& s, int* n, int* of) {
-  if (s.on || !kwPassMode(s.mode)) return 0;
+  if (s.on || !kwPassMode(s.mode) || s.x.hasGuide || s.z.hasGuide) return 0;   // Pi prowadzi: nie przeszkadzaj
   int ro[4];
   kwCycleFields(s, ro);
   bool has[4];

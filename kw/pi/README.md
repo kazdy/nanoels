@@ -134,6 +134,9 @@ node kw/pi/test/gen.test.mjs        # generator G-code z kreatora, plan prowadze
 node kw/pi/test/cam.test.mjs        # import z CAM (Fusion/Fanuc, LinuxCNC)
 node kw/pi/test/stock.test.mjs      # model materiału (symulacja, live tool)
 node kw/pi/test/dryrun.test.mjs     # Dry run: gotowe programy bez kolizji, celowe błędy wykryte
+sh kw/sim/run.sh && node kw/pi/test/nextion.test.mjs   # Nextion w makiecie = ten sam rysunek co z firmware
+node kw/pi/test/shots.mjs <adres> <folder> kw/pi/test/layout.json   # nic nie wychodzi poza ekran (wszystkie kroki i ekrany)
+node kw/pi/test/shots.mjs <adres> <folder> kw/pi/test/guide.json    # operator robi całą część tylko joystickiem i START
 node kw/pi/test/ws.test.mjs         # aplikacja ↔ udawany H5 po prawdziwym WebSocket
 python3 kw/pi/test/agent_test.py    # pętla asystenta na udawanym kliencie (bez płatnych wywołań)
 python3 kw/pi/test/local_test.py    # lokalne AI na udawanym Ollama
