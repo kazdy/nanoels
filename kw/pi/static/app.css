@@ -78,30 +78,33 @@ button .sub { display: block; font-size: 12px; color: var(--dim); font-weight: 4
 .tag.live { background: var(--violet-dk); color: var(--violet); } .tag.err { background: var(--red-dk); color: var(--red-l); } .tag.warn { background: var(--amber-dk); color: var(--amber); } .tag.ok { background: var(--green-dk); color: var(--green-l); }
 
 /* RUN view */
-.run { display: grid; grid-template-columns: 560px 1fr; grid-template-rows: 1fr; gap: 12px; height: 100%; }
-.dro { display: grid; grid-template-rows: auto auto auto 1fr; gap: 10px; }
-.axis { display: grid; grid-template-columns: 82px 1fr; gap: 10px; }
+.run { display: grid; grid-template-columns: 560px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); gap: 12px; height: 100%; }
+.dro { display: grid; min-height: 0; grid-template-rows: auto auto auto minmax(0, 1fr); gap: 10px; }
+/* fixed height: the 'to go' line has its own slot, so nothing moves when a target appears */
+.axis { display: grid; grid-template-columns: 82px 1fr; gap: 10px; height: 106px; }
 .axis .name { display: flex; flex-direction: column; align-items: center; justify-content: center; border-radius: var(--r); background: var(--surf2); border: 1px solid var(--line); font: 700 40px var(--sans); }
 .axis .name small { font-size: 13px; font-weight: 500; color: var(--dim); }
-.axis .val { position: relative; border-radius: var(--r); background: var(--surf); border: 1px solid var(--line); padding: 8px 18px; display: flex; flex-direction: column; justify-content: center; overflow: hidden; }
-.axis .num { font: 600 64px/1 var(--mono); text-align: right; letter-spacing: -0.02em; }
-.axis .meta { display: flex; justify-content: space-between; font-size: 14px; color: var(--dim); margin-top: 6px; }
+.axis .val { position: relative; border-radius: var(--r); background: var(--surf); border: 1px solid var(--line); padding: 4px 18px 8px; display: flex; flex-direction: column; justify-content: center; overflow: hidden; }
+.axis .num { font: 600 60px/1 var(--mono); text-align: right; letter-spacing: -0.02em; }
+.axis .meta { display: flex; justify-content: space-between; font-size: 14px; line-height: 24px; height: 24px; color: var(--dim); margin-top: 2px; }
 .axis .togo { position: absolute; left: 0; right: 0; bottom: 0; height: 6px; background: var(--surf3); }
 .axis .togo i { display: block; height: 100%; background: var(--amber); transition: width .1s; }
 .axis.guided .val { border-color: var(--amber); }
 .axis.arrived .val { border-color: var(--green-l); box-shadow: 0 0 0 2px var(--green) inset; }
-.axis .dist { font: 600 22px var(--mono); color: var(--amber); }
+.axis .dist { font: 600 22px/24px var(--mono); color: var(--amber); }
 .axis.arrived .dist { color: var(--green-l); }
 .quick { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
 .quick button { min-height: 58px; font-size: 15px; flex-direction: column; gap: 0; }
 .gauges { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-.gauge { position: relative; height: 100%; min-height: 170px; }
+.gauge { position: relative; height: 100%; min-height: 0; }
 .gauge canvas { width: 100%; height: 100%; display: block; }
-.guide { display: grid; grid-template-rows: auto 1fr auto; gap: 10px; height: 100%; min-height: 0; }
-.stepcard { background: var(--surf); border: 2px solid var(--amber); border-radius: 18px; padding: 16px 18px; }
+.guide { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; grid-template-rows: auto 1fr auto; gap: 10px; height: 100%; min-height: 0; }
+.stepcard { background: var(--surf); border: 2px solid var(--amber); border-radius: 18px; padding: 16px 18px; display: flex; flex-direction: column; min-height: 256px; min-width: 0; }
+.stepcard > .row:last-child { margin-top: auto !important; padding-top: 10px; }  /* Back / Next stay in one place from step to step */
+.stepcard button.big { padding: 0 18px; }
 .stepcard .n { font-size: 13px; color: var(--amber); font-weight: 700; letter-spacing: .05em; }
 .stepcard .t { font-size: 25px; font-weight: 650; margin: 6px 0 10px; line-height: 1.2; }
-.stepcard .big { font: 600 44px var(--mono); }
+.stepcard div.big { font: 600 44px var(--mono); }
 .steps { min-height: 0; }
 .step { display: grid; grid-template-columns: 38px 1fr auto; gap: 10px; align-items: center; padding: 9px 10px; border-radius: 12px; border: 1px solid transparent; }
 .step .i { width: 30px; height: 30px; border-radius: 15px; background: var(--surf3); display: flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 700; color: var(--dim); }
@@ -225,4 +228,9 @@ button .sub { display: block; font-size: 12px; color: var(--dim); font-weight: 4
 .suggest button { min-height: 38px; font-size: 13px; padding: 0 12px; border-radius: 19px; }
 .progress { height: 8px; border-radius: 4px; background: var(--surf3); overflow: hidden; } .progress i { display: block; height: 100%; background: var(--violet); }
 
-.create .bottombar { gap: 8px; } .create .bottombar button.big { padding: 0 13px; font-size: 17px; }
+.create .bottombar { gap: 6px; } .create .bottombar button.big { padding: 0 11px; font-size: 16px; }
+.create .bottombar .row { gap: 8px; }
+.param .row button { min-width: 0; padding: 0 8px; flex: 1 1 auto; justify-content: center; }
+.param .row button.danger { flex: none; min-width: 38px; }
+.param.pt { grid-template-columns: 22px minmax(0,1fr) minmax(0,1fr) 44px 44px 36px; gap: 4px; padding: 4px 4px 4px 8px; }
+.param.pt button { min-width: 0 !important; width: 100%; padding: 0 2px; justify-content: center; }

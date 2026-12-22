@@ -39,7 +39,7 @@ export function mount(el, app) {
   const left = h('div.dro', {}, ax.x.root, ax.z.root, quick, gauges);
 
   // guide
-  const title = h('div', {}, h('div.label', {}, 'Guided machining'), h('h2', {}, 'No program'));
+  const title = h('div', { style: { minWidth: 0 } }, h('div.label', {}, 'Guided machining'), h('h2', { style: { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, 'No program'));
   const stepCard = h('div.stepcard', {});
   const list = h('div.steps.scroll', {});
   const secCv = h('canvas');

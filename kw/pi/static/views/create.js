@@ -157,11 +157,10 @@ export function mount(el, app) {
     // contour points
     if (o.op === 'contour') {
       params.append(h('div.label', {}, 'Contour points (drag them in the picture)'));
-      (o.points || []).forEach((pt, i) => params.append(h('div.param' + (i === pointSel ? '.on' : ''), { style: i === pointSel ? { borderColor: 'var(--blue)' } : {} },
+      (o.points || []).forEach((pt, i) => params.append(h('div.param.pt' + (i === pointSel ? '.on' : ''), { style: i === pointSel ? { borderColor: 'var(--blue)' } : {} },
         h('div.k', {}, `${i + 1}`),
-        h('div.row', { style: { gap: '4px' } },
-          ptBtn(o, i, 'd', 'Ø'), ptBtn(o, i, 'z', 'Z'), ptBtn(o, i, 'c', 'C', true), ptBtn(o, i, 'r', 'R', true),
-          h('button.sm.danger', { style: { minWidth: '40px' }, disabled: o.points.length <= 2, onclick: () => { o.points.splice(i, 1); changed(); } }, '✕')))));
+        ptBtn(o, i, 'd', 'Ø'), ptBtn(o, i, 'z', 'Z'), ptBtn(o, i, 'c', 'C', true), ptBtn(o, i, 'r', 'R', true),
+        h('button.sm.danger', { disabled: o.points.length <= 2, onclick: () => { o.points.splice(i, 1); changed(); } }, '✕'))));
       params.append(h('div.row', {}, h('button', { onclick: () => { const last = o.points[o.points.length - 1]; o.points.push({ d: Math.min(prog.stock.d, last.d), z: Math.min(prog.stock.len, last.z + 10) }); changed(); } }, '+ Point'),
         h('button', { onclick: () => { const last = o.points[o.points.length - 1]; o.points.push({ d: Math.min(prog.stock.d, last.d + 6), z: last.z }); changed(); } }, '+ Shoulder')));
     }

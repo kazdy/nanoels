@@ -23,8 +23,8 @@ export function mount(el, app) {
   // ---------------- left: program and setup
   const progTitle = h('div.t', { style: { fontWeight: 650, fontSize: '18px', overflow: 'hidden', textOverflow: 'ellipsis' } }, 'No program');
   const progSub = h('div.small.dim', {}, 'Pick a program to check');
-  const holdBtns = h('div', { style: { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px' } },
-    ...Object.entries(HOLD_NAMES).map(([k, l]) => h('button.sm', { 'data-k': k, onclick: () => change({ hold: k }) }, l)));
+  const holdBtns = h('div', { style: { display: 'grid', gridTemplateColumns: 'minmax(0,1fr) minmax(0,1fr)', gap: '6px' } },
+    ...Object.entries(HOLD_NAMES).map(([k, l]) => h('button.sm', { style: { padding: '0 6px' }, 'data-k': k, onclick: () => change({ hold: k }) }, l)));
   const holdInfo = h('div.tiny.dim', { style: { minHeight: '30px' } }, '');
   const fields = h('div.col', { style: { gap: '6px' } });
   const toolsBox = h('div.col', { style: { gap: '4px' } });
