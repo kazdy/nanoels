@@ -38,8 +38,8 @@ static void shot(KwUi& ui, FileSink& sink, const KwUiState& s, const char* name,
   };
   fprintf(j, "{\"page\":%d,\"field\":%d,", (int) ui.page(), ui.field(s));
   ax("x", s.x); ax("z", s.z);
-  fprintf(j, "\"mode\":%d,\"on\":%d,\"sync\":%d,\"measure\":%d,\"duprDu\":%ld,\"starts\":%d,\"stepDu\":%ld,\"rpm\":%d,\"spinManual\":%d,\"spinWait\":%d,\"override\":%d,\"hold\":%d,\"coneE5\":%ld,\"progCount\":%d,\"progIndex\":%d,\"progPage\":%d,\"angleDeg\":%.4f,\"turns\":%.4f,",
-          s.mode, s.on, s.sync, s.measure, s.duprDu, s.starts, s.stepDu, s.rpm, s.spinManual, s.spinWait, s.override, s.hold, s.coneE5, s.progCount, s.progIndex, s.progPage, s.angleDeg, s.turns);
+  fprintf(j, "\"mode\":%d,\"on\":%d,\"sync\":%d,\"measure\":%d,\"duprDu\":%ld,\"starts\":%d,\"stepDu\":%ld,\"rpm\":%d,\"spinManual\":%d,\"spinWait\":%d,\"override\":%d,\"hold\":%d,\"coneEndDu\":%ld,\"coneE5\":%ld,\"progCount\":%d,\"progIndex\":%d,\"progPage\":%d,\"angleDeg\":%.4f,\"turns\":%.4f,",
+          s.mode, s.on, s.sync, s.measure, s.duprDu, s.starts, s.stepDu, s.rpm, s.spinManual, s.spinWait, s.override, s.hold, s.coneEndDu, s.coneE5, s.progCount, s.progIndex, s.progPage, s.angleDeg, s.turns);
   fprintf(j, "\"setupIndex\":%d,\"lastSetupIndex\":%d,\"aux\":%d,\"passes\":%d,\"op\":%d,\"pick\":%d,\"ctx\":%d,\"numActive\":%d,\"numRaw\":%ld,\"numDu\":%ld,\"promptKind\":%d,\"piConnected\":%d,\"kbdToPi\":%d,",
           s.setupIndex, s.lastSetupIndex, s.aux, s.passes, s.op, s.pick, s.ctx, s.numActive, s.numRaw, s.numDu, s.promptKind, s.piConnected, s.kbdToPi);
   fprintf(j, "\"progs\":[%s,%s,%s],", q(s.progs[0]).c_str(), q(s.progs[1]).c_str(), q(s.progs[2]).c_str());
@@ -111,7 +111,11 @@ int main(int argc, char** argv) {
   // TAPER
   s = base(); s.aux = true; s.pick = -1; s.mode = 3; s.coneE5 = 10000; s.passes = 5; s.x.hasStopA = s.x.hasStopB = s.z.hasStopA = s.z.hasStopB = false; s.promptKind = KW_P_WARN; s.prompt = "Set the sizes"; shot(ui, sink, s, "15-taper-1-start", dir);
   expect(tap(ui, 600, 430) == KW_FIELD_HERE + KW_FD_START, "taper: start corner"); ui.render(s);
-  s.x.hasStopB = true; s.x.stopBDu = -150000; s.z.hasStopB = true; s.z.stopBDu = 100000; s.z.hasStopA = true; s.z.stopADu = 300000; shot(ui, sink, s, "15a-taper-3-thin", dir);
+  s.x.hasStopB = true; s.x.stopBDu = -150000; s.z.hasStopB = true; s.z.stopBDu = 100000; shot(ui, sink, s, "15a-taper-2-thin", dir);
+  s.x.hasStopA = true; s.x.stopADu = 0; shot(ui, sink, s, "15a-taper-3-thick", dir); expect(tap(ui, 600, 430) == KW_FIELD_HERE + KW_FD_THICK, "taper: up to the bar"); ui.render(s);
+  s.numActive = true; s.numRaw = 25; s.numText = "25"; s.numDu = 250000; ui.render(s); shot(ui, sink, s, "15a-taper-3-typed", dir); expect(ui.field(s) == KW_FD_THICK, "# = thick end"); s.numActive = false; ui.render(s);
+  tap(ui, 650, 130); shot(ui, sink, s, "15a-taper-thick-field", dir); expect(ui.page() == KwUi::FIELD && tap(ui, 580, 210) == KW_FIELD_HERE + KW_FD_THICK, "field: up to the bar"); ui.render(s);
+  s.coneEndDu = 300000; s.z.hasStopA = true; s.z.stopADu = 3100000; s.promptKind = 0; s.prompt = "Ready"; shot(ui, sink, s, "15a-taper-point", dir); s.coneEndDu = -1; s.z.stopADu = 300000;
   s.x.hasStopA = true; s.x.stopADu = -100000; s.promptKind = 0; s.prompt = "Ready"; shot(ui, sink, s, "15a-taper-ready", dir);
   s.x.stopADu = -145000; shot(ui, sink, s, "15a-taper-runs-out", dir);
   s.aux = false; s.x.stopADu = -80000; s.x.stopBDu = -100000; shot(ui, sink, s, "15a-taper-inside", dir); s.aux = true;

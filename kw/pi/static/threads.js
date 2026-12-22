@@ -41,6 +41,9 @@ export function taperEnd(zs, ze, xs, x, ratio, aux) {
   return dir * (x1 - xs) > 0 ? { x: xs, z: zs + Math.abs(xs - x) / (ratio / 2), out: true } : { x: x1, z: ze, out: false };
 }
 
+// length of a taper from Ø a (at start Z) to Ø b, 0 = impossible
+export const taperLen = (a, b, ratio, aux) => Math.max(0, (aux ? b - a : a - b) / ratio);
+
 // ready tapers: change of diameter per mm of length (kwTapers in h5/kw_ui.cpp)
 export const TAPERS = [
   ['MT1', 'Morse 1', 1 / 20.047], ['MT2', 'Morse 2', 1 / 20.020], ['MT3', 'Morse 3', 1 / 19.922], ['MT4', 'Morse 4', 1 / 19.254], ['MT5', 'Morse 5', 1 / 19.002], ['7 : 24', 'ISO / SK', 7 / 24],

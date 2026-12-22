@@ -11,7 +11,7 @@ export const K = {
   MODE_ELLIPSE: 104, MODE_GCODE: 105, MODE_Y: 106, MODE_JOYSTICK: 108, MODE_XGEAR: 109, MODE_SLOT: 110,
 };
 export const KW = { NUM_CANCEL: 301, UI_CLASSIC: 302, XDIA_TOGGLE: 303, GUIDE_CLEAR: 304, FIELD_SET: 310, FIELD_HERE: 320, FIELD_CLEAR: 330, SIDE: 340, DOT: 341, TAPER_HALF: 350, TAPER_FULL: 351, TAPER_RATIO: 352, TAPER: 360, PREP: 346, ZIS: 347, PROG: 600, PICK: 400 };
-const FD = { ZR: 1, ZL: 2, XOUT: 3, XIN: 4, PASSES: 5, FEED: 6, START: 7, THREAD: 8 };
+const FD = { ZR: 1, ZL: 2, XOUT: 3, XIN: 4, PASSES: 5, FEED: 6, START: 7, THREAD: 8, THICK: 9 };
 const U = { MAIN: 1001, MODES: 1002, SETTINGS: 1003, AXIS_X: 1004, AXIS_Z: 1005, NUM_PAD: 1006, NUM_GRID: 1007, NUM_OPEN: 1008, PICK: 1009, TAB_FEED: 1010, TAB_METRIC: 1011, TAB_INCH: 1012, PICK_HAND: 1013, DRO: 1014, TAPER: 1015, PROGS: 1016, PROG_PREV: 1017, PROG_NEXT: 1018, MORE: 1019, FIELD: 1100 };
 const P = { INFO: 0, ASK: 1, WARN: 2, ALARM: 3, PI: 4 };
 const CTX = { PITCH: 0, PASSES: 1, STARTS: 2, DIRECTION: 3, PROGRAM: 4, NONE: 5 };
@@ -53,17 +53,19 @@ const FN = { zr: FD.ZR, zl: FD.ZL, xo: FD.XOUT, xi: FD.XIN };
 const cyc = (s) => cycleFields(s.mode, s.duprDu, s.aux).map((k) => FN[k]);
 function fieldName(s, f) {
   if (f === FD.PASSES) return 'passes';
+  if (f === FD.THICK) return s.aux ? 'thick end Ø' : 'narrow end Ø';
   if (f === FD.FEED) return s.mode === 7 ? 'pitch' : 'feed';
   const gen = ['', 'start Z', 'end Z', 'start Ø', 'end Ø'];
   if (![3, 4, 5, 6, 7].includes(s.mode) || (s.mode === 6 && f <= 2)) return gen[f] || '';
   const k = cyc(s).indexOf(f);
-  return { 3: ['start Z', 'end Z', 'start Ø', s.aux ? 'thin end Ø' : 'wide end Ø'], 4: ['start Z', 'end Z', 'start Ø', 'final Ø'], 5: ['start Z', 'final Z', 'start Ø', 'end Ø'], 6: ['', '', 'start Ø', 'bottom Ø'],
+  return { 3: ['start Z', 'end Z', s.aux ? 'bar Ø' : 'hole Ø', s.aux ? 'thin end Ø' : 'wide end Ø'], 4: ['start Z', 'end Z', 'start Ø', 'final Ø'], 5: ['start Z', 'final Z', 'start Ø', 'end Ø'], 6: ['', '', 'start Ø', 'bottom Ø'],
     7: s.aux ? ['start Z', 'thread end Z', 'outside Ø', 'root Ø'] : ['start Z', 'thread end Z', 'bore Ø', 'thread Ø'] }[s.mode][k] || '';
 }
 function fieldStop(s, f) { const a = f <= 2 ? s.z : s.x, isA = f === FD.ZL || f === FD.XIN; return { has: isA ? a.hasStopA : a.hasStopB, du: isA ? a.stopADu : a.stopBDu }; }
 export function nextStep(s) {
   if (s.on || !passMode(s.mode) || s.x.hasGuide || s.z.hasGuide) return { f: 0 };
   const ro = cyc(s), has = ro.map((f) => fieldStop(s, f).has);
+  if (s.mode === 3 && has[0] && has[2]) return !has[3] ? { f: ro[3], n: 2, of: 3 } : !has[1] ? { f: FD.THICK, n: 3, of: 3 } : { f: 0 };
   if (s.mode === 6) return !has[2] ? { f: ro[2], n: 1, of: 2 } : !has[3] ? { f: ro[3], n: 2, of: 2 } : { f: 0 };
   if (s.mode === 7) return !has[2] || !has[3] ? { f: FD.THREAD, n: 1, of: 3 } : !has[0] ? { f: ro[0], n: 2, of: 3 } : !has[1] ? { f: ro[1], n: 3, of: 3 } : { f: 0 };
   if (!has[0] || !has[2]) return { f: FD.START, n: 1, of: 3 };
@@ -74,13 +76,17 @@ export function nextStep(s) {
 const ST = { SET: 0, EMPTY: 1, NEXT: 2, READ: 3, ON: 4 };
 const R1 = 80, R2 = 184, R3 = 288, RH = 96, BAR = 392, BARH = 80, PX = 472, PW = 320, LY = 72, LS = 100, LH = 92, EX = 396, EW = 396, EY = 172, ES = 75, EH = 67;
 
-// taper: which Ø comes out at the end, or where the taper reaches the start Ø
-function taperEnd(s) {
-  const [a, b, c, d] = cyc(s).map((f) => fieldStop(s, f)), len = (du) => kwFmtLen(du, s.measure, 3);
-  if (s.coneE5 <= 0 || !a.has || !b.has || !d.has) return 'end Z';
-  const d0 = 2 * Math.abs(d.du), d1 = d0 + (s.aux ? 1 : -1) * (b.du - a.du) * s.coneE5 / 100000, ds = 2 * Math.abs(c.du);
-  if (c.has && (s.aux ? d1 > ds : d1 < ds)) return `end Z, taper runs out at ${len(Math.round(a.du + Math.abs(ds - d0) * 100000 / s.coneE5))}`;
-  return `end Z, there Ø ${len(Math.round(d1))}`;
+// taper: length from start Z to diameter d (du), -1 = unknown or on the wrong side; see kw_ui.cpp
+function taperLen(s, d) {
+  const [a, , , e] = cyc(s).map((f) => fieldStop(s, f));
+  if (s.coneE5 <= 0 || !a.has || !e.has) return -1;
+  const g = (d - 2 * Math.abs(e.du)) * (s.aux ? 1 : -1);
+  return g > 0 ? g * 100000 / s.coneE5 : -1;
+}
+function thickSub(s) {
+  const c = fieldStop(s, cyc(s)[2]); if (!c.has) return 'set the Ø first';
+  const d = 2 * Math.abs(c.du), len = taperLen(s, d);
+  return `Ø${kwFmtLen(d, s.measure, 3)}${len > 0 ? `, ${kwFmtLen(Math.round(len), s.measure, 3)} long` : ''}`;
 }
 
 export class KwUi {
@@ -126,7 +132,7 @@ export class KwUi {
     this.xstr(x + 10, y + 26, w - 22, h - 30, vfont, vfg, bg, 2, value);
   }
   // where a typed number goes on # (0 = plain confirm)
-  field(s) { if (this.page === PAGE.FIELD) return this.fieldId; if (this.page === PAGE.TAPER) return KW.TAPER_HALF - KW.FIELD_SET; const f = this.page === PAGE.MAIN ? nextStep(s).f : 0; return f >= 1 && f <= 4 ? f : 0; }
+  field(s) { if (this.page === PAGE.FIELD) return this.fieldId; if (this.page === PAGE.TAPER) return KW.TAPER_HALF - KW.FIELD_SET; const f = this.page === PAGE.MAIN ? nextStep(s).f : 0; return (f >= 1 && f <= 4) || f === FD.THICK ? f : 0; }
   go(p) { if (p !== this.page) { this.page = p; this.full = true; } }
 
   touch(x, y, press) {
@@ -156,7 +162,7 @@ export class KwUi {
         default: break;
       }
       if (h.code >= K.MODE_GEARS && h.code <= K.MODE_SLOT) this.go(PAGE.MAIN);
-      if (h.code > U.FIELD && h.code <= U.FIELD + 6) { this.fieldId = h.code - U.FIELD; this.page = PAGE.MAIN; this.go(PAGE.FIELD); return r; }
+      if (h.code > U.FIELD && h.code <= U.FIELD + FD.THICK) { this.fieldId = h.code - U.FIELD; this.page = PAGE.MAIN; this.go(PAGE.FIELD); return r; }
       if ((h.code >= KW.PICK && h.code < KW.PICK + 200) || (h.code >= KW.FIELD_SET && h.code < KW.SIDE) || (h.code >= KW.TAPER_HALF && h.code < KW.TAPER + TAPERS.length) || (h.code >= KW.PROG && h.code < 1000)) this.go(PAGE.MAIN);
       if (h.code === KW.NUM_CANCEL || h.code === KW.ZIS) this.go(PAGE.MAIN);
       r.code = h.code; this.pressedCode = h.code;
@@ -218,9 +224,24 @@ export class KwUi {
   sizeTile(s, slot, x, y, w, f, big) {
     const ro = cyc(s), next = nextStep(s).f, isX = f === FD.XOUT || f === FD.XIN, pm = passMode(s.mode), { has, du } = fieldStop(s, f);
     const ask = f === next || (next === FD.START && !has && (f === ro[0] || f === ro[2]));
-    this.tile(slot, x, y, w, RH, s.mode === 3 && f === ro[1] && w > 200 ? taperEnd(s) : fieldName(s, f), has ? kwFmtLen(isX && this.xDia ? 2 * Math.abs(du) : du, s.measure, 3) : pm ? '-' : 'no limit', has || pm ? big : F.M, (isX ? s.x : s.z).active && !s.on ? U.FIELD + f : 0, has ? ST.SET : ask ? ST.NEXT : ST.EMPTY);
+    this.tile(slot, x, y, w, RH, fieldName(s, f), has ? kwFmtLen(isX && this.xDia ? 2 * Math.abs(du) : du, s.measure, 3) : pm ? '-' : 'no limit', has || pm ? big : F.M, (isX ? s.x : s.z).active && !s.on ? U.FIELD + f : 0, has ? ST.SET : ask ? ST.NEXT : ST.EMPTY);
   }
   nowTile(s, slot, x, y, w, isX, font) { this.tile(slot, x, y, w, RH, isX ? 'tool now, Ø' : 'tool now, Z', kwFmtLen(isX && this.xDia ? 2 * Math.abs(s.x.posDu) : isX ? s.x.posDu : s.z.posDu, s.measure, 3), font, 0, ST.READ); }
+
+  // TAPER: bar (hole), thin and thick end; start Z, length, end Z. Three Ø and the angle give the length, or the other way round
+  drawTaperTiles(s) {
+    const ro = cyc(s), w = 256, dx = 264, len = (du) => kwFmtLen(Math.round(du), s.measure, 3), [a, b, c, e] = ro.map((f) => fieldStop(s, f));
+    const ask = nextStep(s).f === FD.THICK, has = s.coneE5 > 0 && a.has && b.has && e.has; let lab = fieldName(s, FD.THICK), v = '-', l = '-';
+    if (has) {
+      let d = 2 * Math.abs(e.du) + (s.aux ? 1 : -1) * (b.du - a.du) * s.coneE5 / 100000, n = b.du - a.du; const bar = 2 * Math.abs(c.du);
+      if (s.coneEndDu >= 0) d = s.coneEndDu;
+      else if (c.has && (s.aux ? d > bar : d < bar)) { d = bar; n = taperLen(s, bar); lab = `${s.aux ? 'bar Ø' : 'hole Ø'} reached at Z ${len(a.du + n)}`; }
+      v = len(d); l = len(n);
+    }
+    this.sizeTile(s, 12, M, R1, w, ro[2], F.XL); this.sizeTile(s, 13, M + dx, R1, w, ro[3], F.XL);
+    this.tile(14, M + 2 * dx, R1, w, RH, lab, v, F.XL, s.on ? 0 : U.FIELD + FD.THICK, has ? ST.SET : ask ? ST.NEXT : ST.EMPTY);
+    this.sizeTile(s, 22, M, R2, w, ro[0], F.XL); this.tile(23, M + dx, R2, w, RH, 'length of the taper', l, F.XL, 0, has ? ST.SET : ST.EMPTY); this.sizeTile(s, 24, M + 2 * dx, R2, w, ro[1], F.XL);
+  }
 
   drawTiles(s) {
     const x2 = M + 396, w = 388;
@@ -229,6 +250,7 @@ export class KwUi {
       this.tile(22, M, R2, W - 2 * M, RH, 'line', s.gcodeCmd || '-', F.L, 0, s.on ? ST.SET : ST.READ);
       return;
     }
+    if (s.mode === 3) { this.drawTaperTiles(s); return; }
     const ro = cyc(s), pm = passMode(s.mode);
     if (s.mode === 0) { this.nowTile(s, 12, M, R1, w, true, F.XL); this.nowTile(s, 13, x2, R1, w, false, F.XL); }
     else { this.sizeTile(s, 12, M, R1, w, pm ? ro[2] : FD.XOUT, F.XL); this.sizeTile(s, 13, x2, R1, w, pm ? ro[3] : FD.XIN, F.XL); }
@@ -288,12 +310,13 @@ export class KwUi {
       const [go, tip] = step === FD.START ? ['Drive to the start corner', s.mode === 3 ? (s.aux ? 'over the Ø, where the taper starts' : 'in the bore, where the taper starts') : s.aux || s.mode === 5 ? 'over the Ø, just off the face' : 'in the bore, just off the face']
         : step === FD.THREAD ? ['Which thread?', 'it sets the pitch, both Ø and passes'] : step === ro[0] ? ['Drive off the face', 'or type Z']
           : step === ro[1] ? [s.mode === 5 ? 'How far in Z?' : 'Drive to the end', 'or type it'] : step === ro[2] ? ['Drive to the outside Ø', 'or type it']
-            : s.mode === 3 ? (s.aux ? ['Which thin end Ø?', 'at start Z, 0 = a sharp point'] : ['Which wide end Ø?', 'at start Z']) : [s.mode === 5 ? 'To which Ø? 0 = centre' : s.mode === 6 ? 'How deep? Bottom Ø' : 'Which final Ø?', 'type it or drive there'];
+            : step === FD.THICK ? [s.aux ? 'Which thick end Ø?' : 'Which narrow end Ø?', 'gives the length; or set end Z'] : s.mode === 3 ? (s.aux ? ['Which thin end Ø?', 'at start Z, 0 = a sharp point'] : ['Which wide end Ø?', 'at start Z']) : [s.mode === 5 ? 'To which Ø? 0 = centre' : s.mode === 6 ? 'How deep? Bottom Ø' : 'Which final Ø?', 'type it or drive there'];
       txt = s.numActive ? 'Is this right?' : go; lab = `step ${nx.n} of ${nx.of}: ${tip}`;
       const X = kwFmtLen(2 * Math.abs(s.x.posDu), s.measure, 3), Z = kwFmtLen(s.z.posDu, s.measure, 3);
       if (step === FD.THREAD) main = ['CHOOSE', 'metric, UN or G', U.PICK, BLUE, WHITE];
       else if (step === FD.START) main = ['SET START HERE', `Ø${X}   Z ${Z}`, KW.FIELD_HERE + FD.START, BLUE, WHITE];
-      else if (s.numActive) { main = [`${name} = ${s.numText}`, 'or # on the keypad', KW.FIELD_SET + step, BLUE, WHITE]; side.push(['.', 'point', KW.DOT, SURF2, TXT]); }
+      else if (s.numActive) { const n = step === FD.THICK ? taperLen(s, s.numDu) : -1; main = [`${name} = ${s.numText}`, n > 0 ? `${kwFmtLen(Math.round(n), s.measure, 3)} long` : 'or # on the keypad', KW.FIELD_SET + step, BLUE, WHITE]; side.push(['.', 'point', KW.DOT, SURF2, TXT]); }
+      else if (step === FD.THICK) { main = [s.aux ? 'UP TO THE BAR' : 'DOWN TO THE HOLE', thickSub(s), KW.FIELD_HERE + step, BLUE, WHITE]; side.push(['TYPE', '123', U.FIELD + step, SURF2, TXT]); }
       else { main = [`SET ${name} HERE`, isX ? `Ø${X}` : `Z ${Z}`, KW.FIELD_HERE + step, BLUE, WHITE]; side.push(['TYPE', '123', U.FIELD + step, SURF2, TXT]); }
     } else if (s.hold === 2) { main = ['START', 'goes on', K.ON, GREEN, WHITE]; side.push(['STOP', 'end it', K.OFF, RED_DK, WHITE]); }
     else if (s.on) {
@@ -397,12 +420,22 @@ export class KwUi {
   }
 
   drawField(s) {
-    const f = this.fieldId, stop = f >= 1 && f <= 4, isX = f === FD.XOUT || f === FD.XIN, { has, du } = stop ? fieldStop(s, f) : { has: false, du: 0 };
+    const f = this.fieldId, thick = f === FD.THICK, stop = (f >= 1 && f <= 4) || thick, isX = f === FD.XOUT || f === FD.XIN || thick; let { has, du } = stop && !thick ? fieldStop(s, f) : { has: false, du: 0 };
+    if (thick) { const [a, b, , e] = cyc(s).map((q) => fieldStop(s, q)); has = a.has && b.has && e.has; if (has) du = s.coneEndDu >= 0 ? s.coneEndDu / 2 : Math.round(Math.abs(e.du) + (s.aux ? 0.5 : -0.5) * (b.du - a.du) * s.coneE5 / 100000); }
     const v = stop ? (has ? kwFmtLen(isX ? 2 * Math.abs(du) : du, s.measure, 3) : '-') : f === FD.PASSES ? String(s.passes) : kwFmtPitch(Math.abs(s.duprDu), s.measure);
     this.entry(s, fieldName(s, f).replace(/^[a-z]/, (c) => c.toUpperCase()), stop ? (isX ? 'now, Ø' : 'now, from the face') : f === FD.PASSES ? 'now' : 'now, mm per rev', v, 0);
     if (!stop) { this.button(67, EX, EY, EW, EH + ES, s.numActive ? BLUE : SURF, s.numActive ? WHITE : FAINT, F.M, s.numActive ? 'SET' : 'TYPE A NUMBER', s.numActive ? 'or # on the keypad' : 'here or on the keypad', s.numActive ? KW.FIELD_SET + f : 0); return; }
     const sub = `the tool is at ${isX ? 'Ø' : 'Z '}${kwFmtLen(isX ? 2 * Math.abs(s.x.posDu) : s.z.posDu, s.measure, 3)}`;
-    if (s.numActive) {
+    if (thick) {
+      const bar = s.aux ? 'UP TO THE BAR' : 'DOWN TO THE HOLE', sb = thickSub(s), n = taperLen(s, s.numDu);
+      if (s.numActive) {
+        this.button(67, EX, EY, EW, EH + ES, BLUE, WHITE, F.M, 'SET THE NUMBER', n > 0 ? `the taper is ${kwFmtLen(Math.round(n), s.measure, 3)} long` : s.aux ? 'more than the thin end' : 'less than the wide end', KW.FIELD_SET + f);
+        this.button(68, EX, EY + 2 * ES, EW, EH, SURF2, TXT, F.M, bar, sb, KW.FIELD_HERE + f);
+      } else {
+        this.button(67, EX, EY, EW, EH + ES, BLUE, WHITE, F.M, bar, sb, KW.FIELD_HERE + f);
+        this.button(68, EX, EY + 2 * ES, EW, EH, SURF, FAINT, F.M, 'OR TYPE A NUMBER', '', 0);
+      }
+    } else if (s.numActive) {
       this.button(67, EX, EY, EW, EH + ES, BLUE, WHITE, F.M, 'SET THE NUMBER', 'or # on the keypad', KW.FIELD_SET + f);
       this.button(68, EX, EY + 2 * ES, EW, EH, SURF2, TXT, F.M, 'SET HERE', sub, KW.FIELD_HERE + f);
     } else {
@@ -439,7 +472,7 @@ export function stateFromStatus(st, { piConnected = true, alarm = null } = {}) {
   return {
     mode: st.mode, on: st.on, sync: st.sync || 0, measure: st.measure, duprDu: du(st.pitch), starts: st.starts, stepDu: du(st.step),
     progAll: (st.sim && st.sim.progs) || [], progCount: st.gc ? st.gc.count : 0, progIndex: st.gc ? st.gc.index : -1,
-    coneE5: Math.round((st.cone || 0) * 1e5), rpm: st.rpm, spinManual: !!st.sp && st.sp.auto === false, spinWait: (st.sp && st.sp.wait) || 0, hold: st.on ? st.hold || 0 : 0, override: st.sp && st.sp.run && st.sp.ctl ? st.sp.ov : 0, angleDeg: st.angle, turns: st.turns, x: ax(st.x, st.guide, 'x'), z: ax(st.z, st.guide, 'z'),
+    coneEndDu: st.thick !== undefined && st.thick !== null ? Math.round(st.thick * 1e4) : -1, coneE5: Math.round((st.cone || 0) * 1e5), rpm: st.rpm, spinManual: !!st.sp && st.sp.auto === false, spinWait: (st.sp && st.sp.wait) || 0, hold: st.on ? st.hold || 0 : 0, override: st.sp && st.sp.run && st.sp.ctl ? st.sp.ov : 0, angleDeg: st.angle, turns: st.turns, x: ax(st.x, st.guide, 'x'), z: ax(st.z, st.guide, 'z'),
     setupIndex: st.setup, lastSetupIndex: st.lastSetup, ctx: st.ctx, aux: st.aux !== false, passes: st.passes, op: st.op, pick: st.pick ?? -1, numText: st.num ? st.num.text || '' : '',
     numActive: st.num && st.num.active, numRaw: st.num ? st.num.raw : 0, numDu: du(st.num ? st.num.value : 0),
     numTarget: st.mode === 3 ? 'TAPER' : 'PITCH',

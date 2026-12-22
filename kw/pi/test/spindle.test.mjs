@@ -54,6 +54,9 @@ console.log('program knob OK (speed and feed, STOP holds the axes)'); console.lo
   t.panel(B.ON); await w(60); assert.ok(!t.on && t.setup, 'first START shows the approach'); t.panel(B.ON); await w(60); assert.ok(t.on, 'taper runs');
   let end = 0, zmax = 0; for (let i = 0; i < 400 && t.on; i++) { await w(20); if (t.op === 3 && t.z > zmax) { zmax = t.z; end = 2 * Math.abs(t.x); } }
   assert.ok(!t.on, 'taper ends'); near(zmax, 30, 'end Z'); assert.ok(end >= 21 && end <= 31.1, `Ø at the end ${end}`);
+  // both Ø given: the length comes out, and follows the angle; end Z typed by hand ends that
+  t.stopAll(); t.setStop('zr', 0); t.setStop('zl', null); t.setStop('xo', -15); t.setStop('xi', 0); assert.equal(t.tryThick(30), null); near(t.getStop('zl'), 300, 'a point up to the bar');
+  t.cone = 1; t.thickFollow(); near(t.getStop('zl'), 30, 'the length follows the angle'); assert.ok(t.tryThick(31), 'thicker than the bar'); t.tryStop('zl', 20); assert.equal(t.thick, null);
   console.log('taper cycle OK');
 }
 process.exit(0);

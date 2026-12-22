@@ -42,7 +42,7 @@ static int kwPickIdx = -1;             // ostatnio wybrany gwint (kwPicks)
 static KwUiState kwLastState;          // stan z ostatniego rysowania (pola trybu dla klawisza #)
 // {"t":"setup"}: caly cykl jedna komenda (watek WiFi zapisuje, petla wykonuje)
 struct KwCycle {
-  bool cone = false; float coneV = 0; bool mode, pitch, starts, passes, aux, stop[4]; int modeV, startsV, passesV; bool auxV; long pitchDu, stopDu[4]; int pick; };
+  bool cone = false; float coneV = 0; long thickDu = -1; bool mode, pitch, starts, passes, aux, stop[4]; int modeV, startsV, passesV; bool auxV; long pitchDu, stopDu[4]; int pick; };
 static KwCycle kwCycle;
 static volatile bool kwSetupPending = false;
 static volatile bool kwSelectPending = false;
@@ -482,7 +482,9 @@ static bool kwOtherStop(int i, long* du) {
   return isA ? a.hasStopA : a.hasStopB;
 }
 static void kwClearStop(int i);
+static long kwThickDu = -1;            // TAPER: Ø drugiego konca, zob. kwThickFollow()
 static bool kwTryStop(int i, long du) {
+  if (i == 1) kwThickDu = -1;
   if (!kwSizeOk(i, du)) { kwSay(i < 2 ? "Z is outside the lathe" : "Ø 250 is the maximum"); return false; }
   long o;
   if (kwOtherStop(i, &o) && !kwPairOk(i, du, o)) {
@@ -598,6 +600,39 @@ static void kwPosApply() {
   }
 }
 
+// TAPER: podano Ø drugiego konca, wiec end Z wynika z kata, start Z i Ø pierwszego konca i idzie za ich zmianami.
+// -1 = operator podal samo end Z. Liczone przy kazdym odswiezeniu, tylko gdy cos sie zmienilo.
+static long kwThickKey[4] = {0, 0, 0, 0};
+static unsigned long kwThickAt = 0;
+static void kwThickSet(long d) { kwThickDu = d; kwThickAt = millis(); kwThickKey[2] = -1; }
+static void kwThickFollow(const KwUiState& s) {
+  if (kwThickDu < 0 || isOn) return;
+  if (mode != MODE_CONE) { kwThickDu = -1; return; }
+  if (!s.z.hasStopB || !(s.aux ? s.x.hasStopA : s.x.hasStopB) || coneRatio <= 0) return;
+  long thin = 2 * labs(s.aux ? s.x.stopADu : s.x.stopBDu), key[4] = {s.z.stopBDu, thin, s.coneE5, s.aux};
+  if (!memcmp(key, kwThickKey, sizeof(key))) return;
+  memcpy(kwThickKey, key, sizeof(key));
+  double len = (kwThickDu - thin) * (s.aux ? 1.0 : -1.0) / coneRatio;
+  if (len <= 0 && millis() - kwThickAt < 500) { kwThickKey[2] = -1; return; }   // reszta wymiarow z tej samej komendy jeszcze nie weszla
+  long ze = s.z.stopBDu + lround(len);
+  if (len <= 0) { kwThickDu = -1; kwClearStop(1); kwSay(s.aux ? "thick end Ø: more than thin end Ø" : "narrow end Ø: less than wide end Ø"); }
+  else if (!kwSizeOk(1, ze)) { kwThickDu = -1; kwClearStop(1); kwSay("The taper is longer than the lathe"); }
+  else kwSetStopDu(1, ze);
+}
+static bool kwThickApply(long d) {
+  const KwUiState& s = kwLastState;
+  int ro[4];
+  kwCycleFields(s, ro);
+  long bar = 2 * labs(s.aux ? s.x.stopBDu : s.x.stopADu), thin = 2 * labs(s.aux ? s.x.stopADu : s.x.stopBDu);
+  bool hasBar = s.aux ? s.x.hasStopB : s.x.hasStopA;
+  if (!s.z.hasStopB || !(s.aux ? s.x.hasStopA : s.x.hasStopB)) { kwSay(s.aux ? "Set the thin end Ø first" : "Set the wide end Ø first"); return false; }
+  if (d < 0) { if (!hasBar) { beep(); return false; } d = bar; }
+  if (s.aux ? d <= thin : d >= thin) { kwSay(s.aux ? "thick end Ø: more than thin end Ø" : "narrow end Ø: less than wide end Ø"); return false; }
+  if (hasBar && (s.aux ? d > bar : d < bar)) { kwSay(s.aux ? "thick end Ø: more than the bar has" : "narrow end Ø: the hole is larger"); return false; }
+  kwThickSet(d);
+  return true;
+}
+
 static void kwFieldApply(int f, bool typed) {
   if (isOn) { beep(); return; }
   long num = numpadToDeciMicrons(), raw = getNumpadResult();
@@ -612,6 +647,7 @@ static void kwFieldApply(int f, bool typed) {
     kwTryStop(ro[2] - 1, getAxisPosDu(&x));
     return;
   }
+  if (f == KW_FD_THICK) { kwThickApply(typed ? num : -1); return; }
   if (f < KW_FD_ZR || f > KW_FD_XIN) return;
   if (!typed) { kwTryStop(f - 1, getAxisPosDu(f <= 2 ? &z : &x)); return; }
   // klawiatura nie ma minusa: Z liczone od czola w strone uchwytu, srednica po stronie noza
@@ -629,6 +665,7 @@ static void kwSetupApply() {
   if (u.pitch) setDupr(u.pitchDu);
   if (u.aux) auxForward = u.auxV;
   if (u.cone) setConeRatio(u.coneV);
+  if (u.thickDu >= 0) kwThickSet(u.thickDu); else if (u.stop[1]) kwThickDu = -1;
   if (u.passes) turnPasses = u.passesV;
   setStarts(u.starts ? u.startsV : 1);
   kwPickIdx = u.pick;
@@ -691,8 +728,10 @@ bool kwReadAction(int* code, bool* press) {
     }
     if (a.code >= KW_FIELD_SET && a.code < KW_FIELD_SET + 10) { kwFieldApply(a.code - KW_FIELD_SET, true); continue; }
     if (a.code >= KW_FIELD_HERE && a.code < KW_FIELD_HERE + 10) { kwFieldApply(a.code - KW_FIELD_HERE, false); continue; }
-    if (a.code >= KW_FIELD_CLEAR && a.code < KW_FIELD_CLEAR + 5) {
+    if (a.code >= KW_FIELD_CLEAR && a.code < KW_FIELD_CLEAR + 10) {
       int f = a.code - KW_FIELD_CLEAR;
+      if (f == KW_FD_THICK) f = KW_FD_ZL;
+      if (f == 0 || f == KW_FD_ZL) kwThickDu = -1;
       if (isOn) { beep(); continue; }
       setupIndex = 0;
       for (int i = 0; i < 4; i++) if (f == 0 || f == i + 1) kwClearStop(i);
@@ -964,6 +1003,7 @@ void kwUiTick() {
   s.hold = !isOn || !kwHold ? 0 : mode == MODE_GCODE || kwCycleHeld ? 2 : 1;
   s.override = kwSpinHw() && mode == MODE_GCODE && (isOn || kwPaused) ? (int) round(kwOverride * 100) : 0;
   if (kwIoOk && !kwIoBlocked()) s.spinWait = kwSpinRun.waiting();
+  s.coneEndDu = mode == MODE_CONE ? kwThickDu : -1;
   s.coneE5 = lround(coneRatio * 100000.0); s.aux = auxForward; s.passes = turnPasses; s.op = opIndex; s.pick = kwPickIdx;
   static char numText[16];
   kwNumText(numText, sizeof(numText));
@@ -1001,6 +1041,7 @@ void kwUiTick() {
     }
     kwUi.render(s);
     kwLastState = s;
+    kwThickFollow(s);
   }
 
   // status JSON dla Pi
@@ -1021,6 +1062,7 @@ void kwUiTick() {
            s.lastSetupIndex, turnPasses, kwPickIdx, (long)opIndex, auxForward ? "true" : "false", coneRatio, inNumpad ? "true" : "false",
            numpadResult, s.numDu / 10000.0, s.numActive ? s.numText : "", kind, ctx);
   o += b;
+  if (s.coneEndDu >= 0) { snprintf(b, sizeof(b), "\"thick\":%.4f,", s.coneEndDu / 10000.0); o += b; }
   kwJsonStr(&o, "prompt", prompt);
   if (mode == MODE_GCODE) {
     size_t len = kwProgLength();
@@ -1089,7 +1131,7 @@ struct KwJson {
   bool hasCapture = false;
   // setup
   unsigned hasSetup = 0;
-  float sCone = 0;
+  float sCone = 0, sThick = 0;
   double sMode = 0, sPitch = 0, sStarts = 1, sPasses = 0, sPick = -1, sStop[4] = {0, 0, 0, 0};
   bool sAux = true;
 };
@@ -1171,6 +1213,7 @@ static bool kwParseJson(const char* p, const char* e, KwJson* j) {
       else if (key == "xo") { j->sStop[2] = v; j->hasSetup |= 128; }
       else if (key == "xi") { j->sStop[3] = v; j->hasSetup |= 256; }
       else if (key == "cone") { j->sCone = v; j->hasSetup |= 1024; }
+      else if (key == "thick") { j->sThick = v; j->hasSetup |= 2048; }
       else if (key == "pick") { j->sPick = v; j->hasSetup |= 512; }
     }
     kwSkipWs(p, e);
@@ -1370,7 +1413,7 @@ bool kwHandleWsText(uint8_t num, uint8_t* payload, size_t length) {
       u.starts = j.hasSetup & 4; u.startsV = (int) j.sStarts;
       u.passes = j.hasSetup & 8; u.passesV = (int) j.sPasses;
       u.aux = j.hasSetup & 16; u.auxV = j.sAux;
-      u.cone = j.hasSetup & 1024; u.coneV = j.sCone;
+      u.cone = j.hasSetup & 1024; u.coneV = j.sCone; u.thickDu = j.hasSetup & 2048 ? lround(j.sThick * 10000) : -1;
       for (int i = 0; i < 4; i++) { u.stop[i] = j.hasSetup & (32 << i); u.stopDu[i] = (long) round(j.sStop[i] * 10000); }
       u.pick = j.hasSetup & 512 ? (int) j.sPick : -1;
       kwCycle = u;
@@ -1391,6 +1434,7 @@ bool kwHandleWsText(uint8_t num, uint8_t* payload, size_t length) {
     else {
       bool sideA = j.name == "a";
       if (!j.hasPos) {
+        if (sideA && a == &z) kwThickDu = -1;
         if (sideA) setLeftStop(a, LONG_MAX); else setRightStop(a, LONG_MIN);
       } else {
         long du = (long) (j.pos * 10000 + (j.pos >= 0 ? 0.5 : -0.5));

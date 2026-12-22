@@ -9,9 +9,9 @@ Opis sprzętu: repo `kaz_works_`, pliki `els/sterowanie-panel.md` i `els/nanoels
 | Część | Odpowiada za | Nie robi |
 |---|---|---|
 | **H5 (ESP32-S3)** | jedyne źródło prawdy: stan maszyny, tryby, ruch (kroki), ograniczniki, bezpieczeństwo, ustawienia, przechowywanie i wykonanie G-code, cel prowadzenia (zatrzymanie osi na pozycji) | nie rysuje grafiki, nie liczy ścieżek z kreatora |
-| **Nextion 5" (800×480)** na panelu | codzienna praca ręczna i tryby ELS: DRO, tryb, skok, obroty, ograniczniki, krok, kreator trybu (przejścia, kierunek), komunikaty i alarmy. **Działa bez Pi.** | nie przechowuje stanu (wszystko rysuje H5) |
+| **Nextion 5" (800×480)** na panelu | codzienna praca ręczna i tryby ELS: wymiary, tryb, skok, obroty, ograniczniki, krok, kreator trybu (przejścia, kierunek), komunikaty i alarmy. **Działa bez Pi.** | nie przechowuje stanu (wszystko rysuje H5) |
 | **Raspberry Pi 5 + 7" (1280×720)** na ramieniu | grafika na żywo, kreator operacji (*conversational*), biblioteka szablonów i programów, prowadzenie przez DRO, podgląd ścieżki przed startem | **nigdy nie rusza osią sam**: wysyła programy, cele i akcje, a H5 sprawdza, czy są dozwolone |
-| **Fizyczne przyciski** (przez MCP23S17) | START, PAUZA, STOP, MODE M/A, joystick, klawiatura 4×4, JOG, F/0/R, Spindle Lock | — |
+| **Fizyczne przyciski** (przez MCP23S17) | RESET / STOP (tor sprzętowy), Cycle START / PAUZA / STOP, SPINDLE AUTO / MANUAL, SPEED, F/0/R, JOG, joystick, klawiatura 4×4, Spindle Lock | — |
 
 Zasady:
 
@@ -54,6 +54,8 @@ Klient przełącza się na v2 wiadomością `{"t":"hello","v":2,"client":"kw-pi"
 - `promptKind`: 0 informacja, 1 pytanie (czeka na START), 2 ostrzeżenie, 3 alarm, 4 wpisywanie na Pi. `ctx`: przyciski kontekstowe (0 skok, 1 przejścia, 2 wejścia gwintu, 3 kierunek, 4 wybór programu, 5 brak).
 - `num.text`: wpisana liczba tak, jak ją widać (`0.15`). `pick`: ostatnio wybrany gwint albo −1. `op`: numer przejścia.
 - `kbd`: `els` albo `pi` (komu idą cyfry z klawiatury 4×4).
+- `thick`: TAPER, podana Ø drugiego końca stożka (mm), tylko gdy `end Z` z niej wynika. `cone`: zmiana średnicy na mm długości.
+- `hold`: 0 nic, 1 czeka na koniec przejścia (gwint), 2 pauza, START wznawia.
 - `c`: kąt wrzeciona / osi C w stopniach od zera operatora (`czero`). `paused`: program stoi na `M0`/`M1`. `idle`: wolno wgrywać programy (nic nie jedzie, brak pauzy).
 - `sp`: wrzeciono, opis pól w [wrzeciono.md](wrzeciono.md).
 - Teksty `prompt` i błędy są po angielsku (cały interfejs po angielsku).
@@ -79,7 +81,8 @@ Klient przełącza się na v2 wiadomością `{"t":"hello","v":2,"client":"kw-pi"
 | `{"t":"guide","id":5,"axis":"x","dia":24.0}` / `{"axis":"z","pos":-35.0}` | cel prowadzenia: ruch ręczny osi (joystick, przyciski) zatrzymuje się dokładnie na celu | gdy tryb wyłączony |
 | `{"t":"guide","id":6,"axis":null}` | usunięcie celu | zawsze |
 | `{"t":"stopset","id":9,"axis":"x","side":"a","pos":-12.0}` | ogranicznik osi na pozycji `pos` (mm, w układzie wyświetlanym; X jako promień). Bez `pos` = usuń. `a` = Z lewy / X+, `b` = Z prawy / X− | gdy tryb wyłączony |
-| `{"t":"setup","mode":7,"pitch":1.5,"starts":1,"passes":12,"aux":true,"pick":17,"zr":-3,"zl":19,"xo":-5,"xi":-4.08}` | cały cykl jedną komendą; każde pole opcjonalne. `pitch` w mm (ujemny = lewy), `zr`/`zl` ogranicznik Z prawy / lewy, `xo`/`xi` X na zewnątrz / do osi (promień ze znakiem), `pick` indeks z tabeli gwintów. START i tak tylko na maszynie | gdy tryb wyłączony |
+| `{"t":"setup","mode":7,"pitch":1.5,"starts":1,"passes":12,"aux":true,"pick":17,"zr":-3,"zl":19,"xo":-5,"xi":-4.08}` | cały cykl jedną komendą; każde pole opcjonalne. `pitch` w mm (ujemny = lewy), `zr`/`zl` ogranicznik Z prawy / lewy, `xo`/`xi` X na zewnątrz / do osi (promień ze znakiem), `pick` indeks z tabeli gwintów. TAPER: `cone` = zmiana średnicy na mm, `thick` = Ø drugiego końca (H5 sam liczy `end Z` i poprawia go po zmianie kąta). START i tak tylko na maszynie | gdy tryb wyłączony |
+| `{"t":"pos","axis":"z","pos":-12.5}` | to miejsce ma taką pozycję (X jako promień ze znakiem) | gdy tryb wyłączony |
 | `{"t":"czero","id":10}` | zero kąta C w bieżącej pozycji wrzeciona | gdy tryb wyłączony |
 | `{"t":"kbd","capture":true}` | klawiatura 4×4 do Pi (auto-zwolnienie po 30 s bez naciśnięcia) | gdy tryb wyłączony |
 | `{"t":"ping"}` | utrzymanie połączenia (co 1 s); po 3 s ciszy H5 zwalnia przytrzymane akcje Pi i przechwyt klawiatury | zawsze |
@@ -93,33 +96,51 @@ Dotyk przychodzi jako współrzędne (`sendxy=1`), a firmware sam sprawdza, któ
 Dzięki temu cały wygląd jest w kodzie, w gicie, testowany w symulatorze (`kw/sim`), bez Nextion Editora przy każdej zmianie.
 Stary interfejs (`h5.tft`) zostaje jako opcja w Web UI (`Machine config` → `Screen: classic / KW`) i w aplikacji Pi (*Machine → Nextion look*).
 
-Zasady wyglądu:
+**Zasada: ekran mówi, co teraz, i ma jeden główny przycisk.** Nie ma „ograniczników”: są wymiary, a ograniczniki H5 są tylko ich realizacją.
 
-- ciemne tło (mniej odblasków nad tokarką), jeden kolor na znaczenie: zielony = pracuje, bursztynowy = czeka na decyzję, czerwony = alarm, niebieski = wybór;
-- DRO cyframi 96 px (czytelne z ok. 1,5 m), X jako **średnica Ø**;
-- pola dotykowe min. 80 px (ok. 11 mm), odstęp 8 px;
-- cyfr i strzałek nie ma na stałe: są na klawiaturze 4×4 i joysticku. Na ekranie pojawia się numpad tylko po dotknięciu pola liczby (zapas, gdy klawiatura nie działa);
-- napisy po angielsku (krótkie, bez polskich znaków: czcionki Nextion mają ASCII + `Ø°×·−`).
+Jeden układ we wszystkich trybach:
 
-**Zasada: ekran mówi, dokąd jechać, i ma jeden duży przycisk.** Nie ma „ustaw ograniczniki”: są wymiary (Ø start, Ø końcowa, Z start, Z koniec), a ograniczniki H5 są tylko ich realizacją.
+| Miejsce | Co tam jest |
+|---|---|
+| góra | tryb (dotknij, żeby zmienić), obroty i co zrobić z wrzecionem, DRO, MENU |
+| rząd 1 | średnice |
+| rząd 2 | Z |
+| rząd 3 | jak: posuw albo gwint, przejścia, strona albo kierunek, rzecz właściwa dla trybu |
+| rząd 4 | po lewej co zrobić, po prawej **zawsze w tym samym miejscu** główny przycisk |
 
-Ekrany:
+Kolory: pełny niebieski = zrób to teraz; granatowe pole = tego brakuje; zielony = START; czerwony = STOP; bursztyn = uwaga. Jaśniejsze pole można dotknąć, ciemne jest tylko do czytania.
 
-1. **Główny**: tryb, stan, obroty, krok; dwa wiersze DRO z polami trybu (skąd, dokąd); **środek ekranu zależy od trybu**; na dole prowadzenie albo START.
+DRO nie jest na stałe, bo od tego jest duży ekran. Przycisk DRO włącza je, gdy Raspberry nie działa.
 
-   | Tryb | Kroki ustawiania | Środek ekranu |
-   |---|---|---|
-   | TURN | 1. narożnik startowy (*SET START POINT HERE* ustawia X i Z naraz), 2. koniec Z, 3. końcowa Ø | posuw, przejścia, OUTSIDE / INSIDE, CLEAR ALL |
-   | FACE | 1. narożnik startowy, 2. końcowa Ø (0 = środek), 3. końcowe Z | posuw, przejścia, kierunek, CLEAR ALL |
-   | CUT | 1. Ø start, 2. Ø dna | posuw, przejścia, OUTSIDE / INSIDE |
-   | THREAD | 1. wybór gwintu (skok, obie średnice i przejścia ustawiają się same), 2. Z start, 3. koniec gwintu | gwint, prawy / lewy, śruba / nakrętka, wejścia, przejścia |
-   | FEED i inne ciągłe | nic | posuw i 5 najczęstszych pod palcem, działa też w ruchu |
+| Tryb | Kroki | Rząd 3, ostatnie pole |
+|---|---|---|
+| TURN | narożnik startowy, end Z, final Ø | wyczyść wymiary albo „then M8” |
+| FACE | narożnik startowy, end Ø (0 = środek), final Z | wyczyść wymiary |
+| GROOVE | start Ø, bottom Ø | wyczyść wymiary |
+| THREAD | gwint (daje skok, obie Ø i przejścia), start Z, thread end Z | wałek albo otwór pod gwint na wymiar |
+| TAPER | narożnik startowy, thin end Ø (0 = ostry), thick end Ø albo end Z | kąt stożka |
+| FEED, FEED X | nic | wyczyść granice |
+| PROGRAM | program z listy | lista programów |
 
-   Zamiast dojeżdżać można wpisać liczbę: niebieski przycisk zmienia się wtedy w zielony, np. *END Z = 48*. `#` robi to samo.
-2. **Wybór posuwu / gwintu** (dotknięcie posuwu albo gwintu): 12 posuwów, 16 gwintów metrycznych, 16 calowych i G, lewy / prawy.
-3. **Pole** (dotknięcie wymiaru, także już ustawionego): największy przycisk to *SET HERE* (tam, gdzie stoi nóż), obok wpisana liczba (*SET TYPED*) i *CLEAR end Z*, który usuwa tylko ten wymiar. Na Raspberry Pi okno wygląda tak samo. *CLEAR ALL* na ekranie głównym usuwa wszystkie.
-4. **Liczba** (cyfra wpisana bez kontekstu): „what is this number?” i przyciski z nazwami pól trybu.
-5. **Tryby**, **Oś**, **Ustawienia** bez większych zmian.
+**TAPER** to cykl z przejściami, taki jak TURN:
+
+- wymiary: *bar Ø* (co jest teraz), *thin end Ø* (przy start Z), *thick end Ø*, *start Z*, *length of the taper*, *end Z*;
+- podajesz obie średnice, a ekran liczy długość i end Z. Po zmianie kąta przelicza je sam. Można też podać end Z, wtedy wychodzi średnica;
+- *UP TO THE BAR* prowadzi stożek do Ø pręta. Długość widać przed zatwierdzeniem;
+- sam środek stożka albo stożek bez czubka: thin end Ø większe od 0 i start Z tam, gdzie ma się zacząć;
+- do środka to samo z otworem: *hole Ø*, *wide end Ø*, *narrow end Ø*;
+- zawsze idzie od konika do uchwytu, grubszym końcem przy uchwycie (w otworze szerszym przy wejściu);
+- cykl to `modeTurn()` z `h5.ino`; test na tym samym kodzie: `sh kw/sim/taper_test.sh`. W klasycznym interfejsie zostaje dawny tryb CONE.
+
+Strony:
+
+- **Wpisywanie** (wymiar, stożek, liczba bez kontekstu): wartość u góry, klawiatura z lewej, wybór z prawej. Główny przycisk to *SET HERE* (tam, gdzie stoi nóż), a po wpisaniu liczby *SET THE NUMBER*. *CLEAR* usuwa tylko ten wymiar.
+- **Posuw / gwint:** 12 posuwów i „inny”, 16 gwintów metrycznych, 16 calowych i G, lewy / prawy.
+- **Tryby:** osiem używanych, rzadkie pod MORE.
+- **Programy:** lista programów zapisanych w ELS, bez Pi.
+- **MENU:** jednostki, średnica / promień, krok, sieć.
+
+Wymiary bez sensu są odrzucane z wyjaśnieniem (Ø ponad 250, końcowa Ø po złej stronie, stożek dłuższy niż tokarka).
 
 **Liczby wpisuje się po ludzku:** `48` to 48 mm. Kropka: klawisz `D` podczas wpisywania. W oryginalnym NanoELS (i w klasycznym ekranie) `48` to 0,048 mm.
 
@@ -134,11 +155,17 @@ Strona w Chromium (kiosk) i mały serwer Python (`kw/pi/server.py`, sama bibliot
 Łączy się z H5 przez WebSocket (protokół v2). Bez tokarki działa symulator H5 w przeglądarce (`?demo=1`)
 albo udawany H5 po prawdziwym WebSocket (`node kw/pi/test/ws_h5.mjs`).
 
-Pasek po lewej (pola dotykowe ≥ 64 px) prowadzi do zakładek:
+Pasek po lewej (pola dotykowe ≥ 64 px) prowadzi do zakładek.
+
+**DRO** (w stylu TouchDRO): X i Z dużymi cyframi, ABS / INC na oś, zero, wpisanie wartości, lista punktów. Szybkie klawisze: Measured Ø, Z = 0, Go to Ø, Go to Z, Turn to size, Thread, Feed, Tool (korekcje noży). Wczytana część zamienia listę w przejścia, a cyfry pokazują, ile jeszcze na obu osiach.
+
+Rysunki przekroju pokazują tylko połowę części, od osi w dół, bo nóż jest po stronie operatora.
+
+Pozostałe:
 
 1. **Run**:
    - DRO, zerowanie, wrzeciono i tarcza C po lewej;
-   - po prawej panel trybu (TURN, FACE, GROOVE, THREAD, FEED) z rysunkiem i tą samą zasadą co na Nextionie: dokąd jechać i jeden przycisk. Podpowiada obroty, posuw i liczbę przejść dla materiału (*Use these*);
+   - po prawej panel trybu (TURN, FACE, GROOVE, THREAD, TAPER, FEED) z rysunkiem i tą samą zasadą co na Nextionie: dokąd jechać i jeden przycisk. Podpowiada obroty, posuw i liczbę przejść dla materiału (*Use these*);
    - wybór posuwu (z teoretycznym Ra) i gwintu dużymi kafelkami;
    - **GUIDE ME**: prowadzenie na cały ekran. Jedna liczba „ile jeszcze”, strzałka kierunku, pasek dojazdu. Oś zatrzymuje się na wymiarze, a ekran sam przechodzi do następnego kroku. *ELS cuts*: aplikacja wysyła wymiary (`setup`), a przejścia robi ELS po START; *By hand*: każde przejście prowadzi operator. *GO TO Ø / Z* to samo dla jednego wymiaru.
 2. **Create**: kreator części (conversational):
@@ -200,10 +227,10 @@ Ekran *Dry run* odtwarza **ten sam G-code, który dostaje ELS**, na modelu tokar
 |---|---|
 | `0`–`9` | cyfry (`B_0`–`B_9`) |
 | `*` | kasowanie (`B_BACKSPACE`) |
-| `#` | ▶ / potwierdź (`B_ON`) |
+| `#` | potwierdza wpisaną liczbę; wrzeciona ani cyklu nie uruchamia |
 | `A` | krok (`B_STEP`) |
 | `B` | odwrócenie skoku (`B_REVERSE`) |
 | `C` | Ø z pomiaru (`B_DIAMETER`) |
-| `D` | jednostki (`B_MEASURE`) |
+| `D` | jednostki (`B_MEASURE`), podczas wpisywania kropka |
 
 Gdy Pi przechwyci klawiaturę: cyfry, `*` (kasowanie) i `#` (enter) idą do Pi.

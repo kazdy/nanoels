@@ -248,6 +248,7 @@ button .sub { display: block; font-size: 12px; color: var(--dim); font-weight: 4
 .jobdims, .jobopts { display: flex; gap: 8px; } .jobdims:empty { display: none; }
 .jobtile { flex: 1 1 0; min-width: 0; min-height: 74px; padding: 6px 4px; flex-direction: column; gap: 1px; border-radius: 12px; }
 .jobtile span, .jobtile i { font-size: 13px; color: var(--dim); font-style: normal; } .jobtile b { font: 650 20px var(--mono); letter-spacing: -.04em; }
+.jobdims.three { display: grid; grid-template-columns: repeat(3, 1fr); } .jobdims.three .jobtile { min-height: 62px; } .jobtile.read { background: var(--bg); }
 .jobtile.set b { color: #F2CC60; } .jobtabs button { min-width: 0; padding: 0 4px; font-size: 15px; } .jobtile.none b { color: var(--faint); font-size: 17px; } .jobtile.ask { background: var(--blue); border-color: var(--blue-l); } .jobtile.ask span { color: #fff; }
 .jobtile.main { flex: 1.5 1 0; background: var(--blue-dk); border-color: var(--blue); } .jobtile.main b { font-size: 25px; } .jobtile.on { background: var(--blue); }
 .jobadvice { display: flex; align-items: center; gap: 8px; min-height: 42px; font-size: 15px; color: var(--dim); }

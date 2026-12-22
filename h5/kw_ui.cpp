@@ -80,6 +80,7 @@ static void taperAngle(char* out, size_t n, long e5) { snprintf(out, n, "%.3f°"
 
 const char* kwFieldName(const KwUiState& s, int f) {
   if (f == KW_FD_PASSES) return "passes";
+  if (f == KW_FD_THICK) return s.aux ? "thick end Ø" : "narrow end Ø";
   if (f == KW_FD_FEED) return s.mode == 7 ? "pitch" : "feed";
   static const char* gen[5] = {"", "start Z", "end Z", "start Ø", "end Ø"};   // Z od konika do uchwytu, Ø od zewnatrz do osi
   if (f < 1 || f > 4) return "";
@@ -94,8 +95,8 @@ const char* kwFieldName(const KwUiState& s, int f) {
   static const char* cut[4] = {"", "", "start Ø", "bottom Ø"};
   static const char* thrE[4] = {"start Z", "thread end Z", "outside Ø", "root Ø"};
   static const char* thrI[4] = {"start Z", "thread end Z", "bore Ø", "thread Ø"};
-  static const char* tapE[4] = {"start Z", "end Z", "start Ø", "thin end Ø"};
-  static const char* tapI[4] = {"start Z", "end Z", "start Ø", "wide end Ø"};
+  static const char* tapE[4] = {"start Z", "end Z", "bar Ø", "thin end Ø"};
+  static const char* tapI[4] = {"start Z", "end Z", "hole Ø", "wide end Ø"};
   if (s.mode == 3) return (s.aux ? tapE : tapI)[k & 3];
   return (s.mode == 4 ? turn : s.mode == 5 ? face : s.mode == 6 ? cut : s.aux ? thrE : thrI)[k & 3];
 }
@@ -127,6 +128,11 @@ int kwNextStep(const KwUiState& s, int* n, int* of) {
     return 0;
   }
   if (!has[0] || !has[2]) { *n = 1; return KW_FD_START; }
+  if (s.mode == 3) {          // stozek: Ø przy start Z, potem Ø drugiego konca albo end Z
+    if (!has[3]) { *n = 2; return ro[3]; }
+    if (!has[1]) { *n = 3; return KW_FD_THICK; }
+    return 0;
+  }
   int second = s.mode == 5 ? ro[3] : ro[1], third = s.mode == 5 ? ro[1] : ro[3];   // planowanie: najpierw Ø, potem Z
   if (!fieldStop(s, second, 0)) { *n = 2; return second; }
   if (!fieldStop(s, third, 0)) { *n = 3; return third; }
@@ -137,7 +143,7 @@ int KwUi::field(const KwUiState& s) const {
   if (page_ == FIELD) return field_;
   if (page_ == TAPER) return KW_TAPER_HALF - KW_FIELD_SET;   // # = pol kata
   int n, of, f = page_ == MAIN ? kwNextStep(s, &n, &of) : 0;
-  return f >= 1 && f <= 4 ? f : 0;
+  return (f >= 1 && f <= 4) || f == KW_FD_THICK ? f : 0;
 }
 
 // ---------------------------------------------------------------- formatowanie
@@ -325,7 +331,7 @@ KwTouch KwUi::touch(int x, int y, bool press) {
       case KW_XDIA_TOGGLE: xDia_ = !xDia_; full_ = true; r.code = KW_XDIA_TOGGLE; pressedCode_ = 0; return r;
     }
     if (h.code >= K_MODE_GEARS && h.code <= K_MODE_SLOT) go(MAIN);
-    if (h.code > U_FIELD && h.code <= U_FIELD + 6) { field_ = h.code - U_FIELD; page_ = MAIN; go(FIELD); return r; }
+    if (h.code > U_FIELD && h.code <= U_FIELD + KW_FD_THICK) { field_ = h.code - U_FIELD; page_ = MAIN; go(FIELD); return r; }
     if (h.code == KW_NUM_CANCEL || h.code == KW_ZIS) go(MAIN);
     if ((h.code >= KW_PICK && h.code < KW_PICK + 200) || (h.code >= KW_FIELD_SET && h.code < KW_SIDE) || (h.code >= KW_TAPER_HALF && h.code < KW_TAPER + KW_TAPER_COUNT) || h.code >= KW_PROG) go(MAIN);
     r.code = h.code;
@@ -420,21 +426,57 @@ void KwUi::drawTopBar(const KwUiState& s) {
   button(6, 662, M, 130, h, SURF2, TXT, KW_F_M, "MENU", s.piConnected ? "Pi connected" : "no Pi", U_SETTINGS);
 }
 
-// stozek: jaka srednica wyjdzie na koncu albo gdzie stozek dojdzie do srednicy poczatkowej
-static void taperEnd(const KwUiState& s, char* out, int n) {
+// stozek: dlugosc od start Z do srednicy d; -1 = nie wiadomo albo Ø po zlej stronie
+static double taperLen(const KwUiState& s, double d) {
   int ro[4];
-  long zs, ze, xs, xe;
-  char v[24];
+  long xe;
   kwCycleFields(s, ro);
-  if (s.coneE5 <= 0 || !fieldStop(s, ro[0], &zs) || !fieldStop(s, ro[1], &ze) || !fieldStop(s, ro[3], &xe)) return;
-  double d0 = 2.0 * labs(xe), d1 = d0 + (s.aux ? 1 : -1) * (double) (ze - zs) * s.coneE5 / 100000;
-  if (fieldStop(s, ro[2], &xs) && (s.aux ? d1 > 2.0 * labs(xs) : d1 < 2.0 * labs(xs))) {
-    kwFmtLen(v, sizeof(v), lround(zs + fabs(2.0 * labs(xs) - d0) * 100000 / s.coneE5), s.measure, 3);
-    snprintf(out, n, "end Z, taper runs out at %s", v);
-  } else {
-    kwFmtLen(v, sizeof(v), lround(d1), s.measure, 3);
-    snprintf(out, n, "end Z, there Ø %s", v);
+  if (s.coneE5 <= 0 || !fieldStop(s, ro[0], 0) || !fieldStop(s, ro[3], &xe)) return -1;
+  double g = (d - 2.0 * labs(xe)) * (s.aux ? 1 : -1);
+  return g > 0 ? g * 100000 / s.coneE5 : -1;
+}
+
+// "Ø30.000, 100.000 long": stozek do Ø preta albo otworu
+static void thickSub(const KwUiState& s, char* out, int n) {
+  int ro[4];
+  long xs = 0;
+  char d[24], l[24];
+  kwCycleFields(s, ro);
+  if (!fieldStop(s, ro[2], &xs)) { snprintf(out, n, "set the Ø first"); return; }
+  double len = taperLen(s, 2.0 * labs(xs));
+  kwFmtLen(d, sizeof(d), 2 * labs(xs), s.measure, 3);
+  kwFmtLen(l, sizeof(l), lround(len), s.measure, 3);
+  if (len > 0) snprintf(out, n, "Ø%s, %s long", d, l); else snprintf(out, n, "Ø%s", d);
+}
+
+// TAPER: pret (otwor), cienki i gruby koniec; start Z, dlugosc, end Z. Z trzech Ø i kata wychodzi dlugosc, albo odwrotnie
+void KwUi::drawTaperTiles(const KwUiState& s) {
+  int ro[4], sn = 0, so = 0;
+  long zs = 0, ze = 0, xs = 0, xe = 0;
+  char v[24] = "-", l[24] = "-", lab[48];
+  const int w = 256, dx = 264;
+  kwCycleFields(s, ro);
+  bool ask = kwNextStep(s, &sn, &so) == KW_FD_THICK, bar = fieldStop(s, ro[2], &xs);
+  bool has = s.coneE5 > 0 && fieldStop(s, ro[0], &zs) && fieldStop(s, ro[1], &ze) && fieldStop(s, ro[3], &xe);
+  snprintf(lab, sizeof(lab), "%s", kwFieldName(s, KW_FD_THICK));
+  if (has) {
+    double d = 2.0 * labs(xe) + (s.aux ? 1 : -1) * (double) (ze - zs) * s.coneE5 / 100000, len = ze - zs, b = 2.0 * labs(xs);
+    if (s.coneEndDu >= 0) d = s.coneEndDu;
+    else if (bar && (s.aux ? d > b : d < b)) {      // stozek dochodzi do Ø preta przed end Z
+      char at[24];
+      d = b; len = taperLen(s, b);
+      kwFmtLen(at, sizeof(at), lround(zs + len), s.measure, 3);
+      snprintf(lab, sizeof(lab), "%s reached at Z %s", s.aux ? "bar Ø" : "hole Ø", at);
+    }
+    kwFmtLen(v, sizeof(v), lround(d), s.measure, 3);
+    kwFmtLen(l, sizeof(l), lround(len), s.measure, 3);
   }
+  sizeTile(s, 12, M, R1, w, ro[2], KW_F_XL);
+  sizeTile(s, 13, M + dx, R1, w, ro[3], KW_F_XL);
+  tile(14, M + 2 * dx, R1, w, RH, lab, v, KW_F_XL, s.on ? 0 : U_FIELD + KW_FD_THICK, has ? ST_SET : ask ? ST_NEXT : ST_EMPTY);
+  sizeTile(s, 22, M, R2, w, ro[0], KW_F_XL);
+  tile(23, M + dx, R2, w, RH, "length of the taper", l, KW_F_XL, 0, has ? ST_SET : ST_EMPTY);
+  sizeTile(s, 24, M + 2 * dx, R2, w, ro[1], KW_F_XL);
 }
 
 // wartosc ogranicznika / wymiaru i czy to jest teraz do ustawienia
@@ -447,10 +489,7 @@ void KwUi::sizeTile(const KwUiState& s, int slot, int x, int y, int w, int f, in
   char v[24];
   snprintf(v, sizeof(v), "%s", pm ? "-" : "no limit");
   if (has) kwFmtLen(v, sizeof(v), isX && xDia_ ? 2 * labs(du) : du, s.measure, 3);
-  char lab[64];
-  snprintf(lab, sizeof(lab), "%s", kwFieldName(s, f));
-  if (s.mode == 3 && f == ro[1] && w > 200) taperEnd(s, lab, sizeof(lab));
-  tile(slot, x, y, w, RH, lab, v, has || pm ? big : KW_F_M, (isX ? s.x : s.z).active && !s.on ? U_FIELD + f : 0, has ? ST_SET : ask ? ST_NEXT : ST_EMPTY);
+  tile(slot, x, y, w, RH, kwFieldName(s, f), v, has || pm ? big : KW_F_M, (isX ? s.x : s.z).active && !s.on ? U_FIELD + f : 0, has ? ST_SET : ask ? ST_NEXT : ST_EMPTY);
 }
 
 // "gdzie stoi noz": tylko do czytania, zawsze w tym samym stylu
@@ -468,6 +507,7 @@ void KwUi::drawTiles(const KwUiState& s) {
     tile(22, M, R2, W - 2 * M, RH, "line", s.gcodeCmd && s.gcodeCmd[0] ? s.gcodeCmd : "-", KW_F_L, 0, s.on ? ST_SET : ST_READ);
     return;
   }
+  if (s.mode == 3) { drawTaperTiles(s); return; }
   int ro[4];
   kwCycleFields(s, ro);
   bool pm = kwPassMode(s.mode);
@@ -594,6 +634,7 @@ void KwUi::drawContextBar(const KwUiState& s) {
     else if (step == ro[0]) { go = "Drive off the face"; tip = "or type Z"; }
     else if (step == ro[1]) { go = s.mode == 5 ? "How far in Z?" : "Drive to the end"; tip = "or type it"; }
     else if (step == ro[2]) { go = "Drive to the outside Ø"; tip = "or type it"; }
+    else if (step == KW_FD_THICK) { go = s.aux ? "Which thick end Ø?" : "Which narrow end Ø?"; tip = "gives the length; or set end Z"; }
     else if (s.mode == 3) { go = s.aux ? "Which thin end Ø?" : "Which wide end Ø?"; tip = s.aux ? "at start Z, 0 = a sharp point" : "at start Z"; }
     else { go = s.mode == 5 ? "To which Ø? 0 = centre" : s.mode == 6 ? "How deep? Bottom Ø" : "Which final Ø?"; tip = "type it or drive there"; }
     snprintf(txt, sizeof(txt), "%s", s.numActive ? "Is this right?" : go);
@@ -606,8 +647,14 @@ void KwUi::drawContextBar(const KwUiState& s) {
       main = {"SET START HERE", small, KW_FIELD_HERE + KW_FD_START, BLUE, WHITE};
     } else if (s.numActive) {
       snprintf(big, sizeof(big), "%s = %s", name, s.numText);
-      main = {big, "or # on the keypad", KW_FIELD_SET + step, BLUE, WHITE};
+      double len = step == KW_FD_THICK ? taperLen(s, s.numDu) : -1;
+      if (len > 0) { kwFmtLen(v, sizeof(v), lround(len), s.measure, 3); snprintf(small, sizeof(small), "%s long", v); }
+      main = {big, len > 0 ? small : "or # on the keypad", KW_FIELD_SET + step, BLUE, WHITE};
       side[n++] = {".", "point", KW_DOT, SURF2, TXT};
+    } else if (step == KW_FD_THICK) {      // najczesciej stozek konczy sie na Ø preta
+      thickSub(s, small, sizeof(small));
+      main = {s.aux ? "UP TO THE BAR" : "DOWN TO THE HOLE", small, KW_FIELD_HERE + step, BLUE, WHITE};
+      side[n++] = {"TYPE", "123", U_FIELD + step, SURF2, TXT};
     } else {
       kwFmtLen(v, sizeof(v), isX ? 2 * labs(s.x.posDu) : s.z.posDu, s.measure, 3);
       snprintf(big, sizeof(big), "SET %s HERE", name);
@@ -773,12 +820,19 @@ void KwUi::drawTaper(const KwUiState& s) {
 
 void KwUi::drawField(const KwUiState& s) {
   int f = field_;
-  bool stop = f >= 1 && f <= 4, isX = f == KW_FD_XOUT || f == KW_FD_XIN;
+  bool thick = f == KW_FD_THICK, stop = (f >= 1 && f <= 4) || thick, isX = f == KW_FD_XOUT || f == KW_FD_XIN || thick;
   char t[48], v[40], sub[64], lab[48];
   snprintf(t, sizeof(t), "%s", kwFieldName(s, f));
   if (t[0] >= 'a' && t[0] <= 'z') t[0] -= 32;
   long du = 0;
-  bool has = stop && fieldStop(s, f, &du);
+  bool has = stop && !thick && fieldStop(s, f, &du);
+  if (thick) {
+    int ro[4];
+    long zs = 0, ze = 0, xe = 0;
+    kwCycleFields(s, ro);
+    has = fieldStop(s, ro[0], &zs) && fieldStop(s, ro[1], &ze) && fieldStop(s, ro[3], &xe);
+    if (has) du = s.coneEndDu >= 0 ? s.coneEndDu / 2 : lround(labs(xe) + (s.aux ? 0.5 : -0.5) * (ze - zs) * s.coneE5 / 100000);
+  }
   if (stop) { if (has) kwFmtLen(v, sizeof(v), isX ? 2 * labs(du) : du, s.measure, 3); else snprintf(v, sizeof(v), "-"); }
   else if (f == KW_FD_PASSES) snprintf(v, sizeof(v), "%d", s.passes);
   else kwFmtPitch(v, sizeof(v), labs(s.duprDu), s.measure);
@@ -791,7 +845,21 @@ void KwUi::drawField(const KwUiState& s) {
   kwFmtLen(pos, sizeof(pos), isX ? 2 * labs(s.x.posDu) : s.z.posDu, s.measure, 3);
   snprintf(sub, sizeof(sub), "the tool is at %s%s", isX ? "Ø" : "Z ", pos);
   // "tutaj" jest glowna czynnoscia; po wpisaniu liczby glowna staje sie liczba
-  if (s.numActive) {
+  if (thick) {
+    const char* bar = s.aux ? "UP TO THE BAR" : "DOWN TO THE HOLE";
+    thickSub(s, sub, sizeof(sub));
+    if (s.numActive) {
+      double len = taperLen(s, s.numDu);
+      char lv[24];
+      kwFmtLen(lv, sizeof(lv), lround(len), s.measure, 3);
+      if (len > 0) snprintf(lab, sizeof(lab), "the taper is %s long", lv); else snprintf(lab, sizeof(lab), s.aux ? "more than the thin end" : "less than the wide end");
+      button(67, EX, EY, EW, EH + ES, BLUE, WHITE, KW_F_M, "SET THE NUMBER", lab, KW_FIELD_SET + f);
+      button(68, EX, EY + 2 * ES, EW, EH, SURF2, TXT, KW_F_M, bar, sub, KW_FIELD_HERE + f);
+    } else {
+      button(67, EX, EY, EW, EH + ES, BLUE, WHITE, KW_F_M, bar, sub, KW_FIELD_HERE + f);
+      button(68, EX, EY + 2 * ES, EW, EH, SURF, FAINT, KW_F_M, "OR TYPE A NUMBER", "", 0);
+    }
+  } else if (s.numActive) {
     button(67, EX, EY, EW, EH + ES, BLUE, WHITE, KW_F_M, "SET THE NUMBER", "or # on the keypad", KW_FIELD_SET + f);
     button(68, EX, EY + 2 * ES, EW, EH, SURF2, TXT, KW_F_M, "SET HERE", sub, KW_FIELD_HERE + f);
   } else {

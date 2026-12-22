@@ -3,7 +3,7 @@
 // jogging with stops and guide targets, zeroing, modes, number entry, programs in "flash", running a program with M0
 // pauses (START comes from the simulated machine panel only), the spindle pot with program override, and the C axis.
 
-import { PICKS, rootDia, boreDia, threadPasses, cycleFields, passMode, TAPERS, ratioOf, checkSize, OTHER, pairOk, prepDia, MAX_DIA, taperEnd } from './threads.js';
+import { PICKS, rootDia, boreDia, threadPasses, cycleFields, passMode, TAPERS, ratioOf, checkSize, OTHER, pairOk, prepDia, MAX_DIA, taperEnd, taperLen } from './threads.js';
 
 export const B = {
   LEFT: 21, RIGHT: 22, UP: 23, DOWN: 24, MINUS: 60, PLUS: 95, ON: 30, OFF: 27, STOPL: 65, STOPR: 68, STOPU: 87, STOPD: 83,
@@ -27,7 +27,7 @@ export class H5Sim {
     this.on = false; this.mode = 4; this.measure = 0; this.pitch = 0.1; this.starts = 1; this.stepI = 2;
     this.stops = { x: [null, null], z: [null, null] }; this.ena = { x: true, z: true };
     this.held = null; this.guide = null; this.guideHit = 0;
-    this.pick = -1; this.cone = 0.1; this.num = null; this.setup = 0; this.passes = 3; this.op = 0; this.aux = true;
+    this.pick = -1; this.cone = 0.1; this.thick = null; this.num = null; this.setup = 0; this.passes = 3; this.op = 0; this.aux = true;
     this.kbd = 'els'; this.ui = 'kw'; this.estop = 0; this.seq = 0;
     this.progs = new Map(opts.programs || []); this.progIndex = 0; this.upload = null;
     this.run = null; this.paused = false; this.pausing = false; this.pauseMsg = '';
@@ -130,7 +130,7 @@ export class H5Sim {
       case 'stopset': {
         if (this.on) return err('mode is on');
         const s = this.stops[j.axis]; if (!s) return err('stopset: axis x|z, side a|b');
-        { const k = j.axis === 'z' ? (j.side === 'a' ? 'zl' : 'zr') : j.side === 'a' ? 'xi' : 'xo'; if (j.pos === undefined || j.pos === null) this.setStop(k, null); else { const e = this.tryStop(k, j.pos); if (e) return err(e); } return ok(); }
+        { const k = j.axis === 'z' ? (j.side === 'a' ? 'zl' : 'zr') : j.side === 'a' ? 'xi' : 'xo'; if (j.pos === undefined || j.pos === null) { if (k === 'zl') this.thick = null; this.setStop(k, null); } else { const e = this.tryStop(k, j.pos); if (e) return err(e); } return ok(); }
       }
       case 'setup': {
         if (this.on || this.num) return err(this.on ? 'mode is on' : 'busy, try again');
@@ -145,6 +145,7 @@ export class H5Sim {
         if (j.passes !== undefined) this.passes = j.passes;
         this.starts = j.starts || 1; this.pick = j.pick ?? -1;
         for (const k of ['zr', 'zl', 'xo', 'xi']) if (j[k] !== undefined) { const o = OTHER[k]; if (j[o] === undefined && this.getStop(o) !== null && !pairOk(k, j[k], this.getStop(o))) this.setStop(o, null); this.setStop(k, j[k]); }
+        if (typeof j.thick === 'number') { const e = this.tryThick(j.thick); if (e) return err(e); } else if (j.zl !== undefined) this.thick = null;
         return ok();
       }
       case 'kbd': this.kbd = j.capture ? 'pi' : 'els'; return ok();
@@ -230,7 +231,26 @@ export class H5Sim {
 
   say(t) { this.note = { text: t, until: performance.now() + 5000 }; }
   // a size typed or taken from the tool position, with the checks of kwTryStop()
+  // TAPER: the Ø of the far end was given, so end Z follows from the angle, start Z and the other Ø (kwThickFollow in kw_glue.h)
+  thickFollow() {
+    if (this.thick === null || this.on) return;
+    if (this.mode !== 3) { this.thick = null; return; }
+    const [zs, , , xe] = cycleFields(3, 1, this.aux).map((k) => this.getStop(k)); if (zs === null || xe === null) return;
+    const len = taperLen(2 * Math.abs(xe), this.thick, this.cone, this.aux);
+    if (!len || zs + len > 600) { this.thick = null; this.setStop('zl', null); this.say(len ? 'The taper is longer than the lathe' : this.aux ? 'thick end Ø: more than thin end Ø' : 'narrow end Ø: less than wide end Ø'); } else this.setStop('zl', r4(zs + len));
+  }
+  tryThick(d) {
+    const [zs, , xs, xe] = cycleFields(3, 1, this.aux).map((k) => this.getStop(k)), a = this.aux, thin = 2 * Math.abs(xe), bar = 2 * Math.abs(xs);
+    const no = (t) => { this.say(t); return t; };
+    if (zs === null || xe === null) return no(a ? 'Set the thin end Ø first' : 'Set the wide end Ø first');
+    if (d === null) { if (xs === null) return no('Set the Ø first'); d = bar; }
+    if (a ? d <= thin : d >= thin) return no(a ? 'thick end Ø: more than thin end Ø' : 'narrow end Ø: less than wide end Ø');
+    if (xs !== null && (a ? d > bar : d < bar)) return no(a ? 'thick end Ø: more than the bar has' : 'narrow end Ø: the hole is larger');
+    this.thick = d; this.thickFollow(); return null;
+  }
+
   tryStop(k, v) {
+    if (k === 'zl') this.thick = null;
     const N = passMode(this.mode) ? FIELD_NAMES(this.mode, this.pitch, this.aux) : { zr: 'start Z', zl: 'end Z', xo: 'start Ø', xi: 'end Ø' };
     const c = checkSize(k, v, (q) => this.getStop(q), this.mode, this.pitch, this.aux, (q) => N[q]);
     if (c && c.error) { this.say(c.error); return c.error; }
@@ -263,13 +283,14 @@ export class H5Sim {
       return;
     }
     if (code === 340) { this.aux = !this.aux; if (this.mode === 7 && this.pick >= 0) this.threadSizes(PICKS[this.pick]); return; }
-    if (code >= 330) { for (const k of F.slice(1)) if (code === 330 || k === F[code - 330]) this.setStop(k, null); return; }
+    if (code >= 330) { if (code === 339) code = 332; if (code === 330 || code === 332) this.thick = null; for (const k of F.slice(1)) if (code === 330 || k === F[code - 330]) this.setStop(k, null); return; }
     const f = code % 10, typed = code < 320, n = this.num;
     if (typed) this.num = null;
     if (typed && !n) return;
     if (f === 5) { if (n && n.value >= 1) this.passes = Math.min(999, Math.round(n.value)); return; }
     if (f === 6) { if (n && n.value > 0 && n.value <= 25.4) { this.pitch = n.value * (this.pitch < 0 ? -1 : 1); if (this.mode === 7) this.pick = -1; } return; }
     if (f === 7) { const r = cycleFields(this.mode, this.pitch, this.aux); this.tryStop(r[0], this.z); this.tryStop(r[2], this.x); return; }
+    if (f === 9) { this.tryThick(typed ? n.value : null); return; }
     const k = F[f]; if (!k) return;
     this.tryStop(k, typed ? (k[0] === 'z' ? n.value : -n.value / 2) : this[k[0]]);
   }
@@ -405,6 +426,7 @@ export class H5Sim {
     if (this.wasMode === 7 && this.mode !== 7 && Math.abs(this.pitch) > 0.5) this.pitch = (this.lastFeed || 0.1) * Math.sign(this.pitch);
     if (this.mode !== 7) this.lastFeed = Math.abs(this.pitch);
     this.wasMode = this.mode;
+    this.thickFollow();
     this.spindleTick(dt);
     // spindle stopped by hand during a program: hold the feed until RESET (spindle) and START (program)
     if (!this.spRun && this.needsSpindle() && !this.paused) { this.paused = true; this.pauseMsg = 'Spindle stopped'; }
@@ -553,7 +575,7 @@ export class H5Sim {
       t: 'st', on: this.on, sync: 0, mode: this.mode, modeName: MODE_NAMES[this.mode], measure: this.measure,
       pitch: this.pitch, starts: this.starts, step: STEPS[this.stepI], rpm: Math.round(Math.abs(this.rpm)),
       angle: r2(this.angle), turns: r2(this.turns), x: ax('x'), z: ax('z'), y: null,
-      setup: this.setup, lastSetup: LAST_SETUP[this.mode] || 0, passes: this.passes, pick: this.pick, op: this.op, aux: this.aux, cone: Math.round(this.cone * 1e5) / 1e5,
+      setup: this.setup, lastSetup: LAST_SETUP[this.mode] || 0, passes: this.passes, pick: this.pick, op: this.op, aux: this.aux, cone: Math.round(this.cone * 1e5) / 1e5, ...(this.thick !== null ? { thick: r4(this.thick) } : {}),
       num: { active: !!this.num, raw: this.num ? this.num.raw : 0, value: this.num ? this.num.value : 0, text: this.num ? this.num.text : '' },
       promptKind: this.kbd === 'pi' ? 4 : p.kind, ctx: this.mode === 9 ? 4 : 0, prompt: p.text,
       gc: this.mode === 9 ? { index: this.progIndex, count: names.length, progress: this.run ? r3(this.run.progress()) : 0,
@@ -626,7 +648,7 @@ class GRun {
 }
 
 const FIELD_NAMES = (mode, pitch, aux) => {
-  const n = { 3: ['start Z', 'end Z', 'start Ø', aux ? 'thin end Ø' : 'wide end Ø'], 4: ['start Z', 'end Z', 'start Ø', 'final Ø'], 5: ['start Z', 'final Z', 'start Ø', 'end Ø'], 6: ['start Z', 'end Z', 'start Ø', 'bottom Ø'], 7: aux ? ['start Z', 'thread end Z', 'outside Ø', 'root Ø'] : ['start Z', 'thread end Z', 'bore Ø', 'thread Ø'] }[mode] || ['start Z', 'end Z', 'start Ø', 'end Ø'];
+  const n = { 3: ['start Z', 'end Z', aux ? 'bar Ø' : 'hole Ø', aux ? 'thin end Ø' : 'wide end Ø'], 4: ['start Z', 'end Z', 'start Ø', 'final Ø'], 5: ['start Z', 'final Z', 'start Ø', 'end Ø'], 6: ['start Z', 'end Z', 'start Ø', 'bottom Ø'], 7: aux ? ['start Z', 'thread end Z', 'outside Ø', 'root Ø'] : ['start Z', 'thread end Z', 'bore Ø', 'thread Ø'] }[mode] || ['start Z', 'end Z', 'start Ø', 'end Ø'];
   return Object.fromEntries(cycleFields(mode, pitch, aux).map((k, i) => [k, n[i]]));
 };
 const now = () => performance.now();

@@ -33,7 +33,7 @@ enum KwCtx { KW_CTX_PITCH = 0, KW_CTX_PASSES = 1, KW_CTX_STARTS = 2, KW_CTX_DIRE
 
 // Pola trybu. Ograniczniki H5: Z prawy / lewy, X- (na zewnatrz) / X+ (do osi).
 enum KwField { KW_FD_NONE = 0, KW_FD_ZR = 1, KW_FD_ZL = 2, KW_FD_XOUT = 3, KW_FD_XIN = 4, KW_FD_PASSES = 5, KW_FD_FEED = 6,
-               KW_FD_START = 7 /* punkt startowy: X i Z naraz */, KW_FD_THREAD = 8 /* wybierz gwint */ };
+               KW_FD_START = 7 /* punkt startowy: X i Z naraz */, KW_FD_THREAD = 8 /* wybierz gwint */, KW_FD_THICK = 9 /* TAPER: Ø drugiego konca, z niej wychodzi end Z */ };
 
 // Szybki wybor posuwow i gwintow. du: 0,1 um / obrot; diaDu: srednica gwintu (0 = posuw).
 struct KwPick { const char* label; const char* sub; long du; long diaDu; };
@@ -81,6 +81,7 @@ struct KwUiState {
   bool aux;             // zewnatrz (true) / wewnatrz
   int passes;
   int op;               // numer przejscia w pracy
+  long coneEndDu = -1;  // TAPER: podana Ø drugiego konca, -1 = podano end Z
   long coneE5;          // TAPER: zbieznosc (zmiana srednicy na mm) x 100000; aux = grubszy koniec przy uchwycie
   int pick;             // ostatnio wybrany gwint (indeks kwPicks) albo -1
   int ctx;              // KwCtx
@@ -178,6 +179,7 @@ class KwUi {
   void drawHeader(int slot, const char* title, int back = 0);
   void tile(int slot, int x, int y, int w, int h, const char* label, const char* value, int vfont, int code, int st);
   void sizeTile(const KwUiState& s, int slot, int x, int y, int w, int f, int big);
+  void drawTaperTiles(const KwUiState& s);
   void nowTile(const KwUiState& s, int slot, int x, int y, int w, bool isX, int font);
   void entry(const KwUiState& s, const char* title, const char* label, const char* value, int back);
 };
