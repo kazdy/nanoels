@@ -47,10 +47,12 @@ const KwPick kwPicks[KW_PICK_COUNT] = {
 };
 
 static bool isG(const KwPick& p) { return p.label[0] == 'G'; }
-long kwThreadRootDu(const KwPick& p) { return p.diaDu - (long) (p.du * (isG(p) ? 1.280654 : 1.226869) + 0.5); }
+// Ostry czubek R0,05: zewnetrzny 0,7578 P - 0,05 na strone (splaszczenie wierzcholka P/8), wewnetrzny 0,6495 P - 0,05 od otworu.
+long kwThreadRootDu(const KwPick& p, bool sharp) { return p.diaDu - (long) (sharp ? 2 * (p.du * 0.7578 - 500) + 0.5 : p.du * (isG(p) ? 1.280654 : 1.226869) + 0.5); }
+long kwThreadTipDu(const KwPick& p, bool sharp) { return sharp ? kwThreadBoreDu(p) + (long) (2 * (p.du * 0.6495 - 500) + 0.5) : p.diaDu; }
 long kwThreadBoreDu(const KwPick& p) { return p.diaDu - (long) (p.du * (isG(p) ? 1.280654 : 1.082532) + 0.5); }
 long kwThreadPrepDu(const KwPick& p, bool ext) { return ext ? p.diaDu - (p.du + 5) / 10 : kwThreadBoreDu(p); }
-int kwThreadPasses(const KwPick& p) { int n = (int) ((p.diaDu - kwThreadRootDu(p)) / 2 / 1000) + 3; return n < 5 ? 5 : n; }
+int kwThreadPasses(const KwPick& p) { int n = (int) ((p.diaDu - kwThreadRootDu(p, true)) / 2 / 1000) + 2; return n < 5 ? 5 : n; }   // srednio 0,1 mm, ostatnie ok. 0,05
 
 bool kwPassMode(int m) { return m == 3 || m == 4 || m == 5 || m == 6 || m == 7 || m == 8 || m == 12; }
 

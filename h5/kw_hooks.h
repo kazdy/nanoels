@@ -15,6 +15,19 @@ bool kwKbdForward(int keyCode, bool isPress);          // klawiatura fizyczna ->
 bool kwHoldStart();                                    // buttonOnOffPress: START puszcza program po PAUZIE albo zatrzymanym wrzecionie
 bool kwIoBegin();                                      // setup(): plytka KW-IO; false = nie ma jej, piny zostaja jak w NanoELS
 bool kwConeCycle();
+long kwStopClamp(Axis* a, long pos, long delta);       // taskMoveZ/X: wymiary cyklu nie blokuja joysticka, odjazd nigdy nie zmienia kierunku
+bool kwStopJog();                                      // STOP podczas jazdy joystickiem: tylko zatrzymanie (false = klasyczny ekran)
+bool kwNumOn();                                        // START albo # przy otwartej liczbie: liczba idzie do pola, nigdy do posuwu
+bool kwRunningStart();                                 // START w trakcie pracy: nic nie robi
+bool kwThreadLeaving(bool done = false);                // modeTurn: trwa odjazd z rowka po STOP
+bool kwStopThread();                                   // STOP w gwincie: najpierw odjazd z rowka
+bool kwModeLocked();                                   // praca albo pauza programu: bez zmiany trybu, zer i jednostek
+void kwCycleEnd();                                     // cykl albo program doszedl do konca sam
+void kwGcodeError(const String& what);                 // program przerwany bledem: tekst zostaje na ekranach
+void kwOriginSet(int axis);                            // nowe zero osi (0 X, 1 Z): wpisane wymiary zostaja liczbami
+bool kwPitchStep(bool plus);                           // + / -: nastepny posuw z listy, nigdy przez zero
+float kwPassLeft(int pass, int passes, long depthDu, float stock);  // ile glebokosci zostaje po tym przejsciu (1..0)
+long kwPlungeSpeed(Axis* a);                           // dosuw noza w materiale: posuw roboczy zamiast szybkiego
 bool kwStartRefused();                                 // START cyklu przy stojacym wrzecionie: podpowiedz na ekranie zamiast startu
 bool kwCycleHold();                                    // modeTurn / modeCut: PAUZA miedzy przejsciami
 bool kwIoPresent();

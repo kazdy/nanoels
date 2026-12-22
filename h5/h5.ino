@@ -7423,7 +7423,7 @@ void taskMoveZ(void *param) {
       continue;
     }
     if (isOn && !manualMovesAllowedWhenOn()) {
-      setIsOnFromTask(false);
+      if (!kwUiActive()) setIsOnFromTask(false); // KW fork: joystick w trakcie cyklu nic nie robi, od zatrzymania sa PAUSE i STOP
       taskYIELD();
       continue;
     }
@@ -7451,11 +7451,7 @@ void taskMoveZ(void *param) {
         int deltaSign = delta > 0 ? 1 : -1;
         long posCopy = getManualMoveTargetPos(&z, deltaSign);
         // Don't left-right move out of stops.
-        if (posCopy + delta > z.leftStop) {
-          delta = z.leftStop - posCopy;
-        } else if (posCopy + delta < z.rightStop) {
-          delta = z.rightStop - posCopy;
-        }
+        delta = kwStopClamp(&z, posCopy, delta); // KW fork
         delta = kwGuideClamp(&z, posCopy, delta); // KW fork: zatrzymanie na celu prowadzenia
         z.speedMax = getManualMoveSpeedMax(&z, pulseMove);
         stepToContinuous(&z, posCopy + delta);
@@ -7502,7 +7498,7 @@ void taskMoveX(void *param) {
       continue;
     }
     if (isOn && !manualMovesAllowedWhenOn()) {
-      setIsOnFromTask(false);
+      if (!kwUiActive()) setIsOnFromTask(false); // KW fork: joystick w trakcie cyklu nic nie robi, od zatrzymania sa PAUSE i STOP
       taskYIELD();
       continue;
     }
@@ -7531,11 +7527,7 @@ void taskMoveX(void *param) {
 
         int deltaSign = delta > 0 ? 1 : -1;
         long posCopy = getManualMoveTargetPos(&x, deltaSign);
-        if (posCopy + delta > x.leftStop) {
-          delta = x.leftStop - posCopy;
-        } else if (posCopy + delta < x.rightStop) {
-          delta = x.rightStop - posCopy;
-        }
+        delta = kwStopClamp(&x, posCopy, delta); // KW fork
         delta = kwGuideClamp(&x, posCopy, delta); // KW fork: zatrzymanie na celu prowadzenia
         x.speedMax = getManualMoveSpeedMax(&x, pulseMove);
         stepToContinuous(&x, posCopy + delta);
@@ -7889,6 +7881,7 @@ bool handleGcode(const String& command) {
   } else if (op == 18) {
     /* no-op ZX plane selection */
   } else {
+    kwGcodeError(command); // KW fork
     writeBuffer(&outBuffer, "error: unsupported command ");
     writeBuffer(&outBuffer, command);
     writeBuffer(&outBuffer, "\n");
@@ -7904,8 +7897,10 @@ bool handleMcode(const String& command) {
   } else if (op == 0 || op == 1) {
     kwGcodePause(); // KW fork: M0/M1 = pauza, START wznawia od nastepnej linii
   } else if (op == 2 || op == 30) {
+    kwCycleEnd(); // KW fork
     setIsOnFromTask(false);
   } else {
+    kwGcodeError(command); // KW fork
     setIsOnFromTask(false);
     writeBuffer(&outBuffer, "error: unsupported command ");
     writeBuffer(&outBuffer, command);
@@ -7946,7 +7941,7 @@ bool handleGcodeCommand(String command) {
     case 'F': return true; /* feed already handled above */
     case 'M': return handleMcode(command);
     case 'T': return true; /* ignoring tool changes */
-    default: writeBuffer(&outBuffer, "error: unsupported command "); writeBuffer(&outBuffer, code); writeBuffer(&outBuffer, "\n"); return false;
+    default: kwGcodeError(command); writeBuffer(&outBuffer, "error: unsupported command "); writeBuffer(&outBuffer, code); writeBuffer(&outBuffer, "\n"); return false;
   }
   return false;
 }
@@ -8075,6 +8070,7 @@ void taskGcode(void *param) {
       }
     }
     if (mode == MODE_GCODE && isOn && gcodeProgramCharIndex > 0 && gcodeProgramCharIndex == kwProgLength()) {
+      kwCycleEnd(); // KW fork
       setIsOnFromTask(false);
     }
     taskYIELD();
@@ -8328,6 +8324,7 @@ long normalizePitch(long pitch) {
 }
 
 void adjustPitch(bool plus) {
+  if (kwPitchStep(plus)) return; // KW fork
   bool minus = !plus;
   long currentDupr = nextDuprFlag ? nextDupr : dupr;
   if (measure != MEASURE_TPI) {
@@ -8383,6 +8380,8 @@ void buttonOnOffPress(bool on) {
   if (on && kwIoBlocked()) { beep(); return; } // KW fork: E-STOP albo alarm serwa
   if (on && kwStartRefused()) { beep(); return; } // KW fork: najpierw F albo R i RESET
   if (on && kwHoldStart()) return; // KW fork: START po PAUZIE albo zatrzymanym wrzecionie
+  if (on && kwRunningStart()) return; // KW fork: START w trakcie pracy nic nie robi
+  if (!on && kwStopThread()) return; // KW fork: STOP w gwincie najpierw wyjezdza z rowka
   if (kwGcodeOnOff(on)) return; // KW fork: wznowienie albo anulowanie pauzy M0
   bool missingZStops = needZStops() && (z.leftStop == LONG_MAX || z.rightStop == LONG_MIN);
   if (on && isPassMode() && (missingZStops || x.leftStop == LONG_MAX || x.rightStop == LONG_MIN)) {
@@ -8399,7 +8398,7 @@ void buttonOnOffPress(bool on) {
     // Move to the next pass.
     opIndexAdvanceFlag = true;
   } else if (!on && (z.movingManually || x.movingManually || y.movingManually)) {
-    setEmergencyStop(ESTOP_OFF_MANUAL_MOVE);
+    if (!kwStopJog()) setEmergencyStop(ESTOP_OFF_MANUAL_MOVE); // KW fork: STOP tylko zatrzymuje oś
   } else if (!isOn && on && mode == MODE_GCODE && gcodeProgramIndex >= gcodeProgramCount) {
     beep();
   } else if (!isOn && on && mode == MODE_GCODE) {
@@ -8421,7 +8420,7 @@ void buttonOnOffPress(bool on) {
 }
 
 void buttonOffRelease() {
-  if (millis() - resetMillis > 3000) {
+  if (millis() - resetMillis > 3000 && !kwUiActive()) { // KW fork: przytrzymany STOP nie kasuje zer i wymiarow
     reset();
     splashScreen = true;
   }
@@ -8506,6 +8505,10 @@ void buttonMoveStepPress() {
 }
 
 void buttonMeasurePress() {
+  if (kwUiActive()) { // KW fork: mm albo cale, bez TPI i nie w trakcie pracy
+    if (kwModeLocked()) beep(); else setMeasure(measure == MEASURE_METRIC ? MEASURE_INCH : MEASURE_METRIC);
+    return;
+  }
   if (measure == MEASURE_METRIC) {
     setMeasure(MEASURE_INCH);
   } else if (measure == MEASURE_INCH) {
@@ -8602,6 +8605,7 @@ void buttonMultistartPress() {
 }
 
 bool processNumpadResult(int keyCode) {
+  if (keyCode == B_ON && kwNumOn()) return true; // KW fork
   long newDu = numpadToDeciMicrons();
   float newConeRatio = numpadToConeRatio();
   long numpadResult = getNumpadResult();
@@ -8678,12 +8682,14 @@ bool processNumpadResult(int keyCode) {
   // Set axis 0 newDu ahead.
   if (keyCode == B_Z || keyCode == B_X || keyCode == B_Y) {
     a->originPos = -pos;
+    kwOriginSet(a == &x ? 0 : 1); // KW fork
     return true;
   }
 
   // Set X axis 0 from diameter.
   if (keyCode == B_DIAMETER || keyCode == B_X_ENA) {
     a->originPos = -a->pos - posDiffAbs / 2;
+    kwOriginSet(0); // KW fork
     return true;
   }
 
@@ -8841,6 +8847,7 @@ int processNextionMessage() {
 }
 
 void setModeFromUi(int modeToSet, bool eventFromNextion) {
+  if (kwModeLocked()) { beep(); return; } // KW fork
   setModeFromTask(modeToSet);
   if (eventFromNextion && lastNextionPageId == 1) toScreen("page 0");
 }
@@ -8993,9 +9000,13 @@ void processKeypadEvent() {
   } else if (keyCode == B_DISPL) {
     buttonDisplayPress();
   } else if (keyCode == B_X) {
+    if (kwModeLocked()) { beep(); return; } // KW fork
     markAxis0(&x);
+    kwOriginSet(0); // KW fork
   } else if (keyCode == B_Z) {
+    if (kwModeLocked()) { beep(); return; } // KW fork
     markAxis0(&z);
+    kwOriginSet(1); // KW fork
   } else if (keyCode == B_Y && ACTIVE_Y) {
     markAxis0(&y);
   } else if (keyCode == B_X_ENA) {
@@ -9287,20 +9298,31 @@ void modeTurn(Axis* main, Axis* aux) {
     long auxPos = auxStartStop;
     // Overstep by 1 so that "main" backlash is taken out before "opSubIndex == 1".
     long mainPos = mainStartStop + (opDuprSign > 0 ? -1 : 1);
-    stepToFinal(main, mainPos);
-    stepToFinal(aux, auxPos);
-    if (main->pos == mainPos && aux->pos == auxPos) {
-      stepToFinal(main, mainStartStop);
-      opIndex = 1;
-      opSubIndex = 0;
+    // KW fork: nigdy po skosie. Najpierw odjazd od materialu, potem wzdluz, na koncu dosuw do srednicy startowej.
+    if (opSubIndex == 0) {
+      long auxAway = auxStartStop + auxSafeDistance;
+      if (auxSafeDistance > 0 ? aux->pos >= auxAway : aux->pos <= auxAway) opSubIndex = 1;
+      else stepToFinal(aux, auxAway);
+    } else if (opSubIndex == 1) {
+      stepToFinal(main, mainPos);
+      if (main->pos == mainPos) opSubIndex = 2;
+    } else {
+      stepToFinal(aux, auxPos);
+      if (aux->pos == auxPos) {
+        stepToFinal(main, mainStartStop);
+        opIndex = 1;
+        opSubIndex = 0;
+      }
     }
   } else if (opIndex <= turnPasses * starts) {
     if (opIndexAdvanceFlag && (opIndex + starts) < turnPasses * starts) {
       opIndexAdvanceFlag = false;
       opIndex += starts;
     }
-    float fraction = (turnPasses - ceil(opIndex / float(starts))) / turnPasses;
-    if (mode == MODE_THREAD) fraction = fraction * fraction; // make initial passed larger, final passes smaller
+    // KW fork: ile zostaje po tym przejsciu; ostatnie przejscie toczenia to naddatek na wykonczenie, gwint maleje do ok. 0,05 mm
+    int pass = ceil(opIndex / float(starts));
+    long depthDu = labs(stepsToDu(aux, auxEndStop - auxStartStop));
+    float fraction = kwPassLeft(pass, turnPasses, depthDu, (turnPasses - pass) / float(turnPasses));
     long auxPos = auxEndStop - (auxEndStop - auxStartStop) * fraction;
     // KW fork: X stozka liczone od poczatku przejscia (mainStartStop), wiec PAUZA i zmiana posuwu w polowie stozka nie cofaja noza w material.
     float coneEffectRatio = cone ? -coneRatio / 2 / main->motorSteps * aux->motorSteps / aux->screwPitch * main->screwPitch * (auxForward ? 1 : -1) : 0;
@@ -9308,8 +9330,17 @@ void modeTurn(Axis* main, Axis* aux) {
     if (opSubIndex == 0) {
       if (kwCycleHold()) return; // KW fork: PAUZA, noz wycofany
       if (cone) auxPos = min(aux->leftStop, max(aux->rightStop, auxPos + lround((main->pos - mainStartStop) * coneEffectRatio)));
+      // KW fork: szybko tylko do glebokosci poprzedniego przejscia, dalej posuwem (stozek i toczenie od srodka preta wjezdzaja w pelny material)
+      if (mode != MODE_THREAD && kwUiActive()) {
+        long prev = auxEndStop - (auxEndStop - auxStartStop) * kwPassLeft(pass - 1, turnPasses, depthDu, 1);
+        if (cone) prev = min(aux->leftStop, max(aux->rightStop, prev + lround((main->pos - mainStartStop) * coneEffectRatio)));
+        bool above = auxSafeDistance > 0 ? aux->pos > prev : aux->pos < prev;
+        aux->speedMax = above ? aux->speedManualMove : kwPlungeSpeed(aux);
+        if (above) { stepToFinal(aux, prev); return; }
+      }
       stepToFinal(aux, auxPos);
       if (aux->pos == auxPos) {
+        aux->speedMax = aux->speedManualMove;
         opSubIndex = 1;
         spindlePosSync = spindleModulo(spindlePosGlobal - spindleFromPos(main, main->posGlobal) + startOffset * (opIndex - 1));
         return; // Instead of jumping to the next step, let spindlePosSync get to 0 first.
@@ -9341,15 +9372,19 @@ void modeTurn(Axis* main, Axis* aux) {
 
       stepToContinuous(main, mainTargetPos);
       stepToContinuous(aux, auxTargetPos);
+      if (mode == MODE_THREAD && kwThreadLeaving()) opSubIndex = 3; // KW fork: STOP, wyjazd z rowka
       if (main->pos == mainEndStop || (cone && aux->pos == (opDuprSign > 0 ? auxStartStop : auxEndStop))) {
         opSubIndex = 3;
       }
     }
     // Retracting the tool
     if (opSubIndex == 3) {
+      aux->speedMax = aux->speedManualMove; // KW fork
       long auxTargetPos = (mode == MODE_THREAD || mode == MODE_CONE ? auxStartStop : auxPos) + auxSafeDistance; // stozek: noz jest juz na wiekszej srednicy
+      if (mode == MODE_THREAD && kwThreadLeaving()) stepToContinuous(main, posFromSpindle(main, spindlePosAvg, true)); // Z dalej za zwojem
       stepToFinal(aux, auxTargetPos);
       if (aux->pos == auxTargetPos) {
+        if (mode == MODE_THREAD && kwThreadLeaving(true)) { setIsOnFromLoop(false); return; }
         opSubIndex = 4;
       }
     }
@@ -9373,6 +9408,7 @@ void modeTurn(Axis* main, Axis* aux) {
     stepToFinal(main, mainPos);
     stepToFinal(aux, auxPos);
     if (main->pos == mainPos && aux->pos == auxPos) {
+      kwCycleEnd(); // KW fork
       setIsOnFromLoop(false);
       beep();
     }
@@ -9480,6 +9516,7 @@ void modeCut() {
       }
     }
   } else {
+    kwCycleEnd(); // KW fork
     setIsOnFromLoop(false);
     beep();
   }

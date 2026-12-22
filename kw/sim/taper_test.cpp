@@ -15,6 +15,20 @@ long opIndex = 0, dupr = 2000, spindle = 0, spindleOrigin = 0, spindlePosSync = 
 bool auxForward = true, opIndexAdvanceFlag = false, hold = false, running = false;
 float coneRatio = 0.1f;
 bool kwCycleHold() { return hold; }
+bool threadOut = false, ended = false;
+bool kwThreadLeaving(bool done = false) { bool on = threadOut; if (done) threadOut = false; return on; }
+void kwCycleEnd() { ended = true; }
+bool kwUiActive() { return true; }
+long finishDu = 1000;
+float kwPassLeft(int pass, int passes, long depthDu, float) {   // the same as in kw_glue.h
+  if (pass <= 0) return 1;
+  if (pass >= passes) return 0;
+  if (mode == MODE_THREAD) return pow(1.0 - (double) pass / passes, 1.25);
+  if (finishDu > 0 && depthDu > 2 * finishDu) return 1 - pass / (float) (passes - 1) * (1 - finishDu / (float) depthDu);
+  return 1 - pass / (float) passes;
+}
+long kwPlungeSpeed(Axis*);
+long stepsToDu(Axis* a, long st) { return lround(st * a->screwPitch / a->motorSteps); }
 void setIsOnFromLoop(bool on) { running = on; }
 void beep() {}
 void mark(Axis* a) { a->leftStop -= a->pos; a->rightStop -= a->pos; a->origin += a->pos; a->pos = 0; }
@@ -29,6 +43,7 @@ long spindleFromPos(Axis* a, long p) { return lround(p * a->screwPitch * ENCODER
 void step(Axis* a, long to) { if (to != a->pos) a->pos += to > a->pos ? 1 : -1; }
 void stepToFinal(Axis* a, long to) { step(a, to); }
 void stepToContinuous(Axis* a, long to) { step(a, to); }
+long kwPlungeSpeed(Axis* a) { return 1; }
 #include "modeturn.inc"
 
 static double dia() { return -2 * (x.pos + x.origin) * x.screwPitch / x.motorSteps / 10000; }

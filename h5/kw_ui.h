@@ -16,6 +16,12 @@ enum KwAdapterCode {
   KW_FIELD_SET = 310,    // 310 + KwField: wpisana liczba trafia do pola (Ø, Z, przejscia, posuw)
   KW_FIELD_HERE = 320,   // 320 + KwField: ogranicznik tu, gdzie stoi noz
   KW_FIELD_CLEAR = 330,  // 330 + KwField: usun ogranicznik; 330 = usun wszystkie
+  KW_NEWPART = 342,      // po cyklu: nastepna taka sama sztuka, wszystkie przejscia od nowa
+  KW_SPRING = 343,       // po cyklu: jeszcze raz ostatnie przejscie
+  KW_DEEPER = 344,       // po gwincie: 0,05 mm glebiej, jedno przejscie
+  KW_INSERT = 345,       // plytka do gwintu: pelny zarys / ostry czubek 60 stopni
+  KW_MEASURED = 348,     // wpisana Ø zmierzona: po cyklu w miejscu ostatniego skrawania, inaczej tam, gdzie stoi noz
+  KW_FINISH = 349,       // naddatek na ostatnie przejscie: 0 / 0,05 / 0,1 / 0,2 mm
   KW_PREP = 346,         // przygotowanie pod gwint: TURN na Ø walka albo otworu, potem powrot do gwintu
   KW_ZIS = 347,          // wpisana liczba to pozycja Z tutaj
   KW_PROG = 600,         // 600 + n: wybierz program n z pamieci
@@ -41,7 +47,8 @@ enum { KW_PICK_FEEDS = 12, KW_PICK_METRIC = 16, KW_PICK_INCH = 16,
        KW_PICK_COUNT = KW_PICK_FEEDS + KW_PICK_METRIC + KW_PICK_INCH };
 extern const KwPick kwPicks[KW_PICK_COUNT];
 // Gwint: srednica na dnie (zewnetrzny) albo otworu (wewnetrzny) i zalecana liczba przejsc dla lekkiej tokarki.
-long kwThreadRootDu(const KwPick& p);
+long kwThreadRootDu(const KwPick& p, bool sharp = false);      // sharp: czubek 60 stopni R0,05 musi wejsc glebiej niz plytka z pelnym zarysem
+long kwThreadTipDu(const KwPick& p, bool sharp);               // wewnetrzny: Ø, do ktorej wchodzi czubek
 long kwThreadBoreDu(const KwPick& p);
 long kwThreadPrepDu(const KwPick& p, bool ext);   // Ø walka (o 0,1 skoku mniej) albo otworu przed gwintowaniem
 int kwThreadPasses(const KwPick& p);
@@ -101,6 +108,14 @@ struct KwUiState {
   const char* ip;
   const char* fw;
   const char* alarm;    // NULL = brak alarmu
+  int done;             // 1 = cykl skonczyl sie sam (zmierz), 2 = zostalo jedno przejscie do wymiaru
+  long takeDu;          // done == 2: ile jeszcze zebrac z Ø
+  bool note;            // prompt to odmowa albo wazny komunikat: pokaz go zamiast kroku
+  bool ratioSet;        // TAPER: stozek wybrany w tej robocie
+  bool pickLeft;        // zapamietany gwint jest lewy
+  bool sharp;           // plytka do gwintu z ostrym czubkiem 60 stopni
+  long finishDu;        // naddatek na ostatnie przejscie (glebokosc)
+  int maxRpm;           // THREAD: przy tylu obrotach Z jeszcze nadazy (0 = nie dotyczy)
 };
 
 struct KwTouch { int code; bool press; };
