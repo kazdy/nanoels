@@ -56,12 +56,13 @@ class KwSpindle {
 //  - F/0/R tylko wybiera kierunek. Wrzeciono rusza WYLACZNIE od RESET.
 //  - STOP, E-STOP, 0, zmiana kierunku i Spindle Lock zatrzymuja; potem znowu RESET (po E-STOP pierwszy RESET tylko zbroi Pilza:
 //    plytka nie daje wtedy zezwolenia PERM, wiec p.safe jest false przez cale to nacisniecie).
-//  - JOG kreci w wybranym kierunku, dopoki jest trzymany; na 0 albo bez zezwolenia nie robi nic.
+//  - JOG to osobny przelacznik F / 0 / R ze sprezyna: kreci powoli w swoja strone, dopoki jest trzymany, niezaleznie od F/0/R.
+//    W pracy i bez zezwolenia nie robi nic.
 //  - M5 w programie nie kasuje startu: program sam wlacza je z powrotem przez M3.
 struct KwSpinPanel {
   int dir;               // przelacznik F / 0 / R: 1, 0, -1
   bool stop;             // czerwony STOP wcisniety
-  bool jog;              // JOG wcisniety
+  int jog;               // JOG: 1, 0, -1 (sam wraca na 0)
   bool lock;             // Spindle Lock (serwo trzyma pozycje)
   bool safe;             // zezwolenie z KW-IO (PERM): Pilz uzbrojony, RESET nacisniety po ostatnim STOP
   bool reset;            // RESET wcisniety
@@ -72,11 +73,11 @@ class KwSpinRun {
   void update(const KwSpinPanel& p);      // co obieg petli
   void halt() { halt_ = true; }           // M5 na koncu programu: dalej tylko od RESET
   int runDir() const { return run_ ? dir_ : 0; }       // kierunek pracy, 0 = stoi
-  int jogDir() const { return jog_ ? dir_ : 0; }
+  int jogDir() const { return jog_; }
   int waiting() const { return run_ ? 0 : wait_; }     // wrzeciono stoi i czeka: 1 / -1 na RESET (kierunek wybrany), 2 = F/0/R na 0
 
  private:
-  volatile bool run_ = false, jog_ = false, halt_ = false;
+  volatile bool run_ = false, halt_ = false;
   bool jogBlocked_ = false, used_ = false;
-  volatile int dir_ = 0, wait_ = 0;
+  volatile int dir_ = 0, jog_ = 0, wait_ = 0;
 };

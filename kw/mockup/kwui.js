@@ -12,7 +12,7 @@ export const K = {
 };
 export const KW = { NUM_CANCEL: 301, UI_CLASSIC: 302, XDIA_TOGGLE: 303, GUIDE_CLEAR: 304, FIELD_SET: 310, FIELD_HERE: 320, FIELD_CLEAR: 330, SIDE: 340, DOT: 341, PICK: 400 };
 const FD = { ZR: 1, ZL: 2, XOUT: 3, XIN: 4, PASSES: 5, FEED: 6, START: 7, THREAD: 8 };
-const U = { MAIN: 1001, MODES: 1002, SETTINGS: 1003, AXIS_X: 1004, AXIS_Z: 1005, NUM_PAD: 1006, NUM_GRID: 1007, NUM_OPEN: 1008, PICK: 1009, TAB_FEED: 1010, TAB_METRIC: 1011, TAB_INCH: 1012, PICK_HAND: 1013, FIELD: 1100 };
+const U = { MAIN: 1001, MODES: 1002, SETTINGS: 1003, AXIS_X: 1004, AXIS_Z: 1005, NUM_PAD: 1006, NUM_GRID: 1007, NUM_OPEN: 1008, PICK: 1009, TAB_FEED: 1010, TAB_METRIC: 1011, TAB_INCH: 1012, PICK_HAND: 1013, DRO: 1014, FIELD: 1100 };
 const P = { INFO: 0, ASK: 1, WARN: 2, ALARM: 3, PI: 4 };
 const CTX = { PITCH: 0, PASSES: 1, STARTS: 2, DIRECTION: 3, PROGRAM: 4, NONE: 5 };
 const F = { S: 0, M: 1, L: 2, XL: 3, XXL: 4 };
@@ -73,7 +73,7 @@ export function nextStep(s) {
 
 export class KwUi {
   constructor(sink) { this.sink = sink; this.full = true; this.xDia = true; this.numPad = false; this.numOpenedByTouch = false;
-    this.lastNumActive = false; this.lastAlarm = false; this.ctxSig = -1; this.areaSig = -1; this.fieldId = 0; this.lastMode = 0; this.pickTab = 0; this.pickLeft = false; this.page = PAGE.MAIN; this.drawnPage = PAGE.MAIN;
+    this.lastNumActive = false; this.lastAlarm = false; this.ctxSig = -1; this.areaSig = -1; this.fieldId = 0; this.lastMode = 0; this.pickTab = 0; this.pickLeft = false; this.dro = false; this.page = PAGE.MAIN; this.drawnPage = PAGE.MAIN;
     this.cache = new Array(96).fill(null); this.hits = []; this.pressedSlot = -1; this.pressedCode = 0; this.rounded = true; }
 
   out(s) { this.sink(s); }
@@ -135,6 +135,7 @@ export class KwUi {
         case U.NUM_OPEN: this.numPad = true; this.numOpenedByTouch = true; this.go(PAGE.NUM); return r;
         case U.PICK: this.pickTab = this.lastMode === 7 ? (this.pickTab || 1) : 0; this.go(PAGE.PICK); return r;
         case U.TAB_FEED: case U.TAB_METRIC: case U.TAB_INCH: this.pickTab = h.code - U.TAB_FEED; this.full = true; return r;
+        case U.DRO: this.dro = !this.dro; this.full = true; return r;
         case U.PICK_HAND: this.pickLeft = !this.pickLeft; this.full = true; return r;
         case KW.XDIA_TOGGLE: this.xDia = !this.xDia; this.full = true; r.code = KW.XDIA_TOGGLE; this.pressedCode = 0; return r;
         default: break;
@@ -180,7 +181,7 @@ export class KwUi {
     this.text(slot, M + 8, M, 600, 56, F.M, TXT, BG, 0, title);
     this.button(slot + 1, W - M - 150, M, 150, 56, SURF2, TXT, F.M, 'BACK', '', U.MAIN);
   }
-  drawMain(s) { this.drawTopBar(s); this.drawAxisRow(s, true, 80); this.drawAxisRow(s, false, 184); this.drawModeArea(s); this.drawContextBar(s); }
+  drawMain(s) { this.drawTopBar(s); if (this.dro) { this.drawAxisRow(s, true, 80); this.drawAxisRow(s, false, 184); } else this.drawTiles(s); this.drawModeArea(s); this.drawContextBar(s); }
 
   drawTopBar(s) {
     const y = M, h = 64;
@@ -189,8 +190,26 @@ export class KwUi {
     this.button(3, 246, y, 110, h, s.sync ? AMBER : (s.on ? GREEN : SURF2), s.on || s.sync ? WHITE : DIM, F.M, s.sync ? 'SYNC' : (s.on ? 'ON' : 'OFF'), '', K.OFF);
     this.panel(4, 364, y, 150, h, s.spinWait && s.spinWait !== 2 ? BLUE_DK : s.spinManual ? AMBER_DK : SURF, F.S, s.spinWait === 2 ? AMBER : s.spinWait ? WHITE : s.spinManual ? AMBER : DIM,
       s.spinWait ? (s.spinWait === 2 ? 'F/0/R is at 0' : s.spinWait > 0 ? 'RESET = spin F' : 'RESET = spin R') : s.spinManual ? 'rpm  MANUAL' : s.override ? `speed/feed ${s.override}%` : 'rpm  auto', F.L, TXT, String(s.rpm), 0);
-    this.panel(5, 522, y, 162, h, SURF, F.S, DIM, 'jog step (tap)', F.L, TXT, kwFmtLen(s.stepDu, s.measure, 3), K.STEP);
+    this.button(5, 522, y, 162, h, this.dro ? BLUE : s.piConnected ? SURF2 : AMBER_DK, this.dro ? WHITE : s.piConnected ? TXT : AMBER, F.M, 'DRO',
+      this.dro ? 'tap to hide' : s.piConnected ? 'show X and Z' : 'Pi is off: show', U.DRO);
     this.button(6, 692, y, 100, h, SURF, s.piConnected ? GREEN : FAINT, F.M, 'MENU', s.piConnected ? 'Pi ok' : '', U.SETTINGS);
+  }
+
+  // without the DRO: the sizes of the job on big fields (or the program); positions are on the big screen
+  drawTiles(s) {
+    if (s.mode === 9) {
+      this.panel(12, M, 80, W - 2 * M, 96, SURF, F.S, DIM, 'program', F.L, TXT, s.gcodeName || '-', 0);
+      this.panel(13, M, 184, W - 2 * M, 96, SURF, F.S, DIM, 'line', F.L, s.on ? WHITE : DIM, s.gcodeCmd || '-', 0);
+      return;
+    }
+    const ro = cyc(s), next = nextStep(s).f, gen = [FD.XOUT, FD.XIN, FD.ZL, FD.ZR];
+    for (let k = 0; k < 4; k++) {
+      if (s.mode === 6 && k > 1) { if (k === 2) this.panel(22, M, 184, W - 2 * M, 96, SURF, F.S, DIM, 'groove is at Z (where the tool stands)', F.XL, DIM, kwFmtLen(s.z.posDu, s.measure, 3), 0); continue; }
+      const f = passMode(s.mode) ? ro[(k + 2) % 4] : gen[k], isX = f === FD.XOUT || f === FD.XIN;
+      const { has, du } = fieldStop(s, f), ask = f === next || (next === FD.START && !has && (f === ro[0] || f === ro[2]));
+      this.panel((k < 2 ? 12 : 20) + k, M + (k % 2) * 396, k < 2 ? 80 : 184, 388, 96, has ? AMBER_DK : ask ? BLUE : SURF, F.S, has ? AMBER : ask ? WHITE : DIM,
+        fieldName(s, f), F.XL, has ? TXT : ask ? WHITE : FAINT, has ? kwFmtLen(isX && this.xDia ? 2 * Math.abs(du) : du, s.measure, 3) : '-', (isX ? s.x : s.z).active && !s.on ? U.FIELD + f : 0);
+    }
   }
 
   drawAxisRow(s, isX, y) {
@@ -215,11 +234,12 @@ export class KwUi {
   }
 
   drawModeArea(s) {
-    const y = 288, h = 104, x = M, sig = 7000 + s.mode * 4 + (s.gcodeName ? 1 : 0);
+    const y = 288, h = 104, x = M, sig = 7000 + s.mode * 4 + (s.gcodeName ? 1 : 0) + (this.dro ? 2 : 0);
     if (sig !== this.areaSig || this.full) { if (!this.full) this.out(`fill 0,${y},${W},${h},${BG}`); for (let i = 30; i <= 38; i++) this.cache[i] = null; this.areaSig = sig; }
     const p = kwFmtPitch(Math.abs(s.duprDu), s.measure), off = (c) => (s.on ? 0 : c);
     if (s.mode === 9) {
-      this.panel(30, x, y, 520, h, SURF, F.S, DIM, s.gcodeName || 'program', F.M, TXT, s.gcodeCmd || '', 0);
+      if (this.dro) this.panel(30, x, y, 520, h, SURF, F.S, DIM, s.gcodeName || 'program', F.M, TXT, s.gcodeCmd || '', 0);
+      else this.panel(30, x, y, 520, h, SURF, F.S, DIM, 'tool', F.L, TXT, `Ø${kwFmtLen(2 * Math.abs(s.x.posDu), s.measure, 3)}  Z ${kwFmtLen(s.z.posDu, s.measure, 3)}`, 0);
       this.button(31, 536, y, 124, h, SURF2, TXT, F.M, 'PREV', 'program', off(K.UP));
       this.button(32, 668, y, 124, h, SURF2, TXT, F.M, 'NEXT', 'program', off(K.DOWN));
       return;

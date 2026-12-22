@@ -1,15 +1,14 @@
-// RUN: big DRO with guide targets, spindle gauge with program override, C axis dial, step-by-step guidance
-// (DRO-guided manual machining) and a live section view. All motion happens on the machine: this screen sets targets
+// RUN: positions, spindle gauge with program override, C axis dial and the panel of the ELS mode (job.js). The big readout
+// and guidance through a part live in the DRO view (dro.js). All motion happens on the machine: this screen sets targets
 // and stops on the H5, which then stops the jog exactly there.
-import { h, clear, fmt, numpad, toast, pick } from '../ui.js';
+import { h, clear, fmt, numpad, toast } from '../ui.js';
 import { B } from '../els.js';
 import { jobPanel } from './job.js';
-import { guideView } from './guide.js';
 
 const ARRIVE = 0.0051;
 
 export function mount(el, app) {
-  let st = null, guiding = false;
+  let st = null;
 
   // DRO
   const axisBox = (name) => {
@@ -27,33 +26,18 @@ export function mount(el, app) {
     q('MEASURED Ø', 'set X from Ø', async () => { const v = await numpad({ title: 'Measured diameter', unit: 'mm', hint: 'Touch the part, measure it, type the diameter: X is set so the DRO shows Ø.' }); if (v > 0) { await app.els.num(v); await app.els.tap(B.DIAMETER); } }),
     q('ZERO Z', 'here = 0', () => app.els.tap(B.Z)),
     q('Z = value', 'type it', async () => { const v = await numpad({ title: 'Z here equals', unit: 'mm', allowNeg: true }); if (v !== null && v !== 'auto') { await app.els.num(Math.abs(v)); await app.els.tap(B.Z); } }),
-    q('GO TO Ø', 'stops there', async () => { const v = await numpad({ title: 'Go to diameter', unit: 'mm', hint: 'Jog X: the axis stops exactly there.' }); if (v > 0) goTo('x', v); }),
-    q('GO TO Z', 'stops there', async () => { const v = await numpad({ title: 'Go to Z', unit: 'mm', allowNeg: true }); if (v !== null && v !== 'auto' && v !== '') goTo('z', Number(v)); }),
+    q('GO TO Ø', 'stops there', async () => { const v = await numpad({ title: 'Go to diameter', unit: 'mm', hint: 'Jog X: the axis stops exactly there.' }); if (v > 0) app.goTo('x', v); }),
+    q('GO TO Z', 'stops there', async () => { const v = await numpad({ title: 'Go to Z', unit: 'mm', allowNeg: true }); if (v !== null && v !== 'auto' && v !== '') app.goTo('z', Number(v)); }),
     q('STEP', 'jog step', () => app.els.tap(B.STEP)),
-    h('button.primary', { onclick: choose }, 'GUIDE ME', h('span.sub', {}, 'a whole part')));
+    h('button.primary', { onclick: () => app.choosePart() }, 'GUIDE ME', h('span.sub', {}, 'a whole part')));
 
   const spCv = h('canvas'), cCv = h('canvas');
   const gauges = h('div.gauges', {}, h('div.card.tight.gauge', {}, spCv), h('div.card.tight.gauge', { onclick: () => app.els.czero().then(() => toast('C zero set here', 'ok')) }, cCv));
   const left = h('div.dro', {}, ax.x.root, ax.z.root, quick, gauges);
 
   const job = jobPanel(app);
-  const guide = guideView(app, { onClose: () => show(false) });
   const main = h('div.run', {}, left, job.root);
-  el.append(main, guide.root);
-  guide.root.style.display = 'none';
-  function show(on) { guiding = on; guide.root.style.display = on ? '' : 'none'; main.style.display = on ? 'none' : ''; if (on) guide.resize(); if (st) paint(); }
-  function goTo(axis, v) { show(true); guide.one(axis, v); if (st) guide.status(st); }
-  app.guide = (p) => { if (!p) return; show(true); guide.load(p); if (st) guide.status(st); };
-  app.guideView = guide;
-
-  async function choose() {
-    const items = [];
-    if (app.program) items.push({ value: '__draft', label: app.program.title || app.program.name || 'Current part', sub: 'from Create' });
-    for (const p of await app.api.programs().catch(() => [])) if (p.kind !== 'gcode') items.push({ value: p.name, label: p.title, sub: p.material });
-    if (!items.length) { toast('Pick a ready program or make one in Create first', 'warn'); app.go('programs'); return; }
-    const v = await pick({ title: 'Guide me through…', items });
-    if (v) app.guide(v === '__draft' ? app.program : await app.api.program(v));
-  }
+  el.append(main);
 
   // gauges
   function drawSpindle() {
@@ -114,11 +98,10 @@ export function mount(el, app) {
   }
 
   function paint() {
-    if (guiding) { guide.status(st); return; }
     paintAxis(null, 'x'); paintAxis(null, 'z'); job.status(st); drawSpindle(); drawC();
   }
   return {
-    show() { requestAnimationFrame(() => { drawSpindle(); drawC(); job.draw(); if (guiding) guide.resize(); }); },
-    status(s) { st = s; if (el.classList.contains('on') || guiding) paint(); },
+    show() { requestAnimationFrame(() => { drawSpindle(); drawC(); job.draw(); }); },
+    status(s) { st = s; if (el.classList.contains('on')) paint(); },
   };
 }

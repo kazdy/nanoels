@@ -8,8 +8,8 @@
 
 struct Rig {             // operator, Pilz i przekazniki plytki (czas co 5 ms, przekazniki w jednym kroku)
   KwIoLogic io; KwSpinRun run; KwIoRaw r = {}; uint32_t ms = 0;
-  bool start = false, pause = false, cstop = false, stop = false, reset = false, jog = false, estop = false, lock = false, pilz = false, armed = false, perm = false, was = false, alarm = false, cAxis = false;
-  bool automatic = true; int dir = 0; char key = 0; float pot = 0.5f, rpm = 0; uint8_t out = 0; uint16_t dac = 0; std::string ev;
+  bool start = false, pause = false, cstop = false, stop = false, reset = false, estop = false, lock = false, pilz = false, armed = false, perm = false, was = false, alarm = false, cAxis = false;
+  bool automatic = true; int dir = 0, jog = 0; char key = 0; float pot = 0.5f, rpm = 0; uint8_t out = 0; uint16_t dac = 0; std::string ev;
   static uint8_t bit(int b, bool on) { return on ? 1 << b : 0; }
   void step(int n = 1) {
     while (n--) {
@@ -19,9 +19,9 @@ struct Rig {             // operator, Pilz i przekazniki plytki (czas co 5 ms, p
       bool m24 = pilz, live = m24 && !stop, hold = live && (automatic || dir);
       if (!m24) armed = false; else if (!reset) armed = true;
       perm = hold && (perm || (reset && armed));
-      r.a2 = ~(bit(0, start) | bit(1, pause) | bit(2, cstop) | bit(3, stop) | bit(4, dir > 0) | bit(5, dir < 0) | bit(6, jog) | bit(7, reset));
+      r.a2 = ~(bit(0, start) | bit(1, pause) | bit(2, cstop) | bit(3, stop) | bit(4, dir > 0) | bit(5, dir < 0) | bit(6, jog > 0) | bit(7, reset));
       r.b1 = ~bit(KW1B_SPL, lock);
-      r.b2 = ~bit(KW2B_ESTOP, !estop);
+      r.b2 = ~(bit(KW2B_ESTOP, !estop) | bit(KW2B_JOGB, jog < 0));
       r.b3 = ~(bit(KW3B_KALM, !alarm) | bit(KW3B_AUT, live && automatic) | bit(KW3B_PERM, perm));
       r.pilz = pilz;
       for (int row = 0; row < 4; row++) { r.keyCols[row] = 0xFF; for (int c = 0; c < 4; c++) if (key && "123A456B789C*0#D"[row * 4 + c] == key) r.keyCols[row] &= ~(1 << (4 + c)); }
@@ -48,8 +48,10 @@ int main() {
   assert(g.io.state().autoMode); g.press(g.start); assert(!g.on(KW3A_SPRUN)); g.take();                 // cykl START nie rusza wrzeciona
   g.dir = 0; g.step(20); g.dir = -1; g.step(20); assert(!g.on(KW3A_SPRUN)); g.press(g.reset); assert(g.on(KW3A_SPRUN) && g.on(KW3A_SPREV));
   g.dir = 0; g.step(20); assert(!g.on(KW3A_SPRUN)); g.dir = 1; g.step(20); assert(!g.on(KW3A_SPRUN));
-  g.jog = true; g.step(20); assert(g.on(KW3A_SPRUN) && !g.on(KW3A_SPREV) && g.dac > 0 && g.dac < 100); g.jog = false; g.step(20); assert(!g.on(KW3A_SPRUN));
-  g.dir = 0; g.step(20); g.jog = true; g.step(20); assert(!g.on(KW3A_SPRUN)); g.jog = false; g.step(20);  // JOG na 0: nic
+  g.dir = 0; g.step(20);                                                                                 // JOG: wlasny kierunek, F/0/R na 0
+  g.jog = 1; g.step(20); assert(g.on(KW3A_SPRUN) && !g.on(KW3A_SPREV) && g.dac > 0 && g.dac < 100); g.jog = 0; g.step(20); assert(!g.on(KW3A_SPRUN));
+  g.jog = -1; g.step(20); assert(g.on(KW3A_SPRUN) && g.on(KW3A_SPREV)); g.jog = 0; g.step(20); assert(!g.on(KW3A_SPRUN));
+  g.press(g.stop); g.jog = 1; g.step(20); assert(!g.on(KW3A_SPRUN)); g.jog = 0; g.step(20); g.press(g.reset);   // po STOP najpierw RESET
   g.press(g.lock); assert(g.on(KW3A_SPPOS) && g.on(KW3A_SPRUN) && g.on(KW3A_LSPL) && g.dac == 0); g.press(g.lock); assert(!g.on(KW3A_SPPOS) && !g.on(KW3A_SPRUN));
   g.cAxis = true; g.step(20); assert(g.on(KW3A_SPPOS) && g.on(KW3A_SPRUN) && g.dac == 0 && !g.on(KW3A_LSPL)); g.cAxis = false; g.step(20); assert(!g.on(KW3A_SPPOS));   // os C z programu
   // E-STOP: wszystko 0, potem dwa razy RESET

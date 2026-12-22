@@ -64,7 +64,7 @@ export class H5Sim {
   // away, RESET gives it back and runs the spindle the way F/0/R points. After an E-stop the first RESET only arms the Pilz.
   // START / PAUSE / STOP of the cycle never touch the spindle. SPINDLE AUTO / MANUAL: same rules, MANUAL works without the ELS.
   setSpindleAuto(on) { if (this.spAuto !== on) { this.spAuto = on; this.spRun = this.perm = false; } }
-  spindleStop() { this.spRun = this.perm = this.spJog = false; }
+  spindleStop() { this.spRun = this.perm = this.spJog = 0; }
   machineReset() {
     if (this.estop) { this.setEstop(false); return; }
     this.perm = this.spAuto || this.spinSwitch !== 0;
@@ -74,11 +74,11 @@ export class H5Sim {
   spinWaiting() { return this.spRun || this.estop || (this.spAuto && (this.spLock || !this.power)) ? 0 : this.spinSwitch || 2; }
   // the ELS dies / comes back: no motion, no screens, no spindle outputs; MANUAL keeps turning
   setPower(on) { this.power = on; if (!on && this.spAuto) this.spRun = false; if (!on) { this.stopAll(); this.guide = null; this.num = null; } this.lastStatus = ''; }
-  setSpindleJog(on) { this.spJog = on && this.perm && this.spinSwitch !== 0 && !this.spRun && !this.estop; }   // only with a direction picked
+  setSpindleJog(v) { this.spJog = this.perm && !this.spRun && !this.estop ? Math.sign(v) : 0; }   // own spring-return switch: 1 F, -1 R, 0
   setSpindleLock(on) { this.spLock = on; if (on) this.spRun = false; }
   setPot(v) { this.pot = Math.max(0, Math.min(1, v)); }
   setSpindleSwitch(v) { if (this.spinSwitch !== v) { this.spinSwitch = v; this.spRun = false; if (!this.spAuto) this.perm = false; } }
-  setEstop(on) { this.estop = on ? 1 : 0; this.spRun = this.perm = this.spJog = false; if (on) this.stopAll(); }
+  setEstop(on) { this.estop = on ? 1 : 0; this.spRun = this.perm = this.spJog = 0; if (on) this.stopAll(); }
 
   // ---------------------------------------------------------------- protocol
   send(text) {
@@ -402,10 +402,9 @@ export class H5Sim {
     }
     this.ov = ov;
     this.spCmd = Math.round(Math.min(cmd, MAX_RPM)); this.spOv = Math.round(ov * 100);
-    if (this.estop) { this.spRun = false; this.spJog = false; }
-    if (this.spinSwitch === 0) this.spJog = false;
+    if (this.estop) { this.spRun = false; this.spJog = 0; }
     let target = !this.spRun ? 0 : !this.spAuto ? (!this.estop ? MAX_RPM * this.pot * Math.sign(this.spinSwitch) : 0) : !this.power ? 0 : this.live || this.spinSwitch === 0 || this.estop || this.spLock ? 0 : this.spCmd * Math.sign(this.spinSwitch);
-    if (this.spAuto && this.power && this.spJog && !this.on && !this.estop && !this.spLock && target === 0) target = 30 * this.spinSwitch;   // JOG: slow turn while held
+    if (this.spAuto && this.power && this.spJog && !this.on && !this.estop && !this.spLock && target === 0) target = 30 * this.spJog;   // JOG: slow turn while held
     const a = 4000 * dt;
     this.rpm += Math.max(-a, Math.min(a, target - this.rpm));
     if (Math.abs(this.rpm) < 1 && target === 0) this.rpm = 0;

@@ -64,8 +64,9 @@ export class Section2D {
     c.strokeStyle = COL.grid; c.lineWidth = 1;
     for (let z = -10; z <= st.len + 10; z += 5) { c.beginPath(); c.moveTo(this.X(z), 0); c.lineTo(this.X(z), this.h); c.stroke(); }
     for (let r = -st.d; r <= st.d; r += 5) { c.beginPath(); c.moveTo(0, this.Y(r)); c.lineTo(this.w, this.Y(r)); c.stroke(); }
-    // chuck jaws
+    // chuck jaws (not on a plain DRO: there the bar is unknown)
     const jawZ = st.len + 1;
+    if (s.bare) { c.strokeStyle = COL.dim; c.lineWidth = 1; c.setLineDash([12, 4, 2, 4]); c.beginPath(); c.moveTo(0, this.Y(0)); c.lineTo(this.w, this.Y(0)); c.moveTo(this.X(0), 0); c.lineTo(this.X(0), this.h); c.stroke(); c.setLineDash([]); } else {
     c.fillStyle = COL.jaw;
     c.fillRect(this.X(jawZ + 14), this.Y(st.d / 2 + 9), 14 * this.k, -9 * this.k);
     c.fillRect(this.X(jawZ + 14), this.Y(-st.d / 2), 14 * this.k, -9 * this.k);
@@ -74,6 +75,7 @@ export class Section2D {
     c.strokeStyle = COL.stock; c.setLineDash([4, 4]);
     c.strokeRect(this.X(st.len), this.Y(st.d / 2), st.len * this.k + (s.faceStock || 0) * this.k, -st.d * this.k);
     c.setLineDash([]);
+    }
     // material
     const m = s.model;
     if (m) {
@@ -118,6 +120,7 @@ export class Section2D {
     if (s.points && this.editable) this.drawContour(s.points);
     // stops and guide (Z positions in machine sign are converted by the caller to z-from-face)
     if (s.stops) for (const zz of s.stops) { if (zz === null || zz === undefined) continue; c.strokeStyle = COL.stop; c.lineWidth = 2; c.beginPath(); c.moveTo(this.X(zz), 8); c.lineTo(this.X(zz), this.h - 8); c.stroke(); }
+    if (s.marks) this.drawMarks(s.marks);
     if (s.guide) this.drawGuide(s.guide);
     if (s.tool) this.drawTool(s.tool);
     if (s.label) { c.fillStyle = COL.dim; c.font = '14px Inter, system-ui'; c.fillText(s.label, 12, 22); }
@@ -166,6 +169,15 @@ export class Section2D {
     c.textAlign = 'left';
   }
 
+  drawMarks(marks) {
+    const c = this.ctx; c.font = '600 14px Inter, system-ui'; c.lineWidth = 2;
+    for (const m of [...marks].sort((a, b) => a.on - b.on)) {
+      const x = this.X(m.z), y = this.Y(m.d / 2);
+      c.strokeStyle = m.on ? COL.guide : 'rgba(88,166,255,.75)'; c.beginPath(); c.arc(x, y, m.on ? 9 : 4, 0, Math.PI * 2); c.stroke();
+      if (m.label) { c.fillStyle = m.on ? '#F2CC60' : '#8CB8F0'; c.fillText(m.label, x + 12, y + 18); }
+    }
+  }
+
   drawGuide(g) {
     const c = this.ctx;
     c.strokeStyle = COL.guide; c.lineWidth = 2; c.setLineDash([8, 6]);
@@ -177,6 +189,7 @@ export class Section2D {
 
   drawTool(t) {
     const c = this.ctx, x = this.X(t.z), y = this.Y(t.d / 2);
+    if (t.cross) { c.strokeStyle = 'rgba(63,220,107,.55)'; c.lineWidth = 1.2; c.beginPath(); c.moveTo(x, 0); c.lineTo(x, this.h); c.moveTo(0, y); c.lineTo(this.w, y); c.stroke(); }
     if (t.live) {
       c.fillStyle = COL.live;
       if (t.live === 'axial') c.fillRect(x - 2, y - (t.td || 4) * this.k / 2, 40, (t.td || 4) * this.k);

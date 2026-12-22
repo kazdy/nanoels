@@ -400,7 +400,7 @@ export function generate(program, ctxIn = {}) {
   return { gcode: lines.join('\n') + '\n', moves: sim, errors, warnings, stats: { len, timeMin, lines: lines.length }, stock, profile: ctx.profile, flats: ctx.flats, cfg };
 }
 
-// Steps for turning by hand with the big DRO (views/guide.js). Every step has one target, so the app can move on by
+// Steps for turning by hand with the big DRO (views/dro.js). Every step has one target, so the app can move on by
 // itself when the tool gets there. style 'cycle': the ELS cuts each cylinder / thread by itself between stops the app
 // sets (one START); 'hand': the operator feeds every pass.
 // step: { op, title, phase: tool|move|cut|retract|cycle|measure|index|note, axis?, dia|pos|c?, text, pass?, passes?, feed?, rpm?, setup? }

@@ -95,8 +95,9 @@ void KwSpinRun::update(const KwSpinPanel& p) {
     if (ok && !p.jog) run_ = true;
   }
   wait_ = p.stop || p.lock ? 0 : p.dir ? p.dir : 2;
-  // JOG trzymany w chwili wyboru kierunku, puszczenia STOP albo RESET nie rusza sam: trzeba nacisnac od nowa
+  // JOG trzymany w chwili puszczenia STOP, RESET albo w pracy nie rusza sam: musi najpierw wrocic na 0
+  bool jogOk = p.safe && !p.stop && !p.lock && !run_;
   if (!p.jog) jogBlocked_ = false;
-  else if (!ok || run_) jogBlocked_ = true;
-  jog_ = p.jog && ok && !run_ && !jogBlocked_;
+  else if (!jogOk) jogBlocked_ = true;
+  jog_ = jogOk && !jogBlocked_ ? p.jog : 0;
 }

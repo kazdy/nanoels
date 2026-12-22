@@ -167,7 +167,7 @@ footer b{color:var(--ink)}
         <div class="ctl hard"><button class="pb" id="spStop" style="--c:#b31b1b;--c2:#ff5c50" aria-label="Machine STOP"></button><div class="lbl">STOP</div><div class="cap2">MACHINE</div></div>
         <div class="ctl spindle"><div class="sw3" id="fr" role="radiogroup" aria-label="Spindle direction"><button data-v="1">F</button><button data-v="0" class="on">0</button><button data-v="-1">R</button></div><div class="lbl">F / 0 / R</div></div>
         <div class="ctl"><button class="estop" id="estop" aria-label="E-STOP"></button><div class="lbl">E-STOP</div></div>
-        <div class="ctl spindle"><button class="pb" id="jog" style="--c:#2d2f34;--c2:#5a5d64" aria-label="Spindle JOG: hold, turns the way F/0/R points"></button><div class="lbl">JOG</div></div>
+        <div class="ctl spindle"><div class="sw3 spring" id="jog" aria-label="Spindle JOG, springs back to 0"><button data-v="1" aria-label="Jog forward, hold">◂</button><button data-v="0" class="on" tabindex="-1">0</button><button data-v="-1" aria-label="Jog reverse, hold">▸</button></div><div class="lbl">JOG (hold)</div></div>
         <div class="ctl spindle"><button class="pb" id="lock" style="--c:#b06a00;--c2:#ffb340" aria-label="Spindle Lock"></button><div class="lbl">Spindle Lock</div></div>
       </div>
       <div class="row4">

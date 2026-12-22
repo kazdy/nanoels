@@ -85,10 +85,10 @@ int main(int argc, char** argv) {
   s.on = true; s.op = 3; s.sync = 0; s.rpm = 820; s.prompt = "Pass 3 of 6"; shot(ui, sink, s, "07-turn-running", dir);
   s.hold = 2; s.prompt = "Paused after pass 3: START = continue"; s.promptKind = KW_P_ASK; ui.render(s); shot(ui, sink, s, "07a-turn-paused", dir); expect(tap(ui, 720, 430) == 30, "START continues"); s.hold = 0; s.promptKind = KW_P_INFO; s.prompt = "Pass 3 of 6"; ui.render(s);
   s.on = false; s.spinManual = true; shot(ui, sink, s, "07b-spindle-manual", dir); s.spinManual = false; ui.render(s);
-  tap(ui, 570, 130); shot(ui, sink, s, "08-field", dir);            // pole "start Ø"
+  tap(ui, 200, 130); shot(ui, sink, s, "08-field", dir);            // pole "start Ø"
   expect(ui.page() == KwUi::FIELD, "field page");
   expect(tap(ui, 580, 250) == KW_FIELD_HERE + KW_FD_XOUT, "SET HERE"); ui.render(s);
-  tap(ui, 570, 130); ui.render(s); expect(tap(ui, 580, 435) == KW_FIELD_CLEAR + KW_FD_XOUT, "clear one field"); ui.render(s);
+  tap(ui, 200, 130); ui.render(s); expect(tap(ui, 580, 435) == KW_FIELD_CLEAR + KW_FD_XOUT, "clear one field"); ui.render(s);
   if (ui.page() == KwUi::FIELD) { tap(ui, 720, 40); ui.render(s); }
 
   // THREAD
@@ -111,7 +111,9 @@ int main(int argc, char** argv) {
   s = base(); s.aux = true; s.pick = -1; s.mode = 0; s.numActive = true; s.numRaw = 1234; s.numText = "1.234"; s.numDu = 12340; ui.render(s); shot(ui, sink, s, "22-number", dir);
   s.numActive = false; ui.render(s);
   tap(ui, 100, 40); shot(ui, sink, s, "23-modes", dir); tap(ui, 720, 40); ui.render(s);
-  tap(ui, 50, 130); shot(ui, sink, s, "24-axis-x", dir); tap(ui, 720, 40); ui.render(s);
+  tap(ui, 600, 40); ui.render(s); shot(ui, sink, s, "23b-dro", dir); tap(ui, 50, 130); shot(ui, sink, s, "24-axis-x", dir); tap(ui, 720, 40); ui.render(s);
+  s.mode = 4; ui.render(s); shot(ui, sink, s, "24b-dro-turn", dir); s.x.hasGuide = true; s.x.guideDu = -120000; ui.render(s); shot(ui, sink, s, "24c-dro-guide", dir); s.x.hasGuide = false; s.mode = 0; ui.render(s);
+  s.piConnected = false; tap(ui, 600, 40); ui.render(s); shot(ui, sink, s, "24d-pi-off", dir); s.piConnected = true;
   tap(ui, 740, 40); shot(ui, sink, s, "25-settings", dir); tap(ui, 720, 40);
   s.mode = 9; s.setupIndex = 1; s.lastSetupIndex = 2; s.ctx = KW_CTX_PROGRAM; s.prompt = "bushing-d24 (2 of 4)"; s.promptKind = KW_P_ASK;
   s.gcodeName = "bushing-d24"; s.gcodeCmd = "G0 X26 Z2"; ui.render(s); shot(ui, sink, s, "26-program", dir);

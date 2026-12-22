@@ -8,6 +8,7 @@ import { generate } from './gen.js';
 import { icon } from './icons.js';
 import { DEFAULT_MACHINE } from './gen.js';
 import * as runView from './views/run.js';
+import * as droView from './views/dro.js';
 import * as createView from './views/create.js';
 import * as programsView from './views/programs.js';
 import * as importView from './views/import.js';
@@ -17,7 +18,7 @@ import * as dryrunView from './views/dryrun.js';
 import * as assist from './views/assist.js';
 
 const VIEWS = [
-  ['run', 'Run', runView], ['create', 'Create', createView], ['programs', 'Programs', programsView],
+  ['dro', 'DRO', droView], ['run', 'Run', runView], ['create', 'Create', createView], ['programs', 'Programs', programsView],
   ['import', 'Import', importView], ['dryrun', 'Dry run', dryrunView], ['tools', 'Tools', toolsView], ['machine', 'Machine', machineView],
 ];
 
@@ -26,7 +27,7 @@ export const app = {
   machine: DEFAULT_MACHINE, tools: [], materials: [], config: {},
   views: {}, current: null,
   program: null,          // the wizard program being edited
-  guidePlan: null,        // program shown in the Run view's step guide
+  guidePlan: null,        // program shown in the DRO view
   embed: window.name === 'kwEmbed' || !!new URLSearchParams(location.search).get('embed'),
 };
 window.kwApp = app;
@@ -163,7 +164,7 @@ function embedCommands() {
   const cmds = {
     go: ({ view }) => go(view),
     template: ({ id, view = 'create', mode }) => { const t = TEMPLATES.find((x) => x.id === id); if (!t) return; app.setProgram(fromTemplate(t)); go(view); if (mode && app.views.create) app.views.create.setMode(mode); },
-    guide: ({ style, step } = {}) => { if (app.program) { go('run'); app.guide(app.program); app.guideView.at(style, step); } },
+    guide: ({ style, step } = {}) => { if (app.program) { app.guide(app.program); app.guideView.at(style, step); } },
     import: ({ name, text }) => { app.views.import.openGcode(name, text); go('import'); },
     dryrun: ({ id, setup }) => { const t = id && TEMPLATES.find((x) => x.id === id); if (t) app.setProgram(fromTemplate(t), { open: false }); if (app.program) { app.dryrun(app.program); if (setup) app.views.dryrun.change(setup); } },
     send: async ({ ask = false }) => { if (!app.program) return; const r = generate(app.program, ctx()); if (r.errors.length) { toast(r.errors[0], 'err'); return; } await app.sendToEls(app.program.name || 'part', r.gcode, { ask }); },

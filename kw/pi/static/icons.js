@@ -1,5 +1,6 @@
 // Line icons (24x24 viewBox), drawn for this app.
 const P = {
+  dro: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 9v2M7 13v2M11 9h3v6h-3zM17.5 15v.01"/>',
   run: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
   create: '<path d="M3 17h4v-5h5V8h5v9h4"/><path d="M3 20h18"/>',
   programs: '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/>',

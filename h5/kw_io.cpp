@@ -51,7 +51,7 @@ void KwIoLogic::step(const KwIoRaw& r, uint32_t ms) {
   s_.estopPressed = !down(2, KW2B_ESTOP);          // styk NC: rozwarty = wcisniety
   s_.spin.stop = down(1, KW2A_SPSTOP);
   s_.spin.dir = down(1, KW2A_FWD) ? 1 : down(1, KW2A_REV) ? -1 : 0;
-  s_.spin.jog = down(1, KW2A_JOG);
+  s_.spin.jog = down(1, KW2A_JOGF) ? 1 : down(2, KW2B_JOGB) ? -1 : 0;
   s_.spin.reset = down(1, KW2A_RST);
   s_.spin.safe = down(3, KW3B_PERM) && r.pilz && !s_.alarm;
   // +24 V dla przelacznika S9 jest dopiero za Pilzem i za STOP: bez niego nie wiadomo, gdzie stoi, wiec zostaje ostatni znany stan

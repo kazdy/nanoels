@@ -8,11 +8,10 @@ for (const auto of [true, false]) {
   s.setSpindleAuto(auto); s.setSpindleSwitch(0); s.on = false; assert.equal(await spin(), 0); reset(); assert.equal(await spin(), 0, 'RESET at 0');
   s.setSpindleSwitch(1); assert.equal(await spin(), 0, 'F alone'); s.panel(B.ON); s.keypad('#'); assert.equal(await spin(), 0, 'cycle START never runs the spindle'); s.panel(B.OFF); s.setup = 0;
   reset(); assert.ok(await spin() > 300); s.spindleStop(); assert.equal(await spin(), 0); for (const v of [0, -1, 0, 1]) { s.setSpindleSwitch(v); assert.equal(await spin(), 0, `F/0/R ${v} after stop`); }
-  s.setSpindleJog(true); assert.equal(await spin(), 0, 'no jog after STOP'); s.setSpindleJog(false);
+  s.setSpindleJog(1); assert.equal(await spin(), 0, 'no jog after STOP'); s.setSpindleJog(0);
   reset(); assert.ok(await spin() > 300); s.setSpindleSwitch(-1); assert.equal(await spin(), 0, 'reversal stops'); reset(); assert.ok(await spin() < -300);
   s.setEstop(true); assert.equal(await spin(), 0); reset(); assert.equal(await spin(), 0, 'first RESET only arms'); reset(); assert.ok(await spin() < -300);
-  s.setSpindleSwitch(0); s.setSpindleJog(true); assert.equal(await spin(), 0, 'jog at 0'); s.setSpindleJog(false);
-  for (const d of [1, -1]) { s.setSpindleSwitch(d); s.setSpindleJog(true); assert.equal(await spin(), auto ? 30 * d : 0, 'jog'); s.setSpindleJog(false); assert.equal(await spin(), 0); }
+  s.setSpindleSwitch(0); reset(); for (const d of [1, -1]) { s.setSpindleJog(d); assert.equal(await spin(), auto ? 30 * d : 0, 'jog has its own direction'); s.setSpindleJog(0); assert.equal(await spin(), 0, 'springs back to 0'); }
 }
 s.setPower(false); s.setSpindleSwitch(1); reset(); assert.ok(await spin() > 300, 'MANUAL with a dead ELS');
 

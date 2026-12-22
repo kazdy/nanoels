@@ -51,7 +51,7 @@ export function mount(el, app) {
   const stats = h('div.row', {});
   const bottom = h('div.bottombar', {}, stats, h('div.sp'),
     h('button.big', { onclick: save }, 'Save'),
-    h('button.big', { onclick: () => { app.guide(prog); app.go('run'); } }, 'Guide'),
+    h('button.big', { onclick: () => { app.guide(prog); } }, 'Guide'),
     h('button.big', { onclick: () => app.dryrun(prog) }, 'Dry run'),
     h('button.big.go', { onclick: send, title: 'Send to the ELS' }, 'Send'));
   const stage = h('div.stage', {}, msgs, canvasBox, bottom);

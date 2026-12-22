@@ -52,7 +52,7 @@ int main() {
   q.program = false; q.progRpm = 0; o = u.update(q); assert(near(o.rpm, 750) && near(o.override, 1, 1e-4) && o.relative);
 
   // --- RESET / STOP z panelu ---
-  KwSpinRun r; KwSpinPanel p = {0, false, false, false, true, false};
+  KwSpinRun r; KwSpinPanel p = {0, false, 0, false, true, false};
   auto press = [&]() { p.reset = true; r.update(p); int d = r.runDir(); p.reset = false; r.update(p); return d; };
   r.update(p); assert(press() == 0 && r.waiting() == 2);               // na 0 RESET nie kreci
   p.dir = 1; r.update(p); assert(r.runDir() == 0 && r.waiting() == 1);  // F samo nie rusza
@@ -68,13 +68,12 @@ int main() {
   p.safe = true; r.update(p); assert(r.runDir() == 0 && press() == 1);
   p.stop = true; r.update(p); p.stop = false; r.update(p); p.dir = 0;
   p.reset = true; r.update(p); p.dir = 1; r.update(p); assert(r.runDir() == 0); p.reset = false; r.update(p);   // trzymany RESET + wybor kierunku: nic
-  p.dir = 0; p.jog = true; r.update(p); assert(r.jogDir() == 0);       // JOG na 0: nic
-  p.dir = -1; r.update(p); assert(r.jogDir() == 0);                    // trzymany JOG + wybor kierunku: nic
-  p.jog = false; r.update(p); p.jog = true; r.update(p); assert(r.jogDir() == -1);
-  assert(press() == 0);
-  p.jog = false; r.update(p); assert(r.jogDir() == 0 && r.runDir() == 0);
-  p.dir = 1; r.update(p); press(); p.jog = true; r.update(p); assert(r.jogDir() == 0 && r.runDir() == 1);   // w pracy JOG nic nie zmienia
-  p.jog = false; r.halt(); r.update(p); assert(r.runDir() == 0); assert(press() == 1);   // M5 na koncu programu
+  p.dir = 0; r.update(p);
+  for (int d : {1, -1}) { p.jog = d; r.update(p); assert(r.jogDir() == d && r.runDir() == 0); p.jog = 0; r.update(p); assert(r.jogDir() == 0); }   // JOG ma wlasny kierunek, takze przy F/0/R na 0
+  p.dir = 1; p.jog = -1; r.update(p); assert(r.jogDir() == -1); assert(press() == 0);     // RESET przy trzymanym JOG nie startuje
+  p.stop = true; p.safe = false; r.update(p); assert(r.jogDir() == 0); p.stop = false; p.safe = true; r.update(p); assert(r.jogDir() == 0);   // trzymany po STOP: nic
+  p.jog = 0; r.update(p); press(); assert(r.runDir() == 1); p.jog = 1; r.update(p); assert(r.jogDir() == 0 && r.runDir() == 1);   // w pracy JOG nic nie zmienia
+  p.jog = 0; r.halt(); r.update(p); assert(r.runDir() == 0); assert(press() == 1);   // M5 na koncu programu
   p.lock = true; r.update(p); assert(r.runDir() == 0 && press() == 0);
 
   std::puts("spindle OK");

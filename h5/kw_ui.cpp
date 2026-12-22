@@ -18,7 +18,7 @@ enum {
 // Akcje wewnetrzne interfejsu (zmiana ekranu), nie wychodza do firmware.
 enum {
   U_MAIN = 1001, U_MODES, U_SETTINGS, U_AXIS_X, U_AXIS_Z, U_NUM_PAD, U_NUM_GRID, U_NUM_OPEN,
-  U_PICK, U_TAB_FEED, U_TAB_METRIC, U_TAB_INCH, U_PICK_HAND, U_FIELD = 1100,   // U_FIELD + KwField
+  U_PICK, U_TAB_FEED, U_TAB_METRIC, U_TAB_INCH, U_PICK_HAND, U_DRO = 1014, U_FIELD = 1100,   // U_FIELD + KwField
 };
 
 static constexpr uint16_t C(uint32_t rgb) {
@@ -298,6 +298,7 @@ KwTouch KwUi::touch(int x, int y, bool press) {
       case U_TAB_FEED: pickTab_ = 0; full_ = true; return r;
       case U_TAB_METRIC: pickTab_ = 1; full_ = true; return r;
       case U_TAB_INCH: pickTab_ = 2; full_ = true; return r;
+      case U_DRO: dro_ = !dro_; full_ = true; return r;
       case U_PICK_HAND: pickLeft_ = !pickLeft_; full_ = true; return r;
       case KW_XDIA_TOGGLE: xDia_ = !xDia_; full_ = true; r.code = KW_XDIA_TOGGLE; pressedCode_ = 0; return r;
     }
@@ -351,8 +352,10 @@ void KwUi::drawHeader(int slot, const char* title) {
 // ---- ekran glowny
 void KwUi::drawMain(const KwUiState& s) {
   drawTopBar(s);
-  drawAxisRow(s, true, 80);
-  drawAxisRow(s, false, 184);
+  if (dro_) {
+    drawAxisRow(s, true, 80);
+    drawAxisRow(s, false, 184);
+  } else drawTiles(s);
   drawModeArea(s);
   drawContextBar(s);
 }
@@ -376,9 +379,36 @@ void KwUi::drawTopBar(const KwUiState& s) {
   snprintf(ov, sizeof(ov), "speed/feed %d%%", s.override);
   panel(4, 364, y, 150, h, s.spinWait && s.spinWait != 2 ? BLUE_DK : s.spinManual ? AMBER_DK : SURF, KW_F_S, s.spinWait == 2 ? AMBER : s.spinWait ? WHITE : s.spinManual ? AMBER : DIM,
         s.spinWait ? (s.spinWait == 2 ? "F/0/R is at 0" : s.spinWait > 0 ? "RESET = spin F" : "RESET = spin R") : s.spinManual ? "rpm  MANUAL" : s.override ? ov : "rpm  auto", KW_F_L, TXT, v, 0);
-  kwFmtLen(v, sizeof(v), s.stepDu, s.measure, 3);
-  panel(5, 522, y, 162, h, SURF, KW_F_S, DIM, "jog step (tap)", KW_F_L, TXT, v, K_STEP);
+  // DRO jest na duzym ekranie Raspberry; tutaj wlacza sie je tylko, gdy jest potrzebne (np. Pi nie dziala)
+  button(5, 522, y, 162, h, dro_ ? BLUE : s.piConnected ? SURF2 : AMBER_DK, dro_ ? WHITE : s.piConnected ? TXT : AMBER, KW_F_M, "DRO",
+         dro_ ? "tap to hide" : s.piConnected ? "show X and Z" : "Pi is off: show", U_DRO);
   button(6, 692, y, 100, h, SURF, s.piConnected ? GREEN : FAINT, KW_F_M, "MENU", s.piConnected ? "Pi ok" : "", U_SETTINGS);
+}
+
+// Bez DRO: wymiary zadania na duzych polach (albo program). Pozycje sa na duzym ekranie, a przy ustawianiu na dolnym przycisku.
+void KwUi::drawTiles(const KwUiState& s) {
+  if (s.mode == 9) {
+    panel(12, M, 80, W - 2 * M, 96, SURF, KW_F_S, DIM, "program", KW_F_L, TXT, s.gcodeName ? s.gcodeName : "-", 0);
+    panel(13, M, 184, W - 2 * M, 96, SURF, KW_F_S, DIM, "line", KW_F_L, s.on ? WHITE : DIM, s.gcodeCmd && s.gcodeCmd[0] ? s.gcodeCmd : "-", 0);
+    return;
+  }
+  int ro[4], sn = 0, so = 0, next = kwNextStep(s, &sn, &so);
+  kwCycleFields(s, ro);
+  static const int gen[4] = {KW_FD_XOUT, KW_FD_XIN, KW_FD_ZL, KW_FD_ZR};
+  for (int k = 0; k < 4; k++) {
+    if (s.mode == 6 && k > 1) {      // rowek ma tylko srednice; Z jest tam, gdzie stoi noz
+      if (k == 2) { char v[40]; kwFmtLen(v, sizeof(v), s.z.posDu, s.measure, 3); panel(22, M, 184, W - 2 * M, 96, SURF, KW_F_S, DIM, "groove is at Z (where the tool stands)", KW_F_XL, DIM, v, 0); }
+      continue;
+    }
+    int f = kwPassMode(s.mode) ? ro[(k + 2) % 4] : gen[k];
+    bool isX = f == KW_FD_XOUT || f == KW_FD_XIN;
+    long du = 0;
+    bool has = fieldStop(s, f, &du), ask = f == next || (next == KW_FD_START && !has && (f == ro[0] || f == ro[2]));
+    char val[24] = "-";
+    if (has) kwFmtLen(val, sizeof(val), isX && xDia_ ? 2 * labs(du) : du, s.measure, 3);
+    panel((k < 2 ? 12 : 20) + k, M + (k % 2) * 396, k < 2 ? 80 : 184, 388, 96, has ? AMBER_DK : ask ? BLUE : SURF, KW_F_S, has ? AMBER : ask ? WHITE : DIM,
+          kwFieldName(s, f), KW_F_XL, has ? TXT : ask ? WHITE : FAINT, val, (isX ? s.x : s.z).active && !s.on ? U_FIELD + f : 0);
+  }
 }
 
 void KwUi::drawAxisRow(const KwUiState& s, bool isX, int y) {
@@ -431,7 +461,7 @@ void KwUi::drawAxisRow(const KwUiState& s, bool isX, int y) {
 void KwUi::drawModeArea(const KwUiState& s) {
   int y = 288, h = 104, x = M;
   char p[40], v[48];
-  uint32_t sig = 7000u + (uint32_t) s.mode * 4u + (s.gcodeName ? 1u : 0u);
+  uint32_t sig = 7000u + (uint32_t) s.mode * 4u + (s.gcodeName ? 1u : 0u) + (dro_ ? 2u : 0u);
   if (sig != areaSig_ || full_) {
     if (!full_) out("fill 0,%d,%d,%d,%u", y, W, h, BG);
     for (int i = 30; i <= 38; i++) cache_[i] = 0;
@@ -439,7 +469,14 @@ void KwUi::drawModeArea(const KwUiState& s) {
   }
   kwFmtPitch(p, sizeof(p), labs(s.duprDu), s.measure);
   if (s.mode == 9) {
-    panel(30, x, y, 520, h, SURF, KW_F_S, DIM, s.gcodeName ? s.gcodeName : "program", KW_F_M, TXT, s.gcodeCmd ? s.gcodeCmd : "", 0);
+    if (dro_) panel(30, x, y, 520, h, SURF, KW_F_S, DIM, s.gcodeName ? s.gcodeName : "program", KW_F_M, TXT, s.gcodeCmd ? s.gcodeCmd : "", 0);
+    else {
+      char a[24], b[24], t[56];
+      kwFmtLen(a, sizeof(a), 2 * labs(s.x.posDu), s.measure, 3);
+      kwFmtLen(b, sizeof(b), s.z.posDu, s.measure, 3);
+      snprintf(t, sizeof(t), "Ø%s  Z %s", a, b);
+      panel(30, x, y, 520, h, SURF, KW_F_S, DIM, "tool", KW_F_L, TXT, t, 0);
+    }
     button(31, 536, y, 124, h, SURF2, TXT, KW_F_M, "PREV", "program", s.on ? 0 : K_UP);
     button(32, 668, y, 124, h, SURF2, TXT, KW_F_M, "NEXT", "program", s.on ? 0 : K_DOWN);
     return;

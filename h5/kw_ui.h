@@ -128,6 +128,7 @@ class KwUi {
   uint32_t ctxSig_ = 0xFFFFFFFFu;
   uint32_t areaSig_ = 0xFFFFFFFFu;
   Page page_ = MAIN;
+  bool dro_ = false;           // glowny ekran: false = wymiary zadania, true = duze X i Z
   Page drawnPage_ = MAIN;
   uint32_t cache_[MAX_SLOTS];
   Hit hits_[MAX_HITS];
@@ -148,6 +149,7 @@ class KwUi {
 
   void drawMain(const KwUiState& s);
   void drawTopBar(const KwUiState& s);
+  void drawTiles(const KwUiState& s);
   void drawAxisRow(const KwUiState& s, bool isX, int y);
   void drawModeArea(const KwUiState& s);
   void drawContextBar(const KwUiState& s);
