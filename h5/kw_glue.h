@@ -115,6 +115,8 @@ static bool kwPerRev = false;
 static float kwFeedRev = 0;          // w jednostkach programu na obrot
 static int kwModal = 0;              // ostatni jawny G0/G1 (linie bez G w G95 nie moga stac sie szybkim ruchem)
 
+bool kwSpindleRequired() { return kwPerRev; }
+
 void kwSetFeedMode(bool perRev) { kwPerRev = perRev; if (!perRev) kwFeedRev = 0; }
 
 bool kwFeedPerRevSet(float feed) {

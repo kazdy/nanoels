@@ -1,0 +1,54 @@
+{
+ "name": "HBM 250×550",
+ "swingMm": 250,
+ "betweenCentersMm": 550,
+ "maxDiaOverCrossSlideMm": 144,
+ "spindle": {
+  "drive": "A6 servo 1 kW, poly-V belt",
+  "powerKw": 1.0,
+  "efficiency": 0.8,
+  "maxRpm": 2000,
+  "minRpm": 50,
+  "control": "SPEED pot + program override (with the KW-IO DAC); without it the operator sets the speed",
+  "note": "max rpm to be confirmed (servo + belt ratio)"
+ },
+ "chuck": {
+  "name": "SANOU K11-125 (3-jaw)",
+  "diaMm": 125,
+  "maxRpm": 3000
+ },
+ "toolpost": "Multifix AB (quick change)",
+ "encoderPpr": 600,
+ "axes": {
+  "x": {
+   "drive": "A6 servo 100 W",
+   "maxFeedMmMin": 2000
+  },
+  "z": {
+   "drive": "A6 servo 400 W, GT3 belt",
+   "maxFeedMmMin": 4500
+  }
+ },
+ "cAxis": {
+  "mode": "axis",
+  "note": "axis = spindle servo in position mode (STEP/DIR from ELS, Y axis rotary in degrees); manual = turn the chuck by hand, angle from the encoder, M0 pause at every index"
+ },
+ "liveTool": {
+  "present": false,
+  "name": "",
+  "maxRpm": 20000,
+  "collet": "ER11",
+  "positions": [
+   "axial",
+   "radial"
+  ],
+  "note": "small spindle in a Multifix holder: axial = tool axis along Z (face work), radial = along X (OD work)"
+ },
+ "gcode": {
+  "zSign": 1,
+  "clearX": 1.0,
+  "clearZ": 2.0,
+  "note": "zSign: sign of Z toward the chuck in NanoELS (+1 default, left = +)"
+ },
+ "rigidity": "light lathe: start at the lower end of each range, roughing depth up to about 1.5 mm radial in steel"
+}

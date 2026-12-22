@@ -31,3 +31,4 @@ void kwBeforeMove(const String& command, int op);      // G0/G1: predkosc z obro
 void kwG32Mark();                                      // G32: znacznik gwintowania
 void kwSpindleM(int op);                               // M3/M4/M5
 void kwGcodeWords(const String& command);              // S, G96/G97/G50
+bool kwSpindleRequired();                              // gcodeWaitEpsilon(): czekaj na obroty tylko w G95

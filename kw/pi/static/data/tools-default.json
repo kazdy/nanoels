@@ -1,0 +1,83 @@
+{
+ "note": "Example entries: replace with your own (example=true disappears after the first edit).",
+ "tools": [
+  {
+   "id": "T1",
+   "name": "Right-hand roughing tool",
+   "kind": "turn",
+   "holder": "SCLCR 1212H09 (Multifix AB)",
+   "insert": "CCMT 09T304",
+   "grade": "P25 coated",
+   "material": "carbide",
+   "noseR": 0.4,
+   "example": true
+  },
+  {
+   "id": "T2",
+   "name": "35° finishing tool",
+   "kind": "turn",
+   "holder": "SVJCR 1212H11",
+   "insert": "VCGT 110302 (polished, Al)",
+   "grade": "N10",
+   "material": "carbide",
+   "noseR": 0.2,
+   "example": true
+  },
+  {
+   "id": "T3",
+   "name": "Grooving / parting 2 mm",
+   "kind": "groove",
+   "holder": "MGEHR 1212-2",
+   "insert": "MGMN 200",
+   "grade": "P/M",
+   "material": "carbide",
+   "width": 2.0,
+   "example": true
+  },
+  {
+   "id": "T4",
+   "name": "60° external threading",
+   "kind": "thread",
+   "holder": "SER 1212H16",
+   "insert": "16ER AG60",
+   "grade": "P/M",
+   "material": "carbide",
+   "noseR": 0.05,
+   "example": true
+  },
+  {
+   "id": "T5",
+   "name": "HSS general purpose",
+   "kind": "turn",
+   "holder": "Multifix holder with 10×10 HSS blank",
+   "insert": "-",
+   "grade": "HSS-Co5",
+   "material": "hss",
+   "noseR": 0.5,
+   "example": true
+  },
+  {
+   "id": "T6",
+   "name": "4 mm end mill (live tool)",
+   "kind": "mill",
+   "holder": "ER11 live tool spindle",
+   "insert": "-",
+   "grade": "carbide, 3 flutes",
+   "material": "carbide",
+   "dia": 4.0,
+   "flutes": 3,
+   "example": true
+  },
+  {
+   "id": "T7",
+   "name": "5 mm drill (live tool)",
+   "kind": "drill",
+   "holder": "ER11 live tool spindle",
+   "insert": "-",
+   "grade": "HSS-Co",
+   "material": "hss",
+   "dia": 5.0,
+   "example": true
+  }
+ ]
+}

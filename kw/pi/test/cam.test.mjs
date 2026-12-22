@@ -1,0 +1,63 @@
+// node kw/pi/test/cam.test.mjs : CAM import
+import { convertCam } from '../static/cam.js';
+import assert from 'node:assert/strict';
+
+// Fusion-like Fanuc turning output (diameter mode, G99, arc, tool change, coolant, G28, cycle)
+const fusion = `%
+O1001 (WALEK)
+N10 G21 G18 G99
+N20 G50 S2000
+N30 T0101 (CNMG)
+N40 G96 S180 M3
+N50 M8
+N60 G0 X32. Z2.
+N70 G1 X24. F0.2
+N80 Z-20.
+N90 G2 X28. Z-22. I2. K0.
+N100 G1 X30. Z-23.
+N110 G0 X40.
+N120 G28 U0. W0.
+N130 T0303
+N140 G97 S500 M3
+N150 G0 X20. Z2.
+N160 G33 Z-15. K1.5
+N170 G76 P010060 Q50 R0.02
+N180 M5
+N190 M30
+%`;
+const r = convertCam(fusion);
+const g = r.gcode.split('\n');
+assert.ok(g.includes('G95'), 'G99 -> G95');
+assert.ok(g.includes('G50 S2000') && g.some((l) => l.startsWith('G96 S180')));
+assert.ok(g.includes('G0 X-16 Z-2'), 'X dia 32 -> radius -16, Z+2 (CAM) -> -2 (ELS, zSign +1)');
+assert.ok(g.includes('G1 X-12 Z-2 F0.2'));
+assert.ok(g.includes('G1 X-12 Z20 F0.2'), 'Z-20 CAM -> +20 ELS');
+const arcLines = r.moves.filter((m) => m.line === 11);
+assert.ok(arcLines.length > 3, 'arc linearized');
+const end = arcLines[arcLines.length - 1];
+assert.ok(Math.abs(end.d - 28) < 1e-6 && Math.abs(end.z - 22) < 1e-6);
+// arc stays within radius 2 of center (Z-20, X r14)
+for (const m of arcLines) { const dz = m.z - 20, dx = m.d / 2 - 14; assert.ok(Math.abs(Math.hypot(dz, dx) - 2) < 0.01, `${m.z} ${m.d}`); }
+assert.ok(g.some((l) => l.startsWith('M0 (KW T01')) && g.some((l) => l.startsWith('M0 (KW T03')));
+assert.ok(g.includes('G32 Z15 F1.5'), 'G33 K -> G32 F');
+assert.equal(r.report.ok, false, 'G28 and G76 block');
+assert.ok(r.report.blocking.some((b) => /G28/.test(b.text)) && r.report.blocking.some((b) => /G76/.test(b.text)));
+assert.ok(Object.keys(r.report.dropped).some((k) => k.startsWith('M8')));
+// LinuxCNC radius mode G8 + R arcs, G83 peck, C axis
+const lcnc = `G21 G18 G8 G94
+G0 X10 Z1
+G1 X10 Z-5 F100
+G3 X12 Z-7 R2
+G0 X0 Z5
+G83 X0 Z-10 R1 Q3 F50
+G0 C90
+M2`;
+const r2 = convertCam(lcnc);
+assert.equal(r2.report.ok, true, JSON.stringify(r2.report.blocking));
+assert.ok(r2.gcode.includes('G0 X-10 Z-1'));
+assert.ok(r2.gcode.includes('G0 Y90 F1800'));
+const peck = r2.gcode.split('\n').filter((l) => l.startsWith('G1 X0 '));
+assert.ok(peck.length >= 3, 'G83 pecks expanded');
+const arc2 = r2.moves.filter((m) => m.line === 4);
+for (const m of arc2) { const dz = m.z - 7, dx = m.d / 2 - 10; assert.ok(Math.abs(Math.hypot(dz, dx) - 2) < 0.01 || Math.abs(Math.hypot(m.z - 5, m.d / 2 - 12) - 2) < 0.01); }
+console.log(`OK: fusion ${r.gcode.split('\n').length} lines, ${r.report.blocking.length} blocking, ${Object.keys(r.report.converted).length} converted kinds; linuxcnc ok`);

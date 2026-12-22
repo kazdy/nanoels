@@ -7688,7 +7688,8 @@ void updateAxisSpeeds(long diffX, long diffZ, long diffY) {
 }
 
 void gcodeWaitEpsilon(int epsilon) {
-  while (isOn && (abs(x.pendingPos) > epsilon || abs(z.pendingPos) > epsilon || abs(y.pendingPos) > epsilon || (SPINDLE_PAUSES_GCODE && getApproxRpm() < GCODE_MIN_RPM))) {
+  // KW fork: czekanie na wrzeciono tylko w G95 (posuw na obrot); w G94 wrzeciono moze stac (live tool, os C)
+  while (isOn && (abs(x.pendingPos) > epsilon || abs(z.pendingPos) > epsilon || abs(y.pendingPos) > epsilon || (SPINDLE_PAUSES_GCODE && kwSpindleRequired() && getApproxRpm() < GCODE_MIN_RPM))) {
     taskYIELD();
   }
 }
