@@ -531,6 +531,8 @@ struct CircleBuffer {
 #include <driver/pulse_cnt.h>
 #include <Preferences.h>
 #include <PS2KeyAdvanced.h> // install via Libraries as "PS2KeyAdvanced"
+#include "kw_ui.h"    // KW fork: interfejs Nextion rysowany z firmware
+#include "kw_hooks.h" // KW fork: haki (implementacja w kw_glue.h)
 #include <soc/soc.h>
 
 const long NEXTION_NORMAL_BAUD = 115200;
@@ -5137,12 +5139,15 @@ void firmwareUploadLog(const String& message) {
 
 void handleWebSocketEvent(uint8_t num, WStype_t type, uint8_t* payload, size_t length) {
   if (type == WStype_CONNECTED) {
+    kwWsConnected(num, true); // KW fork
     webSocketClientCount = webSocketClientCount + 1;
     machineStatusForcePublish = true;
   } else if (type == WStype_DISCONNECTED) {
+    kwWsConnected(num, false); // KW fork
     requestWebUiMoveRelease();
     if (webSocketClientCount > 0) webSocketClientCount = webSocketClientCount - 1;
   } else if (type == WStype_TEXT) {
+    if (kwHandleWsText(num, payload, length)) return; // KW fork: protokol v2 (JSON) dla Raspberry Pi
     if (handleWebUiEventCommand(payload, length)) {
       return;
     }
@@ -5786,6 +5791,7 @@ void registerWebRoutes() {
   server.on("/tft/upload", HTTP_POST, handleTftUploadResult, handleTftUpload);
   server.on("/firmware/upload", HTTP_POST, handleFirmwareUploadResult, handleFirmwareUpload);
   server.on("/status", HTTP_GET, handleStatus);
+  kwRegisterRoutes(); // KW fork
 }
 
 String getStationWifiError() {
@@ -5893,6 +5899,7 @@ void taskWiFi(void *param) {
       }
       webSocket.broadcastTXT(outData);
     }
+    kwWifiLoop(); // KW fork
     taskYIELD();
   }
   vTaskDelete(NULL);
@@ -6051,6 +6058,7 @@ void toScreen(const String &command) {
 }
 
 void setText(const String &id, const String &text) {
+  if (kwUiActive()) return; // KW fork: ekran rysuje kw_ui
   toScreen(id + ".txt=\"" + text + "\"");
 }
 
@@ -6698,6 +6706,7 @@ void beep() {
 void taskDisplay(void *param) {
   while (emergencyStop == ESTOP_NONE) {
     updateDisplay();
+    kwUiTick(); // KW fork
     // Calling Preferences.commit() blocks all interrupts for 30ms, don't call saveIfChanged() if
     // encoder is likely to move soon.
     unsigned long now = micros();
@@ -6715,6 +6724,7 @@ void taskDisplay(void *param) {
     }
     taskYIELD();
   }
+  kwUiFinal(); // KW fork: alarm na ekranie KW
   setText("bMode", "ESTOP");
   if (emergencyStop == ESTOP_POS) {
     setText("t3", "Requested position outside machine");
@@ -7390,6 +7400,7 @@ void taskMoveZ(void *param) {
     bool left = buttonLeftPressed;
     bool right = buttonRightPressed;
     if (!left && !right && pulseDelta == 0) {
+      kwGuideIdle(&z); // KW fork
       taskYIELD();
       continue;
     }
@@ -7432,6 +7443,7 @@ void taskMoveZ(void *param) {
         } else if (posCopy + delta < z.rightStop) {
           delta = z.rightStop - posCopy;
         }
+        delta = kwGuideClamp(&z, posCopy, delta); // KW fork: zatrzymanie na celu prowadzenia
         z.speedMax = getManualMoveSpeedMax(&z, pulseMove);
         stepToContinuous(&z, posCopy + delta);
         waitForManualMoveStep(&z, pulseMove);
@@ -7467,6 +7479,7 @@ void taskMoveX(void *param) {
     bool up = buttonUpPressed || pulseDelta > 0;
     bool down = buttonDownPressed || pulseDelta < 0;
     if (!up && !down) {
+      kwGuideIdle(&x); // KW fork
       taskYIELD();
       continue;
     }
@@ -7510,6 +7523,7 @@ void taskMoveX(void *param) {
         } else if (posCopy + delta < x.rightStop) {
           delta = x.rightStop - posCopy;
         }
+        delta = kwGuideClamp(&x, posCopy, delta); // KW fork: zatrzymanie na celu prowadzenia
         x.speedMax = getManualMoveSpeedMax(&x, pulseMove);
         stepToContinuous(&x, posCopy + delta);
         waitForManualMoveStep(&x, pulseMove);
@@ -8756,6 +8770,7 @@ const byte HEX_TO_KEYCODE[256] = {
 
 int processNextionMessage() {
   lastNextionPageId = 255;
+  if (kwNextionMessage(nextionBuffer, nextionBufferIndex)) return 0; // KW fork: dotyk sendxy
   if (nextionBufferIndex < 6) return 0;
   if (nextionBuffer[0] == 0x65) {
     byte pageId = nextionBuffer[1];
@@ -8801,7 +8816,13 @@ void processKeypadEvent() {
   bool eventFromWebUi = false;
   lastNextionPageId = 255;
   WebUiEvent webUiEvent = {};
-  if (readWebUiEvent(&webUiEvent)) {
+  kwKeypadTick(); // KW fork
+  int kwCode = 0;
+  bool kwPress = false;
+  if (kwReadAction(&kwCode, &kwPress)) { // KW fork: akcje z ekranu KW i z Raspberry Pi
+    event = kwCode;
+    if (!kwPress) event |= PS2_BREAK;
+  } else if (readWebUiEvent(&webUiEvent)) {
     event = webUiEvent.actionCode;
     eventFromWebUi = true;
     if (!webUiEvent.isPress) event |= PS2_BREAK;
@@ -8843,6 +8864,11 @@ void processKeypadEvent() {
   }
 
   if (eventUsesKeyboardMap && shouldConsumeKeyboardCapture(byte(physicalKeyCode), isPress)) {
+    return;
+  }
+
+  // KW fork: gdy Pi przechwycilo klawiature, cyfry z klawiatury fizycznej ida do Pi.
+  if (eventUsesKeyboardMap && kwKbdForward(keyCode, isPress)) {
     return;
   }
 
@@ -9691,6 +9717,8 @@ void applySettings() {
   }
 }
 
+#include "kw_glue.h" // KW fork: interfejs KW i protokol v2 dla Raspberry Pi
+
 void setup() {
   loadMachineConfig();
   loadWifiConfig();
@@ -9785,6 +9813,7 @@ void setup() {
 
   // Nextion.
   Serial1.begin(NEXTION_NORMAL_BAUD, SERIAL_8N1, 44, 43);
+  kwSetup(); // KW fork
 
   // Initialize the keyboard.
   keyboard.begin(KEY_DATA, KEY_CLOCK);
