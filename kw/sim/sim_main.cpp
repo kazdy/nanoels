@@ -38,8 +38,8 @@ static void shot(KwUi& ui, FileSink& sink, const KwUiState& s, const char* name,
   };
   fprintf(j, "{\"page\":%d,\"field\":%d,", (int) ui.page(), ui.field(s));
   ax("x", s.x); ax("z", s.z);
-  fprintf(j, "\"mode\":%d,\"on\":%d,\"sync\":%d,\"measure\":%d,\"duprDu\":%ld,\"starts\":%d,\"stepDu\":%ld,\"rpm\":%d,\"angleDeg\":%.4f,\"turns\":%.4f,",
-          s.mode, s.on, s.sync, s.measure, s.duprDu, s.starts, s.stepDu, s.rpm, s.angleDeg, s.turns);
+  fprintf(j, "\"mode\":%d,\"on\":%d,\"sync\":%d,\"measure\":%d,\"duprDu\":%ld,\"starts\":%d,\"stepDu\":%ld,\"rpm\":%d,\"spinManual\":%d,\"spinWait\":%d,\"angleDeg\":%.4f,\"turns\":%.4f,",
+          s.mode, s.on, s.sync, s.measure, s.duprDu, s.starts, s.stepDu, s.rpm, s.spinManual, s.spinWait, s.angleDeg, s.turns);
   fprintf(j, "\"setupIndex\":%d,\"lastSetupIndex\":%d,\"aux\":%d,\"passes\":%d,\"op\":%d,\"pick\":%d,\"ctx\":%d,\"numActive\":%d,\"numRaw\":%ld,\"numDu\":%ld,\"promptKind\":%d,\"piConnected\":%d,\"kbdToPi\":%d,",
           s.setupIndex, s.lastSetupIndex, s.aux, s.passes, s.op, s.pick, s.ctx, s.numActive, s.numRaw, s.numDu, s.promptKind, s.piConnected, s.kbdToPi);
   fprintf(j, "\"numText\":%s,\"numTarget\":%s,\"prompt\":%s,\"gcodeName\":%s,\"gcodeCmd\":%s,\"ip\":%s,\"fw\":%s,\"alarm\":%s}\n",
@@ -80,11 +80,15 @@ int main(int argc, char** argv) {
   expect(tap(ui, 600, 430) == KW_FIELD_HERE + KW_FD_XIN, "turn step 3: final dia");
   s.x.hasStopA = true; s.x.stopADu = -120000; s.prompt = "Ready: press START";
   shot(ui, sink, s, "06-turn-ready", dir);
+  s.spinWait = 1; shot(ui, sink, s, "06b-start-spindle", dir); s.spinWait = 0;
   expect(tap(ui, 720, 430) == 30, "START");
   s.on = true; s.op = 3; s.sync = 0; s.rpm = 820; s.prompt = "Pass 3 of 6"; shot(ui, sink, s, "07-turn-running", dir);
-  s.on = false; ui.render(s);
+  s.on = false; s.spinManual = true; shot(ui, sink, s, "07b-spindle-manual", dir); s.spinManual = false; ui.render(s);
   tap(ui, 570, 130); shot(ui, sink, s, "08-field", dir);            // pole "start Ø"
-  expect(ui.page() == KwUi::FIELD, "field page"); tap(ui, 720, 40); ui.render(s);
+  expect(ui.page() == KwUi::FIELD, "field page");
+  expect(tap(ui, 580, 250) == KW_FIELD_HERE + KW_FD_XOUT, "SET HERE"); ui.render(s);
+  tap(ui, 570, 130); ui.render(s); expect(tap(ui, 580, 435) == KW_FIELD_CLEAR + KW_FD_XOUT, "clear one field"); ui.render(s);
+  if (ui.page() == KwUi::FIELD) { tap(ui, 720, 40); ui.render(s); }
 
   // THREAD
   s = base(); s.aux = true; s.passes = 6; s.pick = -1; s.mode = 7; s.prompt = ""; s.x.posDu = -110000; s.z.posDu = -40000;

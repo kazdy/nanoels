@@ -187,7 +187,8 @@ export class KwUi {
     if (s.alarm) { this.button(1, M, y, W - 2 * M, h, RED, WHITE, F.M, `ALARM  ${s.alarm}`, '', 0); return; }
     this.button(2, M, y, 230, h, BLUE_DK, TXT, F.M, kwModeName(s.mode), 'mode  (tap)', U.MODES);
     this.button(3, 246, y, 110, h, s.sync ? AMBER : (s.on ? GREEN : SURF2), s.on || s.sync ? WHITE : DIM, F.M, s.sync ? 'SYNC' : (s.on ? 'ON' : 'OFF'), '', K.OFF);
-    this.panel(4, 364, y, 150, h, SURF, F.S, DIM, 'rpm', F.L, TXT, String(s.rpm), 0);
+    this.panel(4, 364, y, 150, h, s.spinWait ? BLUE_DK : s.spinManual ? AMBER_DK : SURF, F.S, s.spinWait ? WHITE : s.spinManual ? AMBER : DIM,
+      s.spinWait ? (s.spinWait > 0 ? 'START = spin F' : 'START = spin R') : s.spinManual ? 'rpm  MANUAL' : 'rpm  auto', F.L, TXT, String(s.rpm), 0);
     this.panel(5, 522, y, 162, h, SURF, F.S, DIM, 'jog step (tap)', F.L, TXT, kwFmtLen(s.stepDu, s.measure, 3), K.STEP);
     this.button(6, 692, y, 100, h, SURF, s.piConnected ? GREEN : FAINT, F.M, 'MENU', s.piConnected ? 'Pi ok' : '', U.SETTINGS);
   }
@@ -240,7 +241,7 @@ export class KwUi {
       else if (s.mode === 6) this.button(32, 444, y, 172, h, SURF2, TXT, F.M, s.duprDu >= 0 ? 'OUTSIDE' : 'INSIDE', 'groove', off(K.REVERSE));
       else this.button(32, 444, y, 172, h, SURF2, TXT, F.M, s.aux ? 'OUTSIDE' : 'INSIDE', s.aux ? 'turning' : 'boring', off(KW.SIDE));
       const any = s.x.hasStopA || s.x.hasStopB || s.z.hasStopA || s.z.hasStopB;
-      this.button(33, 624, y, 168, h, SURF, any ? AMBER : FAINT, F.M, 'CLEAR', 'start over', s.on || !any ? 0 : KW.FIELD_CLEAR);
+      this.button(33, 624, y, 168, h, SURF, any ? AMBER : FAINT, F.M, 'CLEAR ALL', 'start over', s.on || !any ? 0 : KW.FIELD_CLEAR);
       return;
     }
     [1, 3, 5, 7, 9].forEach((qi, i) => {
@@ -268,7 +269,7 @@ export class KwUi {
       else if (s.numActive) bs.push({ l: `${name} = ${s.numText}`, sub: 'tap, or # on the keypad', code: KW.FIELD_SET + step, w: 320, bg: GREEN, fg: WHITE }, { l: '.', sub: 'point  (D)', code: KW.DOT, w: 112, bg: SURF2, fg: TXT });
       else bs.push({ l: `SET ${name} HERE`, sub: `tool is at ${isX ? 'Ø' : 'Z '}${kwFmtLen(isX ? 2 * Math.abs(s.x.posDu) : s.z.posDu, s.measure, 3)}`, code: KW.FIELD_HERE + step, w: 320, bg: BLUE, fg: WHITE }, { l: 'TYPE', sub: '123', code: U.FIELD + step, w: 112, bg: SURF2, fg: TXT });
     } else {
-      bs.push(s.on ? { l: 'STOP', sub: '', code: K.OFF, w: 132, bg: RED, fg: WHITE } : { l: 'START', sub: '', code: K.ON, w: 132, bg: GREEN, fg: WHITE });
+      bs.push(s.on ? { l: 'STOP', sub: '', code: K.OFF, w: 132, bg: RED, fg: WHITE } : { l: 'START', sub: s.spinWait ? (s.spinWait > 0 ? 'spindle F' : 'spindle R') : !passMode(s.mode) ? '' : s.setupIndex > 0 ? 'run' : 'approach', code: K.ON, w: 132, bg: GREEN, fg: WHITE });
       if (s.ctx === CTX.PITCH && (!passMode(s.mode) || s.on)) bs.push({ l: '+', sub: 'feed', code: K.PLUS, w: 92, bg: SURF2, fg: TXT }, { l: '-', sub: 'feed', code: K.MINUS, w: 92, bg: SURF2, fg: TXT });
     }
     const sig = bs.length * 131 + s.ctx * 7 + (s.on ? 1 : 0) + (step ? bs[0].w : 0) * 1000;
@@ -325,12 +326,12 @@ export class KwUi {
     }
     ['1', '2', '3', '4', '5', '6', '7', '8', '9', 'DEL', '0', '.'].forEach((l, i) => this.button(54 + i, M + (i % 3) * 122, 184 + Math.floor(i / 3) * 73, 116, 66, SURF2, TXT, i === 9 ? F.M : F.L, l, '', [49, 50, 51, 52, 53, 54, 55, 56, 57, K.BACKSPACE, 48, KW.DOT][i]));
     const x = 384, w = W - M - x;
-    this.button(70, x, 184, w, 96, s.numActive ? GREEN : SURF, s.numActive ? WHITE : FAINT, F.M, 'SET', 'typed number  (#)', s.numActive ? KW.FIELD_SET + f : 0);
     if (stop) {
       const a = isX ? s.x : s.z;
-      this.button(71, x, 288, w, 96, BLUE_DK, TXT, F.M, 'USE TOOL POSITION', `tool is at ${isX ? 'Ø' : 'Z '}${kwFmtLen(isX ? 2 * Math.abs(a.posDu) : a.posDu, s.measure, 3)}`, KW.FIELD_HERE + f);
-      this.button(72, x, 392, w, 76, SURF, has ? AMBER : FAINT, F.M, 'CLEAR', '', has ? KW.FIELD_CLEAR + f : 0);
-    }
+      this.button(71, x, 184, w, 139, s.numActive ? BLUE_DK : BLUE, WHITE, F.L, 'SET HERE', `${fieldName(s, f)} here, tool is at ${isX ? 'Ø' : 'Z '}${kwFmtLen(isX ? 2 * Math.abs(a.posDu) : a.posDu, s.measure, 3)}`, KW.FIELD_HERE + f);
+      this.button(70, x, 330, w, 66, s.numActive ? GREEN : SURF, s.numActive ? WHITE : FAINT, F.M, 'SET TYPED  (#)', '', s.numActive ? KW.FIELD_SET + f : 0);
+      this.button(72, x, 403, w, 66, SURF2, has ? AMBER : FAINT, F.M, `CLEAR ${fieldName(s, f)}`, '', has ? KW.FIELD_CLEAR + f : 0);
+    } else this.button(70, x, 184, w, 96, s.numActive ? GREEN : SURF, s.numActive ? WHITE : FAINT, F.M, 'SET', 'typed number  (#)', s.numActive ? KW.FIELD_SET + f : 0);
   }
 
   drawModes(s) {
@@ -444,7 +445,7 @@ export function stateFromStatus(st, { piConnected = true, alarm = null } = {}) {
   });
   return {
     mode: st.mode, on: st.on, sync: st.sync || 0, measure: st.measure, duprDu: du(st.pitch), starts: st.starts, stepDu: du(st.step),
-    rpm: st.rpm, angleDeg: st.angle, turns: st.turns, x: ax(st.x, st.guide, 'x'), z: ax(st.z, st.guide, 'z'),
+    rpm: st.rpm, spinManual: !!st.sp && st.sp.auto === false, spinWait: (st.sp && st.sp.wait) || 0, angleDeg: st.angle, turns: st.turns, x: ax(st.x, st.guide, 'x'), z: ax(st.z, st.guide, 'z'),
     setupIndex: st.setup, lastSetupIndex: st.lastSetup, ctx: st.ctx, aux: st.aux !== false, passes: st.passes, op: st.op, pick: st.pick ?? -1, numText: st.num ? st.num.text || '' : '',
     numActive: st.num && st.num.active, numRaw: st.num ? st.num.raw : 0, numDu: du(st.num ? st.num.value : 0),
     numTarget: st.mode === 3 ? 'TAPER' : 'PITCH',

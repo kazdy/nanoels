@@ -190,7 +190,18 @@ static int kwSpinDir = 0;              // 3 = M3, 4 = M4, 0 = M5 / brak
 
 static float kwSpinHwPot() { return -1; }       // TODO port KW-IO: MCP3204 kanal SPEED, 0..1
 static void kwSpinHwWrite(float rpm) { (void) rpm; }   // TODO port KW-IO: MCP4922, rpm / KW_MAX_RPM * 10 V
-static bool kwSpinHw() { return kwSpinHwPot() >= 0; }
+// Przelacznik SPINDLE AUTO / MANUAL na panelu (KW-IO R19: 24 V = AUTO). W MANUAL pokretlo steruje serwem bezposrednio,
+// wyjscia ELS sa odciete sprzetowo, a obroty z programu sa tylko zaleceniem.
+static bool kwSpinAuto() { return true; }      // TODO port KW-IO: wejscie R19
+// Przyciski wrzeciona z panelu (KW-IO: MCP #2). Dopoki portu nie ma, zwraca false i START dziala jak dotad (tylko cykl).
+static KwSpinRun kwSpinRun;
+static bool kwSpinPanelRead(KwSpinPanel* p) { (void) p; return false; }   // TODO port KW-IO: F/0/R, STOP, JOG, Lock, Pilz
+// START z panelu: najpierw wrzeciono (gdy wybrany kierunek, a stoi), dopiero nastepny START nalezy do cyklu.
+bool kwSpinStart() {
+  KwSpinPanel p;
+  return kwSpinPanelRead(&p) && kwSpinRun.start(p);
+}
+static bool kwSpinHw() { return kwSpinAuto() && kwSpinHwPot() >= 0; }
 
 void kwG32Mark() { kwG32At = millis(); }
 void kwSpindleM(int op) { kwSpinDir = op == 5 ? 0 : op; if (op == 5) { kwProgRpm = 0; kwCssVc = 0; } }
@@ -739,6 +750,10 @@ void kwUiTick() {
   kwAxisView(&x, 0, &s.x);
   kwAxisView(&z, 1, &s.z);
   s.setupIndex = setupIndex; s.lastSetupIndex = getLastSetupIndex(); s.ctx = ctx;
+  KwSpinPanel sp;
+  s.spinManual = !kwSpinAuto();
+  s.spinWait = 0;
+  if (kwSpinPanelRead(&sp)) { kwSpinRun.update(sp); s.spinWait = kwSpinRun.waiting(); }
   s.aux = auxForward; s.passes = turnPasses; s.op = opIndex; s.pick = kwPickIdx;
   static char numText[16];
   kwNumText(numText, sizeof(numText));
@@ -821,8 +836,8 @@ void kwUiTick() {
   snprintf(b, sizeof(b), "\"c\":%.2f,\"paused\":%s,\"idle\":%s,", kwCAngle(), kwPaused ? "true" : "false",
            kwIdle() ? "true" : "false");
   o += b;
-  snprintf(b, sizeof(b), "\"sp\":{\"cmd\":%d,\"ov\":%d,\"prog\":%s,\"frozen\":%s,\"rel\":%s,\"ctl\":%s,\"css\":%.0f,\"cap\":%.0f,\"max\":%d},",
-           (int) kwSpinOut.rpm, (int) round(kwSpinOut.override * 100), kwSpinOut.fromProgram ? "true" : "false",
+  snprintf(b, sizeof(b), "\"sp\":{\"auto\":%s,\"wait\":%d,\"cmd\":%d,\"ov\":%d,\"prog\":%s,\"frozen\":%s,\"rel\":%s,\"ctl\":%s,\"css\":%.0f,\"cap\":%.0f,\"max\":%d},",
+           kwSpinAuto() ? "true" : "false", s.spinWait, (int) kwSpinOut.rpm, (int) round(kwSpinOut.override * 100), kwSpinOut.fromProgram ? "true" : "false",
            kwSpinOut.frozen ? "true" : "false", kwSpinOut.relative ? "true" : "false", kwSpinHw() ? "true" : "false", kwCssVc,
            kwCapRpm, KW_MAX_RPM);
   o += b;

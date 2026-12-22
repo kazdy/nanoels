@@ -33,6 +33,7 @@ export class H5Sim {
     this.run = null; this.paused = false; this.pauseMsg = '';
     // spindle: pot 0..1, F/0/R switch, program override anchored at takeover
     this.pot = 0.45; this.spinSwitch = 1; this.sp = { prog: null, css: 0, cap: 0, base: null, frozenUntil: 0 };
+    this.spAuto = true; this.spRun = true; this.power = true;   // SPINDLE AUTO / MANUAL switch, ELS alive
     this.rpm = 0; this.live = false;
     this.lastStatus = ''; this.t = performance.now();
     this.timer = setInterval(() => this.tick(), 20);
@@ -44,27 +45,40 @@ export class H5Sim {
 
   // ---------------------------------------------------------------- machine panel (physical buttons, mockup only)
   panel(code, press = true) {
-    if (code === B.ON) { if (press) this.start(); return; }
+    if (code === B.ON) { if (press) this.pressStart(); return; }
     this.action(code, press);
   }
   // panel keypad 4x4: digits, * delete, # confirm, A step, B reverse, C measured diameter, D units.
   // While the Pi has captured the keypad (kbd = pi) digits, * and # go to the Pi screen instead.
   keypad(k) {
     if (this.kbd === 'pi' && /^[0-9*#]$/.test(k)) { this.emit({ t: 'key', k: k === '*' ? 'bksp' : k === '#' ? 'enter' : k }); return; }
-    const map = { '*': B.BACKSPACE, '#': B.ON, A: B.STEP, B: B.REVERSE, C: B.DIAMETER, D: B.MEASURE };
+    if (k === '#') { if (this.num) this.start(); return; }        // # only confirms a typed number, it never starts anything
+    const map = { '*': B.BACKSPACE, A: B.STEP, B: B.REVERSE, C: B.DIAMETER, D: B.MEASURE };
     if (/^[0-9]$/.test(k)) this.panel(48 + +k); else if (map[k]) this.panel(map[k]);
   }
   feedHold() { if (this.run && !this.paused) { this.paused = true; this.pauseMsg = 'Feed hold'; } }
-  setSpindleJog(on) { this.spJog = on; }
-  setSpindleLock(on) { this.spLock = on; }
+  // SPINDLE AUTO / MANUAL on the panel. MANUAL: knob and F/0/R go straight to the drive (hardware, works without the
+  // ELS). Same rule in both: F/0/R only picks the direction, START runs the spindle, everything else stops it.
+  setSpindleAuto(on) { if (this.spAuto !== on) { this.spAuto = on; this.spRun = false; } }
+  spindleStop() { this.spRun = false; }                            // the red STOP
+  // direction picked, spindle waiting for START (like KwSpinRun in the firmware)
+  spinWaiting() { return !this.spRun && !this.estop && !(this.spAuto && this.spLock) && (this.power || !this.spAuto) ? this.spinSwitch : 0; }
+  spindleStart() { if (!this.spinWaiting() || this.spJog) return false; this.spRun = true; return true; }
+  // green START: the spindle first, the next press belongs to the cycle or program
+  pressStart() { if (!this.spindleStart()) this.start(); }
+  // the ELS dies / comes back: no motion, no screens, no spindle outputs; MANUAL keeps turning
+  setPower(on) { this.power = on; if (!on && this.spAuto) this.spRun = false; if (!on) { this.stopAll(); this.guide = null; this.num = null; } this.lastStatus = ''; }
+  setSpindleJog(on) { this.spJog = on && this.spinSwitch !== 0 && !this.spRun && !this.estop; }   // only with a direction picked
+  setSpindleLock(on) { this.spLock = on; if (on) this.spRun = false; }
   setPot(v) { this.pot = Math.max(0, Math.min(1, v)); }
-  setSpindleSwitch(v) { this.spinSwitch = v; }
+  setSpindleSwitch(v) { if (this.spinSwitch !== v) { this.spinSwitch = v; this.spRun = false; } if (v === 0) this.spRun = false; }
   setEstop(on) { this.estop = on ? 1 : 0; if (on) this.stopAll(); }
 
   // ---------------------------------------------------------------- protocol
   send(text) {
     let j;
     try { j = JSON.parse(text); } catch { return; }
+    if (!this.power) return;
     const ok = () => j.id !== undefined && this.emit({ t: 'ok', id: j.id });
     const err = (msg) => this.emit({ t: 'err', id: j.id, msg });
     switch (j.t) {
@@ -148,6 +162,7 @@ export class H5Sim {
   idle() { return !this.on && !this.paused; }   // same rule as kwIdle() in the firmware
 
   action(code, press) {
+    if (!this.power) return;
     if (MODE_BY_CODE[code] !== undefined) { if (press && !this.on) { this.mode = MODE_BY_CODE[code]; this.setup = 0; } return; }
     if ([B.LEFT, B.RIGHT, B.UP, B.DOWN].includes(code)) {
       if (press) {
@@ -205,6 +220,7 @@ export class H5Sim {
 
   // actions of the KW Nextion screens (codes from h5/kw_ui.h), same meaning as in kw_glue.h
   screenAction(code) {
+    if (!this.power) return;
     const F = ['', 'zr', 'zl', 'xo', 'xi'];
     if (code === 341) { if (this.on) return; if (!this.num) this.num = { text: '0.' }; else if (!this.num.text.includes('.')) this.num.text += '.'; this.numSync(); return; }
     if (code >= 400 && code < 600) { this.applyPick((code - 400) % 100, code >= 500); return; }
@@ -268,6 +284,7 @@ export class H5Sim {
 
   // START from the machine panel
   start() {
+    if (!this.power) return;
     if (this.estop) return;
     if (this.mode === 9) {
       if (this.run && this.paused) { this.paused = false; this.pauseMsg = ''; return; }
@@ -318,7 +335,7 @@ export class H5Sim {
 
   tick() {
     const now = performance.now(), dt = Math.min(0.1, (now - this.t) / 1000); this.t = now;
-    if (!this.estop) {
+    if (!this.estop && this.power) {
       // manual jog
       if (this.held && !this.on) {
         const ax = this.held === B.LEFT || this.held === B.RIGHT ? 'z' : 'x';
@@ -356,9 +373,12 @@ export class H5Sim {
       if (now() < s.frozenUntil) ov = s.frozenOv ?? ov; else s.frozenOv = ov;
       cmd = progRpm * ov;
     }
+    if (!this.spAuto) { ov = 1; cmd = progRpm || potRpm; }     // the program can only recommend
     this.spCmd = Math.round(Math.min(cmd, MAX_RPM)); this.spOv = Math.round(ov * 100);
-    let target = this.live || this.spinSwitch === 0 || this.estop || this.spLock ? 0 : this.spCmd * Math.sign(this.spinSwitch);
-    if (this.spJog && !this.on && !this.estop && !this.spLock && target === 0) target = 30;   // JOG: slow turn while held
+    if (this.estop) { this.spRun = false; this.spJog = false; }
+    if (this.spinSwitch === 0) this.spJog = false;
+    let target = !this.spRun ? 0 : !this.spAuto ? (!this.estop ? MAX_RPM * this.pot * Math.sign(this.spinSwitch) : 0) : !this.power ? 0 : this.live || this.spinSwitch === 0 || this.estop || this.spLock ? 0 : this.spCmd * Math.sign(this.spinSwitch);
+    if (this.spAuto && this.power && this.spJog && !this.on && !this.estop && !this.spLock && target === 0) target = 30 * this.spinSwitch;   // JOG: slow turn while held
     const a = 4000 * dt;
     this.rpm += Math.max(-a, Math.min(a, target - this.rpm));
     if (Math.abs(this.rpm) < 1 && target === 0) this.rpm = 0;
@@ -422,14 +442,14 @@ export class H5Sim {
     if (this.mode === 9) {
       if (this.paused) return { text: `Pause: ${this.pauseMsg}. START = continue`, kind: 1 };
       if (this.on) {
-        if (!this.sp.ctl && this.sp.prog && Math.abs(Math.abs(this.rpm) - this.spCmd) > 0.15 * this.spCmd) return { text: `Set speed ~${this.spCmd} (now ${Math.round(Math.abs(this.rpm))})`, kind: 2 };
+        if (!this.spAuto && this.sp.prog && Math.abs(Math.abs(this.rpm) - this.spCmd) > 0.15 * this.spCmd) return { text: `Set speed ~${this.spCmd} (now ${Math.round(Math.abs(this.rpm))})`, kind: 2 };
         return { text: this.run ? this.run.cmd : '', kind: 0 };
       }
       if (this.setup === 1) {
         const names = [...this.progs.keys()].sort();
         return names.length ? { text: `${names[this.progIndex]} (${this.progIndex + 1} of ${names.length})`, kind: 1 } : { text: 'No programs: send one from the Pi', kind: 2 };
       }
-      if (this.setup === 2) return Math.abs(this.rpm) < 5 && this.live === false && this.spinSwitch === 0 ? { text: 'Start the spindle', kind: 2 } : { text: 'Spindle running. Start?', kind: 1 };
+      if (this.setup === 2) return Math.abs(this.rpm) < 5 && this.live === false ? { text: 'Start the spindle', kind: 2 } : { text: 'Spindle running. Start?', kind: 1 };
       return { text: 'START: select program', kind: 0 };
     }
     if (PASS_MODES.includes(this.mode)) {
@@ -460,15 +480,15 @@ export class H5Sim {
         prog: this.run ? this.run.name : (names[this.progIndex] || ''), cmd: this.run ? this.run.cmd : '' } : null,
       guide: this.guide ? { axis: this.guide.axis, target: r4(this.guide.target), dist: r4(this.guide.target - this[this.guide.axis]) } : null,
       c: r2(((this.angle - this.cZero) % 360 + 360) % 360), paused: this.paused, idle: this.idle(),
-      sp: { cmd: this.spCmd || 0, ov: this.spOv || 100, prog: !!(this.sp.prog || this.sp.css), frozen: now() < this.sp.frozenUntil,
+      sp: { auto: this.spAuto, wait: this.spinWaiting(), cmd: this.spCmd || 0, ov: this.spOv || 100, prog: !!(this.sp.prog || this.sp.css), frozen: now() < this.sp.frozenUntil,
         rel: false, ctl: false, css: this.sp.css, cap: this.sp.cap, max: MAX_RPM },
       kbd: this.kbd, estop: this.estop, ui: this.ui, fw: 'kw-sim', ip: 'demo',
       // simulator extras (not sent by the firmware): for the mockup
-      sim: { pot: this.pot, sw: this.spinSwitch, live: this.live, cAxis: r2(this.c), lock: !!this.spLock },
+      sim: { power: this.power, pot: this.pot, sw: this.spinSwitch, live: this.live, cAxis: r2(this.c), lock: !!this.spLock },
     };
-    const key = JSON.stringify(st);
-    if (key === this.lastStatus) return;
-    this.lastStatus = key;
+    const key = JSON.stringify(st), t = performance.now();
+    if (key === this.lastStatus && t - (this.sentAt || 0) < 1000) return;   // at least once a second, like the firmware
+    this.lastStatus = key; this.sentAt = t;
     st.seq = ++this.seq;
     this.emit(st);
   }

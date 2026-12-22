@@ -3,6 +3,7 @@
 #include <cassert>
 #include <cmath>
 #include <cstdio>
+#include <initializer_list>
 
 static KwSpindleIn base() { KwSpindleIn in = {0.5f, false, false, 0, 0, 0, 0, 2000, 2}; return in; }
 static bool near(float a, float b, float tol = 1.0f) { return std::fabs(a - b) <= tol; }
@@ -38,6 +39,28 @@ int main() {
   // brak pokretla: program steruje, bez override
   KwSpindle t; t.reset(); KwSpindleIn n = base(); n.pot = -1; n.program = true; n.progRpm = 700;
   o = t.update(n); assert(near(o.rpm, 700) && near(o.override, 1, 1e-4));
+  // --- start / stop z panelu ---
+  KwSpinRun r; KwSpinPanel p = {0, false, false, false, true};
+  r.update(p); assert(!r.start(p) && r.runDir() == 0);                 // na 0 START idzie do cyklu, wrzeciono stoi
+  p.dir = 1; r.update(p); assert(r.runDir() == 0 && r.waiting() == 1);  // F samo nie rusza
+  assert(r.start(p) && r.runDir() == 1);                               // START uruchamia wrzeciono
+  assert(!r.start(p) && r.runDir() == 1);                              // drugi START jest dla cyklu
+  p.stop = true; r.update(p); assert(r.runDir() == 0);
+  p.stop = false; r.update(p); assert(r.runDir() == 0);                // puszczenie STOP nie rusza
+  for (int d : {0, -1, 0, 1, -1}) { p.dir = d; r.update(p); assert(r.runDir() == 0); }   // krecenie F/0/R po stopie nie rusza
+  assert(r.start(p) && r.runDir() == -1);
+  p.dir = 1; r.update(p); assert(r.runDir() == 0);                     // zmiana kierunku w ruchu = stop
+  assert(r.start(p)); p.safe = false; r.update(p); assert(r.runDir() == 0 && !r.start(p));   // E-STOP; START bez RESET nic nie daje
+  p.safe = true; r.update(p); assert(r.runDir() == 0 && r.start(p));   // RESET, potem START
+  p.stop = true; r.update(p); p.stop = false;
+  p.dir = 0; p.jog = true; r.update(p); assert(r.jogDir() == 0);       // JOG na 0: nic
+  p.dir = -1; r.update(p); assert(r.jogDir() == 0);                    // trzymany JOG + wybor kierunku: nic
+  p.jog = false; r.update(p); p.jog = true; r.update(p); assert(r.jogDir() == -1);
+  assert(!r.start(p) && r.runDir() == 0);
+  p.jog = false; r.update(p); assert(r.jogDir() == 0 && r.runDir() == 0);
+  p.dir = 1; r.update(p); r.start(p); p.jog = true; r.update(p); assert(r.jogDir() == 0 && r.runDir() == 1);   // w pracy JOG nic nie zmienia
+  p.lock = true; r.update(p); assert(r.runDir() == 0 && !r.start(p));
+
   std::puts("spindle OK");
   return 0;
 }

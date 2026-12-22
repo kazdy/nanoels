@@ -8374,6 +8374,7 @@ void buttonPlusMinusPress(bool plus) {
 
 void buttonOnOffPress(bool on) {
   resetMillis = millis();
+  if (on && kwSpinStart()) return; // KW fork: pierwszy START uruchamia wrzeciono, nastepny cykl
   if (kwGcodeOnOff(on)) return; // KW fork: wznowienie albo anulowanie pauzy M0
   bool missingZStops = needZStops() && (z.leftStop == LONG_MAX || z.rightStop == LONG_MIN);
   if (on && isPassMode() && (missingZStops || x.leftStop == LONG_MAX || x.rightStop == LONG_MIN)) {

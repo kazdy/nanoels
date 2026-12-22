@@ -109,15 +109,15 @@ Ekrany:
 
    | Tryb | Kroki ustawiania | Środek ekranu |
    |---|---|---|
-   | TURN | 1. narożnik startowy (*SET START POINT HERE* ustawia X i Z naraz), 2. koniec Z, 3. końcowa Ø | posuw, przejścia, OUTSIDE / INSIDE, CLEAR |
-   | FACE | 1. narożnik startowy, 2. końcowa Ø (0 = środek), 3. końcowe Z | posuw, przejścia, kierunek, CLEAR |
+   | TURN | 1. narożnik startowy (*SET START POINT HERE* ustawia X i Z naraz), 2. koniec Z, 3. końcowa Ø | posuw, przejścia, OUTSIDE / INSIDE, CLEAR ALL |
+   | FACE | 1. narożnik startowy, 2. końcowa Ø (0 = środek), 3. końcowe Z | posuw, przejścia, kierunek, CLEAR ALL |
    | CUT | 1. Ø start, 2. Ø dna | posuw, przejścia, OUTSIDE / INSIDE |
    | THREAD | 1. wybór gwintu (skok, obie średnice i przejścia ustawiają się same), 2. Z start, 3. koniec gwintu | gwint, prawy / lewy, śruba / nakrętka, wejścia, przejścia |
    | FEED i inne ciągłe | nic | posuw i 5 najczęstszych pod palcem, działa też w ruchu |
 
    Zamiast dojeżdżać można wpisać liczbę: niebieski przycisk zmienia się wtedy w zielony, np. *END Z = 48*. `#` robi to samo.
 2. **Wybór posuwu / gwintu** (dotknięcie posuwu albo gwintu): 12 posuwów, 16 gwintów metrycznych, 16 calowych i G, lewy / prawy.
-3. **Pole** (dotknięcie wymiaru): wpisz liczbę, *USE TOOL POSITION* albo *CLEAR*.
+3. **Pole** (dotknięcie wymiaru, także już ustawionego): największy przycisk to *SET HERE* (tam, gdzie stoi nóż), obok wpisana liczba (*SET TYPED*) i *CLEAR end Z*, który usuwa tylko ten wymiar. Na Raspberry Pi okno wygląda tak samo. *CLEAR ALL* na ekranie głównym usuwa wszystkie.
 4. **Liczba** (cyfra wpisana bez kontekstu): „what is this number?” i przyciski z nazwami pól trybu.
 5. **Tryby**, **Oś**, **Ustawienia** bez większych zmian.
 

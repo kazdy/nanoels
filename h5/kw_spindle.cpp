@@ -79,3 +79,21 @@ KwSpindleOut KwSpindle::update(const KwSpindleIn& in) {
   lastRpm_ = o.rpm;
   return o;
 }
+
+void KwSpinRun::update(const KwSpinPanel& p) {
+  bool ok = p.safe && !p.stop && !p.lock && p.dir != 0;
+  if (!ok || p.dir != dir_) run_ = false;
+  dir_ = p.dir;
+  ready_ = ok;
+  // JOG trzymany w chwili wyboru kierunku, puszczenia STOP albo RESET nie rusza sam: trzeba nacisnac od nowa
+  if (!p.jog) jogBlocked_ = false;
+  else if (!ok || run_) jogBlocked_ = true;
+  jog_ = p.jog && ok && !run_ && !jogBlocked_;
+}
+
+bool KwSpinRun::start(const KwSpinPanel& p) {
+  update(p);
+  if (run_ || !ready_ || p.jog) return false;
+  run_ = true;
+  return true;
+}

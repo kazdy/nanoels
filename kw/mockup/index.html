@@ -92,6 +92,13 @@ footer b{color:var(--ink)}
 @media(max-width:980px){#stage{grid-template-columns:minmax(0,1fr);grid-template-areas:"pi" "panel" "lathe"}#panel{max-width:420px;width:100%;justify-self:center}#tour{grid-template-columns:minmax(0,1fr)}#tour .act{justify-content:flex-start}}
 @media(max-width:600px){#tour{padding:10px 12px;gap:8px}#tour .n{display:none}#tour h2{font-size:17px}#tour p{font-size:14px;line-height:1.35;max-height:5.5em;overflow-y:auto}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
+.spindle{background:rgba(240,192,80,.09);align-self:stretch;justify-content:center;padding:6px 2px}
+.grid{gap:0;row-gap:0}.grid>.ctl{padding:6px 2px;align-self:stretch;justify-content:center}.kpw{padding-right:10px}
+.cap2{grid-column:1/-1;text-align:center;font:600 11px Inter,sans-serif;color:#9aa1ab;letter-spacing:.08em}
+.row4{display:grid;grid-template-columns:minmax(0,1fr) 31%;align-items:stretch}
+.cyc{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;padding:10px 6px 6px;border-radius:12px;background:rgba(88,166,255,.08);margin:8px 8px 0 0}
+#spMode{border-radius:0 0 12px 12px}#spMode .lbl{margin:4px 0;font-weight:600}#spMode .lbl.on{color:#f0c050}
+.nx.dead canvas{filter:brightness(0)}
 </style>
 </head>
 <body data-app="../pi/static/index.html">
@@ -103,12 +110,13 @@ footer b{color:var(--ink)}
   <div class="hbtn">
     <button class="btn pri" id="tourBtn">Guided tour</button>
     <button class="btn" id="piPower" title="Unplug the Raspberry Pi: the lathe keeps working">Pi: on</button>
+    <button class="btn" id="elsPower" title="Kill the ELS (ESP32): see what still works">ELS: on</button>
     <button class="btn" id="resetAll">Reset</button>
   </div>
 </header>
 
 <section id="tour" hidden aria-live="polite">
-  <span class="n" id="tourN">1 / 14</span>
+  <span class="n" id="tourN">1 / 15</span>
   <div><h2 id="tourT"></h2><p id="tourP"></p></div>
   <div class="act">
     <button class="btn" id="tourPrev">Back</button>
@@ -154,16 +162,21 @@ footer b{color:var(--ink)}
           <div class="lbl">Keypad 4×4</div>
         </div>
         <div class="ctl"><button class="pb" id="reset" style="--c:#1d4fb8;--c2:#5d8cf0" aria-label="RESET"></button><div class="lbl">RESET</div></div>
-        <div class="ctl spindle"><div class="knob" id="knob" role="slider" tabindex="0" aria-label="SPEED" aria-valuemin="0" aria-valuemax="100"></div><div class="lbl">SPEED</div></div>
+        <div class="ctl spindle"><div class="knob" id="knob" role="slider" tabindex="0" aria-label="SPEED" aria-valuemin="0" aria-valuemax="100"></div><div class="lbl">SPEED</div><div class="cap2" style="margin-top:2px">SPINDLE</div></div>
         <div class="ctl spindle"><button class="pb" id="spStop" style="--c:#b31b1b;--c2:#ff5c50" aria-label="Spindle STOP"></button><div class="lbl">STOP</div></div>
         <div class="ctl spindle"><div class="sw3" id="fr" role="radiogroup" aria-label="Spindle direction"><button data-v="1">F</button><button data-v="0" class="on">0</button><button data-v="-1">R</button></div><div class="lbl">F / 0 / R</div></div>
         <div class="ctl"><button class="estop" id="estop" aria-label="E-STOP"></button><div class="lbl">E-STOP</div></div>
-        <div class="ctl spindle"><button class="pb" id="jog" style="--c:#2d2f34;--c2:#5a5d64" aria-label="Spindle JOG (hold)"></button><div class="lbl">JOG</div></div>
+        <div class="ctl spindle"><button class="pb" id="jog" style="--c:#2d2f34;--c2:#5a5d64" aria-label="Spindle JOG: hold, turns the way F/0/R points"></button><div class="lbl">JOG</div></div>
         <div class="ctl spindle"><button class="pb" id="lock" style="--c:#b06a00;--c2:#ffb340" aria-label="Spindle Lock"></button><div class="lbl">Spindle Lock</div></div>
-        <div class="ctl"><button class="pb" id="start" style="--c:#16702a;--c2:#4cd36a" aria-label="START"></button><div class="lbl">START</div></div>
-        <div class="ctl"><button class="pb" id="pause" style="--c:#b89400;--c2:#ffe14a" aria-label="PAUSE (feed hold)"></button><div class="lbl">PAUSE</div></div>
-        <div class="ctl"><button class="pb" id="cstop" style="--c:#1d4fb8;--c2:#5d8cf0" aria-label="Cycle STOP"></button><div class="lbl">Cycle STOP</div></div>
-        <div class="ctl"><button class="tog" id="mode" aria-label="MODE manual or auto"></button><div class="lbl" id="modeL">MODE M</div></div>
+      </div>
+      <div class="row4">
+        <div class="cyc">
+          <div class="ctl"><button class="pb" id="start" style="--c:#16702a;--c2:#4cd36a" aria-label="Cycle START"></button><div class="lbl">START</div></div>
+          <div class="ctl"><button class="pb" id="pause" style="--c:#b89400;--c2:#ffe14a" aria-label="PAUSE (feed hold)"></button><div class="lbl">PAUSE</div></div>
+          <div class="ctl"><button class="pb" id="cstop" style="--c:#1d4fb8;--c2:#5d8cf0" aria-label="Cycle STOP"></button><div class="lbl">STOP</div></div>
+          <div class="cap2">CYCLE</div>
+        </div>
+        <div class="ctl spindle" id="spMode"><span class="lbl" id="modeA">AUTO</span><button class="tog on" id="mode" role="switch" aria-checked="true" aria-label="Spindle AUTO or MANUAL"></button><span class="lbl" id="modeM">MANUAL</span></div>
       </div>
       <div class="lower">
         <div><div class="joy" id="joy"><button class="u" data-k="23" aria-label="X toward centre">X+</button><button class="d" data-k="24" aria-label="X toward operator">X−</button><button class="l" data-k="21" aria-label="Z toward chuck">◀Z</button><button class="r" data-k="22" aria-label="Z toward tailstock">Z▶</button><span class="k"></span></div><div class="lbl">Joystick (hold)</div></div>
@@ -174,8 +187,8 @@ footer b{color:var(--ink)}
 </main>
 
 <footer>
-  <div><b>H5 (ESP32-S3)</b>: motion, stops, modes, programs in its own memory, spindle knob and override. Works with the Pi and the network off.</div>
-  <div><b>Nextion + panel</b>: everyday manual turning and all ELS modes; START, PAUSE and E-STOP live only here.</div>
+  <div><b>H5 (ESP32-S3)</b>: motion, stops, modes, programs in its own memory, spindle speed and override. Works with the Pi and the network off.</div>
+  <div><b>Nextion + panel</b>: everyday manual turning and all ELS modes; START, PAUSE and E-STOP live only here. SPINDLE on MANUAL sends the knob straight to the drive, even with a dead ELS.</div>
   <div><b>Pi app</b>: graphics, part wizard, ready programs, CAM import, DRO guidance, tools, assistant. Sends programs only while the ELS is stopped; never moves the machine.</div>
 </footer>
 

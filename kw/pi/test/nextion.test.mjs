@@ -15,7 +15,7 @@ const { KwUi } = await import('file://' + join(dir, 'kwui.mjs'));
 let n = 0;
 for (const f of readdirSync(out).filter((x) => x.endsWith('.json')).sort()) {
   const s = JSON.parse(readFileSync(out + f, 'utf8')), want = readFileSync(out + f.replace('.json', '.cmds'), 'utf8').trim().split('\n');
-  for (const k of ['on', 'aux', 'numActive', 'piConnected', 'kbdToPi']) s[k] = !!s[k];
+  for (const k of ['on', 'aux', 'numActive', 'piConnected', 'kbdToPi', 'spinManual']) s[k] = !!s[k];
   for (const a of [s.x, s.z]) for (const k of ['active', 'enabled', 'hasStopA', 'hasStopB', 'hasGuide']) a[k] = !!a[k];
   const got = [], ui = new KwUi((c) => got.push(c));
   const pages = { 0: 0, 1: 1, 2: 2, 3: 3, 4: 4, 5: 5, 6: 6, 7: 7 };

@@ -104,7 +104,7 @@ function buildShell() {
   }
   assist.mount($('#assist'), app);
 
-  app.els.on('conn', (ok) => paintConn(ok));
+  app.els.on('conn', (ok) => { document.body.classList.toggle('noels', !ok); paintConn(ok); });
   app.els.on('status', (st) => { paintTop(st); for (const v of Object.values(app.views)) v.status && v.status(st); assist.status(st); });
   paintConn(app.els.connected);
 }

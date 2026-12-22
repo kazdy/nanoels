@@ -19,7 +19,7 @@ export class Els {
     this.close();
     this.demo = true; this.sim = sim; this.url = 'demo';
     this.unsub = sim.onMessage((t) => this.receive(t));
-    this.setConn(true);
+    this.setConn(true); this.watch();
     sim.send(JSON.stringify({ t: 'hello', v: 2, client: 'kw-pi' }));
   }
 
@@ -36,7 +36,16 @@ export class Els {
       ws.onerror = () => ws.close();
     };
     open();
-    this.pingTimer = setInterval(() => this.raw({ t: 'ping' }), 1000);
+    this.watch();
+  }
+
+  // ping, and notice a dead ELS: it reports at least once a second, so silence means it is gone
+  watch() {
+    this.rxAt = Date.now(); clearInterval(this.pingTimer);
+    this.pingTimer = setInterval(() => {
+      if (this.connected && Date.now() - this.rxAt > 3500) { if (this.ws) this.ws.close(); else this.setConn(false); return; }
+      this.raw({ t: 'ping' });
+    }, 1000);
   }
 
   close() {
@@ -50,6 +59,7 @@ export class Els {
 
   receive(text) {
     let m;
+    this.rxAt = Date.now(); if (this.sim && !this.connected) this.setConn(true);
     try { m = JSON.parse(text); } catch { return; }
     if (m.t === 'st') { this.st = m; this.fire('status', m); return; }
     if (m.t === 'key') { this.fire('key', m.k); return; }

@@ -47,3 +47,29 @@ class KwSpindle {
   bool wasFrozen_ = false;
   float ovBase_ = 1;            // override w chwili zakotwiczenia
 };
+
+// Start i stop wrzeciona z panelu. Jedna zasada: F/0/R tylko wybiera kierunek, wrzeciono rusza WYLACZNIE od START.
+//  - 0, STOP, E-STOP / alarm i kazda zmiana kierunku zatrzymuja i kasuja start (potem znowu START; po E-STOP najpierw RESET).
+//  - START, gdy kierunek wybrany, a wrzeciono nie jest uruchomione, tylko je uruchamia (nie rusza cyklu ani programu).
+//  - JOG kreci w wybranym kierunku, dopoki jest trzymany; na 0 nie robi nic.
+//  - M5 w programie nie kasuje startu: program sam wlacza je z powrotem przez M3.
+struct KwSpinPanel {
+  int dir;               // przelacznik F / 0 / R: 1, 0, -1
+  bool stop;             // czerwony STOP wcisniety
+  bool jog;              // JOG wcisniety
+  bool lock;             // Spindle Lock (serwo trzyma pozycje)
+  bool safe;             // Pilz uzbrojony, brak alarmu serwa
+};
+
+class KwSpinRun {
+ public:
+  void update(const KwSpinPanel& p);      // co obieg petli
+  bool start(const KwSpinPanel& p);       // nacisniety START; true = zuzyty na wrzeciono (nie przekazuj do cyklu)
+  int runDir() const { return run_ ? dir_ : 0; }       // kierunek pracy, 0 = stoi
+  int jogDir() const { return jog_ ? dir_ : 0; }
+  int waiting() const { return !run_ && ready_ ? dir_ : 0; }   // kierunek wybrany, czeka na START
+
+ private:
+  bool run_ = false, jog_ = false, ready_ = false, jogBlocked_ = false;
+  int dir_ = 0;
+};

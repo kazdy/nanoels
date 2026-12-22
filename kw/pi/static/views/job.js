@@ -34,8 +34,11 @@ export function jobPanel(app) {
   const keep = () => { const o = {}; for (const k of ['zr', 'zl', 'xo', 'xi']) { const v = stopOf(st, k); if (v !== null) o[k] = v; } return o; };
   async function typeSize(k, name) {
     const isX = k[0] === 'x', cur = stopOf(st, k);
-    const v = await numpad({ title: name, unit: 'mm', value: cur === null ? '' : fmt(isX ? 2 * Math.abs(cur) : cur), allowNeg: !isX, chips: [isX ? Number((2 * Math.abs(st.x.pos)).toFixed(3)) : Number(st.z.pos.toFixed(3))], hint: `${isX ? 'diameter' : 'from the face, + toward the chuck'}. The button below is where the tool is now.` });
-    if (v !== null && v !== 'auto' && v !== '') set(k, isX ? -Math.abs(v) / 2 : Number(v));
+    const v = await numpad({ title: name, unit: 'mm', value: cur === null ? '' : fmt(isX ? 2 * Math.abs(cur) : cur), allowNeg: !isX, hint: isX ? 'type the diameter' : 'type Z from the face',
+      here: { label: `Set ${name} here`, pos: () => (isX ? `Ø${(2 * Math.abs(st.x.pos)).toFixed(3)}` : `Z ${st.z.pos.toFixed(3)}`) }, clearLabel: cur === null ? '' : `Clear ${name} only` });
+    if (v === 'here') set(k, isX ? st.x.pos : st.z.pos);
+    else if (v === 'clear') set(k, null);
+    else if (v !== null && v !== 'auto' && v !== '') set(k, isX ? -Math.abs(v) / 2 : Number(v));
   }
   const setFeed = (v, thread) => app.els.setup({ ...(thread ? { mode: MODE.THREAD } : st.mode === MODE.THREAD ? { mode: MODE.TURN } : {}), pitch: v * (st.pitch < 0 ? -1 : 1), passes: st.passes, aux: st.aux !== false }).catch(err);
   const setThread = (p, o) => app.els.setup(threadSetup(p, o)).then(() => toast(`${p.label}: pitch, diameters and passes set`, 'ok')).catch(err);
@@ -54,7 +57,7 @@ export function jobPanel(app) {
     }
     if (!pm) for (const [k, l] of [['zl', 'Stop left'], ['zr', 'Stop right'], ['xo', 'Stop X−'], ['xi', 'Stop X+']]) {
       const v = stopOf(st, k);
-      dims.append(tile(l, v === null ? '—' : k[0] === 'z' ? fmt(v) : `Ø${fmt(2 * Math.abs(v))}`, '', () => (v === null ? typeSize(k, l) : set(k, null)), v !== null ? '.set' : ''));
+      dims.append(tile(l, v === null ? '—' : k[0] === 'z' ? fmt(v) : `Ø${fmt(2 * Math.abs(v))}`, '', () => typeSize(k, l), v !== null ? '.set' : ''));
     }
     if (thr) {
       const p = PICKS[st.pick], known = p && Math.abs(p.pitch - Math.abs(st.pitch)) < 1e-4;
@@ -64,7 +67,7 @@ export function jobPanel(app) {
     if (pm) {
       opts.append(tile('Passes', st.on ? `${st.op}/${st.passes}` : st.passes, '', async () => { const v = await numpad({ title: 'Passes', int: true, value: st.passes, chips: [1, 2, 3, 5, 8, 12] }); if (v >= 1) app.els.setup({ passes: v, aux: st.aux !== false, pick: st.pick, starts: st.starts }).catch(err); }));
       if (st.mode === MODE.TURN || thr) opts.append(tile('Side', st.aux !== false ? 'Outside' : 'Inside', '', () => { const p = PICKS[st.pick]; app.els.setup(thr && p ? threadSetup(p, { left: st.pitch < 0, aux: st.aux === false }) : { aux: st.aux === false, passes: st.passes }).catch(err); }));
-      if (['zr', 'zl', 'xo', 'xi'].some((k) => stopOf(st, k) !== null)) opts.append(tile('Sizes', 'Clear', '', () => { for (const k of ['zr', 'zl', 'xo', 'xi']) set(k, null); }));
+      if (['zr', 'zl', 'xo', 'xi'].some((k) => stopOf(st, k) !== null)) opts.append(tile('Clear', 'All', '', () => { for (const k of ['zr', 'zl', 'xo', 'xi']) set(k, null); }));
     } else for (const f of [0.05, 0.1, 0.15, 0.2, 0.3]) opts.append(tile('', f.toFixed(2), '', () => setFeed(f), Math.abs(Math.abs(st.pitch) - f) < 1e-6 ? '.on' : ''));
 
     // advice from the cutting data for the current material and diameter

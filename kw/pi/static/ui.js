@@ -51,7 +51,9 @@ export function confirmBox({ title, text, ok = 'OK', cancel = 'Cancel', danger =
 // The panel's 4x4 keypad can type into an open numpad: the app asks the ELS to forward the keys (protocol: kbd capture).
 export const keySource = { els: null };
 
-export function numpad({ title, value = '', unit = '', auto = null, chips = [], allowNeg = false, int = false, hint = '' }) {
+// here: { label, pos: () => text } adds a big "set it where the tool stands" button (resolves 'here');
+// clearLabel adds a button that removes just this value (resolves 'clear').
+export function numpad({ title, value = '', unit = '', auto = null, chips = [], allowNeg = false, int = false, hint = '', here = null, clearLabel = '' }) {
   return new Promise((resolve) => {
     const o = overlay();
     const els = keySource.els && keySource.els.connected ? keySource.els : null;
@@ -64,7 +66,8 @@ export function numpad({ title, value = '', unit = '', auto = null, chips = [], 
     let fresh = true;
     const disp = h('div.np-value.mono', {}, txt || '0');
     const show = () => { disp.textContent = txt || '0'; };
-    const done = (v) => { o.close(); document.removeEventListener('keydown', onKey); if (offKey) { offKey(); els.kbd(false).catch(() => {}); } resolve(v); };
+    let tick = 0;
+    const done = (v) => { clearInterval(tick); o.close(); document.removeEventListener('keydown', onKey); if (offKey) { offKey(); els.kbd(false).catch(() => {}); } resolve(v); };
     const press = (k) => {
       if (fresh && /[\d.]/.test(k)) { txt = ''; fresh = false; }
       fresh = false;
@@ -80,15 +83,20 @@ export function numpad({ title, value = '', unit = '', auto = null, chips = [], 
       else if (e.key === 'Enter') ok(); else if (e.key === 'Escape') done(null);
     };
     document.addEventListener('keydown', onKey);
-    const keys = ['7', '8', '9', '4', '5', '6', '1', '2', '3', allowNeg ? '±' : (int ? '' : '.'), '0', 'del'];
-    o.back.append(h('div.dialog.np', {},
+    const keys = ['7', '8', '9', '4', '5', '6', '1', '2', '3', int ? '' : '.', '0', 'del'];
+    const where = here ? h('span.mono', {}, here.pos()) : null;
+    if (here) tick = setInterval(() => { where.textContent = here.pos(); }, 100);
+    const side = here ? h('div.np-side', {},
+      h('button.np-here', { onclick: () => done('here') }, h('i', {}, 'the tool stands here'), where, h('b', {}, here.label)),
+      clearLabel ? h('button.np-clear', { onclick: () => done('clear') }, clearLabel) : null) : null;
+    o.back.append(h('div.dialog.np' + (here ? '.wide' : ''), {}, side, h('div.np-main', {},
       h('div.np-head', {}, h('div', {}, h('h2', {}, title), hint || els ? h('div.dim.small', {}, [hint, els ? 'or type on the panel keypad (* delete, # OK)' : ''].filter(Boolean).join(' · ')) : null), h('button.ghost', { onclick: () => done(null) }, '✕')),
-      h('div.np-show', {}, disp, h('span.np-unit', {}, unit)),
+      h('div.np-show', {}, allowNeg ? h('button.np-sign', { onclick: () => press('±') }, '±') : null, disp, h('span.np-unit', {}, unit)),
       chips.length || auto !== null ? h('div.np-chips', {},
         auto !== null ? h('button.chip.auto', { onclick: () => done('auto') }, `auto  ${auto}`) : null,
         chips.map((c) => h('button.chip', { onclick: () => done(c) }, String(c)))) : null,
       h('div.np-grid', {}, keys.map((k) => k ? h('button.np-key' + (k === 'del' ? '.fn' : ''), { onclick: () => press(k) }, k === 'del' ? '⌫' : k) : h('span'))),
-      h('div.row.end', {}, h('button.big.ghost', { onclick: () => done(null) }, 'Cancel'), h('button.big.primary.wide', { onclick: ok }, 'OK'))));
+      h('div.row.end', {}, h('button.big.ghost', { onclick: () => done(null) }, 'Cancel'), h('button.big.primary.wide', { onclick: ok }, here ? 'Set typed' : 'OK')))));
   });
 }
 

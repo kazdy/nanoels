@@ -1,0 +1,14 @@
+[
+ {
+  "url": "/index.html",
+  "wait": 1500
+ },
+ {
+  "js": "const w = (ms) => new Promise((r) => setTimeout(r, ms)); const S = kwApp.sim, fail = []; const ok = (c, t) => { if (!c) fail.push(t); }; const F = [['z','stopB'],['z','stopA'],['x','stopB'],['x','stopA']]; const st = () => F.map(([a,b]) => kwApp.els.st[a][b] == null ? null : +kwApp.els.st[a][b].toFixed(3)); S.mode = 4; S.x = -20; S.z = 5; S.setStop('zr', -2); S.setStop('zl', 60); S.setStop('xo', -20); S.setStop('xi', -15); await w(1300); const tile = (n) => [...document.querySelectorAll('.job .jobtile')].find((b) => b.querySelector('span').textContent === n); const q = (s) => document.querySelector('#layer ' + s); for (const [n, i] of [['End Z',1],['Start Z',0],['Final Ø',3],['Start Ø',2]]) { const was = st(); tile(n).click(); await w(80); const d = q('.dialog').getBoundingClientRect(); ok(d.top >= 0 && d.bottom <= innerHeight, n + ' dialog off screen'); ok(q('.np-here').getBoundingClientRect().height > 200, n + ' here button small');   q('.np-clear').click(); await w(700); const now = st(); ok(now[i] === null && now.every((v, j) => j === i || v === was[j]), n + ' clear: ' + JSON.stringify([was, now]));   if (i === 1) { tile(n).click(); await w(80); for (const k of ['±','4','8','.','5']) [...document.querySelectorAll('#layer .np button')].find((b) => b.textContent === k).click(); await w(50); q('.primary').click(); await w(700); ok(st()[1] === 48.5 || st()[1] === -48.5, 'typed decimal ' + st()[1]); S.setStop('zl', null); await w(500); } tile(n).click(); await w(80); ok(!q('.np-clear'), n + ' clear shown when empty'); S.x = -18.5; S.z = 33.25; await w(700); q('.np-here').click(); await w(700); ok(st()[i] === (i < 2 ? 33.25 : -18.5), n + ' here ' + st()[i]); } return fail.length ? fail : 'fields OK';"
+ },
+ {
+  "js": "[...document.querySelectorAll('.job .jobtile')].find((b) => b.querySelector('span').textContent === 'End Z').click();",
+  "wait": 400,
+  "shot": "field-end-z"
+ }
+]

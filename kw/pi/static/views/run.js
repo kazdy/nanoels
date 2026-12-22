@@ -65,7 +65,7 @@ export function mount(el, app) {
     const a0 = Math.PI * 0.85, a1 = Math.PI * 2.15, ang = (v) => a0 + (a1 - a0) * Math.min(1, v / max);
     c.lineCap = 'round';
     c.strokeStyle = '#2A313B'; c.lineWidth = 14; c.beginPath(); c.arc(cx, cy, R, a0, a1); c.stroke();
-    const prog = sp && sp.prog;
+    const prog = sp && sp.prog && sp.auto !== false;
     c.strokeStyle = prog ? '#1F6FEB' : '#3FB950'; c.beginPath(); c.arc(cx, cy, R, a0, ang(rpm)); c.stroke();
     if (prog) {   // program command marker and the pot override band (50..150 %)
       const base = sp.cmd / (sp.ov / 100);
@@ -75,8 +75,9 @@ export function mount(el, app) {
     }
     c.fillStyle = '#E6EDF3'; c.textAlign = 'center'; c.font = '600 40px JetBrains Mono, Menlo, monospace'; c.fillText(String(rpm), cx, cy - 6);
     c.font = '13px Inter, system-ui'; c.fillStyle = '#8B949E';
-    let line = 'rpm · SPEED pot';
-    if (prog) line = sp.frozen ? `thread: speed held` : `program ${Math.round(sp.cmd / (sp.ov / 100))} × pot ${sp.ov}%`;
+    let line = sp && sp.auto === false ? 'MANUAL · knob drives the spindle' : 'rpm · SPEED knob';
+    if (sp && sp.wait) line = `press START: spindle ${sp.wait > 0 ? 'forward' : 'reverse'}`;
+    else if (prog && sp.auto !== false) line = sp.frozen ? `thread: speed held` : `program ${Math.round(sp.cmd / (sp.ov / 100))} × pot ${sp.ov}%`;
     c.fillText(line, cx, cy + 16);
     if (prog && !sp.ctl && Math.abs(rpm - sp.cmd) > 0.15 * sp.cmd) { c.fillStyle = '#D29922'; c.fillText(`set ~${sp.cmd} by hand`, cx, cy + 34); }
     c.textAlign = 'left'; c.fillStyle = '#8B949E'; c.font = '600 11px Inter, system-ui, sans-serif'; c.fillText('SPINDLE', 10, 18);

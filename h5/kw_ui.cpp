@@ -372,7 +372,8 @@ void KwUi::drawTopBar(const KwUiState& s) {
   button(3, 246, y, 110, h, stBg, stFg, KW_F_M, st, "", K_OFF);
   char v[40];
   snprintf(v, sizeof(v), "%d", s.rpm);
-  panel(4, 364, y, 150, h, SURF, KW_F_S, DIM, "rpm", KW_F_L, TXT, v, 0);
+  panel(4, 364, y, 150, h, s.spinWait ? BLUE_DK : s.spinManual ? AMBER_DK : SURF, KW_F_S, s.spinWait ? WHITE : s.spinManual ? AMBER : DIM,
+        s.spinWait ? (s.spinWait > 0 ? "START = spin F" : "START = spin R") : s.spinManual ? "rpm  MANUAL" : "rpm  auto", KW_F_L, TXT, v, 0);
   kwFmtLen(v, sizeof(v), s.stepDu, s.measure, 3);
   panel(5, 522, y, 162, h, SURF, KW_F_S, DIM, "jog step (tap)", KW_F_L, TXT, v, K_STEP);
   button(6, 692, y, 100, h, SURF, s.piConnected ? GREEN : FAINT, KW_F_M, "MENU", s.piConnected ? "Pi ok" : "", U_SETTINGS);
@@ -466,7 +467,7 @@ void KwUi::drawModeArea(const KwUiState& s) {
     else if (s.mode == 6) button(32, 444, y, 172, h, SURF2, TXT, KW_F_M, s.duprDu >= 0 ? "OUTSIDE" : "INSIDE", "groove", s.on ? 0 : K_REVERSE);
     else button(32, 444, y, 172, h, SURF2, TXT, KW_F_M, s.aux ? "OUTSIDE" : "INSIDE", s.aux ? "turning" : "boring", s.on ? 0 : KW_SIDE);
     bool any = s.x.hasStopA || s.x.hasStopB || s.z.hasStopA || s.z.hasStopB;
-    button(33, 624, y, 168, h, SURF, any ? AMBER : FAINT, KW_F_M, "CLEAR", "start over", s.on || !any ? 0 : KW_FIELD_CLEAR);
+    button(33, 624, y, 168, h, SURF, any ? AMBER : FAINT, KW_F_M, "CLEAR ALL", "start over", s.on || !any ? 0 : KW_FIELD_CLEAR);
     return;
   }
   // posuw ciagly (FEED, FEED X, JOYSTICK, ASYNC, TAPER, Y): aktualny posuw i piec najczestszych pod palcem, takze w pracy
@@ -528,7 +529,7 @@ void KwUi::drawContextBar(const KwUiState& s) {
     }
   } else {
     if (s.on) bs[n++] = {"STOP", "", K_OFF, 132, RED, WHITE};
-    else bs[n++] = {"START", "", K_ON, 132, GREEN, WHITE};
+    else bs[n++] = {"START", s.spinWait ? (s.spinWait > 0 ? "spindle F" : "spindle R") : !kwPassMode(s.mode) ? "" : s.setupIndex > 0 ? "run" : "approach", K_ON, 132, GREEN, WHITE};
     switch (s.ctx) {
       case KW_CTX_PITCH:
         if (kwPassMode(s.mode) && !s.on) break;
@@ -648,15 +649,18 @@ void KwUi::drawField(const KwUiState& s) {
   for (int i = 0; i < 12; i++)
     button(54 + i, M + (i % 3) * 122, 184 + (i / 3) * 73, 116, 66, SURF2, TXT, i == 9 ? KW_F_M : KW_F_L, keys[i], "", codes[i]);
   int x = 384, w = W - M - x;
-  button(70, x, 184, w, 96, s.numActive ? GREEN : SURF, s.numActive ? WHITE : FAINT, KW_F_M, "SET", "typed number  (#)", s.numActive ? KW_FIELD_SET + f : 0);
   if (stop) {
     const KwAxisView& a = isX ? s.x : s.z;
-    char pos[32], sub[64];
+    char pos[32], sub[64], lab[48];
     kwFmtLen(pos, sizeof(pos), isX ? 2 * labs(a.posDu) : a.posDu, s.measure, 3);
-    snprintf(sub, sizeof(sub), "tool is at %s%s", isX ? "Ø" : "Z ", pos);
-    button(71, x, 288, w, 96, BLUE_DK, TXT, KW_F_M, "USE TOOL POSITION", sub, KW_FIELD_HERE + f);
-    button(72, x, 392, w, 76, SURF, has ? AMBER : FAINT, KW_F_M, "CLEAR", "", has ? KW_FIELD_CLEAR + f : 0);
+    // "tutaj" jest glowna czynnoscia, wiec dostaje najwiekszy przycisk; wpisana liczba przejmuje kolor
+    snprintf(sub, sizeof(sub), "%s here, tool is at %s%s", kwFieldName(s, f), isX ? "Ø" : "Z ", pos);
+    button(71, x, 184, w, 139, s.numActive ? BLUE_DK : BLUE, WHITE, KW_F_L, "SET HERE", sub, KW_FIELD_HERE + f);
+    button(70, x, 330, w, 66, s.numActive ? GREEN : SURF, s.numActive ? WHITE : FAINT, KW_F_M, "SET TYPED  (#)", "", s.numActive ? KW_FIELD_SET + f : 0);
+    snprintf(lab, sizeof(lab), "CLEAR %s", kwFieldName(s, f));
+    button(72, x, 403, w, 66, SURF2, has ? AMBER : FAINT, KW_F_M, lab, "", has ? KW_FIELD_CLEAR + f : 0);
   } else {
+    button(70, x, 184, w, 96, s.numActive ? GREEN : SURF, s.numActive ? WHITE : FAINT, KW_F_M, "SET", "typed number  (#)", s.numActive ? KW_FIELD_SET + f : 0);
     for (int i = 71; i <= 72; i++) cache_[i] = 0;
   }
 }

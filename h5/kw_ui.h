@@ -59,6 +59,8 @@ struct KwUiState {
   int starts;
   long stepDu;          // krok przejazdu recznego
   int rpm;
+  int spinWait;         // kierunek wybrany (1 F, -1 R), wrzeciono czeka na START; 0 = nie
+  bool spinManual;      // przelacznik SPINDLE na MANUAL: pokretlo prosto do serwa
   float angleDeg;
   float turns;
   KwAxisView x, z;
