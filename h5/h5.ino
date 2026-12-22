@@ -6276,6 +6276,7 @@ long getNumpadResult() {
 }
 
 float numpadToConeRatio() {
+  if (kwNumFracDigits() >= 0) return kwNumValue(); // KW fork: wpisane z kropka
   return getNumpadResult() / 100000.0;
 }
 
@@ -6283,6 +6284,9 @@ long numpadToDeciMicrons() {
   long result = getNumpadResult();
   if (result == 0) {
     return 0;
+  }
+  if (kwNumDecimal() && measure != MEASURE_TPI) { // KW fork: 48 = 48 mm, 0.15 = 0,15 mm (nie tysieczne)
+    return kwNumDu();
   }
   if (measure == MEASURE_INCH) {
     result = result * 254;
@@ -8376,6 +8380,8 @@ void buttonOnOffPress(bool on) {
     beep();
   } else if (!isOn && on && mode == MODE_GCODE && gcodeProgramIndex >= gcodeProgramCount && setupIndex == 1) {
     beep();
+  } else if (!isOn && on && kwSkipSetup()) {
+    // KW fork: przejscia i kierunek sa na ekranie, wiec od razu krok "podjazd, start?"
   } else if (!isOn && on && setupIndex < getLastSetupIndex()) {
     if (mode == MODE_THREAD && setupIndex == 3) setConeRatio(0);
     // Move to the next setup step.
@@ -8505,6 +8511,7 @@ void buttonReversePress() {
 }
 
 void numpadPress(int digit) {
+  if (!kwNumDigit()) return; // KW fork: kropka dziesietna, najwyzej 3 (cale 4) miejsca
   if (!inNumpad) {
     numpadIndex = 0;
   }
@@ -8517,12 +8524,14 @@ void numpadPress(int digit) {
 }
 
 void numpadBackspace() {
+  if (kwNumBackspace()) return; // KW fork: skasowana sama kropka
   if (inNumpad && numpadIndex > 0) {
     numpadIndex--;
   }
 }
 
 void resetNumpad() {
+  kwNumReset();
   numpadIndex = 0;
 }
 

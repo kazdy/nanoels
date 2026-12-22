@@ -12,6 +12,15 @@ bool kwNextionMessage(const uint8_t* buf, int len);    // processNextionMessage(
 bool kwReadAction(int* code, bool* press);             // processKeypadEvent(): akcje z ekranu KW i z Pi
 void kwKeypadTick();                                   // processKeypadEvent(): zadania czekajace na zmiane trybu
 bool kwKbdForward(int keyCode, bool isPress);          // klawiatura fizyczna -> Pi (gdy Pi przechwycilo)
+bool kwSkipSetup();                                    // buttonOnOffPress: START od razu do ostatniego kroku
+// Liczby na ekranie KW wpisuje sie po ludzku: 48 = 48 mm, kropka klawiszem D (units) podczas wpisywania.
+bool kwNumDecimal();                                   // czy obowiazuje zapis dziesietny (ekran KW)
+bool kwNumDigit();                                     // numpadPress: false = za duzo miejsc po kropce
+bool kwNumBackspace();                                 // numpadBackspace: true = skasowana kropka
+void kwNumReset();
+int kwNumFracDigits();                                 // -1 = bez kropki
+float kwNumValue();
+long kwNumDu();
 long kwGuideClamp(Axis* a, long posCopy, long delta);  // taskMoveZ/X: zatrzymanie na celu prowadzenia
 void kwGuideIdle(Axis* a);                             // taskMoveZ/X: przyciski puszczone
 bool kwHandleWsText(uint8_t num, uint8_t* payload, size_t length);  // WebSocket: protokol v2 (JSON)

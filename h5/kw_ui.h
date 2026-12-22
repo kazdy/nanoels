@@ -13,12 +13,32 @@ enum KwAdapterCode {
   KW_UI_CLASSIC = 302,   // wroc do klasycznego interfejsu (h5.tft)
   KW_XDIA_TOGGLE = 303,  // X jako srednica / promien
   KW_GUIDE_CLEAR = 304,  // usun cel prowadzenia
+  KW_FIELD_SET = 310,    // 310 + KwField: wpisana liczba trafia do pola (Ø, Z, przejscia, posuw)
+  KW_FIELD_HERE = 320,   // 320 + KwField: ogranicznik tu, gdzie stoi noz
+  KW_FIELD_CLEAR = 330,  // 330 + KwField: usun ogranicznik; 330 = usun wszystkie
+  KW_SIDE = 340,         // zewnatrz / wewnatrz
+  KW_DOT = 341,          // kropka dziesietna we wpisywanej liczbie
+  KW_PICK = 400,         // 400 + n: szybki wybor kwPicks[n]; 500 + n: ten sam gwint, lewy
 };
 
 enum KwPromptKind { KW_P_INFO = 0, KW_P_ASK = 1, KW_P_WARN = 2, KW_P_ALARM = 3, KW_P_PI = 4 };
 
 // Kontekstowe przyciski paska kreatora (dobiera adapter wg trybu i kroku).
 enum KwCtx { KW_CTX_PITCH = 0, KW_CTX_PASSES = 1, KW_CTX_STARTS = 2, KW_CTX_DIRECTION = 3, KW_CTX_PROGRAM = 4, KW_CTX_NONE = 5 };
+
+// Pola trybu. Ograniczniki H5: Z prawy / lewy, X- (na zewnatrz) / X+ (do osi).
+enum KwField { KW_FD_NONE = 0, KW_FD_ZR = 1, KW_FD_ZL = 2, KW_FD_XOUT = 3, KW_FD_XIN = 4, KW_FD_PASSES = 5, KW_FD_FEED = 6,
+               KW_FD_START = 7 /* punkt startowy: X i Z naraz */, KW_FD_THREAD = 8 /* wybierz gwint */ };
+
+// Szybki wybor posuwow i gwintow. du: 0,1 um / obrot; diaDu: srednica gwintu (0 = posuw).
+struct KwPick { const char* label; const char* sub; long du; long diaDu; };
+enum { KW_PICK_FEEDS = 12, KW_PICK_METRIC = 16, KW_PICK_INCH = 16,
+       KW_PICK_COUNT = KW_PICK_FEEDS + KW_PICK_METRIC + KW_PICK_INCH };
+extern const KwPick kwPicks[KW_PICK_COUNT];
+// Gwint: srednica na dnie (zewnetrzny) albo otworu (wewnetrzny) i zalecana liczba przejsc dla lekkiej tokarki.
+long kwThreadRootDu(const KwPick& p);
+long kwThreadBoreDu(const KwPick& p);
+int kwThreadPasses(const KwPick& p);
 
 struct KwAxisView {
   bool active;      // os skonfigurowana
@@ -43,9 +63,14 @@ struct KwUiState {
   float turns;
   KwAxisView x, z;
   int setupIndex, lastSetupIndex;
+  bool aux;             // zewnatrz (true) / wewnatrz
+  int passes;
+  int op;               // numer przejscia w pracy
+  int pick;             // ostatnio wybrany gwint (indeks kwPicks) albo -1
   int ctx;              // KwCtx
   bool numActive;       // trwa wpisywanie liczby
   long numRaw;          // cyfry jak liczba calkowita
+  const char* numText;  // wpisana liczba tak, jak ja widac ("48", "0.15")
   long numDu;           // ta sama liczba jako dlugosc
   const char* numTarget;    // co zrobi ON z ta liczba ("PITCH", "PASSES", "TAPER")
   const char* prompt;   // komunikat kreatora po polsku (UTF-8)
@@ -69,7 +94,7 @@ class KwUiSink {
 
 class KwUi {
  public:
-  enum Page { MAIN = 0, MODES, NUM, AXIS_X, AXIS_Z, SETTINGS };
+  enum Page { MAIN = 0, MODES, NUM, AXIS_X, AXIS_Z, SETTINGS, PICK, FIELD };
 
   void begin(KwUiSink* sink, bool rounded);
   void render(const KwUiState& s);                  // rysuje tylko to, co sie zmienilo
@@ -78,6 +103,7 @@ class KwUi {
   void setXDiameter(bool on) { xDia_ = on; full_ = true; }
   bool xDiameter() const { return xDia_; }
   Page page() const { return page_; }
+  int field(const KwUiState& s) const;   // pole, do ktorego trafi wpisana liczba po # (0 = zwykle potwierdzenie)
 
  private:
   struct Hit { int16_t x, y, w, h; int code; int slot; };
@@ -89,9 +115,14 @@ class KwUi {
   bool xDia_ = true;
   bool numPad_ = false;     // cyfry na ekranie (zapas, gdy klawiatura 4x4 nie dziala)
   bool numOpenedByTouch_ = false;
+  int field_ = 0;
+  int lastMode_ = 0;
+  int pickTab_ = 0;         // 0 posuwy, 1 gwinty metryczne, 2 calowe / G
+  bool pickLeft_ = false;   // gwint lewy
   bool lastNumActive_ = false;
   bool lastAlarm_ = false;
   uint32_t ctxSig_ = 0xFFFFFFFFu;
+  uint32_t areaSig_ = 0xFFFFFFFFu;
   Page page_ = MAIN;
   Page drawnPage_ = MAIN;
   uint32_t cache_[MAX_SLOTS];
@@ -114,10 +145,12 @@ class KwUi {
   void drawMain(const KwUiState& s);
   void drawTopBar(const KwUiState& s);
   void drawAxisRow(const KwUiState& s, bool isX, int y);
-  void drawInfoBar(const KwUiState& s);
+  void drawModeArea(const KwUiState& s);
   void drawContextBar(const KwUiState& s);
   void drawModes(const KwUiState& s);
   void drawNum(const KwUiState& s);
+  void drawPick(const KwUiState& s);
+  void drawField(const KwUiState& s);
   void drawAxisPage(const KwUiState& s, bool isX);
   void drawSettings(const KwUiState& s);
   void drawHeader(int slot, const char* title);
@@ -128,3 +161,10 @@ void kwFmtLen(char* buf, int n, long du, int measure, int decimals);
 void kwFmtPitch(char* buf, int n, long du, int measure);
 const char* kwModeName(int mode);
 const char* kwModeHint(int mode);
+bool kwPassMode(int mode);
+// Nazwa pola w danym trybie ("final Ø", "thread end Z"...).
+const char* kwFieldName(const KwUiState& s, int field);
+// Nastepny krok ustawiania cyklu: "dojedz tu i nacisnij SET" (0 = komplet). n z of.
+int kwNextStep(const KwUiState& s, int* n, int* of);
+// Pola startu / konca cyklu: out[0..3] = Z start, Z koniec, X start, X koniec.
+void kwCycleFields(const KwUiState& s, int out[4]);

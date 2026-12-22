@@ -18,6 +18,7 @@ enum {
 // Akcje wewnetrzne interfejsu (zmiana ekranu), nie wychodza do firmware.
 enum {
   U_MAIN = 1001, U_MODES, U_SETTINGS, U_AXIS_X, U_AXIS_Z, U_NUM_PAD, U_NUM_GRID, U_NUM_OPEN,
+  U_PICK, U_TAB_FEED, U_TAB_METRIC, U_TAB_INCH, U_PICK_HAND, U_FIELD = 1100,   // U_FIELD + KwField
 };
 
 static constexpr uint16_t C(uint32_t rgb) {
@@ -29,6 +30,96 @@ static const uint16_t BG = C(0x0D1117), SURF = C(0x161B22), SURF2 = C(0x21262D),
     RED_DK = C(0x4A0D0D), PRESS = C(0x3A4250), WHITE = C(0xFFFFFF);
 
 static const int W = 800, H = 480, M = 8;
+
+const KwPick kwPicks[KW_PICK_COUNT] = {
+  {"0.03", "fine finish", 300, 0}, {"0.05", "finish", 500, 0}, {"0.08", "finish", 800, 0}, {"0.10", "general", 1000, 0},
+  {"0.12", "general", 1200, 0}, {"0.15", "roughing", 1500, 0}, {"0.18", "roughing", 1800, 0}, {"0.20", "roughing", 2000, 0},
+  {"0.25", "heavy", 2500, 0}, {"0.30", "heavy", 3000, 0}, {"0.40", "soft metals", 4000, 0}, {"0.50", "plastics", 5000, 0},
+  {"M3", "0.5", 5000, 30000}, {"M4", "0.7", 7000, 40000}, {"M5", "0.8", 8000, 50000}, {"M6", "1.0", 10000, 60000},
+  {"M8", "1.25", 12500, 80000}, {"M10", "1.5", 15000, 100000}, {"M12", "1.75", 17500, 120000}, {"M16", "2.0", 20000, 160000},
+  {"M20", "2.5", 25000, 200000}, {"M24", "3.0", 30000, 240000}, {"M8x1", "fine", 10000, 80000}, {"M10x1", "fine", 10000, 100000},
+  {"M10x1.25", "fine", 12500, 100000}, {"M12x1.5", "fine", 15000, 120000}, {"M16x1.5", "fine", 15000, 160000}, {"M20x1.5", "fine", 15000, 200000},
+  {"1/4-20", "UNC", 12700, 63500}, {"5/16-18", "UNC", 14111, 79375}, {"3/8-16", "UNC", 15875, 95250}, {"1/2-13", "UNC", 19538, 127000},
+  {"1/4-28", "UNF", 9071, 63500}, {"5/16-24", "UNF", 10583, 79375}, {"3/8-24", "UNF", 10583, 95250}, {"1/2-20", "UNF", 12700, 127000},
+  {"5/8-11", "UNC", 23091, 158750}, {"3/4-10", "UNC", 25400, 190500}, {"G1/8", "28 TPI", 9071, 97280}, {"G1/4", "19 TPI", 13368, 131570},
+  {"G3/8", "19 TPI", 13368, 166620}, {"G1/2", "14 TPI", 18143, 209550}, {"G3/4", "14 TPI", 18143, 264410}, {"G1", "11 TPI", 23091, 332490},
+};
+
+static bool isG(const KwPick& p) { return p.label[0] == 'G'; }
+long kwThreadRootDu(const KwPick& p) { return p.diaDu - (long) (p.du * (isG(p) ? 1.280654 : 1.226869) + 0.5); }
+long kwThreadBoreDu(const KwPick& p) { return p.diaDu - (long) (p.du * (isG(p) ? 1.280654 : 1.082532) + 0.5); }
+int kwThreadPasses(const KwPick& p) { int n = (int) ((p.diaDu - kwThreadRootDu(p)) / 2 / 1000) + 3; return n < 5 ? 5 : n; }
+
+bool kwPassMode(int m) { return m == 4 || m == 5 || m == 6 || m == 7 || m == 8 || m == 12; }
+
+// pole -> rola w cyklu (wg modeTurn / modeCut w h5.ino): start i koniec osi zaleza od znaku skoku i zewnatrz / wewnatrz
+void kwCycleFields(const KwUiState& s, int out[4]) {
+  bool fwd = s.duprDu >= 0;
+  int zs, xs;
+  if (s.mode == 5) { xs = fwd ? KW_FD_XOUT : KW_FD_XIN; zs = s.aux ? KW_FD_ZR : KW_FD_ZL; }
+  else if (s.mode == 6) { xs = fwd ? KW_FD_XOUT : KW_FD_XIN; zs = KW_FD_ZR; }
+  else { zs = fwd ? KW_FD_ZR : KW_FD_ZL; xs = s.aux ? KW_FD_XOUT : KW_FD_XIN; }
+  out[0] = zs; out[1] = zs == KW_FD_ZR ? KW_FD_ZL : KW_FD_ZR;
+  out[2] = xs; out[3] = xs == KW_FD_XOUT ? KW_FD_XIN : KW_FD_XOUT;
+}
+
+const char* kwFieldName(const KwUiState& s, int f) {
+  if (f == KW_FD_PASSES) return "passes";
+  if (f == KW_FD_FEED) return s.mode == 7 ? "pitch" : "feed";
+  static const char* gen[5] = {"", "stop right", "stop left", "stop X-", "stop X+"};
+  if (f < 1 || f > 4) return "";
+  if (s.mode != 4 && s.mode != 5 && s.mode != 6 && s.mode != 7) return gen[f];
+  if (s.mode == 6 && f <= 2) return gen[f];
+  int ro[4];
+  kwCycleFields(s, ro);
+  int k = 0;
+  while (k < 4 && ro[k] != f) k++;
+  static const char* turn[4] = {"start Z", "end Z", "start Ø", "final Ø"};
+  static const char* face[4] = {"start Z", "final Z", "start Ø", "end Ø"};
+  static const char* cut[4] = {"", "", "start Ø", "bottom Ø"};
+  static const char* thrE[4] = {"start Z", "thread end Z", "outside Ø", "root Ø"};
+  static const char* thrI[4] = {"start Z", "thread end Z", "bore Ø", "thread Ø"};
+  return (s.mode == 4 ? turn : s.mode == 5 ? face : s.mode == 6 ? cut : s.aux ? thrE : thrI)[k & 3];
+}
+
+static bool fieldStop(const KwUiState& s, int f, long* du) {
+  const KwAxisView& a = f <= 2 ? s.z : s.x;
+  bool isA = f == KW_FD_ZL || f == KW_FD_XIN;
+  if (du) *du = isA ? a.stopADu : a.stopBDu;
+  return isA ? a.hasStopA : a.hasStopB;
+}
+
+int kwNextStep(const KwUiState& s, int* n, int* of) {
+  if (s.on || !kwPassMode(s.mode)) return 0;
+  int ro[4];
+  kwCycleFields(s, ro);
+  bool has[4];
+  for (int i = 0; i < 4; i++) has[i] = fieldStop(s, ro[i], 0);
+  if (s.mode == 6) {          // rowek: srednica startowa i dno
+    *of = 2;
+    if (!has[2]) { *n = 1; return ro[2]; }
+    if (!has[3]) { *n = 2; return ro[3]; }
+    return 0;
+  }
+  *of = 3;
+  if (s.mode == 7) {          // gwint: wybor gwintu daje obie srednice
+    if (!has[2] || !has[3]) { *n = 1; return KW_FD_THREAD; }
+    if (!has[0]) { *n = 2; return ro[0]; }
+    if (!has[1]) { *n = 3; return ro[1]; }
+    return 0;
+  }
+  if (!has[0] || !has[2]) { *n = 1; return KW_FD_START; }
+  int second = s.mode == 5 ? ro[3] : ro[1], third = s.mode == 5 ? ro[1] : ro[3];   // planowanie: najpierw Ø, potem Z
+  if (!fieldStop(s, second, 0)) { *n = 2; return second; }
+  if (!fieldStop(s, third, 0)) { *n = 3; return third; }
+  return 0;
+}
+
+int KwUi::field(const KwUiState& s) const {
+  if (page_ == FIELD) return field_;
+  int n, of, f = page_ == MAIN ? kwNextStep(s, &n, &of) : 0;
+  return f >= 1 && f <= 4 ? f : 0;
+}
 
 // ---------------------------------------------------------------- formatowanie
 void kwFmtLen(char* buf, int n, long du, int measure, int decimals) {
@@ -203,10 +294,17 @@ KwTouch KwUi::touch(int x, int y, bool press) {
       case U_NUM_PAD: numPad_ = true; full_ = true; return r;
       case U_NUM_GRID: numPad_ = false; full_ = true; return r;
       case U_NUM_OPEN: numPad_ = true; numOpenedByTouch_ = true; go(NUM); return r;
+      case U_PICK: pickTab_ = lastMode_ == 7 ? (pickTab_ == 0 ? 1 : pickTab_) : 0; go(PICK); return r;
+      case U_TAB_FEED: pickTab_ = 0; full_ = true; return r;
+      case U_TAB_METRIC: pickTab_ = 1; full_ = true; return r;
+      case U_TAB_INCH: pickTab_ = 2; full_ = true; return r;
+      case U_PICK_HAND: pickLeft_ = !pickLeft_; full_ = true; return r;
       case KW_XDIA_TOGGLE: xDia_ = !xDia_; full_ = true; r.code = KW_XDIA_TOGGLE; pressedCode_ = 0; return r;
     }
     if (h.code >= K_MODE_GEARS && h.code <= K_MODE_SLOT) go(MAIN);
+    if (h.code > U_FIELD && h.code <= U_FIELD + 6) { field_ = h.code - U_FIELD; page_ = MAIN; go(FIELD); return r; }
     if (h.code == KW_NUM_CANCEL) { numOpenedByTouch_ = false; go(MAIN); }
+    if ((h.code >= KW_PICK && h.code < KW_PICK + 200) || (h.code >= KW_FIELD_SET && h.code < KW_SIDE)) go(MAIN);
     r.code = h.code;
     pressedCode_ = h.code;
     return r;
@@ -217,8 +315,10 @@ KwTouch KwUi::touch(int x, int y, bool press) {
 // ---------------------------------------------------------------- rysowanie
 void KwUi::render(const KwUiState& s) {
   // Wpisywanie liczby (klawiatura 4x4 albo dotyk) otwiera ekran liczby; po uzyciu liczby wraca do glownego.
-  if (s.numActive && !lastNumActive_ && page_ != NUM) { numPad_ = false; go(NUM); }
+  lastMode_ = s.mode;
+  if (s.numActive && !lastNumActive_ && page_ != NUM && field(s) == 0) { numPad_ = false; go(NUM); }
   if (!s.numActive && lastNumActive_ && page_ == NUM) { numOpenedByTouch_ = false; go(MAIN); }
+  if (s.on && (page_ == FIELD || page_ == PICK)) go(MAIN);
   lastNumActive_ = s.numActive;
   if (s.numActive) numOpenedByTouch_ = false;
 
@@ -236,6 +336,8 @@ void KwUi::render(const KwUiState& s) {
     case AXIS_X: drawAxisPage(s, true); break;
     case AXIS_Z: drawAxisPage(s, false); break;
     case SETTINGS: drawSettings(s); break;
+    case PICK: drawPick(s); break;
+    case FIELD: drawField(s); break;
   }
   drawnPage_ = page_;
   full_ = false;
@@ -250,8 +352,8 @@ void KwUi::drawHeader(int slot, const char* title) {
 void KwUi::drawMain(const KwUiState& s) {
   drawTopBar(s);
   drawAxisRow(s, true, 80);
-  drawAxisRow(s, false, 200);
-  drawInfoBar(s);
+  drawAxisRow(s, false, 184);
+  drawModeArea(s);
   drawContextBar(s);
 }
 
@@ -263,105 +365,180 @@ void KwUi::drawTopBar(const KwUiState& s) {
     button(1, M, y, W - 2 * M, h, RED, WHITE, KW_F_M, a, "", 0);
     return;
   }
-  button(2, M, y, 220, h, BLUE_DK, TXT, KW_F_M, kwModeName(s.mode), "mode", U_MODES);
+  button(2, M, y, 230, h, BLUE_DK, TXT, KW_F_M, kwModeName(s.mode), "mode  (tap)", U_MODES);
   const char* st = s.sync ? "SYNC" : (s.on ? "ON" : "OFF");
   uint16_t stBg = s.sync ? AMBER : (s.on ? GREEN : SURF2);
   uint16_t stFg = s.on || s.sync ? WHITE : DIM;
-  button(3, 236, y, 120, h, stBg, stFg, KW_F_M, st, "", K_OFF);
-  char p[40], v[48];
-  kwFmtPitch(p, sizeof(p), s.duprDu, s.measure);
-  if (s.starts > 1) snprintf(v, sizeof(v), "%s ×%d", p, s.starts);
-  else snprintf(v, sizeof(v), "%s", p);
-  const char* unit = s.measure == 0 ? "pitch  mm/rev" : (s.measure == 1 ? "pitch  in/rev" : "pitch  TPI");
-  panel(4, 364, y, 248, h, SURF, KW_F_S, DIM, unit, KW_F_L, TXT, v, U_NUM_OPEN);
-  button(5, 620, y, 76, h, SURF, TXT, KW_F_M, s.measure == 0 ? "mm" : (s.measure == 1 ? "in" : "TPI"), "", K_MEASURE);
-  button(6, 704, y, 88, h, SURF, s.piConnected ? GREEN : FAINT, KW_F_M, "MENU", s.piConnected ? "Pi ok" : "", U_SETTINGS);
+  button(3, 246, y, 110, h, stBg, stFg, KW_F_M, st, "", K_OFF);
+  char v[40];
+  snprintf(v, sizeof(v), "%d", s.rpm);
+  panel(4, 364, y, 150, h, SURF, KW_F_S, DIM, "rpm", KW_F_L, TXT, v, 0);
+  kwFmtLen(v, sizeof(v), s.stepDu, s.measure, 3);
+  panel(5, 522, y, 162, h, SURF, KW_F_S, DIM, "jog step (tap)", KW_F_L, TXT, v, K_STEP);
+  button(6, 692, y, 100, h, SURF, s.piConnected ? GREEN : FAINT, KW_F_M, "MENU", s.piConnected ? "Pi ok" : "", U_SETTINGS);
 }
 
 void KwUi::drawAxisRow(const KwUiState& s, bool isX, int y) {
   const KwAxisView& a = isX ? s.x : s.z;
-  int base = isX ? 10 : 20;
-  int h = 112;
+  int base = isX ? 10 : 20, h = 96;
   bool on = a.active && a.enabled;
-  button(base, M, y, 104, h, on ? SURF2 : BG, on ? TXT : FAINT, KW_F_XL, isX ? "X" : "Z",
+  button(base, M, y, 88, h, on ? SURF2 : BG, on ? TXT : FAINT, KW_F_XL, isX ? "X" : "Z",
          !a.active ? "none" : (!a.enabled ? "off" : (isX ? (xDia_ ? "Ø" : "r") : "")), isX ? U_AXIS_X : U_AXIS_Z);
-
   char v[32] = "-";
-  if (a.active && a.enabled) {
+  if (on) {
     long du = a.posDu;
-    if (isX && xDia_) du = 2 * (du < 0 ? -du : du);
+    if (isX && xDia_) du = 2 * labs(du);
     kwFmtLen(v, sizeof(v), du, s.measure, 3);
   }
-  // pole wartosci + ewentualnie droga do celu prowadzenia
   char g[48] = "";
   if (a.hasGuide && a.active) {
     char d[24];
-    long dd = a.guideDu - a.posDu;
-    if (isX && xDia_) dd = 2 * (labs(a.guideDu) - labs(a.posDu));   // roznica srednic
+    long dd = isX && xDia_ ? 2 * (labs(a.guideDu) - labs(a.posDu)) : a.guideDu - a.posDu;
     kwFmtLen(d, sizeof(d), dd, s.measure, 3);
-    snprintf(g, sizeof(g), "to target %s", d);
+    snprintf(g, sizeof(g), "to go %s", d);
   }
   char dsc[120];
   snprintf(dsc, sizeof(dsc), "v%d|%s|%s|%d", y, v, g, on);
   if (dirty(base + 1, fnv(dsc))) {
-    rrect(120, y, 440, h, 12, SURF);
-    if (g[0]) out("xstr %d,%d,%d,%d,%d,%u,%u,0,1,1,\"%s\"", 134, y + 6, 300, 22, KW_F_S, AMBER, SURF, g);
-    out("xstr %d,%d,%d,%d,%d,%u,%u,2,1,1,\"%s\"", 132, y + 28, 416, h - 32, KW_F_XXL, on ? TXT : FAINT, SURF, v);
+    rrect(104, y, 392, h, 12, SURF);
+    if (g[0]) {   // cel prowadzenia: droga do celu jest wazniejsza niz pozycja
+      out("xstr %d,%d,%d,%d,%d,%u,%u,0,1,1,\"%s\"", 118, y + 6, 364, 30, KW_F_M, on ? TXT : FAINT, SURF, v);
+      out("xstr %d,%d,%d,%d,%d,%u,%u,2,1,1,\"%s\"", 114, y + 36, 372, 56, KW_F_L, AMBER, SURF, g);
+    } else {
+      out("xstr %d,%d,%d,%d,%d,%u,%u,2,1,1,\"%s\"", 112, y + 8, 372, h - 16, KW_F_XXL, on ? TXT : FAINT, SURF, v);
+    }
   }
-  hit(120, y, 440, h, isX ? U_AXIS_X : U_AXIS_Z, base + 1);
+  hit(104, y, 392, h, isX ? U_AXIS_X : U_AXIS_Z, base + 1);
 
-  // ograniczniki: odleglosc od ogranicznika (ruch narzedzia), dotkniecie = ustaw / usun
+  // pola trybu: skad dokad (srednice i Z, nie odleglosci); pierwsze brakujace jest niebieskie
+  int ro[4], sn = 0, so = 0, next = kwNextStep(s, &sn, &so);
+  kwCycleFields(s, ro);
   for (int k = 0; k < 2; k++) {
-    bool has = k == 0 ? a.hasStopA : a.hasStopB;
-    long stop = k == 0 ? a.stopADu : a.stopBDu;
-    const char* lab = isX ? (k == 0 ? "stop X+" : "stop X-") : (k == 0 ? "stop left" : "stop right");
-    int code = isX ? (k == 0 ? K_STOPU : K_STOPD) : (k == 0 ? K_STOPL : K_STOPR);
+    int f = isX ? (kwPassMode(s.mode) ? ro[2 + k] : (k == 0 ? KW_FD_XOUT : KW_FD_XIN)) : (k == 0 ? KW_FD_ZL : KW_FD_ZR);
+    long du = 0;
+    bool has = fieldStop(s, f, &du), ask = f == next || (next == KW_FD_START && !has && (f == ro[0] || f == ro[2]));
     char val[24] = "set";
-    if (has) kwFmtLen(val, sizeof(val), stop - a.posDu, s.measure, 2);
-    panel(base + 2 + k, 568 + k * 116, y, 108, h, has ? AMBER_DK : SURF, KW_F_S, has ? AMBER : DIM, lab,
-          has ? KW_F_M : KW_F_S, has ? AMBER : FAINT, val, a.active ? code : 0);
+    if (has) kwFmtLen(val, sizeof(val), isX && xDia_ ? 2 * labs(du) : du, s.measure, 3);
+    panel(base + 2 + k, 504 + k * 148, y, 140, h, has ? AMBER_DK : ask ? BLUE : SURF, KW_F_S, has ? AMBER : ask ? WHITE : DIM,
+          kwFieldName(s, f), KW_F_M, has ? AMBER : ask ? WHITE : FAINT, val, a.active && !s.on ? U_FIELD + f : 0);
   }
 }
 
-void KwUi::drawInfoBar(const KwUiState& s) {
-  int y = 320, h = 72, w = 190;
-  char v[40];
-  snprintf(v, sizeof(v), "%d", s.rpm);
-  panel(30, M, y, w, h, SURF, KW_F_S, DIM, "rpm", KW_F_L, TXT, v, 0);
-  if (s.gcodeName) {
-    char l[64];
-    snprintf(l, sizeof(l), "program  %s", s.gcodeName);
-    panel(31, 206, y, 388, h, SURF, KW_F_S, DIM, l, KW_F_M, TXT, s.gcodeCmd ? s.gcodeCmd : "", 0);
-    cache_[32] = 0;
-  } else {
-    snprintf(v, sizeof(v), "%.2f°", s.angleDeg);
-    panel(31, 206, y, w, h, SURF, KW_F_S, DIM, "spindle angle", KW_F_L, TXT, v, 0);
-    snprintf(v, sizeof(v), "%.2f", s.turns);
-    panel(32, 404, y, w, h, SURF, KW_F_S, DIM, "turns", KW_F_L, TXT, v, 0);
+// Srodek ekranu zalezy od trybu.
+void KwUi::drawModeArea(const KwUiState& s) {
+  int y = 288, h = 104, x = M;
+  char p[40], v[48];
+  uint32_t sig = 7000u + (uint32_t) s.mode * 4u + (s.gcodeName ? 1u : 0u);
+  if (sig != areaSig_ || full_) {
+    if (!full_) out("fill 0,%d,%d,%d,%u", y, W, h, BG);
+    for (int i = 30; i <= 38; i++) cache_[i] = 0;
+    areaSig_ = sig;
   }
-  kwFmtLen(v, sizeof(v), s.stepDu, s.measure, 3);
-  panel(33, 602, y, w, h, SURF2, KW_F_S, DIM, "jog step  (change)", KW_F_L, TXT, v, K_STEP);
+  kwFmtPitch(p, sizeof(p), labs(s.duprDu), s.measure);
+  if (s.mode == 9) {
+    panel(30, x, y, 520, h, SURF, KW_F_S, DIM, s.gcodeName ? s.gcodeName : "program", KW_F_M, TXT, s.gcodeCmd ? s.gcodeCmd : "", 0);
+    button(31, 536, y, 124, h, SURF2, TXT, KW_F_M, "PREV", "program", s.on ? 0 : K_UP);
+    button(32, 668, y, 124, h, SURF2, TXT, KW_F_M, "NEXT", "program", s.on ? 0 : K_DOWN);
+    return;
+  }
+  if (s.mode == 7) {
+    bool known = s.pick >= KW_PICK_FEEDS && s.pick < KW_PICK_COUNT && kwPicks[s.pick].du == labs(s.duprDu);
+    if (known) snprintf(v, sizeof(v), "%s", kwPicks[s.pick].label);
+    else snprintf(v, sizeof(v), "%s", p);
+    char l[48];
+    if (known) snprintf(l, sizeof(l), "thread (tap)  p %s", p);
+    else snprintf(l, sizeof(l), "%s", "pick a thread (tap)");
+    panel(30, x, y, 252, h, BLUE_DK, KW_F_S, TXT, l, KW_F_L, WHITE, v, s.on ? 0 : U_PICK);
+    button(31, 268, y, 116, h, SURF2, TXT, KW_F_M, s.duprDu >= 0 ? "RIGHT" : "LEFT", "hand", s.on ? 0 : K_REVERSE);
+    button(32, 392, y, 152, h, SURF2, TXT, KW_F_M, s.aux ? "OUTSIDE" : "INSIDE", s.aux ? "bolt" : "nut", s.on ? 0 : KW_SIDE);
+    snprintf(v, sizeof(v), "%d", s.starts);
+    panel(33, 552, y, 104, h, SURF2, KW_F_S, DIM, "starts", KW_F_L, TXT, v, s.on ? 0 : K_MULTISTART);
+    if (s.on) snprintf(v, sizeof(v), "%d/%d", s.op, s.passes * s.starts); else snprintf(v, sizeof(v), "%d", s.passes);
+    panel(34, 664, y, 128, h, SURF2, KW_F_S, DIM, s.on ? "pass" : "passes", KW_F_L, TXT, v, s.on ? 0 : U_FIELD + KW_FD_PASSES);
+    return;
+  }
+  const char* unit = s.measure == 0 ? "feed mm/rev (tap)" : (s.measure == 1 ? "feed in/rev (tap)" : "feed TPI (tap)");
+  if (kwPassMode(s.mode)) {
+    panel(30, x, y, 252, h, BLUE_DK, KW_F_S, TXT, unit, KW_F_L, WHITE, p, U_PICK);
+    if (s.on) snprintf(v, sizeof(v), "%d/%d", s.op, s.passes); else snprintf(v, sizeof(v), "%d", s.passes);
+    panel(31, 268, y, 168, h, SURF2, KW_F_S, DIM, s.on ? "pass" : "passes", KW_F_L, TXT, v, s.on ? 0 : U_FIELD + KW_FD_PASSES);
+    if (s.mode == 5) button(32, 444, y, 172, h, SURF2, TXT, KW_F_M, s.duprDu >= 0 ? "TO CENTRE" : "OUTWARD", "facing direction", s.on ? 0 : K_REVERSE);
+    else if (s.mode == 6) button(32, 444, y, 172, h, SURF2, TXT, KW_F_M, s.duprDu >= 0 ? "OUTSIDE" : "INSIDE", "groove", s.on ? 0 : K_REVERSE);
+    else button(32, 444, y, 172, h, SURF2, TXT, KW_F_M, s.aux ? "OUTSIDE" : "INSIDE", s.aux ? "turning" : "boring", s.on ? 0 : KW_SIDE);
+    bool any = s.x.hasStopA || s.x.hasStopB || s.z.hasStopA || s.z.hasStopB;
+    button(33, 624, y, 168, h, SURF, any ? AMBER : FAINT, KW_F_M, "CLEAR", "start over", s.on || !any ? 0 : KW_FIELD_CLEAR);
+    return;
+  }
+  // posuw ciagly (FEED, FEED X, JOYSTICK, ASYNC, TAPER, Y): aktualny posuw i piec najczestszych pod palcem, takze w pracy
+  panel(30, x, y, 252, h, BLUE_DK, KW_F_S, TXT, unit, KW_F_L, WHITE, p, U_PICK);
+  static const int quick[5] = {1, 3, 5, 7, 9};
+  for (int i = 0; i < 5; i++) {
+    const KwPick& q = kwPicks[quick[i]];
+    bool cur = q.du == labs(s.duprDu);
+    button(31 + i, 268 + i * 106, y, 100, h, cur ? BLUE : SURF2, cur ? WHITE : TXT, KW_F_M, q.label, "", KW_PICK + quick[i]);
+  }
 }
 
 void KwUi::drawContextBar(const KwUiState& s) {
   int y = 400, h = 72;
-  // przyciski od prawej: START/STOP, potem kontekstowe
   struct B { const char* l; const char* sub; int code; int w; uint16_t bg; uint16_t fg; };
   B bs[4];
-  int n = 0;
-  if (s.on) bs[n++] = {"STOP", "", K_OFF, 132, RED, WHITE};
-  else bs[n++] = {"START", "", K_ON, 132, GREEN, WHITE};
-  switch (s.ctx) {
-    case KW_CTX_PITCH: bs[n++] = {"+", "pitch", K_PLUS, 92, SURF2, TXT}; bs[n++] = {"-", "pitch", K_MINUS, 92, SURF2, TXT}; break;
-    case KW_CTX_PASSES: bs[n++] = {"+", "passes", K_PLUS, 92, SURF2, TXT}; bs[n++] = {"-", "passes", K_MINUS, 92, SURF2, TXT}; break;
-    case KW_CTX_STARTS:
-      bs[n++] = {"+", "starts", K_PLUS, 92, SURF2, TXT}; bs[n++] = {"-", "starts", K_MINUS, 92, SURF2, TXT};
-      bs[n++] = {"FLIP", "direction", K_LEFT, 112, BLUE_DK, TXT}; break;
-    case KW_CTX_DIRECTION: bs[n++] = {"FLIP", "direction", K_LEFT, 192, BLUE_DK, TXT}; break;
-    case KW_CTX_PROGRAM: bs[n++] = {"NEXT", "program", K_DOWN, 112, SURF2, TXT}; bs[n++] = {"PREV", "program", K_UP, 112, SURF2, TXT}; break;
-    default: break;
+  int n = 0, sn = 0, so = 0;
+  int step = s.kbdToPi || s.promptKind == KW_P_ALARM ? 0 : kwNextStep(s, &sn, &so);
+  char big[48] = "", small[48] = "", lab[72] = "", txt[96];
+  snprintf(txt, sizeof(txt), "%s", s.prompt ? s.prompt : "");
+  if (step) {   // ustawianie cyklu: dokad jechac i jeden duzy przycisk
+    bool isX = step == KW_FD_XOUT || step == KW_FD_XIN;
+    int ro[4];
+    kwCycleFields(s, ro);
+    char name[24], v[24], w[24];
+    snprintf(name, sizeof(name), "%s", kwFieldName(s, step));
+    for (char* c = name; *c; c++) if (*c >= 'a' && *c <= 'z') *c -= 32;
+    const char* go = "";
+    const char* tip = "";
+    if (step == KW_FD_START) { go = "Drive to the start corner"; tip = s.aux || s.mode == 5 ? "outside Ø, just off the face" : "bore Ø, just off the face"; }
+    else if (step == KW_FD_THREAD) { go = "Which thread?"; tip = "size sets pitch, both Ø, passes"; }
+    else if (step == ro[0]) { go = "Drive in front of the part"; tip = "or type Z"; }
+    else if (step == ro[1]) { go = s.mode == 5 ? "Type the final Z" : "Drive to the end of cut"; tip = s.mode == 5 ? "or drive there" : "or type the length"; }
+    else if (step == ro[2]) { go = "Drive to the outside Ø"; tip = "or type it"; }
+    else { go = s.mode == 5 ? "Type the end Ø" : s.mode == 6 ? "Type the bottom Ø" : "Type the final Ø"; tip = s.mode == 5 ? "0 = centre, or drive there" : "or drive there"; }
+    snprintf(txt, sizeof(txt), "%s", go);
+    snprintf(lab, sizeof(lab), "%d of %d   %s", sn, so, tip);
+    if (step == KW_FD_THREAD) {
+      bs[n++] = {"PICK THE THREAD", "M  /  UN  /  G", U_PICK, 440, BLUE, WHITE};
+    } else if (step == KW_FD_START) {
+      kwFmtLen(v, sizeof(v), 2 * labs(s.x.posDu), s.measure, 3);
+      kwFmtLen(w, sizeof(w), s.z.posDu, s.measure, 3);
+      snprintf(small, sizeof(small), "Ø%s   Z %s", v, w);
+      bs[n++] = {"SET START POINT HERE", small, KW_FIELD_HERE + KW_FD_START, 440, BLUE, WHITE};
+    } else {
+      if (s.numActive) {
+        snprintf(v, sizeof(v), "%s", s.numText);
+        snprintf(big, sizeof(big), "%s = %s", name, v);
+        snprintf(small, sizeof(small), "%s", "tap, or # on the keypad");
+        bs[n++] = {big, small, KW_FIELD_SET + step, 320, GREEN, WHITE};
+        bs[n++] = {".", "point  (D)", KW_DOT, 112, SURF2, TXT};
+      } else {
+        kwFmtLen(v, sizeof(v), isX ? 2 * labs(s.x.posDu) : s.z.posDu, s.measure, 3);
+        snprintf(big, sizeof(big), "SET %s HERE", name);
+        snprintf(small, sizeof(small), "tool is at %s%s", isX ? "Ø" : "Z ", v);
+        bs[n++] = {big, small, KW_FIELD_HERE + step, 320, BLUE, WHITE};
+        bs[n++] = {"TYPE", "123", U_FIELD + step, 112, SURF2, TXT};
+      }
+    }
+  } else {
+    if (s.on) bs[n++] = {"STOP", "", K_OFF, 132, RED, WHITE};
+    else bs[n++] = {"START", "", K_ON, 132, GREEN, WHITE};
+    switch (s.ctx) {
+      case KW_CTX_PITCH:
+        if (kwPassMode(s.mode) && !s.on) break;
+        bs[n++] = {"+", "feed", K_PLUS, 92, SURF2, TXT};
+        bs[n++] = {"-", "feed", K_MINUS, 92, SURF2, TXT};
+        break;
+      default: break;
+    }
   }
-  uint32_t sig = (uint32_t)n * 131u + (uint32_t)s.ctx * 7u + (s.on ? 1u : 0u);
+  uint32_t sig = (uint32_t)n * 131u + (uint32_t)s.ctx * 7u + (s.on ? 1u : 0u) + (uint32_t)(step ? bs[0].w : 0) * 1000u;
   if (sig != ctxSig_ || full_) {
     if (!full_) out("fill 0,%d,%d,%d,%u", y, W, H - y, BG);
     for (int i = 40; i <= 45; i++) cache_[i] = 0;
@@ -387,16 +564,16 @@ void KwUi::drawContextBar(const KwUiState& s) {
     case KW_P_ALARM: bg = RED_DK; fg = RED; break;
     case KW_P_PI: bg = BLUE_DK; fg = TXT; break;
   }
-  char lab[48] = "";
-  if (s.kbdToPi) snprintf(lab, sizeof(lab), "keypad: Pi screen");
+  if (step) { bg = BLUE_DK; fg = WHITE; }
+  else if (s.kbdToPi) snprintf(lab, sizeof(lab), "keypad: Pi screen");
   else if (!s.on && s.lastSetupIndex > 0 && s.setupIndex > 0) snprintf(lab, sizeof(lab), "step %d of %d", s.setupIndex, s.lastSetupIndex);
   else snprintf(lab, sizeof(lab), "%s", kwModeHint(s.mode));
   char d[200];
-  snprintf(d, sizeof(d), "c%d|%u|%s|%s", pw, bg, lab, s.prompt ? s.prompt : "");
+  snprintf(d, sizeof(d), "c%d|%u|%s|%s", pw, bg, lab, txt);
   if (dirty(45, fnv(d))) {
     rrect(M, y, pw, h, 10, bg);
     char p[96];
-    clean(p, sizeof(p), s.prompt ? s.prompt : "");
+    clean(p, sizeof(p), txt);
     out("xstr %d,%d,%d,%d,%d,%u,%u,0,1,1,\"%s\"", M + 14, y + 4, pw - 28, 22, KW_F_S, fg == TXT ? DIM : fg, bg, lab);
     out("xstr %d,%d,%d,%d,%d,%u,%u,0,1,1,\"%s\"", M + 14, y + 28, pw - 28, 40, KW_F_M, fg, bg, p);
   }
@@ -419,13 +596,76 @@ void KwUi::drawModes(const KwUiState& s) {
   }
 }
 
+// ---- szybki wybor posuwu / gwintu
+void KwUi::drawPick(const KwUiState& s) {
+  static const char* tabs[3] = {"FEED", "METRIC", "INCH / G"};
+  static const int tw[3] = {116, 132, 140};
+  int x = M;
+  for (int i = 0; i < 3; i++) {
+    button(50 + i, x, M, tw[i], 56, pickTab_ == i ? BLUE : SURF2, pickTab_ == i ? WHITE : TXT, KW_F_M, tabs[i], "", U_TAB_FEED + i);
+    x += tw[i] + 8;
+  }
+  if (pickTab_ > 0) button(53, x, M, 140, 56, pickLeft_ ? AMBER_DK : SURF2, pickLeft_ ? AMBER : TXT, KW_F_M, pickLeft_ ? "LEFT H." : "RIGHT H.", "", U_PICK_HAND);
+  else cache_[53] = 0;
+  button(54, 572, M, 104, 56, SURF2, TXT, KW_F_M, "TYPE", "", U_FIELD + KW_FD_FEED);
+  button(55, 684, M, 108, 56, SURF2, TXT, KW_F_M, "BACK", "", U_MAIN);
+  int from = pickTab_ == 0 ? 0 : pickTab_ == 1 ? KW_PICK_FEEDS : KW_PICK_FEEDS + KW_PICK_METRIC;
+  int cnt = pickTab_ == 0 ? KW_PICK_FEEDS : KW_PICK_METRIC;
+  int bh = pickTab_ == 0 ? 128 : 94;
+  for (int i = 0; i < cnt; i++) {
+    const KwPick& q = kwPicks[from + i];
+    bool cur = q.du == labs(s.duprDu) && (q.diaDu == 0 ? s.mode != 7 : (s.mode == 7 && s.pick == from + i));
+    button(56 + i, M + (i % 4) * 198, 72 + (i / 4) * (bh + 8), 190, bh, cur ? BLUE : SURF, cur ? WHITE : TXT,
+           strlen(q.label) <= 4 ? KW_F_L : KW_F_M, q.label, q.sub, KW_PICK + (q.diaDu && pickLeft_ ? 100 : 0) + from + i);
+  }
+}
+
+// ---- jedno pole: wpisz liczbe albo wez pozycje noza
+void KwUi::drawField(const KwUiState& s) {
+  int f = field_;
+  bool stop = f >= 1 && f <= 4, isX = f == KW_FD_XOUT || f == KW_FD_XIN;
+  char t[64], v[40];
+  snprintf(t, sizeof(t), "Set %s", kwFieldName(s, f));
+  drawHeader(50, t);
+  long du = 0;
+  bool has = stop && fieldStop(s, f, &du);
+  if (s.numActive) {
+    snprintf(v, sizeof(v), "%s", s.numText);
+  } else if (stop) {
+    if (has) kwFmtLen(v, sizeof(v), isX ? 2 * labs(du) : du, s.measure, 3); else snprintf(v, sizeof(v), "-");
+  } else if (f == KW_FD_PASSES) snprintf(v, sizeof(v), "%d", s.passes);
+  else kwFmtPitch(v, sizeof(v), labs(s.duprDu), s.measure);
+  const char* hint = !stop ? "type it on the keypad  (D = point, # = set)" : isX ? "type the diameter  (D = point, # = set)" : "type Z from the face  (D = point, # = set)";
+  char d[160];
+  snprintf(d, sizeof(d), "f%d|%s|%s|%d", f, v, hint, s.numActive);
+  if (dirty(52, fnv(d))) {
+    rrect(M, 72, W - 2 * M, 100, 12, SURF);
+    out("xstr %d,%d,%d,%d,%d,%u,%u,0,1,1,\"%s\"", M + 16, 78, 420, 26, KW_F_S, DIM, SURF, hint);
+    out("xstr %d,%d,%d,%d,%d,%u,%u,2,1,1,\"%s\"", M + 300, 84, W - 2 * M - 316, 84, KW_F_XL, s.numActive ? WHITE : DIM, SURF, v);
+  }
+  static const char* keys[12] = {"1", "2", "3", "4", "5", "6", "7", "8", "9", "DEL", "0", "."};
+  static const int codes[12] = {K_0 + 1, K_0 + 2, K_0 + 3, K_0 + 4, K_0 + 5, K_0 + 6, K_0 + 7, K_0 + 8, K_0 + 9, K_BACKSPACE, K_0, KW_DOT};
+  for (int i = 0; i < 12; i++)
+    button(54 + i, M + (i % 3) * 122, 184 + (i / 3) * 73, 116, 66, SURF2, TXT, i == 9 ? KW_F_M : KW_F_L, keys[i], "", codes[i]);
+  int x = 384, w = W - M - x;
+  button(70, x, 184, w, 96, s.numActive ? GREEN : SURF, s.numActive ? WHITE : FAINT, KW_F_M, "SET", "typed number  (#)", s.numActive ? KW_FIELD_SET + f : 0);
+  if (stop) {
+    const KwAxisView& a = isX ? s.x : s.z;
+    char pos[32], sub[64];
+    kwFmtLen(pos, sizeof(pos), isX ? 2 * labs(a.posDu) : a.posDu, s.measure, 3);
+    snprintf(sub, sizeof(sub), "tool is at %s%s", isX ? "Ø" : "Z ", pos);
+    button(71, x, 288, w, 96, BLUE_DK, TXT, KW_F_M, "USE TOOL POSITION", sub, KW_FIELD_HERE + f);
+    button(72, x, 392, w, 76, SURF, has ? AMBER : FAINT, KW_F_M, "CLEAR", "", has ? KW_FIELD_CLEAR + f : 0);
+  } else {
+    for (int i = 71; i <= 72; i++) cache_[i] = 0;
+  }
+}
+
 // ---- liczba
 void KwUi::drawNum(const KwUiState& s) {
   char v[32];
   if (s.numActive) {
-    if (s.numTarget && (strcmp(s.numTarget, "PASSES") == 0)) snprintf(v, sizeof(v), "%ld", s.numRaw);
-    else if (s.numTarget && strcmp(s.numTarget, "TAPER") == 0) snprintf(v, sizeof(v), "%.5f", s.numRaw / 100000.0);
-    else kwFmtPitch(v, sizeof(v), s.numDu, s.measure);
+    snprintf(v, sizeof(v), "%s", s.numText);
   } else {
     snprintf(v, sizeof(v), "-");
   }
@@ -445,8 +685,8 @@ void KwUi::drawNum(const KwUiState& s) {
   int gx = M, gy = 144, bw = 190, bh = 76;
   if (numPad_) {
     text(73, M + 6, 116, 600, 24, KW_F_S, DIM, BG, 0, "digits (fallback if the panel keypad fails)");
-    const char* keys[12] = {"1", "2", "3", "4", "5", "6", "7", "8", "9", "0", "+1", "DONE"};
-    int codes[12] = {K_0 + 1, K_0 + 2, K_0 + 3, K_0 + 4, K_0 + 5, K_0 + 6, K_0 + 7, K_0 + 8, K_0 + 9, K_0, K_PLUS, U_NUM_GRID};
+    const char* keys[12] = {"1", "2", "3", "4", "5", "6", "7", "8", "9", "0", ".", "DONE"};
+    int codes[12] = {K_0 + 1, K_0 + 2, K_0 + 3, K_0 + 4, K_0 + 5, K_0 + 6, K_0 + 7, K_0 + 8, K_0 + 9, K_0, KW_DOT, U_NUM_GRID};
     for (int i = 0; i < 12; i++) {
       int col = i % 4, row = i / 4;
       button(74 + i, gx + col * (bw + 8), gy + row * (bh + 8) + 12, bw, bh + 10, i == 11 ? BLUE_DK : SURF2, TXT,
@@ -455,21 +695,25 @@ void KwUi::drawNum(const KwUiState& s) {
     for (int i = 12; i < 16; i++) cache_[74 + i] = 0;
     return;
   }
-  text(73, M + 6, 116, 600, 24, KW_F_S, DIM, BG, 0, "use as  (stop and move: distance from position)");
+  text(73, M + 6, 116, 600, 24, KW_F_S, DIM, BG, 0, "what is this number?");
   struct B { const char* l; const char* sub; int code; uint16_t bg; };
+  int ro[4];
+  kwCycleFields(s, ro);
+  bool pm = kwPassMode(s.mode);
+  int f0 = pm ? ro[0] : KW_FD_ZL, f1 = pm ? ro[1] : KW_FD_ZR, f2 = pm ? ro[2] : KW_FD_XOUT, f3 = pm ? ro[3] : KW_FD_XIN;
   B bs[16] = {
-    {s.numTarget ? s.numTarget : "PITCH", "confirm", K_ON, GREEN},
-    {"Ø X", "measured", K_DIAMETER, SURF2},
+    {kwFieldName(s, f0), "at this Z", KW_FIELD_SET + f0, BLUE_DK},
+    {kwFieldName(s, f1), "at this Z", KW_FIELD_SET + f1, BLUE_DK},
+    {kwFieldName(s, f2), "at this Ø", KW_FIELD_SET + f2, BLUE_DK},
+    {kwFieldName(s, f3), "at this Ø", KW_FIELD_SET + f3, BLUE_DK},
+    {s.mode == 7 ? "PITCH" : "FEED", "per rev", KW_FIELD_SET + KW_FD_FEED, SURF2},
+    {"PASSES", "count", KW_FIELD_SET + KW_FD_PASSES, SURF2},
+    {"MEASURED Ø", "part is this Ø", K_DIAMETER, SURF2},
+    {"123", "on-screen digits", U_NUM_PAD, BLUE_DK},
     {"ZERO X", "here + value", K_X, SURF2},
     {"ZERO Z", "here + value", K_Z, SURF2},
     {"STEP", "jog step", K_STEP, SURF2},
-    {"-", "decrease", K_MINUS, SURF2},
-    {"+", "increase", K_PLUS, SURF2},
-    {"123", "on-screen digits", U_NUM_PAD, BLUE_DK},
-    {"STOP LEFT", "", K_STOPL, SURF},
-    {"STOP RIGHT", "", K_STOPR, SURF},
-    {"STOP X+", "", K_STOPU, SURF},
-    {"STOP X-", "", K_STOPD, SURF},
+    {s.numTarget && strcmp(s.numTarget, "TAPER") == 0 ? "TAPER" : "OK", "confirm  #", K_ON, GREEN},
     {"MOVE LEFT", "by value", K_LEFT, SURF},
     {"MOVE RIGHT", "by value", K_RIGHT, SURF},
     {"MOVE X+", "by value", K_UP, SURF},
@@ -552,5 +796,5 @@ void KwUi::drawSettings(const KwUiState& s) {
     out("xstr %d,%d,%d,%d,%d,%u,%u,0,1,1,\"%s\"", M + 16, 316, W - 2 * M - 32, 72, KW_F_S, DIM, SURF, info);
   }
   text(59, M + 8, 400, W - 2 * M - 16, 72, KW_F_S, FAINT, BG, 0,
-       "4x4 keypad: digits, * delete, # confirm, A jog step, B reverse pitch, C measured Ø, D units.");
+       "4x4 keypad: digits, D point, * delete, # confirm, A jog step, B reverse, C measured Ø.");
 }

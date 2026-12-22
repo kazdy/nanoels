@@ -18,7 +18,7 @@ static KwUiState base() {
   s.x = {true, true, -122828, false, false, 0, 0, false, 0};
   s.z = {true, true, -301250, false, false, 0, 0, false, 0};
   s.ctx = KW_CTX_PITCH; s.prompt = "Ø 24.566"; s.promptKind = KW_P_INFO;
-  s.piConnected = true; s.ip = "192.168.1.50"; s.fw = "kw-20261222"; s.numTarget = "PITCH";
+  s.piConnected = true; s.ip = "192.168.1.50"; s.fw = "kw-20261222"; s.numTarget = "PITCH"; s.numText = "0";
   return s;
 }
 
@@ -31,81 +31,84 @@ static void shot(KwUi& ui, FileSink& sink, const KwUiState& s, const char* name,
   sink.f = 0;
 }
 
+// dotkniecie srodka przycisku o danym kodzie nie jest potrzebne: testy ponizej klikaja w piksele jak operator
+static int tap(KwUi& ui, int x, int y) { KwTouch t = ui.touch(x, y, true); ui.touch(x, y, false); return t.code; }
+static int fails = 0;
+static void expect(bool ok, const char* what) { if (!ok) { fails++; printf("FAIL %s\n", what); } }
+
 int main(int argc, char** argv) {
   const char* dir = argc > 1 ? argv[1] : ".";
   FileSink sink;
   KwUi ui;
   ui.begin(&sink, true);
-
-  // 1. Toczenie, kreator: liczba przejsc
   KwUiState s = base();
-  s.mode = 4; s.setupIndex = 1; s.lastSetupIndex = 3; s.ctx = KW_CTX_PASSES;
-  s.prompt = "3 passes?"; s.promptKind = KW_P_ASK; s.numTarget = "PASSES";
-  s.z.hasStopA = true; s.z.stopADu = 0; s.z.hasStopB = true; s.z.stopBDu = -450000;
-  s.x.hasStopA = true; s.x.stopADu = -100000; s.x.hasStopB = true; s.x.stopBDu = -125000;
-  s.rpm = 820; s.angleDeg = 123.45f; s.turns = 12.3f;
-  shot(ui, sink, s, "01-glowny-toczenie-kreator", dir);
+  s.aux = true; s.passes = 6; s.pick = -1; s.prompt = "";
 
-  // 2. Skrzynka w pracy (gwint 1,5 mm)
-  s = base();
-  s.mode = 0; s.on = true; s.duprDu = 15000; s.rpm = 410; s.angleDeg = 271.2f; s.turns = 84.25f;
-  s.prompt = "Ø 24.566"; s.z.hasStopA = true; s.z.stopADu = -120000;
-  shot(ui, sink, s, "02-glowny-skrzynka-praca", dir);
+  // FEED: posuwy pod palcem
+  s.mode = 0; shot(ui, sink, s, "01-feed", dir);
+  expect(tap(ui, 480, 340) == KW_PICK + 5, "feed preset 0.15");
+  // TURN: trzy kroki
+  s.mode = 4; s.x.posDu = -153000; s.z.posDu = -10000;
+  shot(ui, sink, s, "02-turn-1-start", dir);
+  expect(ui.touch(600, 430, true).code == KW_FIELD_HERE + KW_FD_START, "turn step 1: start point"); ui.touch(600, 430, false);
+  s.x.hasStopB = true; s.x.stopBDu = -153000; s.z.hasStopB = true; s.z.stopBDu = -10000;
+  s.z.posDu = 479820;
+  shot(ui, sink, s, "03-turn-2-end", dir);
+  expect(tap(ui, 600, 430) == KW_FIELD_HERE + KW_FD_ZL, "turn step 2: end Z here");
+  s.numActive = true; s.numRaw = 48; s.numText = "48"; s.numDu = 480000;
+  shot(ui, sink, s, "04-turn-2-typed", dir);
+  expect(ui.page() == KwUi::MAIN && ui.field(s) == KW_FD_ZL, "typed number stays on the main screen");
+  expect(tap(ui, 600, 430) == KW_FIELD_SET + KW_FD_ZL, "turn step 2: typed end Z");
+  s.numActive = false; s.z.hasStopA = true; s.z.stopADu = 480000;
+  shot(ui, sink, s, "05-turn-3-final", dir);
+  expect(tap(ui, 600, 430) == KW_FIELD_HERE + KW_FD_XIN, "turn step 3: final dia");
+  s.x.hasStopA = true; s.x.stopADu = -120000; s.prompt = "Ready: press START";
+  shot(ui, sink, s, "06-turn-ready", dir);
+  expect(tap(ui, 720, 430) == 30, "START");
+  s.on = true; s.op = 3; s.sync = 0; s.rpm = 820; s.prompt = "Pass 3 of 6"; shot(ui, sink, s, "07-turn-running", dir);
+  s.on = false; ui.render(s);
+  tap(ui, 570, 130); shot(ui, sink, s, "08-field", dir);            // pole "start Ø"
+  expect(ui.page() == KwUi::FIELD, "field page"); tap(ui, 720, 40); ui.render(s);
 
-  // 3. Wpisana liczba z klawiatury 4x4 -> ekran liczby
-  s = base();
-  s.numActive = true; s.numRaw = 1234; s.numDu = 12340; s.numTarget = "PITCH";
-  ui.render(s);  // przejscie na ekran liczby
-  shot(ui, sink, s, "03-liczba", dir);
+  // THREAD
+  s = base(); s.aux = true; s.passes = 6; s.pick = -1; s.mode = 7; s.prompt = ""; s.x.posDu = -110000; s.z.posDu = -40000;
+  shot(ui, sink, s, "10-thread-1", dir);
+  tap(ui, 600, 430); shot(ui, sink, s, "11-pick-metric", dir);
+  expect(ui.page() == KwUi::PICK, "thread picker");
+  expect(tap(ui, 300, 220) == KW_PICK + 17, "M10");
+  s.pick = 17; s.duprDu = 15000; s.passes = kwThreadPasses(kwPicks[17]);
+  s.x.hasStopA = s.x.hasStopB = true; s.x.stopBDu = -50000; s.x.stopADu = -kwThreadRootDu(kwPicks[17]) / 2;
+  shot(ui, sink, s, "12-thread-2-start", dir);
+  expect(tap(ui, 600, 430) == KW_FIELD_HERE + KW_FD_ZR, "thread start Z");
+  s.z.hasStopB = true; s.z.stopBDu = -40000; s.z.hasStopA = true; s.z.stopADu = 190000; s.prompt = "Ready: press START";
+  shot(ui, sink, s, "13-thread-ready", dir);
+  tap(ui, 100, 340); tap(ui, 330, 40); ui.render(s); shot(ui, sink, s, "14-pick-inch", dir); tap(ui, 740, 40); ui.render(s);
 
-  // 4. Cyfry na ekranie (zapas)
-  KwTouch t = ui.touch(700, 260, true); ui.touch(700, 260, false); (void)t;  // "123"
-  shot(ui, sink, s, "04-liczba-cyfry", dir);
+  // FACE, CUT, program, osie, ustawienia, tryby, cel z Pi, alarm
+  s = base(); s.aux = true; s.passes = 3; s.pick = -1; s.prompt = ""; s.mode = 5; shot(ui, sink, s, "20-face", dir);
+  s.mode = 6; s.x.hasStopB = true; s.x.stopBDu = -155000; shot(ui, sink, s, "21-cut", dir);
+  s = base(); s.aux = true; s.pick = -1; s.mode = 0; s.numActive = true; s.numRaw = 1234; s.numText = "1.234"; s.numDu = 12340; ui.render(s); shot(ui, sink, s, "22-number", dir);
+  s.numActive = false; ui.render(s);
+  tap(ui, 100, 40); shot(ui, sink, s, "23-modes", dir); tap(ui, 720, 40); ui.render(s);
+  tap(ui, 50, 130); shot(ui, sink, s, "24-axis-x", dir); tap(ui, 720, 40); ui.render(s);
+  tap(ui, 740, 40); shot(ui, sink, s, "25-settings", dir); tap(ui, 720, 40);
+  s.mode = 9; s.setupIndex = 1; s.lastSetupIndex = 2; s.ctx = KW_CTX_PROGRAM; s.prompt = "bushing-d24 (2 of 4)"; s.promptKind = KW_P_ASK;
+  s.gcodeName = "bushing-d24"; s.gcodeCmd = "G0 X26 Z2"; ui.render(s); shot(ui, sink, s, "26-program", dir);
+  s = base(); s.aux = true; s.pick = -1; s.x.hasGuide = true; s.x.guideDu = -120000; s.prompt = "Step 3: go to Ø 24.000"; ui.render(s); shot(ui, sink, s, "27-guide", dir);
+  s.alarm = "Safety relay tripped: E-STOP pressed"; s.promptKind = KW_P_ALARM; s.prompt = "Release the E-stop and press RESET"; s.ctx = KW_CTX_NONE;
+  ui.render(s); shot(ui, sink, s, "28-alarm", dir);
 
-  // 5. Wybor trybu
-  s = base(); s.mode = 4;
-  ui.render(s);  // liczba skonczona -> glowny
-  ui.touch(100, 40, true); ui.touch(100, 40, false);
-  shot(ui, sink, s, "05-tryby", dir);
-
-  // 6. Os X
-  ui.touch(700, 40, true); ui.touch(700, 40, false);  // WROC
-  ui.render(s);
-  ui.touch(50, 130, true); ui.touch(50, 130, false);
-  s.x.hasStopA = true; s.x.stopADu = -100000;
-  shot(ui, sink, s, "06-os-x", dir);
-
-  // 7. Ustawienia
-  ui.touch(700, 40, true); ui.touch(700, 40, false);
-  ui.render(s);
-  ui.touch(756, 40, true); ui.touch(756, 40, false);
-  shot(ui, sink, s, "07-ustawienia", dir);
-
-  // 8. Program G-code: wybor programu
-  ui.touch(700, 40, true); ui.touch(700, 40, false);
-  s = base(); s.mode = 9; s.setupIndex = 1; s.lastSetupIndex = 2; s.ctx = KW_CTX_PROGRAM;
-  s.prompt = "bushing-d24 (2 of 4)"; s.promptKind = KW_P_ASK; s.gcodeName = "bushing-d24"; s.gcodeCmd = "G0 X26 Z2";
-  ui.render(s);
-  shot(ui, sink, s, "08-program", dir);
-
-  // 9. Prowadzenie z Pi: cel na X, klawiatura na Pi
-  s = base(); s.x.hasGuide = true; s.x.guideDu = -120000; s.kbdToPi = true; s.promptKind = KW_P_PI;
-  s.prompt = "Step 3: go to Ø 24.000"; s.ctx = KW_CTX_NONE;
-  ui.render(s);
-  shot(ui, sink, s, "09-prowadzenie-pi", dir);
-
-  // 10. Alarm
-  s = base(); s.alarm = "Safety relay tripped: E-STOP pressed"; s.promptKind = KW_P_ALARM; s.prompt = "Release the E-stop and press RESET";
-  s.ctx = KW_CTX_NONE;
-  ui.render(s);
-  shot(ui, sink, s, "10-alarm", dir);
-
-  // test przerysowania przyrostowego: po zmianie pozycji tylko kilka komend
-  sink.f = fopen((std::string(dir) + "/inc.cmds").c_str(), "w");
+  // przerysowanie przyrostowe: zmiana pozycji = kilka komend
   s.alarm = 0; ui.render(s);
-  fclose(sink.f);
-  sink.f = fopen((std::string(dir) + "/inc2.cmds").c_str(), "w");
+  sink.f = fopen((std::string(dir) + "/inc.cmds").c_str(), "w");
   s.x.posDu = -122000; ui.render(s);
-  fclose(sink.f);
-  return 0;
+  long len = ftell(sink.f); fclose(sink.f); sink.f = 0;
+  expect(len < 900, "incremental redraw is small");
+
+  // gwinty: srednice z tablic
+  expect(labs(kwThreadRootDu(kwPicks[17]) - 81597) < 5, "M10 root 8.160");
+  expect(labs(kwThreadBoreDu(kwPicks[17]) - 83762) < 5, "M10 bore 8.376");
+  expect(labs(kwThreadBoreDu(kwPicks[39]) - 114451) < 15, "G1/4 bore 11.445");
+  printf(fails ? "%d checks failed\n" : "nextion UI OK\n", fails);
+  return fails ? 1 : 0;
 }
