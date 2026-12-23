@@ -131,6 +131,7 @@ export class PartView {
       this.key = key; this.rev = rev; this.baseAt = t0; this.renderBase();
     } else if (rev !== this.rev) { clearTimeout(this.late); this.late = setTimeout(() => this.ask(), 80); }
     const c = this.ctx; c.setTransform(1, 0, 0, 1, 0, 0); c.drawImage(this.base, 0, 0); c.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    if (s.lit) this.drawLit(c, s.lit);
     if (s.guide) this.drawGuide(c, s.guide);
     if (s.tool) this.drawToolAt(c, s.tool);
     if (s.front && s.final && s.final.length) this.contour(c, s.final);
@@ -464,6 +465,11 @@ export class PartView {
       c.beginPath(); c.arc(x, y, 14, 0, 7); c.fillStyle = P.touch; c.fill(); c.strokeStyle = P.contour; c.lineWidth = 1.8; c.stroke();
       c.lineWidth = 2.4; c.strokeStyle = P.txt; c.beginPath(); if (q.kind === 'slope') { c.moveTo(x + 7, y - 5); c.lineTo(x - 7, y + 5); } else { c.moveTo(x + 7, y - 5); c.lineTo(x, y - 5); c.lineTo(x, y + 5); c.lineTo(x - 7, y + 5); } c.stroke();
     }
+  }
+  // the chosen section of the part: lit from the axis to its surface
+  drawLit(c, q) {
+    const x0 = this.X(q.z0), x1 = q.z1 === null ? 0 : Math.max(0, this.X(q.z1)); c.beginPath(); c.moveTo(x0, this.oy); c.lineTo(x0, this.Y(q.d0 / 2)); c.lineTo(x1, this.Y(q.d1 / 2)); c.lineTo(x1, this.oy); c.closePath();
+    c.fillStyle = 'rgba(82,174,255,.42)'; c.fill(); c.strokeStyle = this.P.ask; c.lineWidth = 4; c.lineJoin = 'round'; c.stroke();
   }
   // the line that a finger holds, and its size in large digits beside it
   drawHot(c, q) {

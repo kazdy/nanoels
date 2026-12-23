@@ -1,5 +1,6 @@
 // POINTS: the shared list of points (pointlist.js) as the way into the cycles: tap a row and the readouts count down to it, "Cut this
 // shape" makes a normal part out of it. The DRO shows the same list for driving by hand.
+import { sectionPanel } from '../../editor/sections.js';
 import { undoButtons } from '../../history.js';
 import { h, numpad, sheet, toast } from '../../ui.js';
 import { MODE, MODE_WORD, num, short, dia, jobStep, passMode } from './model.js';
@@ -28,8 +29,9 @@ export function pointsPanel(L) {
 
   return {
     get points() { return P.pts; }, get shape() { return P.shape; }, set: P.set,
-    key: (st) => JSON.stringify([P.pts, P.bar, P.face, P.turned, L.point, P.hist.size, st.on, P.shape.even]),
+    key: (st) => JSON.stringify([P.pts, P.bar, P.face, P.turned, L.point, P.hist.size, st.on, P.shape.even, P.section]),
     paint(side) {
+      const lit = P.section >= 0 && sectionPanel(app, P.section, () => P.light(-1)); if (lit) { side.append(lit); return; }
       const list = h('div.lpts.scroll'), sel = L.point, S = P.shape, even = S.even;
       if (!P.pts.length) list.append(h('div.lempty', {}, h('b', {}, 'Drive somewhere and add the point.'), h('span', {}, 'Points with Ø and Z are joined to the line of your part. Tap a point to go back to it.')));
       P.pts.forEach((p, i) => list.append(P.row(i, { on: i === sel, go: L.goPoint, gone: drop })));
@@ -45,7 +47,7 @@ export function pointsPanel(L) {
     },
     onDim(id) { const i = Number(id.slice(1)); if (P.pts[i]) P.askInto(i, id[0]); },
     onMark: (n, to, how) => P.onMark(n, to, how, { tap: L.goPoint }),
-    onTap: (q) => P.tapLine(q, L.view.k),
+    onTap: (q) => P.tap(q, L.view),
     onLine: (q, how, by) => (L.st && L.st.on ? false : P.onLine(q, how, by, L.view.k)),
     line(st) {
       if (L.go || st.num && st.num.active || st.promptKind === 2 && st.prompt) return null; const O = (line, kind = '') => ({ own: { state: 'IDLE', cls: 'idle', line, kind } }), S = P.shape;

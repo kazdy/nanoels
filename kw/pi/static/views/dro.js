@@ -1,6 +1,7 @@
 // DRO: nothing but where the tool is and what the part should look like. Huge X and Z with a near-zero bar, the part from the shared list of
 // points, the real tool, the material going away while the operator drives by hand. A point is a target: the readouts count down to it.
 // Zeros, INC, the count down and the tool offsets are the ones of Lathe (lathe.js: L), the points come from lathe/pointlist.js.
+import { sectionPanel } from '../editor/sections.js';
 import { undoButtons } from '../history.js';
 import { h, clear, numpad, sheet, toast } from '../ui.js';
 import { icon } from '../icons.js';
@@ -13,11 +14,11 @@ import { askLimits } from './lathe/zeros.js';
 import { overButton, barButton } from './lathe/startover.js';
 import { FreeStock, toLine, nearest, between } from './lathe/free.js';
 
-const MM = 1280 / 155, SCALES = [['FIT', 0], ['5:1', 5 * MM], ['1:1', MM], ['1:5', MM / 5]], KEY = 'kw-dro';      // MM: px per mm on the 7" panel
+const MM = 1280 / 155, SCALES = [['FIT', 0], ['5:1', 5 * MM], ['1:1', MM], ['1:5', MM / 5]], KEY = 'kw-dro2';      // MM: px per mm on the 7" panel
 export function mount(el, app) {
-  const P = app.points, O = { stop: true, sound: false, part: true, names: true, lock: true, list: true, scale: 'FIT', ...(() => { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch { return {}; } })() };
+  const P = app.points, O = { stop: true, sound: false, part: true, names: true, lock: false, list: true, scale: 'FIT', ...(() => { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch { return {}; } })() };
   const store = () => { try { localStorage.setItem(KEY, JSON.stringify(O)); } catch { /* sandboxed page: kept until reload */ } };
-  let shown = false, stock = null, auto = false, passed = new Set(), dir = { z: 0, r: 0 }, was = null, feed = 0, feedAt = null, M = null, beepAt = 0, sang = false, sig = '', alarmOn = '';
+  let said = false, shown = false, stock = null, auto = false, passed = new Set(), dir = { z: 0, r: 0 }, was = null, feed = 0, feedAt = null, M = null, beepAt = 0, sang = false, sig = '', alarmOn = '';
   const L = () => app.lathe, st = () => app.els.st, free = (s) => s && !s.on && !s.paused, byHand = (s) => free(s) || s && s.on && s.mode < 2;      // feeding along Z or X cuts like driving by hand
 
   // ---------------------------------------------------------------- readouts
@@ -53,7 +54,7 @@ export function mount(el, app) {
   const again = overButton(app), barb = barButton(app), stage = h('div.stage', {}, cv, step, scaleBar, barb.el, again.el), listBtn = B('list', 'POINTS', () => { O.list = !O.list; M = null; store(); paint(); }), moreBtn = B('more', 'MORE', () => more());
   const col = h('div.dcol', {}, h('button.dadd.primary', { onclick: () => P.addHere() }, icon('plus'), h('span', {}, 'POINT'), h('span', {}, 'HERE')), h('button.dtool', { onclick: () => pickTool(L()) }, pic, toolName), listBtn, moreBtn);
   const work = h('div.dwork', {}, stage, side, col), root = h('div.dro', {}, h('div.dtop', {}, ax.x.root, ax.z.root), work, over); el.append(root);
-  const view = new PartView(cv, { onMark: (i, to, how) => { if (!shown) return; if (M && how === 'tap') { mark(P.pts[P.shown[i]]); return; } P.onMark(i, to, how, { tap: target, drag: !O.lock }); }, onTap: (q) => (!O.lock && O.part ? P.tapLine(q, view.k) : false), onLine: (q, how, by) => (!O.lock && O.part ? P.onLine(q, how, by, view.k) : false) });
+  const view = new PartView(cv, { onMark: (i, to, how) => { if (!shown) return; if (M && how === 'tap') { mark(P.pts[P.shown[i]]); return; } P.onMark(i, to, how, { tap: target, drag: !O.lock }); }, onTap: (q) => (O.part && !M ? P.tap(q, view) : false), onLine: (q, how, by) => { if (!O.part || M || !free(st())) return false; if (O.lock) { if (how === 'move' && !said) { said = true; toast('LOCK is on: MORE, then LOCK lets you pull points and lines', 'warn', 5000); } if (how !== 'move') said = false; return how === 'hit' ? !!P.lineAt(q, view.k) : false; } return P.onLine(q, how, by, view.k); } });
   view.corner = 128; const alarm = alarmCard();
   const newBar = (old = null) => { stock = old; if (old) stockFor = partSign(); if (shown) paint(); };
   function freshStock() { const d = Math.max(P.bar, P.shape.max); stock = d > 0 ? new FreeStock(d, Math.max(P.shape.end, P.pts.length ? 0 : 60), P.faceZ(), P.turned.length ? P.barAt : null) : null; }
@@ -82,7 +83,7 @@ export function mount(el, app) {
 
   // ---------------------------------------------------------------- side: the list, or measuring between two places
   function paintSide() {
-    clear(side); if (M) { measurePanel(); return; } if (!O.list) return;
+    clear(side); if (M) { measurePanel(); return; } const lit = P.section >= 0 && sectionPanel(app, P.section, () => P.light(-1)); if (lit) { side.append(lit); return; } if (!O.list) return;
     side.append(h('div.lhead', {}, undoButtons(P.hist, () => { if (L().point >= 0) L().cancelGo(); }), h('div.sp'), h('button', { onclick: P.addTyped }, 'TYPE')));
     const list = h('div.lpts.scroll'), sel = L().point; if (!P.pts.length) list.append(h('div.lempty', {}, h('b', {}, 'No points yet.'), h('span', {}, 'Drive to a corner of the part and press POINT HERE, or type its Ø and Z.')));
     P.pts.forEach((p, i) => list.append(P.row(i, { on: i === sel, go: target, gone: () => L().point >= 0 && L().cancelGo() }))); side.append(list);
@@ -112,9 +113,9 @@ export function mount(el, app) {
   // ---------------------------------------------------------------- painting
   function paintAlarm(s) { const t = !app.els.connected ? 'NO LINK' : s && (s.alarm || (s.estop ? 'E-STOP' : '')) || ''; if (t === alarmOn) return; alarmOn = t; clear(over); over.classList.toggle('on', !!t); if (t) alarm.paint(over, t); }
   function paint() {
-    if (!shown || !app.lathe) return; const s = st(), q = L(); numbers(s); again.paint(s); barb.paint(s); paintAlarm(s); const t = app.tool(app.active.tool), k = JSON.stringify([P.hist.size, P.pts, P.bar, P.face, P.turned, O, auto, q.point, !!q.go, M && [M.a, M.b], app.active.tool, P.name]); if (M && M.live && k === sig) M.live();
+    if (!shown || !app.lathe) return; const s = st(), q = L(); numbers(s); again.paint(s); barb.paint(s); paintAlarm(s); const t = app.tool(app.active.tool), k = JSON.stringify([P.section, P.hist.size, P.pts, P.bar, P.face, P.turned, O, auto, q.point, !!q.go, M && [M.a, M.b], app.active.tool, P.name]); if (M && M.live && k === sig) M.live();
     if (k !== sig) {
-      sig = k; paintSide(); work.classList.toggle('wide', !O.list && !M); listBtn.classList.toggle('on', O.list && !M); for (const b of scaleBar.children) b.classList.toggle('on', b.dataset.s === O.scale); autoBtn.classList.toggle('on', auto); step.lastChild.style.display = q.go || auto ? '' : 'none'; step.style.display = P.pts.length ? '' : 'none';
+      sig = k; paintSide(); work.classList.toggle('wide', !O.list && !M && P.section < 0); listBtn.classList.toggle('on', O.list && !M); for (const b of scaleBar.children) b.classList.toggle('on', b.dataset.s === O.scale); autoBtn.classList.toggle('on', auto); step.lastChild.style.display = q.go || auto ? '' : 'none'; step.style.display = P.pts.length ? '' : 'none';
       toolName.textContent = t ? t.id : 'TOOL'; toolIcon(pic, t || { kind: 'turn' }, { pad: 2, live: t && isLive(t) ? t.live || 'radial' : null }); requestAnimationFrame(() => view.resize());
     }
     draw(s);

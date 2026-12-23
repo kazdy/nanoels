@@ -3,6 +3,7 @@
 import { h, numpad, sheet, toast, undoToast, textInput, clear } from '../../ui.js';
 import { num, short, dia } from './model.js';
 import { shapeOf, makeEven, complete } from './shape.js';
+import { sectionsOf, sectionAt } from '../../editor/sections.js';
 import { history } from '../../history.js';
 import { MAX_DIA } from '../../threads.js';
 
@@ -92,7 +93,7 @@ export function pointList(app) {
   // ---------------------------------------------------------------- on the drawing
   // fields for PartView: the line of the part, the points, the segments that a tap changes. sizes:true = tags with Ø and Z
   P.sceneOf = (base, sel, { sizes = true, names = true } = {}) => {
-    const S = P.shape, pts = P.pts, s = { ...base, front: true, icons: null, rays: null, hot: hot() }; P.shown = pts.map((p, i) => i).filter((i) => complete(pts[i]));
+    const S = P.shape, pts = P.pts, s = { ...base, front: true, icons: null, rays: null, hot: hot(), lit: P.held && P.held.moved ? null : sectionsOf(P)[P.section] || null }; P.shown = pts.map((p, i) => i).filter((i) => complete(pts[i]));
     const f0 = P.faceZ(), zs = P.shown.map((i) => Number(pts[i].z)), tz = base.tool ? [base.tool.at ?? base.tool.z] : [], rs = P.shown.map((i) => Number(pts[i].d) / 2);
     s.marks = P.shown.map((i) => ({ z: Number(pts[i].z), r: Number(pts[i].d) / 2, label: names || i === sel ? pts[i].name : '', on: i === sel }));
     if (S.loose.length) s.rays = S.loose.map((i) => (pts[i].z === null ? { r: Number(pts[i].d) / 2, label: `${pts[i].name} Ø${short(Number(pts[i].d))}` } : { z: Number(pts[i].z), label: `${pts[i].name} Z ${short(Number(pts[i].z))}` }));
@@ -132,6 +133,13 @@ export function pointList(app) {
   const hot = () => {
     const G = P.held; if (!G || !G.moved) return null; const W = G.was, p = P.pts[G.ids[0]], dd = Number(p.d) - Number(W[G.ids[0]].d), dz = Number(p.z) - Number(W[G.ids[0]].z), flat = G.kind === 'flat', sq = G.kind === 'square';
     return { pts: [G.a, G.b].map(([z, d]) => ({ z: flat ? z : z + dz, r: Math.max(0, flat ? Number(p.d) : sq ? d : d + dd) / 2 })), label: flat ? `Ø${num(Number(p.d))}` : sq ? `Z ${num(Number(p.z))}` : `Ø ${dd < 0 ? '−' : '+'}${short(Math.abs(dd))}   Z ${dz < 0 ? '−' : '+'}${short(Math.abs(dz))}` };
+  };
+  // the section that is lit, -1 = none. Any change of the points lets it go when it is not there any more
+  P.section = -1; P.light = (i) => { P.section = i ?? -1; tell(); };
+  // a finger on the drawing: the round button on a line changes slope <-> step, everywhere else on the part the section lights up; beside the part it goes out
+  P.tap = (q, view) => {
+    const icon = (view.s.icons || []).some((c) => c.at && Math.hypot(c.at[0] - q.px, c.at[1] - q.py) < 22); if (icon) return P.tapLine(q, view.k);
+    const i = sectionAt(P, q.z, q.r); if (i === null && P.section < 0) return false; P.light(i === P.section ? -1 : i); return true;
   };
   // a tap on the line between two points: slope <-> step
   P.tapLine = ({ z, r }, k) => {
