@@ -56,8 +56,11 @@ static void dump(const std::string& path) {
             k, a.active, a.enabled, a.posDu, a.hasStopA, a.hasStopB, a.stopADu, a.stopBDu, a.hasGuide, a.guideDu);
   };
   const KwUiMem& m = ui.mem();
-  fprintf(j, "{\"page\":%d,\"mem\":{\"field\":%d,\"pickTab\":%d,\"pickLeft\":%d,\"more\":%d,\"dro\":%d,\"light\":%d,\"progPage\":%d,\"msgAt\":%u,\"runAt\":%u,\"runMs\":%u,\"m0\":%d,\"lim\":%d,\"again\":%d,\"back\":%d,\"skip\":%d},",
-          (int) ui.page(), m.field, m.pickTab, m.pickLeft, m.more, m.dro, m.light, m.progPage, m.msgAt, m.runAt, m.runMs, m.m0, m.lim, m.again, m.back, m.skip);
+  fprintf(j, "{\"page\":%d,\"mem\":{\"field\":%d,\"pickTab\":%d,\"pickLeft\":%d,\"more\":%d,\"dro\":%d,\"light\":%d,\"progPage\":%d,\"msgAt\":%u,\"runAt\":%u,\"runMs\":%u,\"m0\":%d,\"lim\":%d,\"again\":%d,\"back\":%d,\"skip\":%d,\"want\":%d,\"axis\":%d,\"neg\":%d,\"tab\":%d},",
+          (int) ui.page(), m.field, m.pickTab, m.pickLeft, m.more, m.dro, m.light, m.progPage, m.msgAt, m.runAt, m.runMs, m.m0, m.lim, m.again, m.back, m.skip, m.want, m.axis, m.neg, m.tab);
+  const KwManView& mn = s.man;
+  fprintf(j, "\"man\":{\"on\":%d,\"sel\":\"%c\",\"fzDu\":%ld,\"fxDu\":%ld,\"pitchDu\":%ld,\"left\":%d,\"inside\":%d,\"pick\":%d,\"hasSx\":%d,\"hasSz\":%d,\"sxDu\":%ld,\"szDu\":%ld,\"dir\":%d,\"run\":%d,\"hasTogo\":%d,\"togoDu\":%ld,\"carLock\":%d},",
+          mn.on, mn.sel ? mn.sel : 'z', mn.fzDu, mn.fxDu, mn.pitchDu, mn.left, mn.inside, mn.pick, mn.hasSx, mn.hasSz, mn.sxDu, mn.szDu, mn.dir, mn.run, mn.hasTogo, mn.togoDu, mn.carLock);
   ax("x", s.x); ax("z", s.z);
   fprintf(j, "\"mode\":%d,\"on\":%d,\"sync\":%d,\"measure\":%d,\"duprDu\":%ld,\"starts\":%d,\"stepDu\":%ld,\"rpm\":%d,\"spinManual\":%d,\"spinWait\":%d,\"override\":%d,\"hold\":%d,\"coneEndDu\":%ld,\"coneE5\":%ld,\"progCount\":%d,\"progIndex\":%d,\"progPage\":%d,\"angleDeg\":%.4f,\"turns\":%.4f,",
           s.mode, s.on, s.sync, s.measure, s.duprDu, s.starts, s.stepDu, s.rpm, s.spinManual, s.spinWait, s.override, s.hold, s.coneEndDu, s.coneE5, s.progCount, s.progIndex, s.progPage, s.angleDeg, s.turns);
@@ -356,13 +359,106 @@ static void chains() {
   s.mode = 3; ui.render(s); ui.render(s); expect(ui.takeAction() == KW_TAPER + 11, "CHAMFER: 45 degrees");
 }
 
+
+// MANUAL: dzwignia MODE na MANUAL, ekran z jednym STOP, suwakiem i lista gwintow
+static void man(char sel) {
+  reset(sel == 'x' ? 1 : 0);
+  s.man = KwManView();
+  s.man.on = true; s.man.sel = sel; s.man.fzDu = 1000; s.man.fxDu = 500; s.man.pitchDu = 15000; s.man.pick = 17; s.man.dir = 1;
+  s.rpm = 820; toolAt(30.6, 2);
+}
+static void manual() {
+  man('z'); shot("m1-idle-z"); expect(s.man.sel == 'z' && ui.page() == KwUi::MAIN, "MANUAL main page");
+  expect(tap(500, 230) == KW_MAN_ZCHUCK && tap(700, 230) == KW_MAN_ZTAIL && tap(500, 120) == KW_MAN_XIN && tap(700, 120) == KW_MAN_XOUT, "START in both directions of both axes");
+  expect(tap(100, 320) == KW_MAN_SEL_Z && tap(400, 320) == KW_MAN_SEL_X && tap(650, 320) == KW_MAN_SEL_T, "FEED Z, FEED X, THREAD");
+  expect(tap(50, 410) == KW_MAN_MINUS && tap(650, 410) == KW_MAN_PLUS, "feed - and +");
+  expect(tap(130, 380) == KW_MAN_SET + 5 && tap(300, 380) == KW_MAN_SET + 12 && tap(480, 380) == KW_MAN_SET + 20, "FINE, NORMAL, ROUGH");
+  expect(tap(740, 400) == 0 && ui.page() == KwUi::MAN_NUM, "TYPE opens the number page"); shot("m4-num-empty"); home();
+  expect(tap(700, 40) == 0 && ui.page() == KwUi::SETTINGS, "MENU stays"); shot("m1-menu"); home();
+  // suwak: nacisniecie i puszczenie, kazde ustawia posuw; skala kwadratowa
+  { s.nowMs += 1000; ui.render(s);
+    KwTouch a = ui.touch(354, 440, true), b = ui.touch(604, 440, false);
+    expect(a.code == KW_MAN_SET + 1 + (int) (0.25 * 49 + 0.5) && a.press, "slider: the press sets the feed (square law)");
+    expect(b.code == KW_MAN_SET + 50 && b.press, "slider: the release sets it again");
+    a = ui.touch(300, 440, true); b = ui.touch(300, 440, false); expect(a.code && !b.code, "slider: the same place twice sends once");
+    a = ui.touch(99, 440, true); expect(a.code == 0, "left of the slider is not the slider"); }
+  s.man.fzDu = 1300; shot("m1-idle-z-feed"); s.man.fzDu = 500; shot("m1-idle-z-fine");
+  inc("man-feed-z", [] { s.man.fzDu = 1700; }); inc("man-x-moves", [] { s.x.posDu = -153000; s.z.posDu = 21234; }); inc("man-rpm", [] { s.rpm = 905; });
+  s.man.fzDu = 1000;
+  man('x'); shot("m2-idle-x"); s.man.hasSx = true; s.man.sxDu = 120000; s.man.hasSz = true; s.man.szDu = -55000; shot("m2-stops");
+  s.man.fxDu = 2500; shot("m2-feed-x-high"); s.man.fxDu = 500;
+  expect(tap(300, 120) == 0 && ui.page() == KwUi::MAN_AXIS, "the big number opens the axis page");
+  shot("m3-axis-x"); expect(tap(100, 150) == 0 && ui.page() == KwUi::MAN_NUM && ui.mem().want == 2, "X: MEASURED Ø opens the number page");
+  type("30.02"); shot("m4-num-dia"); expect(ui.field(s) + KW_FIELD_SET == KW_MEASURED && tap(600, 430) == KW_MEASURED && ui.page() == KwUi::MAIN, "typed Ø: OK = measured Ø"); type(""); ui.render(s); home();
+  tap(300, 120); expect(tap(600, 150) == KW_MAN_HERE_X && ui.page() == KwUi::MAIN, "X: STOP HERE");
+  tap(300, 120); expect(tap(600, 400) == KW_MAN_CLEAR_X && ui.page() == KwUi::MAIN, "X: CLEAR THE STOP");
+  tap(300, 120); expect(tap(100, 400) == 0 && ui.mem().want == 1 && ui.mem().axis == 0, "X: STOP AT"); type("12.5"); shot("m4-num-stop-x");
+  expect(ui.field(s) + KW_FIELD_SET == KW_MAN_STOP_X && tap(600, 430) == KW_MAN_STOP_X, "STOP AT: typed Ø to the X stop"); type(""); ui.render(s); home();
+  s.man.hasSx = false; s.man.hasSz = false; tap(300, 230); shot("m3-axis-z"); expect(ui.page() == KwUi::MAN_AXIS && ui.mem().axis == 1, "the Z number opens the Z page");
+  s.man.hasSz = true; s.man.szDu = -55000; shot("m3-axis-z-stop");
+  expect(tap(100, 150) == 90 && ui.page() == KwUi::MAIN, "Z = 0 HERE");
+  tap(300, 230); tap(100, 400); expect(ui.page() == KwUi::MAN_NUM && ui.mem().want == 1, "Z: STOP AT"); type("12"); shot("m4-num-stop-z");
+  expect(tap(100, 430) == 0 && ui.mem().neg, "+ / - changes the sign"); shot("m4-num-stop-z-neg"); expect(ui.field(s) + KW_FIELD_SET == KW_MAN_STOP_ZNEG && tap(600, 430) == KW_MAN_STOP_ZNEG, "the minus sign goes with the number"); type(""); ui.render(s); home();
+  tap(300, 230); expect(tap(600, 150) == KW_MAN_HERE_Z, "Z: STOP HERE"); tap(300, 230); expect(tap(600, 400) == KW_MAN_CLEAR_Z, "Z: CLEAR THE STOP");
+  s.man.hasSz = false; home();
+  // liczba z klawiatury panelu: strona liczby tego, co wybrano
+  man('z'); type("0.15"); shot("m4-num-feed"); expect(ui.page() == KwUi::MAN_NUM && ui.field(s) + KW_FIELD_SET == KW_MAN_FEED && tap(600, 430) == KW_MAN_FEED, "keypad digits: the feed of the chosen axis"); type(""); ui.render(s); home();
+  type("5"); shot("m4-num-out-of-range"); expect(tap(600, 430) == 0, "5 mm per turn is out of range: no OK"); type(""); ui.render(s); expect(ui.page() == KwUi::MAN_NUM, "deleting the last digit leaves the page"); expect(tap(700, 40) == 0, "BACK"); expect(ui.page() == KwUi::MAIN, "BACK to the main page");
+  tap(130, 380); type("0"); ui.render(s); expect(ui.page() == KwUi::MAN_NUM, "0 opens it too"); type(""); ui.render(s); home();
+  tap(300, 230); type("7"); ui.render(s); expect(ui.page() == KwUi::MAN_NUM && ui.mem().want == 1 && ui.field(s) + KW_FIELD_SET == KW_MAN_STOP_Z, "digits on the Z page: STOP AT"); type(""); ui.render(s); home();
+  tap(300, 120); type("30"); ui.render(s); expect(ui.page() == KwUi::MAN_NUM && ui.mem().want == 2 && ui.field(s) + KW_FIELD_SET == KW_MEASURED, "digits on the X page: measured Ø"); type(""); ui.render(s); home();
+  // gwint
+  man('t'); shot("m5-thread-out");
+  expect(tap(50, 400) == 0 && ui.page() == KwUi::MAN_LIST, "the pitch button opens the list"); shot("m6-list-metric"); expect(tap(300, 160) == KW_PICK + 12 + 1, "M4 from the list"); ui.render(s);
+  tap(50, 400); tap(300, 99); shot("m6-list-fine"); tap(500, 99); shot("m6-list-unc"); tap(700, 99); shot("m6-list-pipe"); expect(tap(120, 160) == KW_PICK + 38, "G1/8"); ui.render(s);
+  s.man.left = true; tap(50, 400); expect(tap(120, 160) == KW_PICK + 138, "the left hand goes with the pick"); s.man.left = false; ui.render(s);
+  tap(50, 400); type("1.25"); ui.render(s); expect(ui.page() == KwUi::MAN_NUM && ui.field(s) + KW_FIELD_SET == KW_MAN_FEED, "digits on the list: the pitch"); shot("m4-num-pitch"); type(""); ui.render(s); home();
+  tap(50, 400); tap(300, 430); expect(ui.page() == KwUi::MAN_NUM, "TYPE THE PITCH"); home();
+  expect(tap(370, 400) == KW_MAN_OUTSIDE && tap(500, 400) == KW_MAN_INSIDE && tap(620, 400) == KW_MAN_RIGHT && tap(740, 400) == KW_MAN_LEFT, "OUTSIDE INSIDE RIGHT LEFT"); expect(tap(600, 230) == KW_MAN_THREAD, "START THREAD");
+  s.man.inside = true; shot("m5-thread-in"); s.man.left = true; shot("m5-thread-in-left"); s.man.inside = false; shot("m5-thread-left");
+  s.man.left = false; s.man.pick = -1; s.man.pitchDu = 12500; shot("m5-thread-typed"); s.man.pitchDu = 15000; s.man.pick = 17;
+  s.measure = 1; shot("m5-thread-inch"); s.measure = 0; s.sharp = false; shot("m5-thread-full-profile"); s.sharp = true;
+  s.man.pick = 36; s.man.pitchDu = kwPicks[36].du; shot("m5-thread-unc"); s.man.pick = 17; s.man.pitchDu = 15000;
+  s.man.hasSx = true; s.man.sxDu = 85000; shot("m5-thread-stop"); s.man.hasSx = false;
+  // nie mozna: wrzeciono, Carriage Lock, alarm
+  man('z'); s.spinWait = 1; s.rpm = 0; shot("m7-spindle-off"); expect(tap(500, 230) == 0 && tap(500, 120) == 0, "spindle off: no START"); s.spinWait = 0; s.rpm = 820;
+  s.man.carLock = true; shot("m7-carriage-lock"); expect(tap(500, 230) == 0 && tap(500, 120) == KW_MAN_XIN, "Carriage Lock: Z does not start, X does");
+  s.man.sel = 't'; shot("m7-carriage-lock-thread"); s.man.sel = 'z'; s.man.carLock = false;
+  s.spinWait = 2; s.rpm = 0; shot("m7-spindle-off-both"); s.spinWait = 0; s.rpm = 820;
+  s.man.sel = 't'; s.spinWait = 1; s.rpm = 0; shot("m7-spindle-off-thread"); s.spinWait = 0; s.rpm = 820; s.man.sel = 'z';
+  // komunikaty: w polu stanu, nigdy ucinete
+  s.note = true; say("At the stop. Clear it or go back", KW_P_WARN); shot("m8-note"); inc("man-note-comes", [] { s.nowMs += 10; s.prompt = "Carriage Lock is on: release it"; });
+  say("Too fast: 190 rpm at most for this pitch", KW_P_WARN); shot("m8-note-fast"); say("Feed Z: 0.01 to 0.5 mm per turn", KW_P_WARN); shot("m8-note-range");
+  say("Spindle off: press RESET", KW_P_WARN); s.spinWait = 1; shot("m8-note-spindle"); s.spinWait = 0;
+  say("Feed ended: the spindle stopped and the screen says the long thing it has to say twice over", KW_P_WARN); shot("m8-note-long-1"); inc("man-note-page", [] { s.nowMs += 3000; });
+  s.note = false; say("Typing on the Pi screen", KW_P_PI); s.kbdToPi = true; shot("m8-pi"); s.kbdToPi = false; say("");
+  s.alarm = "E-STOP: release it, then press RESET"; say("", KW_P_ALARM); shot("m9-alarm"); expect(tap(500, 230) == 0, "alarm: no START"); s.alarm = 0; say("");
+  // praca
+  s.on = true; s.man.run = true; shot("ma-run-z"); expect(tap(600, 150) == KW_MAN_STOP && tap(600, 230) == KW_MAN_STOP && tap(200, 120) == 0, "STOP over both rows, reacts at the press");
+  { s.nowMs += 1000; ui.render(s); KwTouch a = ui.touch(600, 200, true); expect(a.code == KW_MAN_STOP && a.press, "STOP: the press, not the release"); ui.touch(600, 200, false); }
+  expect(tap(50, 410) == KW_MAN_MINUS && tap(130, 380) == KW_MAN_SET + 5, "the feed changes while it runs"); expect(tap(100, 320) == 0 && tap(740, 400) == 0, "the other choices and TYPE are off while it runs");
+  s.man.hasTogo = true; s.man.togoDu = 216900; shot("ma-run-z-togo"); inc("man-togo", [] { s.man.togoDu = 216400; s.z.posDu = 21734; });
+  s.rpm = 0; shot("ma-run-z-togo-no-rpm"); s.rpm = 820;
+  s.man.sel = 'x'; s.mode = 1; s.man.hasTogo = true; s.man.togoDu = 123000; shot("ma-run-x-togo"); s.man.hasTogo = false; shot("ma-run-x");
+  s.man.sel = 't'; s.mode = 0; shot("ma-run-thread"); s.man.hasTogo = true; s.man.togoDu = 310000; shot("ma-run-thread-togo"); s.man.hasTogo = false;
+  expect(tap(50, 400) == 0 && ui.page() == KwUi::MAIN, "the thread choices are off while it runs");
+  s.man.sel = 'z'; s.mode = 0; s.note = true; say("At the stop. Clear it or go back", KW_P_WARN); shot("ma-run-note"); s.note = false; say("");
+  tap(700, 40); expect(ui.page() == KwUi::MAIN, "MENU is dead while it runs"); s.on = false; s.man.run = false; ui.render(s);
+  // dowolna strona wraca na glowna, gdy cos jedzie; AUTO oddaje stare ekrany
+  man('z'); tap(300, 230); expect(ui.page() == KwUi::MAN_AXIS, "axis page open"); s.on = true; s.man.run = true; ui.render(s); expect(ui.page() == KwUi::MAIN, "a page goes back to the main one when something runs"); s.on = false; s.man.run = false; ui.render(s);
+  tap(300, 230); s.man.on = false; ui.render(s); expect(ui.page() == KwUi::MAIN, "AUTO: the old screens are back at once"); shot("mb-auto-again"); s.man.on = true;
+  tap(90, 40); expect(ui.page() == KwUi::MAIN || ui.page() == KwUi::MODES, "no mode list in MANUAL, the old one in AUTO");
+  man('z'); ui.render(s); s.nowMs += 1000; ui.render(s); expect(tap(90, 40) == 0 && ui.page() == KwUi::MAIN, "no mode list in MANUAL"); ui.setLight(true); shot("mc-light-idle"); s.on = true; s.man.run = true; s.man.hasTogo = true; s.man.togoDu = 216900; shot("mc-light-run"); ui.setLight(false);
+  s.on = false; s.man.run = false; s.man.hasTogo = false;
+}
+
 int main(int argc, char** argv) {
   dir = argc > 1 ? argv[1] : ".";
   list_ = fopen((std::string(dir) + "/list.txt").c_str(), "w");
   if (!list_) { printf("cannot write to %s\n", dir); return 2; }
   ui.begin(&sink, true);
   s.nowMs = 1000;
-  feeds(); turning(); typing(); boring(); facing(); grooving(); threading(); taps(); tapers(); cutoff(); limits(); corrections(); programs(); alarms(); rest(); chains();
+  feeds(); turning(); typing(); boring(); facing(); grooving(); threading(); taps(); tapers(); cutoff(); limits(); corrections(); programs(); alarms(); rest(); chains(); manual();
   fclose(list_);
   // gwinty: srednice z tablic
   expect(labs(kwThreadRootDu(kwPicks[17]) - 81597) < 5, "M10 root 8.160");

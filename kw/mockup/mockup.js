@@ -35,7 +35,7 @@ import { watchKeys, joyKeys } from 'kw/keyjoy.js';
   function nxAct(r) {
     if (!r.code) return;
     if (r.code <= 255 || r.code === KW.NUM_CANCEL || r.code === KW.GUIDE_CLEAR) sim.panel(r.code, r.press);
-    else if (r.code >= KW.FIELD_SET && r.code < 1000) { if (r.press) sim.screenAction(r.code); }
+    else if ((r.code >= KW.FIELD_SET && r.code < 1000) || (r.code > 1200 && r.code <= 1260) || [297, 299, 300, 309].includes(r.code)) { if (r.press) sim.screenAction(r.code); }
     else if (r.code === KW.UI_CLASSIC && r.press) toastNx('Classic h5.tft screen: on the real Nextion only');
   }
   nxCv.addEventListener('pointerdown', (e) => { nxCv.setPointerCapture(e.pointerId); nxAct(ui.touch(...nxXY(e), true)); nxDraw(); });

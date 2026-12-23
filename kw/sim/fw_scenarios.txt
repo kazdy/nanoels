@@ -2390,3 +2390,35 @@ ws {"t":"act","id":3,"code":358}
 expect err=start only on the machine ; on=false
 ws {"t":"act","id":4,"code":30}
 expect err~only on the machine ; on=false
+== MANUAL: the slider and FINE / NORMAL / ROUGH set the feed of the chosen axis, also while it runs
+go 40 20
+mode manual
+nx 1230
+expect man.fz=0.3 ; pitch=0.3
+nx 361
+nx 1245
+expect man.fx=0.3 ; man.fz=0.3 ; pitch=0.3
+nx 1201
+expect man.fx=0.01 ; man.fz=0.3
+nx 360
+nx 356
+wait 300
+expect on=true ; pitch=0.3
+nx 1205
+expect man.fz=0.05 ; pitch=0.05 ; on=true
+nx 1250
+expect man.fz=0.5 ; pitch=0.5
+stop
+nx 362
+nx 1210
+expect man.pitch=1.5 ; man.fz=0.5
+== MANUAL: a typed number on the keypad goes to the feed of the chosen axis, # takes it
+go 40 20
+mode manual
+key 0.15#
+expect man.fz=0.15 ; pitch=0.15 ; num.active=false
+nx 361
+key 0.09#
+expect man.fx=0.09 ; man.fz=0.15
+key 0.7#
+expect man.fx=0.09 ; prompt~Feed X

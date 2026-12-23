@@ -12,7 +12,7 @@ export const B = {
   MODE_ELLIPSE: 104, MODE_GCODE: 105, MODE_Y: 106, MODE_JOYSTICK: 108, MODE_XGEAR: 109, MODE_SLOT: 110,
 };
 const MODE_LOCK = Symbol('MODE lever');
-const manCode = (c) => c === 297 || c === 299 || c === 300 || c === 309 || c === 399 || (c >= 353 && c <= 369) || c === 398;
+const manCode = (c) => c === 297 || c === 299 || c === 300 || c === 309 || c === 399 || (c >= 353 && c <= 369) || c === 398 || (c > 1200 && c <= 1260);
 const manClamp = (k, v) => Math.min(k === 'x' ? 0.3 : 0.5, Math.max(0.01, r4(v)));
 const CL_START = 'Carriage Lock is on: release it', CL_HOLD = 'Release Carriage Lock, then START';
 export const MODE_BY_CODE = { 97: 0, 109: 1, 103: 2, 100: 3, 98: 4, 99: 5, 101: 6, 102: 7, 104: 8, 105: 9, 106: 10, 108: 11, 110: 12 };
@@ -693,6 +693,7 @@ export class H5Sim {
   }
   // KwUi::field() on the main page of the Nextion (the mockup asks its own Nextion instead)
   askedField() {
+    if (this.manual()) return 53;                                  // MANUAL: the feed or the pitch of what is chosen (KW_MAN_FEED - 310)
     if (!this.locked && this.done === 1 && (this.mode === 4 || (this.mode === 6 && !this.cutoff))) return 38;
     if (this.locked || !passMode(this.mode) || this.guide) return 0;
     if (!this.zero.x && !this.done && !this.alarm() && this.kbd !== 'pi') return 38;      // no zero since power on: first touch the bar and type its Ø
@@ -901,6 +902,12 @@ export class H5Sim {
     }
     if (this.on) this.pitch = (this.pitch < 0 ? -1 : 1) * this.manF(m.sel); else this.manPush();
   }
+  manSetFeed(n) {                       // the slider, FINE / NORMAL / ROUGH: the feed of the chosen axis, n hundredths of a mm per turn
+    const m = this.mn;
+    if (m.sel === 't') return;
+    m[m.sel === 'x' ? 'fx' : 'fz'] = manClamp(m.sel, n / 100);
+    if (this.on) this.pitch = (this.pitch < 0 ? -1 : 1) * this.manF(m.sel); else this.manPush();
+  }
   manStopSet(k, typed, neg) {
     if (this.on) return;
     let v = this[k];
@@ -931,7 +938,7 @@ export class H5Sim {
       case 300: case 309: if (this.on) return; m.left = c === 309; if (m.sel === 't') this.manPush(); return;
       case 399: return this.manInside(false);
       case 353: return this.manInside(true);
-      default: return;
+      default: if (c > 1200 && c <= 1260) this.manSetFeed(c - 1200); return;
     }
   }
   manView() {

@@ -86,8 +86,9 @@ function fnv(s) { let h = 2166136261; for (const c of enc.encode(s)) h = Math.im
     if (!has[2] || !has[3]) return { f: tab ? KW_FD_THREAD : has[2] ? ro[3] : ro[2], n: tab ? 1 : has[2] ? 3 : 2, of };
     return !has[0] ? { f: ro[0], n: of - 1, of } : !has[1] ? { f: ro[1], n: of, of } : { f: 0 };
   }
-  if (s.mode === 3) return !s.ratioSet ? { f: KW_FD_RATIO, n: 1, of: 4 } : !has[0] || !has[2] ? { f: KW_FD_START, n: 2, of: 4 } : !has[3] ? { f: ro[3], n: 3, of: 4 } : !has[1] ? { f: KW_FD_THICK, n: 4, of: 4 } : { f: 0 };
-  if (!has[0] || !has[2]) return { f: KW_FD_START, n: 1, of: 3 };
+  if (s.mode === 3) return !s.ratioSet ? { f: KW_FD_RATIO, n: 1, of: 4 } : !has[0] && !has[2] ? { f: KW_FD_START, n: 2, of: 4 } : !has[0] || !has[2] ? { f: has[0] ? ro[2] : ro[0], n: 2, of: 4 } : !has[3] ? { f: ro[3], n: 3, of: 4 } : !has[1] ? { f: KW_FD_THICK, n: 4, of: 4 } : { f: 0 };
+  if (!has[0] && !has[2]) return { f: KW_FD_START, n: 1, of: 3 };
+  if (!has[0] || !has[2]) return { f: has[0] ? ro[2] : ro[0], n: 1, of: 3 };
   const b = s.mode === 5 ? 3 : 1, c = s.mode === 5 ? 1 : 3;
   return !has[b] ? { f: ro[b], n: 2, of: 3 } : !has[c] ? { f: ro[c], n: 3, of: 3 } : { f: 0 };
 }''',
@@ -125,6 +126,12 @@ METH_HAND = {
     'field': '''field(s) {                                               // where a typed number goes on # (0 = nowhere, ask)
     if (this.page_ === FIELD) return this.m_.field === KW_FD_MEAS ? KW_MEASURED - KW_FIELD_SET : this.m_.field === KW_FD_ZIS ? KW_ZIS - KW_FIELD_SET : this.m_.field;
     if (this.page_ === TAPER) return KW_TAPER_HALF - KW_FIELD_SET;
+    if (s.man.on && (this.page_ === MAIN || this.page_ >= MAN_AXIS)) {      // MANUAL: # takes the number to what is chosen
+      if (this.page_ === MAN_AXIS) return this.m_.axis ? KW_MAN_STOP_Z - KW_FIELD_SET : KW_MEASURED - KW_FIELD_SET;
+      if (this.page_ === MAN_NUM && this.m_.want === 2) return KW_MEASURED - KW_FIELD_SET;
+      if (this.page_ === MAN_NUM && this.m_.want === 1) return (this.m_.axis ? (this.m_.neg ? KW_MAN_STOP_ZNEG : KW_MAN_STOP_Z) : KW_MAN_STOP_X) - KW_FIELD_SET;
+      return KW_MAN_FEED - KW_FIELD_SET;
+    }
     if (this.page_ !== MAIN) return 0;
     if (canMeasure(s) || this.askZero(s)) return KW_MEASURED - KW_FIELD_SET;
     const f = nextStep(s).f;
@@ -154,7 +161,7 @@ def restore(t):
 METHODS = set(re.findall(r'^\w[\w ]*?\*? ?KwUi::(\w+)\(', cpp, re.M)) | {'hit', 'out', 'pressable'}
 MEMBERS = set(re.findall(r'\b(\w+_)\b(?=\s*(?:=|,|;|\[))', hdr[hdr.index('KwUiSink* sink_'):]))
 MEMBERS |= {'full_', 'rounded_', 'pressedHit_', 'cache_', 'hits_', 'hitCount_', 'segPx_', 'm_', 'page_', 'drawnPage_'}
-TYPES = r'(?:static\s+)?(?:const\s+)?(?:unsigned\s+)?(?:long|int|double|bool|float|uint16_t|uint32_t|char|size_t|Job|Stop|Cone|Over|KwPick|KwAxisView|Hit|IcoRect|KwTouch|KwUiState)\b'
+TYPES = r'(?:static\s+)?(?:const\s+)?(?:unsigned\s+)?(?:long|int|double|bool|float|uint16_t|uint32_t|char|size_t|Job|Stop|Cone|Over|KwPick|KwAxisView|Hit|IcoRect|KwTouch|KwUiState|KwManView)\b'
 MK = {'e': "{{ l: {0}, sub: {1}, code: {2}, ico: {3}, cur: {4} }}", 'bs': "{{ l: {0}, sub: {1}, code: {2} }}"}
 
 

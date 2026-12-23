@@ -54,6 +54,7 @@ enum KwAdapterCode {
   KW_THEME = 397,        // ekran jasny / ciemny (adapter moze zapamietac KwUi::light())
   KW_MAN_STOP_ZNEG = 398,   // wpisana liczba ze znakiem minus: ogranicznik Z po stronie konika
   KW_PICK = 400,         // 400 + n: szybki wybor kwPicks[n]; 500 + n: ten sam gwint, lewy
+  KW_MAN_SET = 1200,     // MANUAL: 1200 + n = posuw wybranej osi n setnych mm na obrot (suwak, FINE / NORMAL / ROUGH); n 1..60
 };
 
 enum KwPromptKind { KW_P_INFO = 0, KW_P_ASK = 1, KW_P_WARN = 2, KW_P_ALARM = 3, KW_P_PI = 4 };
@@ -108,6 +109,7 @@ struct KwManView {
   bool run;             // posuw albo gwint jedzie
   bool hasTogo;         // jedzie do ogranicznika: ile jeszcze (X: srednica)
   long togoDu;
+  bool carLock;         // Carriage Lock: Z i gwint nie ruszaja
 };
 
 struct KwUiState {
@@ -202,11 +204,15 @@ struct KwUiMem {
   bool again;           // granice: operator chce je ustawic od nowa, nie pytaj
   bool back;            // po Measured Ø wroc do ZEROS & LIMITS
   bool skip;            // X bez zera: operator pominal pytanie (do nastepnego ustawienia zera)
+  int want;             // MANUAL, strona liczby: 0 posuw albo skok, 1 ogranicznik, 2 zmierzona Ø
+  int axis;             // MANUAL, strona osi i ogranicznika: 0 X, 1 Z
+  bool neg;             // MANUAL: ogranicznik Z ze znakiem minus (strona konika)
+  int tab;              // MANUAL, lista gwintow: 0 METRIC, 1 FINE, 2 UNC, 3 PIPE G
 };
 
 class KwUi {
  public:
-  enum Page { MAIN = 0, MODES, NUM, AXIS_X, AXIS_Z, SETTINGS, PICK, FIELD, TAPER, PROGS, LIMITS };
+  enum Page { MAIN = 0, MODES, NUM, AXIS_X, AXIS_Z, SETTINGS, PICK, FIELD, TAPER, PROGS, LIMITS, MAN_AXIS, MAN_LIST, MAN_NUM };
 
   void begin(KwUiSink* sink, bool rounded);
   void render(const KwUiState& s);                  // rysuje tylko to, co sie zmienilo
@@ -228,7 +234,7 @@ class KwUi {
 
   KwUiSink* sink_ = 0;
   bool rounded_ = true, full_ = true;
-  KwUiMem m_ = {0, 1, false, false, false, false, 0, 0, 0, 0, 0, 0, false, false, false};
+  KwUiMem m_ = {0, 1, false, false, false, false, 0, 0, 0, 0, 0, 0, false, false, false, 0, 0, false, 0};
   bool lastNumActive_ = false, lastOn_ = false, lastAux_ = true, lastChamfer_ = false;
   int lastMode_ = 0, modeSeen_ = 0, lastNumLen_ = 0;
   int lastLim_ = 0;
@@ -243,6 +249,7 @@ class KwUi {
   Hit pressedHit_;
   int pageN_ = 1, pageI_ = 0;            // ostatni komunikat: ile stron, ktora
   int segPx_ = 0;                        // pasek przejsc: ile zamalowano w biezacym odcinku
+  int slideN_ = 0, slideMax_ = 50, manPages_ = 1;      // MANUAL: suwak (wartosc przy dotknieciu, zakres setnych), strony komunikatu w polu stanu
   bool pic_ = true;                      // glowny ekran: piktogram i duzy opis (false = DRO albo program, opis niski)
   int cy_ = 200;                         // gora kafelkow pod piktogramem albo DRO
 
@@ -290,6 +297,13 @@ class KwUi {
   void drawField(const KwUiState& s);
   void drawNum(const KwUiState& s);
   void drawLimits(const KwUiState& s);
+  void drawMan(const KwUiState& s);
+  void drawManAxis(const KwUiState& s);
+  void drawManList(const KwUiState& s);
+  void drawManNum(const KwUiState& s);
+  void dead(int slot, int x, int y, int w, int h, int font, const char* label, const char* sub);
+  void goBtn(int slot, int x, int y, int w, int h, const char* label, int code, int dir);
+  int slideAt(int x) const;
   void roughPics(int x, int y, bool steps, uint16_t bg);
   void hatch(int x, int y, int w, int h);
   void tick(int x, int y, int d);

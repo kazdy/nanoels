@@ -1346,7 +1346,7 @@ bool kwManualStart() {
   kwManStart(kwMan.sel, kwMan.dir);
   return true;
 }
-static bool kwManCode(int c) { return c == KW_MAN_CLEAR_X || c == KW_MAN_CLEAR_Z || c == KW_MAN_RIGHT || c == KW_MAN_LEFT || c == KW_MAN_OUTSIDE || (c >= KW_MAN_INSIDE && c <= KW_MAN_STOP_Z) || c == KW_MAN_STOP_ZNEG; }
+static bool kwManCode(int c) { return c == KW_MAN_CLEAR_X || c == KW_MAN_CLEAR_Z || c == KW_MAN_RIGHT || c == KW_MAN_LEFT || c == KW_MAN_OUTSIDE || (c >= KW_MAN_INSIDE && c <= KW_MAN_STOP_Z) || c == KW_MAN_STOP_ZNEG || (c > KW_MAN_SET && c <= KW_MAN_SET + 60); }
 static void kwManFeedKey(int c) {          // wpisana liczba, + i -: posuw osi albo skok gwintu
   bool t = kwMan.sel == 't';
   if (c == KW_MAN_FEED) {
@@ -1369,6 +1369,12 @@ static void kwManFeedKey(int c) {          // wpisana liczba, + i -: posuw osi a
   }
   kwManSave();
   if (isOn) { setDupr((dupr < 0 ? -1 : 1) * kwManF(kwMan.sel)); kwFlush(); } else kwManPush();   // w pracy posuw zmienia sie od razu
+}
+static void kwManSetFeed(int n) {          // suwak i FINE / NORMAL / ROUGH: posuw wybranej osi, n setnych mm na obrot
+  if (kwMan.sel == 't') { beep(); return; }
+  (kwMan.sel == 'x' ? kwMan.fx : kwMan.fz) = kwManClamp(kwMan.sel, n * 100L);
+  kwManSave();
+  if (isOn) { setDupr((dupr < 0 ? -1 : 1) * kwManF(kwMan.sel)); kwFlush(); } else kwManPush();
 }
 static void kwManStopSet(int i, bool typed, bool neg) {
   if (isOn) { beep(); return; }
@@ -1411,6 +1417,7 @@ static void kwManAction(int c) {
       return;
     case KW_MAN_OUTSIDE: kwManInside(false); return;
     case KW_MAN_INSIDE: kwManInside(true); return;
+    default: if (c > KW_MAN_SET && c <= KW_MAN_SET + 60) kwManSetFeed(c - KW_MAN_SET); return;
   }
 }
 
@@ -2117,6 +2124,7 @@ bool kwNumOn() {
   else if (f >= KW_BLADE - KW_FIELD_SET && f <= KW_PECK - KW_FIELD_SET) kwCutNumber(KW_FIELD_SET + f);
   else if (f >= KW_TAPER_HALF - KW_FIELD_SET && f <= KW_TAPER_RATIO - KW_FIELD_SET) kwTaperApply(KW_FIELD_SET + f);
   else if (f > 0 && f <= KW_FD_THICK) kwFieldApply(f, true);
+  else if (kwManCode(KW_FIELD_SET + f)) kwManAction(KW_FIELD_SET + f);      // MANUAL: do tego, co wybrano (posuw, skok, ogranicznik)
   else kwSay("What is this number? Tap it");
   return true;
 }
@@ -2348,7 +2356,7 @@ static void kwManView(KwManView* v) {
   v->sel = kwMan.sel; v->fzDu = kwMan.fz; v->fxDu = kwMan.fx; v->pitchDu = kwMan.pitch; v->left = kwMan.left; v->inside = kwMan.inside; v->pick = kwMan.pick;
   v->hasSx = kwMan.has[0]; v->hasSz = kwMan.has[1];
   v->sxDu = v->hasSx ? -2 * kwManStopDu(0) : 0; v->szDu = v->hasSz ? kwManStopDu(1) : 0;
-  v->dir = kwMan.dir; v->run = kwMan.run && isOn;
+  v->dir = kwMan.dir; v->run = kwMan.run && isOn; v->carLock = kwCarLock();
   if (v->run && kwMan.bound) {
     Axis* a = kwMan.ax == 'x' ? &x : &z;
     long to = kwMan.boundDir > 0 ? a->leftStop : a->rightStop;

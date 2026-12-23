@@ -2,12 +2,12 @@
 // touch codes. The part between the marks is generated from kw_ui.cpp by kw/mockup/port.py; by hand are only: number formatting,
 // touch, the H5 status -> state adapter and the canvas that paints the commands. kw/pi/test/nextion.test.mjs compares every screen.
 
-import { PICKS, passMode, cycleFields, TAPERS, halfAngle, prepDia } from 'kw/threads.js';
+import { PICKS, passMode, cycleFields, TAPERS, halfAngle, prepDia, rootDia, boreDia, tipDia } from 'kw/threads.js';
 
 export const K = { LEFT: 21, RIGHT: 22, UP: 23, DOWN: 24, MINUS: 60, PLUS: 95, ON: 30, OFF: 27, MEASURE: 77, REVERSE: 82, BACKSPACE: 28, X: 88, Z: 90 };
 export const KW = { NUM_CANCEL: 301, UI_CLASSIC: 302, GUIDE_CLEAR: 304, FIELD_SET: 310, FIELD_HERE: 320, FIELD_CLEAR: 330, SIDE: 340, DOT: 341, NEWPART: 342, SPRING: 343, DEEPER: 344, INSERT: 345, PREP: 346, ZIS: 347, MEASURED: 348, FINISH: 349, TAPER_HALF: 350, LIM_CHUCK: 370, LIM_CLEAR: 375, TAPER_STEPS: 378, LIM_OK: 379, CUTOFF: 380, BLADE: 381, PARTLEN: 382, PECK: 383, EDGE: 384, TAPER: 385, THEME: 397, PICK: 400, PROG: 600 };
 
-const labs = Math.abs, lround = (v) => Math.sign(v) * Math.round(Math.abs(v)), atan = Math.atan, pow = Math.pow;
+const labs = Math.abs, lround = (v) => Math.sign(v) * Math.round(Math.abs(v)), atan = Math.atan, pow = Math.pow, sqrt = Math.sqrt;
 // %.nf of C: an exact tie goes to the even digit, toFixed() rounds it up
 function fixed(v, d) {
   const p = 10 ** d, x = Math.abs(v) * p, f = Math.floor(x);
@@ -24,6 +24,7 @@ function F(f, ...a) {
 }
 const kwPicks = PICKS.map((p) => ({ label: p.label, sub: p.sub, du: Math.round(p.pitch * 1e4), diaDu: Math.round(p.dia * 1e4), p }));
 const kwThreadPrepDu = (q, ext) => Math.round(prepDia(q.p, ext) * 1e4);
+const kwThreadRootDu = (q, sharp) => Math.round(rootDia(q.p, sharp) * 1e4), kwThreadBoreDu = (q) => Math.round(boreDia(q.p) * 1e4), kwThreadTipDu = (q, sharp) => Math.round(tipDia(q.p, sharp) * 1e4);
 const kwPassMode = passMode, FN = { zr: 1, zl: 2, xo: 3, xi: 4 };
 const cyc = (s) => cycleFields(s.mode, s.duprDu, s.aux).map((k) => FN[k]);
 const taperAngle = (e5) => `${fixed(halfAngle(e5 / 1e5), 3)}°`;
@@ -32,7 +33,7 @@ export const kwModeName = (m) => MODE_NAMES[m] ?? '?';
 const kwModeHint = (m) => MODE_HINTS[m] ?? '';
 
 // >>> from h5/kw_ui.cpp by port.py, do not edit by hand
-const KW_F_S = 0, KW_F_M = 1, KW_F_L = 2, KW_F_XL = 3, KW_F_XXL = 4, KW_TAP = 290, KW_TAP_FWD = 291, KW_TAP_BACK = 292, KW_TAP_RPM = 293, KW_TAP_LEN = 294, KW_TAP_OUT = 295, KW_TAP_HAND = 296, KW_NUM_CANCEL = 301, KW_UI_CLASSIC = 302, KW_XDIA_TOGGLE = 303, KW_GUIDE_CLEAR = 304, KW_FIELD_SET = 310, KW_FIELD_HERE = 320, KW_FIELD_CLEAR = 330, KW_NEWPART = 342, KW_SPRING = 343, KW_DEEPER = 344, KW_INSERT = 345, KW_MEASURED = 348, KW_FINISH = 349, KW_PREP = 346, KW_ZIS = 347, KW_PROG = 600, KW_SIDE = 340, KW_DOT = 341, KW_TAPER_HALF = 350, KW_TAPER_FULL = 351, KW_TAPER_RATIO = 352, KW_LIM_CHUCK = 370, KW_LIM_TAIL = 371, KW_LIM_XOUT = 372, KW_LIM_CLEAR = 375, KW_TAPER_STEPS = 378, KW_LIM_OK = 379, KW_CUTOFF = 380, KW_BLADE = 381, KW_PARTLEN = 382, KW_PECK = 383, KW_EDGE = 384, KW_TAPER = 385, KW_THEME = 397, KW_PICK = 400, KW_P_INFO = 0, KW_P_ASK = 1, KW_P_WARN = 2, KW_P_ALARM = 3, KW_P_PI = 4, KW_CTX_PITCH = 0, KW_CTX_PASSES = 1, KW_CTX_STARTS = 2, KW_CTX_DIRECTION = 3, KW_CTX_PROGRAM = 4, KW_CTX_NONE = 5, KW_FD_NONE = 0, KW_FD_ZR = 1, KW_FD_ZL = 2, KW_FD_XOUT = 3, KW_FD_XIN = 4, KW_FD_PASSES = 5, KW_FD_FEED = 6, KW_FD_START = 7, KW_FD_THREAD = 8, KW_FD_THICK = 9, KW_FD_RATIO = 10, KW_FD_MEAS = 11, KW_FD_ZIS = 12, KW_FD_BLADE = 71, KW_FD_PARTLEN = 72, KW_FD_PECK = 73, KW_FD_TAPF = -19, KW_FD_TAPB = -18, KW_FD_TAPR = -17, KW_FD_TAPL = -16, KW_PICK_FEEDS = 12, KW_PICK_METRIC = 16, KW_PICK_INCH = 16, KW_PICK_COUNT = 44, KW_TAPER_COUNT = 12, K_LEFT = 21, K_RIGHT = 22, K_UP = 23, K_DOWN = 24, K_MINUS = 60, K_PLUS = 95, K_ON = 30, K_OFF = 27, K_STOPL = 65, K_STOPR = 68, K_STOPU = 87, K_STOPD = 83, K_MULTISTART = 84, K_STEP = 64, K_MEASURE = 77, K_REVERSE = 82, K_DIAMETER = 79, K_0 = 48, K_BACKSPACE = 28, K_X = 88, K_Z = 90, K_X_ENA = 67, K_Z_ENA = 81, K_MODE_GEARS = 97, K_MODE_TURN = 98, K_MODE_FACE = 99, K_MODE_CONE = 100, K_MODE_CUT = 101, K_MODE_THREAD = 102, K_MODE_ASYNC = 103, K_MODE_ELLIPSE = 104, K_MODE_GCODE = 105, K_MODE_Y = 106, K_MODE_JOYSTICK = 108, K_MODE_XGEAR = 109, K_MODE_SLOT = 110, U_MAIN = 1001, U_MODES = 1002, U_SETTINGS = 1003, U_AXIS_X = 1004, U_AXIS_Z = 1005, U_PICK = 1006, U_TAB_METRIC = 1007, U_TAB_INCH = 1008, U_PICK_HAND = 1009, U_DRO = 1010, U_TAPER = 1011, U_PROGS = 1012, U_PROG_PREV = 1013, U_PROG_NEXT = 1014, U_MORE = 1015, U_BORE = 1016, U_CHAMFER = 1017, U_CHAMFER45 = 1018, U_SKIP = 1019, U_ZERO_Z = 1020, U_LIMITS = 1021, U_LIM_AGAIN = 1022, U_LIM_STEP = 1023, U_FIELD = 1100, MODES = 1, NUM = 2, AXIS_X = 3, AXIS_Z = 4, SETTINGS = 5, PICK = 6, FIELD = 7, TAPER = 8, PROGS = 9, LIMITS = 10, MAIN = 0, ST_SET = 0, ST_ASK = 1, ST_TYPED = 2, ST_READ = 3, ST_LIVE = 4, ST_CHOSEN = 5, ST_WARN = 6;
+const KW_F_S = 0, KW_F_M = 1, KW_F_L = 2, KW_F_XL = 3, KW_F_XXL = 4, KW_TAP = 290, KW_TAP_FWD = 291, KW_TAP_BACK = 292, KW_TAP_RPM = 293, KW_TAP_LEN = 294, KW_TAP_OUT = 295, KW_TAP_HAND = 296, KW_NUM_CANCEL = 301, KW_UI_CLASSIC = 302, KW_XDIA_TOGGLE = 303, KW_GUIDE_CLEAR = 304, KW_MAN_CLEAR_X = 297, KW_MAN_CLEAR_Z = 299, KW_MAN_RIGHT = 300, KW_MAN_LEFT = 309, KW_MAN_OUTSIDE = 399, KW_FIELD_SET = 310, KW_FIELD_HERE = 320, KW_FIELD_CLEAR = 330, KW_NEWPART = 342, KW_SPRING = 343, KW_DEEPER = 344, KW_INSERT = 345, KW_MEASURED = 348, KW_FINISH = 349, KW_PREP = 346, KW_ZIS = 347, KW_PROG = 600, KW_SIDE = 340, KW_DOT = 341, KW_TAPER_HALF = 350, KW_TAPER_FULL = 351, KW_TAPER_RATIO = 352, KW_MAN_INSIDE = 353, KW_MAN_XIN = 354, KW_MAN_XOUT = 355, KW_MAN_ZCHUCK = 356, KW_MAN_ZTAIL = 357, KW_MAN_THREAD = 358, KW_MAN_STOP = 359, KW_MAN_SEL_Z = 360, KW_MAN_SEL_X = 361, KW_MAN_SEL_T = 362, KW_MAN_FEED = 363, KW_MAN_PLUS = 364, KW_MAN_MINUS = 365, KW_MAN_HERE_X = 366, KW_MAN_HERE_Z = 367, KW_MAN_STOP_X = 368, KW_MAN_STOP_Z = 369, KW_LIM_CHUCK = 370, KW_LIM_TAIL = 371, KW_LIM_XOUT = 372, KW_LIM_CLEAR = 375, KW_TAPER_STEPS = 378, KW_LIM_OK = 379, KW_CUTOFF = 380, KW_BLADE = 381, KW_PARTLEN = 382, KW_PECK = 383, KW_EDGE = 384, KW_TAPER = 385, KW_THEME = 397, KW_MAN_STOP_ZNEG = 398, KW_PICK = 400, KW_MAN_SET = 1200, KW_P_INFO = 0, KW_P_ASK = 1, KW_P_WARN = 2, KW_P_ALARM = 3, KW_P_PI = 4, KW_CTX_PITCH = 0, KW_CTX_PASSES = 1, KW_CTX_STARTS = 2, KW_CTX_DIRECTION = 3, KW_CTX_PROGRAM = 4, KW_CTX_NONE = 5, KW_FD_NONE = 0, KW_FD_ZR = 1, KW_FD_ZL = 2, KW_FD_XOUT = 3, KW_FD_XIN = 4, KW_FD_PASSES = 5, KW_FD_FEED = 6, KW_FD_START = 7, KW_FD_THREAD = 8, KW_FD_THICK = 9, KW_FD_RATIO = 10, KW_FD_MEAS = 11, KW_FD_ZIS = 12, KW_FD_BLADE = 71, KW_FD_PARTLEN = 72, KW_FD_PECK = 73, KW_FD_TAPF = -19, KW_FD_TAPB = -18, KW_FD_TAPR = -17, KW_FD_TAPL = -16, KW_PICK_FEEDS = 12, KW_PICK_METRIC = 16, KW_PICK_INCH = 16, KW_PICK_COUNT = 44, KW_TAPER_COUNT = 12, K_LEFT = 21, K_RIGHT = 22, K_UP = 23, K_DOWN = 24, K_MINUS = 60, K_PLUS = 95, K_ON = 30, K_OFF = 27, K_STOPL = 65, K_STOPR = 68, K_STOPU = 87, K_STOPD = 83, K_MULTISTART = 84, K_STEP = 64, K_MEASURE = 77, K_REVERSE = 82, K_DIAMETER = 79, K_0 = 48, K_BACKSPACE = 28, K_X = 88, K_Z = 90, K_X_ENA = 67, K_Z_ENA = 81, K_MODE_GEARS = 97, K_MODE_TURN = 98, K_MODE_FACE = 99, K_MODE_CONE = 100, K_MODE_CUT = 101, K_MODE_THREAD = 102, K_MODE_ASYNC = 103, K_MODE_ELLIPSE = 104, K_MODE_GCODE = 105, K_MODE_Y = 106, K_MODE_JOYSTICK = 108, K_MODE_XGEAR = 109, K_MODE_SLOT = 110, U_MAIN = 1001, U_MODES = 1002, U_SETTINGS = 1003, U_AXIS_X = 1004, U_AXIS_Z = 1005, U_PICK = 1006, U_TAB_METRIC = 1007, U_TAB_INCH = 1008, U_PICK_HAND = 1009, U_DRO = 1010, U_TAPER = 1011, U_PROGS = 1012, U_PROG_PREV = 1013, U_PROG_NEXT = 1014, U_MORE = 1015, U_BORE = 1016, U_CHAMFER = 1017, U_CHAMFER45 = 1018, U_SKIP = 1019, U_ZERO_Z = 1020, U_LIMITS = 1021, U_LIM_AGAIN = 1022, U_LIM_STEP = 1023, U_MAN_AX = 1030, U_MAN_TAB = 1032, U_MAN_LIST = 1036, U_MAN_TYPE = 1037, U_MAN_PITCH = 1038, U_MAN_DIA = 1039, U_MAN_STOPAT = 1040, U_MAN_NEG = 1041, U_MAN_SLIDE = 1042, U_FIELD = 1100, MODES = 1, NUM = 2, AXIS_X = 3, AXIS_Z = 4, SETTINGS = 5, PICK = 6, FIELD = 7, TAPER = 8, PROGS = 9, LIMITS = 10, MAN_AXIS = 11, MAN_LIST = 12, MAN_NUM = 13, MAIN = 0, ST_SET = 0, ST_ASK = 1, ST_TYPED = 2, ST_READ = 3, ST_LIVE = 4, ST_CHOSEN = 5, ST_WARN = 6;
 const C = (rgb) => ((((rgb >> 16) & 0xF8) << 8) | (((rgb >> 8) & 0xFC) << 3) | ((rgb & 0xFF) >> 3));
 const DARK = { bg: C(0x080C10), well: C(0x101418), touch: C(0x293442), press: C(0x4A5D73), line: C(0x4A5563), txt: C(0xF7FBFF), lab: C(0xADB6C6), unset: C(0x8B949E), act: C(0x1065E7), ask: C(0x52AEFF), askbg: C(0x103052), go: C(0x18793A), warn: C(0xF7AE18), onwarn: C(0x080C10), stop: C(0xCE2829), on: C(0xFFFFFF), steel: [C(0x7FB2E5), C(0x6A98C5), C(0x5680A8), C(0x41668A), C(0x2C4C6B)], cut: C(0xBDD5EC), cutLine: C(0x5680A8), chuck: C(0x42515A), hold: C(0x63717B), tool: C(0xFFD35C), danger: C(0xE5534B) };
 const LIGHT = { bg: C(0xDEE3E7), well: C(0xF7FBFF), touch: C(0xFFFFFF), press: C(0xB5C3D6), line: C(0x8C96A5), txt: C(0x080C10), lab: C(0x42515A), unset: C(0x63717B), act: C(0x1059CE), ask: C(0x1059CE), askbg: C(0xCEE3FF), go: C(0x18713A), warn: C(0xF7AE18), onwarn: C(0x080C10), stop: C(0xBD2429), on: C(0xFFFFFF), steel: [C(0x7FB2E5), C(0x6A98C5), C(0x5680A8), C(0x41668A), C(0x2C4C6B)], cut: C(0xBDD5EC), cutLine: C(0x5680A8), chuck: C(0x63717B), hold: C(0x8C96A5), tool: C(0xD89A00), danger: C(0xCE2829) };
@@ -252,6 +253,17 @@ function coneOf(s, j) {
   else if (j.has[2] && (s.aux ? c.d > b : c.d < b)) { c.d = b; c.len = taperLen(s, b); c.early = true; }
   return c;
 }
+function manWhy(s, isX) { return s.alarm ? 1 : s.spinWait !== 0 ? 2 : !isX && s.man.carLock ? 3 : 0; }
+function manWhyText(w) { return w === 1 ? 'nothing can move now' : w === 2 ? 'press RESET first' : w === 3 ? 'Carriage Lock is on' : ''; }
+function manTab(s) { return s.man.pick >= KW_PICK_FEEDS && s.man.pick < KW_PICK_COUNT && kwPicks[s.man.pick].du === s.man.pitchDu; }
+function manFeed(s) { return s.man.sel === 'x' ? s.man.fxDu : s.man.fzDu; }
+function manLayout(s) { return 4000000 + (s.man.sel === 't' ? 1 : 0) + (s.man.run ? 2 : 0) + (manWhy(s, true) ? 4 : 0) + (manWhy(s, false) ? 8 : 0) + (s.alarm ? 16 : 0); }
+function manKnob(fv, hi) {
+  let n = fv / 100.0, p = n > 1 ? sqrt((n - 1) / (hi - 1)) : 0;
+  if (p > 1) p = 1;
+  let k = lround(p * 500) - 11;
+  return k < 0 ? 0 : k > 478 ? 478 : k;
+}
 function passText(s, j, w = 0) {
   if (!j.all || s.mode === 7) return String(s.passes);
   if (finishing(s, j)) {
@@ -271,6 +283,12 @@ class Core {
   field(s) {                                               // where a typed number goes on # (0 = nowhere, ask)
     if (this.page_ === FIELD) return this.m_.field === KW_FD_MEAS ? KW_MEASURED - KW_FIELD_SET : this.m_.field === KW_FD_ZIS ? KW_ZIS - KW_FIELD_SET : this.m_.field;
     if (this.page_ === TAPER) return KW_TAPER_HALF - KW_FIELD_SET;
+    if (s.man.on && (this.page_ === MAIN || this.page_ >= MAN_AXIS)) {      // MANUAL: # takes the number to what is chosen
+      if (this.page_ === MAN_AXIS) return this.m_.axis ? KW_MAN_STOP_Z - KW_FIELD_SET : KW_MEASURED - KW_FIELD_SET;
+      if (this.page_ === MAN_NUM && this.m_.want === 2) return KW_MEASURED - KW_FIELD_SET;
+      if (this.page_ === MAN_NUM && this.m_.want === 1) return (this.m_.axis ? (this.m_.neg ? KW_MAN_STOP_ZNEG : KW_MAN_STOP_Z) : KW_MAN_STOP_X) - KW_FIELD_SET;
+      return KW_MAN_FEED - KW_FIELD_SET;
+    }
     if (this.page_ !== MAIN) return 0;
     if (canMeasure(s) || this.askZero(s)) return KW_MEASURED - KW_FIELD_SET;
     const f = nextStep(s).f;
@@ -384,6 +402,7 @@ class Core {
 
   go(p) {
   if (p !== this.page_) {
+    if (p === MAN_NUM) this.m_.neg = false;
     this.page_ = p;
     this.full_ = true;
   }
@@ -413,23 +432,31 @@ class Core {
   let m0 = isM0(s, this.m_.m0 & 4);
   if (m0 && !(this.m_.m0 & 4)) this.m_.m0 = 4; else if (!m0) this.m_.m0 = 0;
 
+  // MANUAL: AUTO oddaje stare ekrany od razu; w MANUAL nie ma listy trybow, menu cykli, list posuwow ani gwintow z cyklu
+  let man = s.man.on;
+  if (!man && this.page_ >= MAN_AXIS) this.go(MAIN);
+  if (man && (this.page_ === MODES || this.page_ === NUM || this.page_ === AXIS_X || this.page_ === AXIS_Z || this.page_ === PICK || this.page_ === TAPER || this.page_ === PROGS || (this.page_ === FIELD && !this.m_.back))) this.go(MAIN);
+  if (man && s.numActive && !this.lastNumActive_ && !s.on) {       // cyfry otwieraja strone liczby tego, co wybrano
+    if (this.page_ === MAIN || this.page_ === MAN_LIST) { this.m_.want = 0; this.go(MAN_NUM); }
+    else if (this.page_ === MAN_AXIS) { this.m_.want = this.m_.axis ? 1 : 2; this.go(MAN_NUM); }
+  }
   // wpisywanie zaczyna sie z kazdego ekranu: do pola, o ktore pyta ekran, albo pytanie, co to za liczba
   if (s.numActive && !this.lastNumActive_) {
     if (this.page_ === LIMITS) { this.m_.field = KW_FD_MEAS; this.m_.back = true; this.go(FIELD); }
     else if (this.page_ === AXIS_X || this.page_ === AXIS_Z) { this.m_.field = this.page_ === AXIS_X ? KW_FD_MEAS : KW_FD_ZIS; this.go(FIELD); }
     else if (this.page_ === PICK) { this.m_.field = KW_FD_FEED; this.go(FIELD); }
     else if (this.page_ === MAIN && job(s).step === KW_FD_RATIO) this.go(TAPER);
-    else if (this.page_ !== FIELD && this.page_ !== TAPER && this.field(s) === 0) this.go(NUM);
+    else if (!man && this.page_ !== FIELD && this.page_ !== TAPER && this.field(s) === 0) this.go(NUM);
   }
   let sz = 2166136261;
-  { let d = ''; d = F('%d,%d,%d,%ld|%d%d%d%d|%ld|%ld|%ld|%ld|%ld|%d|%ld|%ld|%ld', s.tapFwd, s.tapBack, s.tapRpm, s.tapLenDu, s.x.hasStopA, s.x.hasStopB, s.z.hasStopA, s.z.hasStopB, s.x.stopADu, s.x.stopBDu, s.z.stopADu, s.z.stopBDu, s.duprDu, s.passes, s.coneE5, s.x.posDu, s.z.posDu); sz = fnv(d); }
+  { let d = ''; d = F('%d,%d,%d,%ld|%d%d%d%d|%ld|%ld|%ld|%ld|%ld|%d|%ld|%ld|%ld|%ld|%ld|%ld|%ld|%ld', s.tapFwd, s.tapBack, s.tapRpm, s.tapLenDu, s.x.hasStopA, s.x.hasStopB, s.z.hasStopA, s.z.hasStopB, s.x.stopADu, s.x.stopBDu, s.z.stopADu, s.z.stopBDu, s.duprDu, s.passes, s.coneE5, s.x.posDu, s.z.posDu, s.man.fzDu, s.man.fxDu, s.man.pitchDu, s.man.sxDu, s.man.szDu); sz = fnv(d); }
   // przyjeta liczba (#, START, przycisk) zamyka strone; skasowanie ostatniej cyfry zostawia ja otwarta
-  if (!s.numActive && this.lastNumActive_ && (this.page_ === NUM || ((this.page_ === FIELD || this.page_ === TAPER) && (this.lastNumLen_ > 1 || sz !== this.lastSizes_ || s.note)))) {
+  if (!s.numActive && this.lastNumActive_ && (this.page_ === NUM || ((this.page_ === FIELD || this.page_ === TAPER || this.page_ === MAN_NUM) && (this.lastNumLen_ > 1 || sz !== this.lastSizes_ || s.note)))) {
     if (m0 && this.page_ === FIELD && !s.note) this.m_.m0 |= this.m_.field === KW_FD_MEAS ? 1 : 2;
     this.go(this.m_.back ? LIMITS : MAIN);
   }
   if (this.page_ === TAPER && s.mode !== 3) this.go(MAIN);
-  if ((s.on || s.alarm) && this.page_ !== MAIN && !(m0 && (this.page_ === NUM || (this.page_ === FIELD && this.m_.field >= KW_FD_MEAS)))) this.go(MAIN);   // praca: zawsze ekran z duzym STOP
+  if ((s.on || s.alarm || s.man.run) && this.page_ !== MAIN && !(m0 && (this.page_ === NUM || (this.page_ === FIELD && this.m_.field >= KW_FD_MEAS)))) this.go(MAIN);   // praca: zawsze ekran z duzym STOP
   // ustawiony krok ZEROS & LIMITS przechodzi do nastepnego brakujacego
   let lim = s.zeroXOk | s.zeroZOk << 1 | s.hasLim[0] << 2 | s.hasLim[1] << 3 | s.hasLim[2] << 4;
   if (this.page_ === LIMITS && (lim & ~this.lastLim_ & (1 << this.m_.lim))) while (this.m_.lim < 4 && (lim & (1 << this.m_.lim))) this.m_.lim++;
@@ -441,7 +468,7 @@ class Core {
   this.lastNumActive_ = s.numActive; this.lastNumLen_ = s.numText ? s.numText.length : 0; this.lastSizes_ = sz; this.lastOn_ = s.on;
 
   // inny uklad glownego ekranu = rysuj wszystko; poza tym tylko pola, ktore sie zmienily
-  let body = this.page_ === MAIN ? 1 + s.mode * 16 + s.on * 2 + (s.alarm !== 0) * 512 + m0 * 1024 + this.askZero(s) * 131072 + (this.m_.dro || s.x.hasGuide || s.z.hasGuide) * 2048 + (!s.on ? s.done : 0) * 4096 + (s.mode === 6 && s.cutoff) * 65536 + insideNow(s) * 32768 : 0;
+  let body = this.page_ === MAIN && man ? manLayout(s) : this.page_ === MAIN ? 1 + s.mode * 16 + s.on * 2 + (s.alarm !== 0) * 512 + m0 * 1024 + this.askZero(s) * 131072 + (this.m_.dro || s.x.hasGuide || s.z.hasGuide) * 2048 + (!s.on ? s.done : 0) * 4096 + (s.mode === 6 && s.cutoff) * 65536 + insideNow(s) * 32768 : 0;
   if (body !== this.bodySig_) { this.bodySig_ = body; this.full_ = true; }
   if (this.page_ !== this.drawnPage_) this.full_ = true;
   if (this.full_) { this.fill(0, 0, W, H, P.bg); this.actSig_ = 0; }
@@ -458,12 +485,16 @@ class Core {
     case TAPER: this.drawTaper(s); break;
     case PROGS: this.drawProgs(s); break;
     case LIMITS: this.drawLimits(s); break;
+    case MAN_AXIS: this.drawManAxis(s); break;
+    case MAN_LIST: this.drawManList(s); break;
+    case MAN_NUM: this.drawManNum(s); break;
   }
   this.drawnPage_ = this.page_;
   this.full_ = false;
 }
 
   drawMain(s) {
+  if (s.man.on) { this.drawMan(s); return; }
   this.drawTopBar(s);
   this.pic_ = s.mode !== 9 && !this.m_.dro && !s.x.hasGuide && !s.z.hasGuide;
   this.cy_ = this.pic_ ? 200 : 296;
@@ -1629,15 +1660,270 @@ class Core {
   if (st === 0) this.mainButton(64, RX, RW, P.act, P.on, act[0], 'type what you measured', '', U_FIELD + KW_FD_MEAS);
   else this.mainButton(64, RX, RW, P.act, P.on, act[st], '', v, st === 1 ? K_Z : KW_LIM_CHUCK + st - 2);
 }
+
+  dead(slot, x, y, w, h, font, label, sub) {
+  let d = '';
+  d = F('x%d,%d,%d,%d,%d|%s|%s', x, y, w, h, font, label, sub);
+  if (!this.dirty(slot, fnv(d))) return;
+  this.ring(x, y, w, h, P.line, P.bg);
+  if (sub[0]) {
+    let gap = font === KW_F_M ? 4 : 1, t = y + idiv(h - FH[font] - FH[KW_F_S] - gap, 2);
+    this.put(x + 6, t, w - 12, FH[font], font, P.unset, P.bg, 1, label);
+    this.put(x + 6, t + FH[font] + gap, w - 12, FH[KW_F_S], KW_F_S, P.unset, P.bg, 1, sub);
+  } else this.put(x + 6, y + idiv(h - FH[font], 2), w - 12, FH[font], font, P.unset, P.bg, 1, label);
+}
+
+  goBtn(slot, x, y, w, h, label, code, dir) {
+  this.hit(x, y, w, h, code, slot);
+  let bg = this.pressable(slot, P.go);
+  let d = '';
+  d = F('g%d,%d,%d,%d,%u,%d|%s', x, y, w, h, bg, dir, label);
+  if (!this.dirty(slot, fnv(d))) return;
+  this.box(x, y, w, h, bg);
+  let tw = kwTextW(KW_F_M, label), x0 = x + idiv(w - tw - 40, 2), ay = y + idiv(h, 2);
+  let tx = dir === 3 ? x0 : x0 + 40, ax = dir === 3 ? x0 + tw + 28 : x0 + 12;
+  this.put(tx, y + idiv(h - FH[KW_F_M], 2), tw + 2, FH[KW_F_M], KW_F_M, P.on, bg, 0, label);
+  for (let i = 0; i < 12; i++) {
+    if (dir === 0) this.fill(ax - i, ay - 12 + 2 * i, 2 * i + 1, 2, P.on);
+    else if (dir === 1) this.fill(ax - i, ay + 10 - 2 * i, 2 * i + 1, 2, P.on);
+    else if (dir === 2) this.fill(ax - 12 + 2 * i, ay - i, 2, 2 * i + 1, P.on);
+    else this.fill(ax + 10 - 2 * i, ay - i, 2, 2 * i + 1, P.on);
+  }
+}
+
+  slideAt(x) {
+  let p = (x - 104) / 500.0;
+  if (p < 0) p = 0;
+  if (p > 1) p = 1;
+  let n = Math.trunc(1 + p * p * (this.slideMax_ - 1) + 0.5);
+  return n < 1 ? 1 : n;
+}
+
+  drawMan(s) {
+  let m = s.man;
+  let run = m.run, thr = m.sel === 't', xsel = m.sel === 'x', tab = manTab(s);
+  let prompt = s.prompt ? s.prompt : '';
+  let a = '', b = '', e = '', d = '', nm = '', pt = '';
+  this.slideMax_ = xsel ? 30 : 50;
+  pt = kwFmtPitch(m.pitchDu, s.measure);
+  pt = short1(pt);
+  if (tab) nm = F('%s', kwPicks[m.pick].label); else nm = F('pitch %s', pt);
+
+  // gora: alarm zakrywa wszystko; inaczej stan (komunikat zajmuje jego miejsce na czas, ktory ma), obroty, MENU
+  if (s.alarm) {
+    d = F('%s|%d', s.alarm, 0);
+    if (this.dirty(1, fnv(d))) { this.box(M, M, W - 2 * M, 52, P.stop); this.message(M + 16, M, W - 2 * M - 32, 52, P.on, P.stop, 1, s.alarm, KW_F_M, KW_F_S); }
+  } else {
+    let spOff = s.spinWait !== 0, msg = !!prompt[0], warn = s.note || s.promptKind === KW_P_WARN;
+    let kind = msg ? (warn ? 2 : 3) : run ? 1 : 0;       // 0 obwodka, 1 pelny zielony, 2 pelny bursztynowy, 3 pelny niebieski
+    let c = kind === 2 ? P.warn : kind === 3 ? P.askbg : run ? P.go : spOff ? P.warn : P.go;
+    let fg = kind === 2 ? P.onwarn : kind === 3 ? P.txt : run ? P.on : spOff ? P.warn : P.txt;
+    if (msg) a = F('%s', prompt);
+    else if (run && thr) a = F('THREAD %s', nm);
+    else if (run) a = F('FEEDING %s', xsel ? 'X' : 'Z');
+    else a = F('%s', spOff ? 'SPINDLE OFF' : 'READY');
+    d = F('%s|%u|%d', a, c, kind);
+    let hs = fnv(d);
+    let pg = kind >= 2 && this.manPages_ > 1 ? Math.trunc(idiv(this.now_ - this.m_.msgAt, 3000) % this.manPages_) : 0;
+    if (this.full_ || this.cache_[3] !== (hs ^ pg * 2654435761)) {
+      if (kind < 2) { this.pageN_ = 1; this.pageI_ = 0; }
+      if (kind === 0) this.ring(M, M, 352, 52, c, P.bg); else this.box(M, M, 352, 52, c);
+      if (kind >= 2) { this.message(M + 8, M, 336, 52, fg, c, 1, a, KW_F_M, KW_F_S); this.manPages_ = this.pageN_; }
+      else { this.put(M + 8, kind ? M : M + 3, 336, kind ? 52 : 46, KW_F_M, fg, kind ? c : P.bg, 1, a); this.manPages_ = 1; }
+      this.cache_[3] = hs ^ this.pageI_ * 2654435761;
+    }
+    let v = '', l = '';
+    let rpm = labs(s.rpm);
+    let fast = s.maxRpm > 0 && rpm > s.maxRpm;
+    v = F('%d', rpm);
+    if (fast) l = F('max %d', s.maxRpm);
+    else if (s.spinManual) l = F('BYPASS');
+    else if (s.override) l = F('at %d%%', s.override);
+    else l = F('rpm');
+    this.text(4, 372, M, 100, 52, KW_F_L, fast ? P.warn : P.txt, P.bg, 2, v);
+    this.text(5, 480, M + 13, 180, 26, KW_F_S, fast || s.spinManual ? P.warn : P.lab, P.bg, 0, l);
+    this.button(7, 672, M, 120, 52, P.touch, P.txt, KW_F_M, 'MENU', '', run ? 0 : U_SETTINGS);
+  }
+
+  // dwa wiersze osi: numer z lewej, START z prawej
+  for (let i = 0; i < 2; i++) {
+    let isX = i === 0;
+    let ax = isX ? s.x : s.z;
+    let on = ax.active && ax.enabled, has = isX ? m.hasSx : m.hasSz;
+    let y = 72 + i * 108, sl = 10 + i * 6, why = manWhy(s, isX);
+    if (!run) this.hit(8, y, 368, 96, U_MAN_AX + i, sl);
+    let bg = this.pressable(sl, P.well);
+    d = F('r%d,%u', y, bg);
+    if (this.dirty(sl, fnv(d))) {
+      this.box(8, y, 368, 96, bg);
+      this.put(20, y + 12, 40, 46, KW_F_L, P.txt, bg, 0, isX ? 'X' : 'Z');
+      if (isX) this.put(50, y + 18, 28, 34, KW_F_M, P.lab, bg, 0, 'Ø');
+      this.cache_[sl + 1] = this.cache_[sl + 2] = 0;
+    }
+    if (on) a = num(isX ? 2 * labs(ax.posDu) : ax.posDu, s.measure); else a = F('-');
+    this.text(sl + 1, 84, y, 284, 68, KW_F_XL, on ? P.txt : P.lab, bg, 2, a);
+    if (!ax.active) a = F('no axis');
+    else if (!ax.enabled) a = F('motor off');
+    else if (has) { b = num(isX ? m.sxDu : m.szDu, s.measure); a = F(isX ? 'stops at Ø%s' : 'stops at Z %s', b); }
+    else if (thr && isX && tab) {         // wymiary gwintu jak w cyklu THREAD: pret i do jakiej Ø, otwor i do jakiej Ø
+      let p = kwPicks[m.pick];
+      b = kwFmtLen(m.inside ? kwThreadBoreDu(p) : kwThreadPrepDu(p, true), s.measure, 2);
+      e = kwFmtLen(m.inside ? kwThreadTipDu(p, s.sharp) : kwThreadRootDu(p, s.sharp), s.measure, 2);
+      a = F(m.inside ? 'bore %s, cut to %s' : 'bar %s, cut to %s', b, e);
+    } else a = F('tap: zero, stop');
+    this.text(sl + 2, 84, y + 68, 284, 26, KW_F_S, has && on ? P.ask : !on ? P.warn : P.lab, bg, 2, a);
+    if (run) continue;
+    if (thr && !isX) {
+      if (why) this.dead(sl + 3, 384, y, 408, 96, KW_F_M, 'START THREAD', manWhyText(why));
+      else { a = F('%s %s, %s', nm, m.inside ? 'inside' : 'outside', m.left ? 'left' : 'right'); this.button(sl + 3, 384, y, 408, 96, P.go, P.on, KW_F_M, 'START THREAD', a, KW_MAN_THREAD); }
+    } else if (why) this.dead(sl + 3, 384, y, 408, 96, KW_F_M, isX ? 'START X' : 'START Z', manWhyText(why));
+    else {
+      this.goBtn(sl + 3, 384, y, 200, 96, isX ? 'IN' : 'CHUCK', isX ? KW_MAN_XIN : KW_MAN_ZCHUCK, isX ? 0 : 2);
+      this.goBtn(sl + 4, 592, y, 200, 96, isX ? 'OUT' : 'TAIL', isX ? KW_MAN_XOUT : KW_MAN_ZTAIL, isX ? 1 : 3);
+    }
+  }
+
+  // w pracy: jeden STOP na obu wierszach, reaguje przy dotknieciu; pod nim ile jeszcze
+  if (run) {
+    this.hit(384, 72, 408, 204, KW_MAN_STOP, 22);
+    let bg = this.pressable(22, P.stop);
+    d = F('S%u', bg);
+    if (this.dirty(22, fnv(d))) { this.box(384, 72, 408, 204, bg); this.put(392, 118, 392, 68, KW_F_XL, P.on, bg, 1, 'STOP'); this.cache_[23] = 0; }
+    if (m.hasTogo) {
+      b = kwFmtLen(m.togoDu, s.measure, 2);
+      let mm = m.togoDu / 10000.0 / (xsel ? 2 : 1), v = labs(s.rpm) * (thr ? m.pitchDu : manFeed(s)) / 10000.0;
+      let t = v > 0 ? lround(mm / v * 60) : -1;
+      e = fmtTime(t);
+      if (t >= 0) a = F('%s to go, %s', b, e); else a = F('%s to go', b);
+    } else if (thr) a = F('%s, until STOP', nm);
+    else a = F('until STOP or the limit');
+    this.text(23, 392, 198, 392, 34, KW_F_M, P.on, bg, 1, a);
+  }
+
+  // FEED Z / FEED X / THREAD: w pracy tylko wybrany, reszta w ramce
+  for (let i = 0; i < 3; i++) {
+    let k = i === 0 ? 'z' : i === 1 ? 'x' : 't';
+    let on = m.sel === k;
+    if (i === 2) a = F('THREAD %s', nm);
+    else { b = kwFmtPitch(i === 0 ? m.fzDu : m.fxDu, s.measure); a = F('FEED %s %s', i === 0 ? 'Z' : 'X', b); }
+    let bx = i === 0 ? 8 : i === 1 ? 270 : 532, bw = i === 2 ? 260 : 254;
+    if (run && !on) this.dead(24 + i, bx, 292, bw, 56, KW_F_M, a, '');
+    else this.button(24 + i, bx, 292, bw, 56, on ? P.txt : P.touch, on ? P.bg : P.txt, KW_F_M, a, '', run ? 0 : KW_MAN_SEL_Z + i);
+  }
+
+  if (thr) {
+    // gwint: skok i lista, zewnatrz / wewnatrz, prawy / lewy
+    if (tab) a = F('pitch %s, tap for the list', pt); else a = F('tap for the list');
+    if (run) this.dead(30, 8, 356, 300, 116, KW_F_L, nm, a); else this.button(30, 8, 356, 300, 116, P.touch, P.txt, KW_F_L, nm, a, U_MAN_LIST);
+    for (let i = 0; i < 4; i++) {
+      let tx = i === 0 ? 316 : i === 1 ? 440 : i === 2 ? 568 : 680, tw = i === 0 ? 120 : i === 2 ? 108 : 112;
+      let code = i === 0 ? KW_MAN_OUTSIDE : i === 1 ? KW_MAN_INSIDE : i === 2 ? KW_MAN_RIGHT : KW_MAN_LEFT;
+      let on = i === 0 ? !m.inside : i === 1 ? m.inside : i === 2 ? !m.left : m.left;
+      let lab = i === 0 ? 'OUTSIDE' : i === 1 ? 'INSIDE' : i === 2 ? 'RIGHT' : 'LEFT';
+      let sb = i === 0 ? 'bolt' : i === 1 ? 'nut' : 'hand';
+      if (run) this.dead(31 + i, tx, 356, tw, 116, KW_F_S, lab, sb);
+      else this.button(31 + i, tx, 356, tw, 116, on ? P.txt : P.touch, on ? P.bg : P.txt, KW_F_S, lab, sb, code);
+    }
+  } else {
+    // posuw: mozna go zmieniac takze w pracy
+    let fv = manFeed(s);
+    this.button(30, 8, 356, 86, 116, P.touch, P.txt, KW_F_XL, '−', '', KW_MAN_MINUS);
+    this.button(31, 614, 356, 86, 116, P.touch, P.txt, KW_F_XL, '+', '', KW_MAN_PLUS);
+    if (run) this.dead(32, 708, 356, 84, 116, KW_F_M, 'TYPE', ''); else this.button(32, 708, 356, 84, 116, P.touch, P.txt, KW_F_M, 'TYPE', '', U_MAN_TYPE);
+    for (let i = 0; i < 3; i++) {
+      let q = xsel ? (i === 0 ? 300 : i === 1 ? 600 : 1000) : (i === 0 ? 500 : i === 1 ? 1200 : 2000);
+      let on = labs(q - fv) < 40;
+      b = kwFmtPitch(q, s.measure);
+      a = F('%s %s', i === 0 ? 'FINE' : i === 1 ? 'NORMAL' : 'ROUGH', b);
+      this.button(33 + i, 104 + i * 168, 356, 164, 50, on ? P.txt : P.touch, on ? P.bg : P.txt, KW_F_S, a, '', KW_MAN_SET + idiv(q, 100));
+    }
+    this.hit(104, 412, 500, 60, U_MAN_SLIDE, 36);
+    let kx = manKnob(fv, this.slideMax_);
+    d = F('k%d', kx);
+    if (this.dirty(36, fnv(d))) {            // trzy kawalki, kazdy od razu w swoim kolorze: nic nie miga
+      this.fill(104, 412, kx, 60, P.act);
+      this.fill(104 + kx, 412, 22, 60, P.txt);
+      this.fill(126 + kx, 412, 478 - kx, 60, P.well);
+    }
+  }
+}
+
+  drawManAxis(s) {
+  let isX = this.m_.axis === 0;
+  let m = s.man;
+  let has = isX ? m.hasSx : m.hasSz;
+  let a = '', b = '';
+  if (isX) { b = dia(s.x.posDu, s.measure); a = F('X is Ø%s', b); } else { b = num(s.z.posDu, s.measure); a = F('Z is %s', b); }
+  this.text(50, 16, 8, 640, 52, KW_F_L, P.txt, P.bg, 0, a);
+  this.button(51, 672, 8, 120, 52, P.touch, P.txt, KW_F_M, 'BACK', '', U_MAIN);
+  if (isX) this.button(52, 8, 84, 388, 184, P.act, P.on, KW_F_L, 'MEASURED Ø', 'type what you measured here', U_MAN_DIA);
+  else this.button(52, 8, 84, 388, 184, P.act, P.on, KW_F_L, 'Z = 0 HERE', 'the tool touches the face', K_Z);
+  a = F(isX ? 'every feed ends at Ø%s' : 'every feed ends at Z %s', b);
+  this.button(53, 404, 84, 388, 184, P.act, P.on, KW_F_L, 'STOP HERE', a, isX ? KW_MAN_HERE_X : KW_MAN_HERE_Z);
+  this.button(54, 8, 284, 388, 184, P.touch, P.txt, KW_F_L, 'STOP AT...', isX ? 'type the Ø' : 'type Z', U_MAN_STOPAT);
+  if (has) { b = num(isX ? m.sxDu : m.szDu, s.measure); a = F(isX ? 'now Ø%s' : 'now Z %s', b); this.button(55, 404, 284, 388, 184, P.touch, P.txt, KW_F_L, 'CLEAR THE STOP', a, isX ? KW_MAN_CLEAR_X : KW_MAN_CLEAR_Z); }
+  else this.dead(55, 404, 284, 388, 184, KW_F_L, 'NO STOP', 'feeds until STOP or the limit');
+}
+
+  drawManList(s) {
+  let m = s.man;
+  const names = ['METRIC', 'FINE', 'UNC, UNF', 'PIPE G'];
+  let from = this.m_.tab === 0 ? KW_PICK_FEEDS : this.m_.tab === 1 ? KW_PICK_FEEDS + 10 : this.m_.tab === 2 ? KW_PICK_FEEDS + KW_PICK_METRIC : KW_PICK_FEEDS + KW_PICK_METRIC + 10;
+  let cnt = this.m_.tab === 0 || this.m_.tab === 2 ? 10 : 6;
+  let a = '';
+  this.text(50, 16, 8, 640, 52, KW_F_L, P.txt, P.bg, 0, 'Which thread?');
+  this.button(51, 672, 8, 120, 52, P.touch, P.txt, KW_F_M, 'BACK', '', U_MAIN);
+  for (let i = 0; i < 4; i++) this.button(52 + i, 8 + i * 198, 72, 190, 54, i === this.m_.tab ? P.txt : P.touch, i === this.m_.tab ? P.bg : P.txt, KW_F_M, names[i], '', U_MAN_TAB + i);
+  for (let i = 0; i < cnt; i++) {
+    let q = kwPicks[from + i];
+    let cur = from + i === m.pick && q.du === m.pitchDu;
+    a = kwFmtPitch(q.du, s.measure);
+    a = short1(a);
+    let sb = '';
+    sb = F('pitch %s', a);
+    this.button(56 + i, 8 + (i % 4) * 198, 138 + idiv(i, 4) * 84, 190, 76, cur ? P.txt : P.touch, cur ? P.bg : P.txt, KW_F_L, q.label, sb, KW_PICK + (m.left ? 100 : 0) + from + i);
+  }
+  this.button(70, 8, 400, 784, 72, P.touch, P.txt, KW_F_M, 'TYPE THE PITCH', '', U_MAN_PITCH);
+}
+
+  drawManNum(s) {
+  let m = s.man;
+  let isX = this.m_.axis === 0, thr = m.sel === 't', xsel = m.sel === 'x';
+  let w = this.m_.want;
+  let lo, hi;
+  let a = '', b = '', d = '';
+  if (w === 2) { lo = 10000; hi = 2500000; a = F('Which Ø did you measure?'); }
+  else if (w === 1) { lo = 0; hi = isX ? 2500000 : this.m_.neg ? 2000000 : 5000000; a = F('%s', isX ? 'Stop at which Ø?' : 'Stop at which Z?'); }
+  else if (thr) { lo = 2500; hi = 60000; a = F('Which pitch, mm?'); }
+  else { lo = 100; hi = xsel ? 3000 : 5000; a = F('Feed %s, mm per turn', xsel ? 'X' : 'Z'); }
+  this.text(50, 16, 8, 640, 52, KW_F_L, P.txt, P.bg, 0, a);
+  this.button(51, 672, 8, 120, 52, P.touch, P.txt, KW_F_M, 'BACK', '', s.numActive ? KW_NUM_CANCEL : U_MAIN);
+  if (this.dirty(52, 1)) { this.ring(8, 76, 380, 96, P.ask, P.askbg); this.cache_[53] = 0; }
+  a = F('%s%s', this.m_.neg ? '−' : '', s.numActive ? s.numText : '_');
+  this.text(53, 14, 82, 368, 84, KW_F_XL, P.txt, P.askbg, 2, a);
+  if (w === 0) { a = kwFmtPitch(lo, s.measure); b = kwFmtPitch(hi, s.measure); }
+  else { a = num(this.m_.neg ? -hi : lo, s.measure, 0); b = num(this.m_.neg ? 0 : hi, s.measure, 0); }
+  d = F('%s to %s', a, b);
+  this.text(54, 16, 192, 368, 30, KW_F_S, P.lab, P.bg, 0, d);
+  this.text(55, 16, 228, 368, 30, KW_F_S, P.lab, P.bg, 0, 'or on the keypad');
+  const keys = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '.', '0', 'DEL'];
+  const codes = [K_0 + 1, K_0 + 2, K_0 + 3, K_0 + 4, K_0 + 5, K_0 + 6, K_0 + 7, K_0 + 8, K_0 + 9, KW_DOT, K_0, K_BACKSPACE];
+  for (let i = 0; i < 12; i++) this.button(60 + i, 404 + (i % 3) * 130, 76 + idiv(i, 3) * 76, 122, 68, P.touch, P.txt, i === 11 ? KW_F_M : KW_F_L, keys[i], '', codes[i]);
+  if (w === 1 && !isX) this.button(72, 8, 388, 180, 84, this.m_.neg ? P.txt : P.touch, this.m_.neg ? P.bg : P.txt, KW_F_M, '+ / −', '', U_MAN_NEG);
+  let ok = s.numActive && s.numDu >= lo && s.numDu <= hi;
+  let code = w === 2 ? KW_MEASURED : w === 1 ? (isX ? KW_MAN_STOP_X : this.m_.neg ? KW_MAN_STOP_ZNEG : KW_MAN_STOP_Z) : KW_MAN_FEED;
+  if (ok) this.button(73, 404, 388, 382, 84, P.go, P.on, KW_F_L, 'OK', '', code);
+  else this.dead(73, 404, 388, 382, 84, KW_F_M, s.numActive ? 'out of range' : 'type a number', '');
+}
 }
 // <<< end of the generated part
 
 export class KwUi extends Core {
   constructor(sink) {
     super(); this.sink = sink; this.rounded_ = true; this.full_ = true;
-    this.m_ = { field: 0, pickTab: 1, pickLeft: false, more: false, dro: false, light: false, progPage: 0, msgAt: 0, runAt: 0, runMs: 0, m0: 0, lim: 0, again: false, back: false, skip: false };
+    this.m_ = { field: 0, pickTab: 1, pickLeft: false, more: false, dro: false, light: false, progPage: 0, msgAt: 0, runAt: 0, runMs: 0, m0: 0, lim: 0, again: false, back: false, skip: false, want: 0, axis: 0, neg: false, tab: 0 };
     Object.assign(this, { lastNumActive_: false, lastOn_: false, lastAux_: true, lastChamfer_: false, lastMode_: 0, modeSeen_: 0, lastNumLen_: 0, lastLim_: 0, limWhich_: 0, lastSizes_: 0, bodySig_: 0, actSig_: 0, msgHash_: null, now_: 0,
-      startAt_: 0, startShown_: false, wantBore_: false, wantChamfer_: false, page_: MAIN, drawnPage_: MAIN, cache_: new Array(100).fill(null), hits_: [], pressedSlot_: -1, pressedCode_: 0, pressedHit_: null, pageN_: 1, pageI_: 0, skX_: -1, skY_: -1, segPx_: 0 });
+      startAt_: 0, startShown_: false, slideN_: 0, slideMax_: 50, manPages_: 1, wantBore_: false, wantChamfer_: false, page_: MAIN, drawnPage_: MAIN, cache_: new Array(100).fill(null), hits_: [], pressedSlot_: -1, pressedCode_: 0, pressedHit_: null, pageN_: 1, pageI_: 0, skX_: -1, skY_: -1, segPx_: 0 });
   }
   get page() { return this.page_; } set page(p) { this.page_ = p; }
   get full() { return this.full_; } set full(v) { this.full_ = v; }
@@ -1647,7 +1933,7 @@ export class KwUi extends Core {
   // the state is complete here: fields an older simulator does not send get safe values
   render(st) {
     this.hits_ = [];
-    super.render({ done: 0, takeDu: 0, note: false, ratioSet: true, pickLeft: false, sharp: true, finishDu: 0, maxRpm: 0, nowMs: 0, progPm: 0, end: 0, hasLim: [false, false, false], limDu: [0, 0, 0], limitsOk: true, zeroXOk: true, zeroZOk: true,
+    super.render({ man: { on: false, sel: 'z', fzDu: 0, fxDu: 0, pitchDu: 0, left: false, inside: false, pick: -1, hasSx: false, hasSz: false, sxDu: 0, szDu: 0, dir: 1, run: false, hasTogo: false, togoDu: 0, carLock: false }, done: 0, takeDu: 0, note: false, ratioSet: true, pickLeft: false, sharp: true, finishDu: 0, maxRpm: 0, nowMs: 0, progPm: 0, end: 0, hasLim: [false, false, false], limDu: [0, 0, 0], limitsOk: true, zeroXOk: true, zeroZOk: true,
       taperSteps: false, cutoff: false, bladeDu: -1, peckDu: 0, partLenDu: -1, edgeTail: false, progNeedsSpindle: false, progRpm: 0, needReset: false, tapFwd: 200, tapBack: 50, tapRpm: 60, tapLenDu: -1, tapTurns: 0, tapAt: 0, tapPhase: 0, tapHold: false, tapLeft: false, tapAsk: false, ...st,
       ...(st.progAll ? { progPage: this.m_.progPage, progs: Array.from({ length: 8 }, (_, i) => st.progAll[this.m_.progPage * 8 + i] ?? null) } : {}) });
   }
@@ -1656,6 +1942,7 @@ export class KwUi extends Core {
     const r = { code: 0, press }, m = this.m_;
     if (!press) {
       const h = this.pressedHit_;
+      if (this.pressedCode_ === U_MAN_SLIDE) { const n = this.slideAt(x); this.pressedCode_ = 0; this.pressedSlot_ = -1; return { code: n !== this.slideN_ ? KW_MAN_SET + n : 0, press: true }; }
       if (this.pressedCode_ === K_ON) { if (h && x >= h.x && y >= h.y && x < h.x + h.w && y < h.y + h.h) Object.assign(r, { code: K_ON, press: true }); } else if (this.pressedCode_) r.code = this.pressedCode_;
       this.pressedCode_ = 0; this.pressedSlot_ = -1;
       if (r.code === 0 || r.code >= 300 || (r.code >= K_MODE_GEARS && r.code <= K_MODE_SLOT)) { const c = this.takeAction(); if (c) return { code: c, press: true }; }
@@ -1688,6 +1975,14 @@ export class KwUi extends Core {
       case U_ZERO_Z: m.back = false; m.lim = 1; return go(LIMITS);
       case U_LIM_AGAIN: Object.assign(m, { back: false, lim: 2 + this.limWhich_ }); go(LIMITS); return set('again', true);
       case U_CHAMFER45: r.code = KW_TAPER + 11; return r;
+      case U_MAN_AX: case U_MAN_AX + 1: m.axis = c - U_MAN_AX; return go(MAN_AXIS);
+      case U_MAN_TAB: case U_MAN_TAB + 1: case U_MAN_TAB + 2: case U_MAN_TAB + 3: return set('tab', c - U_MAN_TAB);
+      case U_MAN_LIST: return go(MAN_LIST);
+      case U_MAN_TYPE: case U_MAN_PITCH: m.want = 0; return go(MAN_NUM);
+      case U_MAN_STOPAT: m.want = 1; return go(MAN_NUM);
+      case U_MAN_DIA: m.want = 2; return go(MAN_NUM);
+      case U_MAN_NEG: return set('neg', !m.neg);
+      case U_MAN_SLIDE: this.pressedCode_ = U_MAN_SLIDE; this.slideN_ = this.slideAt(x); r.code = KW_MAN_SET + this.slideN_; return r;
       case U_BORE: case U_CHAMFER: {
         const mode = c === U_BORE ? 4 : 3; if (c === U_BORE) this.wantBore_ = true; else this.wantChamfer_ = true;
         go(MAIN);
@@ -1700,6 +1995,8 @@ export class KwUi extends Core {
     if (c > U_FIELD && c <= U_FIELD + KW_FD_PECK) { m.back = this.page_ === LIMITS; m.field = c - U_FIELD; this.page_ = MAIN; return go(FIELD); }
     if ([KW_NUM_CANCEL, KW_ZIS, KW_MEASURED].includes(c)) go(m.back && c !== KW_ZIS ? LIMITS : MAIN);
     if ((c >= KW_PICK && c < KW_PICK + 200) || (c >= KW_FIELD_SET && c < KW_SIDE) || (c >= KW_TAPER_HALF && c <= KW_TAPER_RATIO) || (c >= KW_BLADE && c <= KW_PECK) || (c >= KW_TAPER && c < KW_TAPER + 12) || (c >= KW_PROG && c < U_MAIN)) go(MAIN);
+    if (this.page_ === MAN_AXIS && [K_Z, KW_MAN_HERE_X, KW_MAN_HERE_Z, KW_MAN_CLEAR_X, KW_MAN_CLEAR_Z].includes(c)) go(MAIN);
+    if (this.page_ === MAN_NUM && (c === KW_MAN_FEED || (c >= KW_MAN_STOP_X && c <= KW_MAN_STOP_Z) || c === KW_MAN_STOP_ZNEG)) go(MAIN);
     if (m.m0 && c === K_Z) m.m0 |= 2;
     if (m.m0 && (c === KW_MEASURED || c === KW_ZIS)) m.m0 |= c === KW_MEASURED ? 1 : 2;
     r.code = this.pressedCode_ = c;
@@ -1715,7 +2012,10 @@ export function stateFromStatus(st, { piConnected = true, alarm = null } = {}) {
     hasGuide: !!(guide && guide.axis === name), guideDu: guide && guide.axis === name ? du(guide.target) : 0,
   });
   const names = (st.sim && st.sim.progs) || [], al = st.alarm || (st.estop ? 'E-STOP: release it, then press RESET' : alarm);
+  const mn = st.man || null;
   return {
+    man: mn ? { on: true, sel: mn.sel, fzDu: du(mn.fz), fxDu: du(mn.fx), pitchDu: du(mn.pitch), left: !!mn.left, inside: !!mn.in, pick: mn.pick ?? -1, hasSx: some(mn.sx), hasSz: some(mn.sz), sxDu: du(mn.sx), szDu: du(mn.sz), dir: mn.dir || 1,
+      run: !!st.on, hasTogo: some(mn.togo), togoDu: du(mn.togo), carLock: !!st.cl } : { on: false, sel: 'z', fzDu: 0, fxDu: 0, pitchDu: 0, left: false, inside: false, pick: -1, hasSx: false, hasSz: false, sxDu: 0, szDu: 0, dir: 1, run: false, hasTogo: false, togoDu: 0, carLock: false },
     mode: st.mode, on: !!st.on, sync: st.sync || 0, measure: st.measure === 1 ? 1 : 0, duprDu: du(st.pitch), starts: st.starts || 1, stepDu: du(st.step), rpm: st.rpm || 0, spinWait: sp.wait || 0, hold: st.on ? st.hold || 0 : 0,
     override: sp.run && sp.ctl ? sp.ov : 0, spinManual: sp.auto === false, angleDeg: st.angle, turns: st.turns, x: ax(st.x, st.guide, 'x'), z: ax(st.z, st.guide, 'z'), setupIndex: st.setup || 0, lastSetupIndex: st.lastSetup || 0,
     aux: st.aux !== false, passes: st.passes, op: st.op || 0, coneEndDu: some(st.thick) ? du(st.thick) : -1, coneE5: Math.round((st.cone || 0) * 1e5), pick: st.pick ?? -1, ctx: st.ctx,
