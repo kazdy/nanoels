@@ -25,6 +25,7 @@ struct KwIoEvent { uint8_t type; char key; bool press; };
 struct KwIoState {       // stan panelu po odfiltrowaniu drgan
   KwSpinPanel spin;
   bool autoMode;         // przelacznik SPINDLE: ELS
+  bool manual;           // dzwignia MODE (KW2B_T3): zwarta = MANUAL, otwarta = AUTO
   bool pilz, alarm, estopPressed, joyButton, mql, carriage;
   float pot;             // 0..1
   uint16_t joy[3];       // X, Z, Y

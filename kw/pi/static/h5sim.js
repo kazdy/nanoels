@@ -12,6 +12,8 @@ export const B = {
   MODE_ELLIPSE: 104, MODE_GCODE: 105, MODE_Y: 106, MODE_JOYSTICK: 108, MODE_XGEAR: 109, MODE_SLOT: 110,
 };
 const MODE_LOCK = Symbol('MODE lever');
+const manCode = (c) => c === 297 || c === 299 || c === 300 || c === 309 || c === 399 || (c >= 353 && c <= 369) || c === 398;
+const manClamp = (k, v) => Math.min(k === 'x' ? 0.3 : 0.5, Math.max(0.01, r4(v)));
 const CL_START = 'Carriage Lock is on: release it', CL_HOLD = 'Release Carriage Lock, then START';
 export const MODE_BY_CODE = { 97: 0, 109: 1, 103: 2, 100: 3, 98: 4, 99: 5, 101: 6, 102: 7, 104: 8, 105: 9, 106: 10, 108: 11, 110: 12 };
 export const MODE_NAMES = ['FEED', 'FEED X', 'ASYNC', 'TAPER', 'TURN', 'FACE', 'GROOVE', 'THREAD', 'ELLIPSE', 'PROGRAM', 'Y AXIS', 'JOYSTICK', 'SLOT', 'TAP'];
@@ -52,6 +54,8 @@ export class H5Sim {
     this.rpm = 0; this.live = false;
     this.tap = new Tap(); this.tapSet = { fwd: 2, back: 0.5, rpm: 60 }; this.tapLen = null; this.tapAsk = false; this.g84 = false; this.spinScale = 1; this.spun = 0;   // spinScale 0: the tap is stuck
     this.lastStatus = '';
+    // MANUAL (the MODE lever closed): feed Z, feed X, thread and one stop per axis (kwMan in the firmware). Stops are kept as the place in the machine (shown + org)
+    this.mn = { sel: 'z', fz: 0.1, fx: 0.05, pitch: 1.5, left: false, inside: false, pick: -1, dir: 1, stop: { x: null, z: null }, side: { x: 0, z: 0 }, seen: -1, mirror: 0.1 }; this.mnRun = null;
     if (!opts.manual) this.timer = setInterval(() => { const t = performance.now(), dt = Math.min(100, t - this.clockAt); this.clockAt = t; this.step(dt); }, 20);
   }
 
@@ -113,7 +117,7 @@ export class H5Sim {
   setMode(v) { this.md = v === 'manual' || v === 'auto' ? v : null; if (!this.md) this.mdNow = null; this.modeSync(); this.lastStatus = ''; }
   modeSync() {
     if (!this.md || this.md === this.mdNow || this.locked) return; const first = !this.mdNow; this.mdNow = this.md; this.guide = null; this.num = null; this.mdMove = true;
-    if (this.md === 'manual') { this.mdJob = [this.mode, this.inside, this.cutoff]; if (this.mode > 1) this.goJob(0, false); }
+    if (this.md === 'manual') { this.mdJob = [this.mode, this.inside, this.cutoff]; this.mn.seen = -1; if (this.mode > 1) this.goJob(0, false); }
     else if (!first && this.mode < 2) { const [m, inside, cut] = this.mdJob && this.mdJob[0] > 1 ? this.mdJob : [4, false, false]; this.goJob(m, inside, false, cut); }
     this.mdMove = false;
   }
@@ -148,8 +152,8 @@ export class H5Sim {
       case 'ping': return;
       case 'act': {
         const c = j.code;
-        if (!(c >= 1) || (c > 255 && !(c >= 290 && c <= 296) && c !== 301 && c !== 304 && (c < 310 || c >= 600))) return err('unknown action code');
-        if (c === B.ON) return err('start only on the machine');
+        if (!(c >= 1) || (c > 255 && !(c >= 290 && c <= 296) && c !== 301 && c !== 304 && !manCode(c) && (c < 310 || c >= 600))) return err('unknown action code');
+        if (c === B.ON || (c >= 354 && c <= 358)) return err('start only on the machine');
         if (c >= B.LEFT && c <= B.DOWN) return err('the axes move only on the machine');
         this.panel(c, j.press !== false); return ok();
       }
@@ -235,6 +239,7 @@ export class H5Sim {
     const sizes = KEYS.some(has), cutoff = typeof j.cutoff === 'boolean' ? j.cutoff && m === 6 : sameMode && !has('mode') && this.cutoff;
     const keep = sameMode && (!has('pitch') || Math.abs(j.pitch - this.pitch) < 1e-5);          // the same mode and pitch: the thread stays chosen
     if (this.slot(m, inside, cutoff) !== this.jobAt || !sameMode) this.goJob(m, inside, sizes, cutoff);
+    if (this.manual() && this.mode < 2) this.manSyncMode();
     this.jobNew();
     if (aux !== null && !TWO_SIDES.includes(m)) this.aux = aux;
     if (has('pitch')) this.pitch = j.pitch;
@@ -488,10 +493,13 @@ export class H5Sim {
   }
 
   // ---------------------------------------------------------------- codes of the KW screens (h5/kw_ui.h)
-  screenAction(code) {
+  screenAction(code) { try { return this.screenIt(code); } catch (e) { if (e !== MODE_LOCK) throw e; this.say(this.modeWord()); } }
+  screenIt(code) {
     if (!this.power) return;
     if (code < 256) return this.action(code, true);
     if (code !== 397) this.hush();
+    if (manCode(code)) return this.manAction(code);
+    if (this.mdNow === 'manual' && ((code >= 400 && code < 600) || code === 340)) { if (code === 340) this.manInside(!this.mn.inside); else this.manPick((code - 400) % 100, code >= 500); return; }
     if (code === 301) { this.num = null; return; }
     if (code === 304) { this.guide = null; return; }
     if (code === 341) { if (this.on) return; const n = this.num; this.num = !n ? { d: '', f: 0 } : n.f < 0 ? { d: n.d, f: 0 } : n; this.numSync(); return; }
@@ -632,6 +640,8 @@ export class H5Sim {
     if (this.num) return void this.numOn();
     const pass = passMode(this.mode), gear = [0, 1].includes(this.mode), no = (t, spin) => void this.say(t, spin);
     if (this.estop) return;
+    if (this.mdNow === 'manual' && !this.locked) return void this.manStart(this.mn.sel, this.mn.dir);
+    if (this.mdNow && !this.locked && (this.mode < 2) !== (this.mdNow === 'manual')) throw MODE_LOCK;
     if (this.clBlocks() && (!this.on || this.hold)) { if (!this.on) no(CL_START); return; }
     if (!this.locked) {
       if ((pass || gear) && this.spinOff()) return no(this.spinHint(), true);
@@ -795,7 +805,7 @@ export class H5Sim {
     if (this.power) {
       const at = this.slot(this.mode, this.inside, this.cutoff && this.mode === 6);
       if (!this.locked && at !== this.jobAt) { this.cutoff = at === 26; this.jobAt = at; }   // the mockup sets the mode directly: take it as it is
-      this.modeSync(); this.progCheck(); this.thickFollow();
+      this.modeSync(); this.manTick(); this.progCheck(); this.thickFollow();
       if (!this.estop) {
         if (!this.held) { this.jogStopped = false; this.guideHit = 0; this.jogMul = 1; }
         else if (!this.on || [0, 1].includes(this.mode)) {
@@ -811,14 +821,123 @@ export class H5Sim {
     if (this.power) this.status();
   }
   feedTick(dt) {
-    if (this.spinOff()) { this.finishRun('stopped'); this.say('Feed ended: the spindle stopped'); return; }
-    const k = this.mode === 1 ? 'x' : 'z', d = this.rpm / 60 * dt * this.pitch, i = k === 'x' ? (d < 0 ? 2 : -1) : d > 0 ? 0 : 1;
+    const mr = this.mnRun;
+    if (this.spinOff() && !(mr && mr.thread)) { this.finishRun('stopped'); this.say('Feed ended: the spindle stopped'); return; }
+    const k = mr ? mr.k : this.mode === 1 ? 'x' : 'z', d = this.rpm / 60 * dt * this.pitch, i = k === 'x' ? (d < 0 ? 2 : -1) : d > 0 ? 0 : 1;
     if (!d) return;
     const [a, b] = this.stops[k], cur = this[k];
     let to = this.limStep(k, cur, cur + d);
     if (a !== null) to = Math.min(to, a); if (b !== null) to = Math.max(to, b);
+    const bd = mr && mr.bound;
+    if (bd && (bd.dir > 0 ? to >= bd.at : to <= bd.at)) {               // arrived at the stop, from either side
+      this[k] = bd.at; this.mn.side[k] = bd.dir; this.finishRun('stopped'); this.say('At the stop'); return;
+    }
     this[k] = to;
     if (i >= 0 && this.lim[i] !== null && same(this[k], this.limShown(i))) { this.finishRun('stopped'); this.say(`At the ${LIM_NAME[i]}`); }
+  }
+
+  // ---------------------------------------------------------------- MANUAL (kwMan* in h5/kw_glue.h)
+  manual() { return this.mdNow === 'manual'; }
+  manF(sel) { return sel === 'x' ? this.mn.fx : this.mn.fz; }
+  manDupr() { const m = this.mn; return m.sel === 't' ? (m.left ? -m.pitch : m.pitch) : m.dir * this.manF(m.sel); }
+  manPush() { this.pitch = this.mn.mirror = this.manDupr(); this.starts = 1; }
+  manFree() { this.stops = { x: [null, null], z: [null, null] }; }          // the old FEED stops are not in MANUAL: the joystick is free
+  manChoose(sel) {
+    this.mn.sel = sel; const m = sel === 'x' ? 1 : 0;
+    if (this.mode !== m) this.goJob(m, false);
+    this.mn.seen = this.mode; this.manFree(); this.manPush();
+  }
+  manSyncMode() { const m = this.mn; m.seen = this.mode; if (this.mode === 1) m.sel = 'x'; else if (m.sel === 'x') m.sel = 'z'; this.manFree(); this.manPush(); }
+  manShown(k) { const v = this.mn.stop[k]; return v === null ? null : r4(v - this.org[k]); }
+  manTick() {
+    const m = this.mn;
+    if (this.mdNow !== 'manual') { this.mnRun = null; return; }
+    for (const k of ['x', 'z']) if (m.stop[k] !== null && m.side[k] && Math.abs(m.stop[k] - (this[k] + this.org[k])) > STEP / 2) m.side[k] = 0;
+    if (this.mnRun) { if (!this.on) { this.mnRun = null; this.manFree(); this.manPush(); } return; }
+    if (this.on || this.mode > 1) return;
+    if (this.mode !== m.seen) this.manSyncMode();
+    else if (m.sel !== 't' && this.pitch !== 0 && Math.abs(this.pitch - m.mirror) > 1e-9) {          // changed on the old FEED screen: +, -, typed, B
+      const f = manClamp(m.sel, Math.abs(this.pitch)); m.dir = this.pitch < 0 ? -1 : 1; m[m.sel === 'x' ? 'fx' : 'fz'] = f; this.pitch = m.mirror = m.dir * f;
+    }
+  }
+  manStart(ax, d) {
+    const m = this.mn, no = (t, spin) => void this.say(t, spin);
+    if (!this.manual()) { if (this.mdNow) throw MODE_LOCK; return; }
+    if (this.estop) return;
+    if (this.on) return no('Already running');
+    if (this.m0) return;
+    if (ax !== 'x' && this.carLock) return no(CL_START);
+    if (this.spinOff()) return no(this.spinHint(), true);
+    const S = this.runDir() < 0 ? -1 : 1;
+    if (ax === 't') { const mx = Math.min(9999, Math.floor(RAPID_MM_S * 60 / m.pitch)); if (Math.abs(this.rpm) > mx) return no(`Too fast: ${Math.floor(mx / 10) * 10} rpm at most for this pitch`); }
+    const D = ax === 't' ? S * (m.left ? -1 : 1) : d, k = ax === 'x' ? 'x' : 'z', at = this.manShown(k), cur = this[k];
+    const onStop = at !== null && Math.abs(at - cur) < STEP / 2;
+    if (onStop && m.side[k] === D) return no('At the stop. Clear it or go back');
+    this.manChoose(ax);
+    m.dir = D;
+    const bound = at !== null && !onStop && (at - cur) * D > 0 ? { at, dir: D } : null;
+    this.pitch = ax === 't' ? (m.left ? -m.pitch : m.pitch) : D * S * this.manF(ax);
+    if (!onStop) m.side[k] = 0;
+    this.begin(); this.mnRun = { k, bound, thread: ax === 't' };
+    if (bound) this.stops[k][bound.dir > 0 ? 0 : 1] = bound.at;          // the firmware shows the stop of the run as the old stop of that axis
+  }
+  manInside(v) { if (this.on) return; this.mn.inside = v; }
+  manPick(i, left) {
+    const p = PICKS[i], m = this.mn; if (!p || this.on) return;
+    if (!p.dia) { const sel = m.sel === 'x' ? 'x' : 'z'; if (m.sel === 't') this.manChoose('z'); m[sel === 'x' ? 'fx' : 'fz'] = manClamp(sel, p.pitch); }
+    else { if (p.pitch < 0.25 || p.pitch > 6) return void this.say('Pitch: 0.25 to 6 mm'); m.pitch = p.pitch; m.left = left; m.pick = i; this.manChoose('t'); }
+    this.manPush();
+  }
+  manFeedKey(code) {
+    const m = this.mn, t = m.sel === 't';
+    if (code === 363) {
+      if (!this.num) return;
+      const du = Math.round(this.takeNum().value * 10000);
+      if (t) { if (this.on) return; if (du < 2500 || du > 60000) return void this.say('Pitch: 0.25 to 6 mm'); m.pitch = du / 10000; m.pick = -1; }
+      else { const f = manClamp(m.sel, du / 10000); if (Math.abs(f * 10000 - du) > 0.5) return void this.say(m.sel === 'x' ? 'Feed X: 0.01 to 0.3 mm per turn' : 'Feed Z: 0.01 to 0.5 mm per turn'); m[m.sel === 'x' ? 'fx' : 'fz'] = f; }
+    } else {
+      if (t) return;
+      m[m.sel === 'x' ? 'fx' : 'fz'] = manClamp(m.sel, this.manF(m.sel) + (code === 364 ? 0.01 : -0.01));
+    }
+    if (this.on) this.pitch = (this.pitch < 0 ? -1 : 1) * this.manF(m.sel); else this.manPush();
+  }
+  manStopSet(k, typed, neg) {
+    if (this.on) return;
+    let v = this[k];
+    if (typed) {
+      if (!this.num) return;
+      const n = this.takeNum(), du = Math.round(n.value * 10000);
+      if (k === 'x' && du > 2500000) return void this.say('Ø 250 is the maximum');
+      if (k === 'z' && du > 6000000) return void this.say('Z is outside the lathe');
+      v = quant(k === 'x' ? (this.x <= 0 ? -1 : 1) * Math.trunc(du / 2) / 10000 : neg ? -du / 10000 : du / 10000);
+    }
+    this.mn.stop[k] = r4(v + this.org[k]); this.mn.side[k] = 0;
+  }
+  manAction(c) {
+    const m = this.mn;
+    if (!this.manual()) { if (this.mdNow === 'auto') this.say(this.modeWord()); return; }
+    switch (c) {
+      case 354: return this.manStart('x', 1);
+      case 355: return this.manStart('x', -1);
+      case 356: return this.manStart('z', 1);
+      case 357: return this.manStart('z', -1);
+      case 358: return this.manStart('t', 0);
+      case 359: if (this.on) this.stop(); return;
+      case 360: case 361: case 362: if (this.on) return; return this.manChoose(c === 361 ? 'x' : c === 362 ? 't' : 'z');
+      case 363: case 364: case 365: return this.manFeedKey(c);
+      case 366: return this.manStopSet('x', false); case 367: return this.manStopSet('z', false);
+      case 368: return this.manStopSet('x', true); case 369: return this.manStopSet('z', true, false); case 398: return this.manStopSet('z', true, true);
+      case 297: case 299: if (!this.on) m.stop[c === 297 ? 'x' : 'z'] = null; return;
+      case 300: case 309: if (this.on) return; m.left = c === 309; if (m.sel === 't') this.manPush(); return;
+      case 399: return this.manInside(false);
+      case 353: return this.manInside(true);
+      default: return;
+    }
+  }
+  manView() {
+    const m = this.mn, r = this.mnRun, sx = this.manShown('x');
+    return { sel: m.sel, fz: m.fz, fx: m.fx, pitch: m.pitch, pick: m.pick, left: m.left, in: m.inside, sx: sx === null ? null : r4(-2 * sx), sz: this.manShown('z'), dir: m.dir,
+      togo: this.on && r && r.bound ? r2(Math.abs(r.bound.at - this[r.k]) * (r.k === 'x' ? 2 : 1)) : null };
   }
   mark() { if (this.trace) this.trace.push([this.x, this.z]); }
 
@@ -1000,8 +1119,8 @@ export class H5Sim {
       setup: this.setup, lastSetup: LAST_SETUP[this.mode] || 0, passes: this.passes, pick: this.pick, op: this.op, aux: this.aux, cone: Math.round(this.cone * 1e5) / 1e5, ...(this.thick !== null ? { thick: r4(this.thick) } : {}),
       num: { active: !!this.num, raw: this.num ? this.num.raw : 0, value: this.num ? this.num.value : 0, text: this.num ? this.num.text : '' },
       end: this.end, done: this.done, take: this.done === 2 ? r4(this.take) : 0, left: this.pickLeft, sharp: this.sharp, finish: this.finish,
-      maxRpm: this.mode === 7 && this.pitch ? Math.min(9999, Math.floor(RAPID_MM_S * 60 / (Math.abs(this.pitch) * this.starts))) : 0, ratioSet: this.ratioSet && this.cone > 0,
-      ...(alarm ? { alarm } : {}), ...(this.carLock ? { cl: true } : {}), ...(this.md ? { md: this.md, mdNow: this.mdNow } : {}),
+      maxRpm: (this.mode === 7 || (this.manual() && this.mn.sel === 't' && this.mode < 2)) && this.pitch ? Math.min(9999, Math.floor(RAPID_MM_S * 60 / (Math.abs(this.pitch) * this.starts))) : 0, ratioSet: this.ratioSet && this.cone > 0,
+      ...(alarm ? { alarm } : {}), ...(this.carLock ? { cl: true } : {}), ...(this.md ? { md: this.md, mdNow: this.mdNow } : {}), ...(this.manual() ? { man: this.manView() } : {}),
       lim: { chuck: this.limShown(0), tail: this.limShown(1), xout: this.limShown(2), ok: this.limitsOk }, zero: { ...this.zero }, rough: this.rough ? 'steps' : 'along',
       cutoff: this.cutoff && this.mode === 6, blade: this.blade, peck: this.peck, len: this.len, edge: this.edgeTail ? 'tail' : 'chuck',
       prg: { spindle: !!prg, rpm: prg ? this.scan.rpm : 0 }, reset: !this.permitRelay(), tap: this.tapView(),

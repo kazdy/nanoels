@@ -17,6 +17,8 @@ enum KwAdapterCode {
   KW_UI_CLASSIC = 302,   // wroc do klasycznego interfejsu (h5.tft)
   KW_XDIA_TOGGLE = 303,  // X jako srednica / promien
   KW_GUIDE_CLEAR = 304,  // usun cel prowadzenia
+  KW_MAN_CLEAR_X = 297, KW_MAN_CLEAR_Z = 299,   // MANUAL: usun ogranicznik X / Z (298 to KW_STOPSET, 305..308 zajete w kw_glue.h)
+  KW_MAN_RIGHT = 300, KW_MAN_LEFT = 309, KW_MAN_OUTSIDE = 399,   // MANUAL, THREAD: gwint prawy / lewy / zewnatrz (wewnatrz: 353)
   KW_FIELD_SET = 310,    // 310 + KwField: wpisana liczba trafia do pola (Ø, Z, przejscia, posuw)
   KW_FIELD_HERE = 320,   // 320 + KwField: ogranicznik tu, gdzie stoi noz
   KW_FIELD_CLEAR = 330,  // 330 + KwField: usun ogranicznik; 330 = usun wszystkie
@@ -32,6 +34,15 @@ enum KwAdapterCode {
   KW_SIDE = 340,         // zewnatrz / wewnatrz
   KW_DOT = 341,          // kropka dziesietna we wpisywanej liczbie
   KW_TAPER_HALF = 350, KW_TAPER_FULL, KW_TAPER_RATIO,   // wpisana liczba to pol kata, caly kat albo n w 1 : n
+  KW_MAN_INSIDE = 353,   // MANUAL, THREAD: wewnatrz
+  KW_MAN_XIN = 354, KW_MAN_XOUT = 355, KW_MAN_ZCHUCK = 356, KW_MAN_ZTAIL = 357,   // MANUAL: start osi (tylko na maszynie, nigdy z Pi)
+  KW_MAN_THREAD = 358,   // MANUAL: start gwintu (Z, kierunek z wrzeciona i gwintu prawy / lewy)
+  KW_MAN_STOP = 359,     // MANUAL: stop (jak STOP cyklu)
+  KW_MAN_SEL_Z = 360, KW_MAN_SEL_X = 361, KW_MAN_SEL_T = 362,   // MANUAL: FEED Z / FEED X / THREAD
+  KW_MAN_FEED = 363,     // wpisana liczba: posuw wybranej osi albo skok gwintu
+  KW_MAN_PLUS = 364, KW_MAN_MINUS = 365,   // posuw o 0,01
+  KW_MAN_HERE_X = 366, KW_MAN_HERE_Z = 367,   // ogranicznik tu, gdzie stoi noz
+  KW_MAN_STOP_X = 368, KW_MAN_STOP_Z = 369,   // wpisana liczba to ogranicznik: X jako Ø, Z od czola
   KW_LIM_CHUCK = 370, KW_LIM_TAIL, KW_LIM_XOUT,   // granica maszyny tu, gdzie stoi noz: szczeki, konik, X na zewnatrz
   KW_LIM_CLEAR = 375,    // 375 + 0 / 1 / 2: usun te granice
   KW_TAPER_STEPS = 378,  // stozek: z preta (najpierw schodki) / juz zgrubnie zrobiony
@@ -41,6 +52,7 @@ enum KwAdapterCode {
   KW_EDGE = 384,         // ktora krawedz przecinaka dotknela czola
   KW_TAPER = 385,        // 385 + n: gotowy stozek kwTapers[n]
   KW_THEME = 397,        // ekran jasny / ciemny (adapter moze zapamietac KwUi::light())
+  KW_MAN_STOP_ZNEG = 398,   // wpisana liczba ze znakiem minus: ogranicznik Z po stronie konika
   KW_PICK = 400,         // 400 + n: szybki wybor kwPicks[n]; 500 + n: ten sam gwint, lewy
 };
 
@@ -83,7 +95,23 @@ struct KwAxisView {
   long guideDu;     // cel prowadzenia w ukladzie wyswietlanym
 };
 
+// MANUAL (dzwignia MODE zwarta): ekran FEED Z / FEED X / THREAD, jeden ogranicznik na os
+struct KwManView {
+  bool on;              // dzwignia MODE jest na MANUAL
+  char sel;             // 'z', 'x' albo 't'
+  long fzDu, fxDu, pitchDu;   // posuw Z, posuw X, skok gwintu: 0,1 um na obrot
+  bool left, inside;    // gwint lewy, wewnetrzny
+  int pick;             // wybrany gwint (indeks kwPicks) albo -1
+  bool hasSx, hasSz;    // ogranicznik X (srednica) i Z
+  long sxDu, szDu;
+  int dir;              // ostatni kierunek: Z do uchwytu = 1, X do osi = 1
+  bool run;             // posuw albo gwint jedzie
+  bool hasTogo;         // jedzie do ogranicznika: ile jeszcze (X: srednica)
+  long togoDu;
+};
+
 struct KwUiState {
+  KwManView man;
   int mode;             // MODE_* z h5.ino
   bool on;
   int sync;             // spindlePosSync != 0

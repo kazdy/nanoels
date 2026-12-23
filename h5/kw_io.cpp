@@ -63,6 +63,7 @@ void KwIoLogic::step(const KwIoRaw& r, uint32_t ms) {
   s_.joyButton = down(0, KW1B_JBTN);
   s_.mql = down(2, KW2B_MQL);
   s_.carriage = down(2, KW2B_CL);
+  s_.manual = down(2, KW2B_T3);
   if (fell(1, KW2A_RST) && s_.alarm) almUntil_ = ms + 200;
 
   // pokretlo: filtr i 1 % martwej strefy na koncach

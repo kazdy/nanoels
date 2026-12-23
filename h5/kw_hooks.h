@@ -13,6 +13,7 @@ bool kwNextionMessage(const uint8_t* buf, int len);    // processNextionMessage(
 bool kwReadAction(int* code, bool* press);             // processKeypadEvent(): akcje z ekranu KW i z Pi
 void kwKeypadTick();                                   // processKeypadEvent(): zadania czekajace na zmiane trybu
 bool kwKbdForward(int keyCode, bool isPress);          // klawiatura fizyczna -> Pi (gdy Pi przechwycilo)
+bool kwManualStart();                                  // buttonOnOffPress: zielony START w MANUAL powtarza ostatnia os i kierunek
 bool kwHoldStart();                                    // buttonOnOffPress: START puszcza program po PAUZIE albo zatrzymanym wrzecionie
 bool kwIoBegin();                                      // setup(): plytka KW-IO; false = nie ma jej, piny zostaja jak w NanoELS
 bool kwConeCycle();

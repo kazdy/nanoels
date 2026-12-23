@@ -29,6 +29,7 @@ async function play(sc) {
   let status = null; s.onMessage((t) => { const m = JSON.parse(t); if (m.t !== 'st') out.push(m); });
   const step = (ms) => { let n = 0; for (let left = ms; left > 0; left -= 5) { s.step(Math.min(5, left)); n++; } status = s.st; return n; };
   const ws = async (t) => { out.length = 0; s.send(t); await null; };
+  let mz = 0, mt = 0;                                   // "mark": where the tool and the spindle were
   const dia = (v) => (v === null || v === undefined ? null : -2 * v);
   const pathText = () => thin(s.trace.concat([[s.x, s.z]])).map(([x, z]) => `${(-2 * x + 0).toFixed(2)}/${(z + 0).toFixed(2)}`).join(' ');
   const get = (k) => {
@@ -36,6 +37,7 @@ async function play(sc) {
     switch (k) {
       case 'd': return -2 * s.x; case 'z': return s.z; case 'xo': return dia(st.x.stopB); case 'xi': return dia(st.x.stopA); case 'zr': return st.z.stopB; case 'zl': return st.z.stopA;
       case 'dmin': return Math.min(...tr.map((p) => -2 * p[0])); case 'dmax': return Math.max(...tr.map((p) => -2 * p[0])); case 'zmin': return Math.min(...tr.map((p) => p[1])); case 'zmax': return Math.max(...tr.map((p) => p[1]));
+      case 'zturn': return (s.z - mz) - st.pitch * (s.spun - mt);
       case 'path': return pathText(); case 'err': { const e = out.filter((m) => m.t === 'err').at(-1); return e ? e.msg : null; }
       default: { const v = k.split('.').reduce((o, q) => (o === null || o === undefined ? null : o[q]), st); return v === undefined ? null : v; }
     }
@@ -68,6 +70,8 @@ async function play(sc) {
       case 'estop': if (v) s.setEstop(true); else s.releaseEstop(); break;
       case 'alarm': s.setAlarm(!!v); break;
       case 'carriage': s.setCarriage(!!v); step(60); break;
+      case 'mode': s.setMode(a); step(100); break;
+      case 'mark': mz = s.z; mt = s.spun; return true;
       case 'lock': tap(() => s.setSpindleLock(!s.spLock)); break;
       case 'dir': s.setSpindleSwitch(a === 'F' ? 1 : a === 'R' ? -1 : 0); break;
       case 'auto': s.setSpindleAuto(!!v); break;
@@ -90,7 +94,7 @@ async function play(sc) {
     }
     step(220); return true;
   }
-  s.x = -30; s.z = 5; s.setPot(0.5); step(600); await command('zero 60 5');
+  s.x = -30; s.z = 5; s.setPot(0.5); s.setMode('auto'); step(600); await command('zero 60 5');
   s.zero = { x: true, z: true };
   for (const [n, l] of sc.cmds) {
     line = n;
@@ -122,6 +126,16 @@ function off(a, b) {
 function compare(f, st, path, loose, cmd) {
   const o = [], a = f.st, dif = (k, x, y) => o.push(`${k}: firmware ${JSON.stringify(x)}, simulator ${JSON.stringify(y)}`), near = (x, y, t = 0.0111) => (x === null || y === null || x === undefined || y === undefined ? (x ?? null) === (y ?? null) : Math.abs(x - y) <= t);
   for (const k of ['on', 'mode', 'measure', 'starts', 'passes', 'pick', 'aux', 'setup', 'lastSetup', 'end', 'done', 'left', 'sharp', 'ratioSet', 'hold', 'paused', 'idle', 'alarm', 'rough', 'cutoff', 'edge', 'reset', 'kbd', 'estop', 'modeName']) if ((a[k] ?? null) !== (st[k] ?? null)) dif(k, a[k], st[k]);
+  if ((a.md ?? null) !== (st.md ?? null)) dif('md', a.md, st.md);
+  if ((a.mdNow ?? null) !== (st.mdNow ?? null)) dif('mdNow', a.mdNow, st.mdNow);
+  if ((a.cl ?? null) !== (st.cl ?? null)) dif('cl', a.cl, st.cl);
+  if (!!a.man !== !!st.man) dif('man', a.man, st.man);
+  else if (a.man) {
+    const m = a.man, q = st.man;
+    for (const k of ['sel', 'pick', 'left', 'in', 'dir']) if (m[k] !== q[k]) dif(`man.${k}`, m[k], q[k]);
+    for (const k of ['fz', 'fx', 'pitch', 'sx', 'sz']) if (!near(m[k], q[k], 0.0111)) dif(`man.${k}`, m[k], q[k]);
+    if (!(a.on && st.on) && (m.togo === null) !== (q.togo === null)) dif('man.togo', m.togo, q.togo);
+  }
   for (const k of ['pitch', 'cone']) if (!near(a[k], st[k], 0.00011)) dif(k, a[k], st[k]);
   for (const k of ['take', 'finish', 'maxRpm', 'thick', 'blade', 'peck', 'len']) if (!near(a[k], st[k], k === 'maxRpm' ? 1 : 0.0111)) dif(k, a[k], st[k]);
   const running = a.on && st.on && !a.hold && !st.hold;            // the clocks of the two are not in step while something moves

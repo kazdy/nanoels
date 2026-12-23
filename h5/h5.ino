@@ -8399,6 +8399,7 @@ void buttonPlusMinusPress(bool plus) {
 void buttonOnOffPress(bool on) {
   resetMillis = millis();
   if (on && kwIoBlocked()) { beep(); return; } // KW fork: E-STOP albo alarm serwa
+  if (on && kwManualStart()) return; // KW fork: MANUAL (dzwignia MODE): START osi albo gwintu
   if (on && kwStartRefused()) { beep(); return; } // KW fork: najpierw F albo R i RESET
   if (on && kwHoldStart()) return; // KW fork: START po PAUZIE albo zatrzymanym wrzecionie
   if (on && kwRunningStart()) return; // KW fork: START w trakcie pracy nic nie robi

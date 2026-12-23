@@ -2,6 +2,8 @@
 # Every scenario starts on a machine that is on: mode TURN, feed 0.1, no sizes, tool at Ø 60 Z 5, Pi connected, spindle running F.
 #
 # Panel:  start  stop  pause  reset  redstop  lock  estop 1|0  alarm 1|0  dir F|0|R  auto 1|0  pot 0..1  key 12.5# (. = key D)
+#         mode manual|auto (the MODE lever; every scenario starts with it open = AUTO)  carriage 1|0 (Carriage Lock)
+#         mark (remember where the tool and the spindle are)  expect zturn=0 (the tool is still on the thread since the mark)
 #         joy in|out|left|right MS [keep]  joy0  hold MS (cycle STOP held)
 # Nextion: nx CODE...        Pi: ws {json}  prog NAME text with \n  pi 0|1 (connection)  ping 0|1
 # Tool:   go Ø Z (moved by hand)  zero Ø Z (this place is called)      Time: wait MS  run [S] (until it stops or holds)
@@ -387,8 +389,10 @@ nx 101
 expect mode=6 ; pitch=0.04 ; passes=5 ; xo=40 ; xi=null
 nx 102
 expect mode=7 ; xo=null ; xi=null ; pick=-1 ; prompt~Set the sizes
+mode manual
 nx 97
 expect mode=0 ; zr=null ; zl=null ; pitch=0.1
+mode auto
 nx 99 98
 expect xi=30 ; prompt=Ready
 == SET HERE keeps its place through a new zero in another mode
@@ -647,6 +651,7 @@ nx 405
 expect mode=4 ; pitch=0.15
 # ------------------------------------------------------------------ feed
 == FEED: the direction stays, no way through zero
+mode manual
 nx 97
 nx 60 60 60 60 60 60
 expect pitch=0.03
@@ -659,6 +664,7 @@ expect pitch=-0.08
 nx 403
 expect pitch=-0.1
 == FEED ends with the spindle
+mode manual
 nx 97
 start
 expect on=true
@@ -681,21 +687,19 @@ expect on=false ; prompt~Feed stopped
 start
 stop
 still 200
-== FEED stops at its limits, the joystick too, and can leave them
+== MANUAL: the feed ends at its stop, the joystick is not limited by it and leaves it either way
 go 40 0
-nx 97
-nx 321
+mode manual
 key 3
-nx 312
+nx 369
 nx 411
-start
+nx 356
 wait 2500
-expect z=3 ; on=true
-stop
+expect z=3 ; on=false ; prompt=At the stop
 joy left 400
-expect z=3
+expect z>3.3
 joy right 1500
-expect z=0
+expect z<0
 go 40 6
 joy left 300
 expect z>6.1
@@ -1100,7 +1104,7 @@ expect err~only on the machine
 ws {"t":"act","id":2,"code":21}
 expect err~only on the machine
 still 300
-ws {"t":"act","id":2,"code":305}
+ws {"t":"act","id":2,"code":303}
 expect err~unknown
 ws {"t":"act","id":2,"code":349}
 expect err=null ; finish=0.2
@@ -1234,6 +1238,7 @@ start
 run
 expect end=error ; z=8 ; d=40 ; prompt~line 5: Z is 2.4 mm behind the chuck limit
 == limit: FEED ends at it
+mode manual
 go 40 3
 nx 370
 go 40 0
@@ -2000,6 +2005,7 @@ carriage 0
 joy left 300
 expect z>1
 == carriage lock: feeding along Z ends, along X it may
+mode manual
 go 41 1
 ws {"t":"setup","id":1,"mode":0,"pitch":0.2}
 start
@@ -2013,3 +2019,374 @@ start
 moves 300
 expect on=true
 stop
+
+# ------------------------------------------------------------------ MODE lever and MANUAL
+== MODE lever: MANUAL goes to FEED and remembers the job, AUTO comes back to it with its sizes
+go 40 1
+ws {"t":"setup","id":1,"mode":4,"pitch":0.2,"passes":2,"aux":true,"zr":1,"zl":20,"xo":-20,"xi":-19}
+expect md=auto ; mdNow=auto ; mode=4 ; man=null
+mode manual
+expect md=manual ; mdNow=manual ; mode=0 ; man.sel=z ; man.fz=0.1 ; man.fx=0.05 ; man.pitch=1.5 ; man.left=false ; man.in=false ; man.sx=null ; man.sz=null ; man.dir=1 ; man.togo=null ; pitch=0.1
+mode auto
+expect md=auto ; mdNow=auto ; mode=4 ; zr=1 ; zl=20 ; xo=40 ; xi=38 ; passes=2 ; pitch=0.2 ; man=null
+mode manual
+mode auto
+expect mode=4 ; zl=20
+== MODE lever: a cycle that runs makes it wait, after the end it follows
+go 40 1
+ws {"t":"setup","id":1,"mode":4,"pitch":0.2,"passes":3,"aux":true,"zr":1,"zl":30,"xo":-20,"xi":-15}
+start
+start
+moves 300
+mode manual
+expect md=manual ; mdNow=auto ; mode=4 ; on=true ; man=null
+stop
+wait 300
+expect on=false ; mdNow=manual ; mode=0 ; man.sel=z
+== MODE lever: in MANUAL a cycle, a program, TAP and a taper are refused before anything changes
+go 40 1
+ws {"t":"setup","id":1,"mode":4,"pitch":0.2,"passes":2,"aux":true,"zr":1,"zl":20,"xo":-20,"xi":-19}
+mode manual
+nx 98
+expect mode=0 ; prompt=Turn MODE to AUTO for this
+nx 380
+expect mode=0 ; prompt=Turn MODE to AUTO for this
+nx 290
+expect mode=0 ; prompt=Turn MODE to AUTO for this
+nx 385
+expect mode=0 ; prompt=Turn MODE to AUTO for this
+prog bolt G21 G90\nG94\nM3 S800\nG1 Z20 F200\nM5\nM30
+ws {"t":"select","name":"bolt"}
+expect err=Turn MODE to AUTO for this ; mode=0
+ws {"t":"setup","id":2,"mode":4,"pitch":0.3}
+expect err=Turn MODE to AUTO for this ; mode=0 ; pitch=0.1
+mode auto
+expect mode=4 ; zl=20 ; pitch=0.2
+== MODE lever: in AUTO FEED is refused, and the Pi never starts an axis
+go 40 1
+nx 97
+expect mode=4 ; prompt=Turn MODE to MANUAL to feed
+ws {"t":"setup","id":1,"mode":0,"pitch":0.2}
+expect err=Turn MODE to MANUAL to feed ; mode=4
+nx 356 354 358
+expect on=false ; mode=4 ; prompt=Turn MODE to MANUAL to feed
+ws {"t":"act","id":3,"code":356}
+expect err=start only on the machine
+mode manual
+ws {"t":"act","id":4,"code":354}
+expect err=start only on the machine ; on=false
+ws {"t":"act","id":5,"code":358}
+expect err=start only on the machine ; on=false
+== MANUAL: feed Z, feed X and thread are remembered apart, also over AUTO
+go 40 1
+mode manual
+key 0.2
+nx 363
+expect man.fz=0.2 ; pitch=0.2 ; man.sel=z ; mode=0
+nx 361
+expect man.sel=x ; mode=1 ; man.fx=0.05 ; pitch=0.05
+key 0.15
+nx 363
+expect man.fx=0.15 ; man.fz=0.2 ; pitch=0.15
+nx 365 365
+expect man.fx=0.13
+nx 362
+expect man.sel=t ; mode=0 ; man.pitch=1.5 ; pitch=1.5
+key 2
+nx 363
+expect man.pitch=2 ; pitch=2 ; man.fx=0.13 ; man.fz=0.2
+nx 309 353
+expect man.left=true ; man.in=true ; pitch=-2
+mode auto
+mode manual
+expect man.sel=t ; man.pitch=2 ; man.left=true ; man.in=true ; man.fx=0.13 ; man.fz=0.2 ; pitch=-2
+nx 360
+expect man.sel=z ; pitch=0.2
+nx 364
+expect man.fz=0.21 ; pitch=0.21
+== MANUAL: a feed outside its range is refused with the range, a thread from the list and a typed pitch
+go 40 1
+mode manual
+key 0.9
+nx 363
+expect prompt=Feed Z: 0.01 to 0.5 mm per turn ; man.fz=0.1 ; num.active=false
+nx 361
+key 0.35
+nx 363
+expect prompt=Feed X: 0.01 to 0.3 mm per turn ; man.fx=0.05
+nx 362
+key 7
+nx 363
+expect prompt=Pitch: 0.25 to 6 mm ; man.pitch=1.5
+key 0.2
+nx 363
+expect prompt=Pitch: 0.25 to 6 mm ; man.pitch=1.5
+nx 416
+expect man.sel=t ; man.pick=16 ; man.pitch=1.25 ; man.left=false ; pitch=1.25 ; mode=0
+nx 516
+expect man.left=true ; man.pick=16 ; pitch=-1.25
+key 1.8
+nx 363
+expect man.pick=-1 ; man.pitch=1.8 ; man.left=true ; pitch=-1.8
+nx 405
+expect man.sel=z ; man.fz=0.15 ; man.pitch=1.8 ; pitch=0.15
+== MANUAL: X goes in and out, Z to the chuck and to the tail; starting an axis chooses it
+go 40 5
+mode manual
+nx 361
+key 0.2
+nx 363
+nx 360
+key 0.3
+nx 363
+nx 354
+expect on=true ; man.sel=x ; mode=1 ; man.dir=1 ; pitch=0.2
+wait 1500
+expect d<38 ; man.togo=null
+nx 359
+expect on=false ; end=stopped ; pitch=0.2
+nx 355
+expect on=true ; man.sel=x ; man.dir=-1 ; pitch=-0.2
+wait 1500
+expect d>38
+nx 359
+nx 356
+expect on=true ; man.sel=z ; mode=0 ; man.dir=1 ; pitch=0.3
+wait 1500
+expect z>5.5
+nx 359
+nx 357
+expect on=true ; man.sel=z ; man.dir=-1 ; pitch=-0.3
+wait 1500
+expect z<5.5
+nx 359
+expect on=false ; man.fx=0.2 ; man.fz=0.3 ; pitch=-0.3
+== MANUAL: the green START repeats the last axis and direction, STOP of the cycle stops it
+go 40 5
+mode manual
+nx 361
+key 0.2
+nx 363
+nx 355
+wait 500
+nx 359
+expect on=false ; man.sel=x ; man.dir=-1
+start
+expect on=true ; man.sel=x ; man.dir=-1
+wait 800
+stop
+expect on=false ; end=stopped
+start
+expect on=true ; man.dir=-1
+start
+expect prompt~Already running ; on=true
+stop
+nx 360
+expect man.sel=z ; man.dir=-1
+start
+expect on=true ; man.sel=z ; man.dir=-1
+stop
+== MANUAL: a stop is reached from both sides, away from it is free, standing on it nothing starts
+go 40 10
+mode manual
+nx 360
+key 0.5
+nx 363
+key 12
+nx 369
+expect man.sz=12 ; man.sx=null
+nx 356
+expect on=true ; man.togo>0 ; man.dir=1
+wait 3000
+expect on=false ; z=12 ; prompt=At the stop ; end=stopped ; man.togo=null
+nx 356
+expect on=false ; z=12 ; prompt=At the stop. Clear it or go back
+still 300
+nx 357
+expect on=true ; man.dir=-1 ; man.togo=null
+wait 500
+expect z<12
+nx 359
+go 40 15
+nx 357
+expect on=true ; man.togo>1
+wait 3000
+expect on=false ; z=12 ; prompt=At the stop
+nx 357
+expect on=false ; prompt=At the stop. Clear it or go back
+nx 356
+expect on=true ; man.dir=1
+wait 500
+expect z>12
+nx 359
+go 40 12
+nx 356
+moves 300
+nx 359
+== MANUAL: the stop of X: typed Ø, from outside and from inside, here, cleared
+go 40 5
+mode manual
+nx 361
+key 0.3
+nx 363
+key 36
+nx 368
+expect man.sx=36 ; man.sz=null
+nx 354
+wait 3000
+expect on=false ; d=36 ; prompt=At the stop
+nx 354
+expect on=false ; d=36 ; prompt=At the stop. Clear it or go back
+nx 355
+wait 400
+expect on=true ; d>36
+nx 359
+go 30 5
+nx 355
+wait 3000
+expect on=false ; d=36 ; prompt=At the stop
+go 30 5
+nx 366
+expect man.sx=30
+nx 297
+expect man.sx=null ; man.sz=null
+nx 354
+moves 300
+nx 359
+== MANUAL: a new zero moves the number of the stop, not its place
+go 40 10
+mode manual
+nx 367
+expect man.sz=10
+zero 40 3
+expect man.sz=3 ; z=3
+go 40 5
+nx 360
+key 0.5
+nx 363
+nx 357
+wait 3000
+expect on=false ; z=3 ; prompt=At the stop
+== MANUAL THREAD: the screw follows the spindle through stop, reverse and forward again
+go 40 20
+mode manual
+nx 362
+key 1.5
+nx 363
+mark
+nx 358
+expect on=true ; man.sel=t ; man.dir=1 ; mode=0 ; pitch=1.5
+wait 1000
+expect zturn=0+-0.15
+redstop
+wait 800
+expect on=true ; zturn=0+-0.15
+dir R
+reset
+wait 1200
+expect zturn=0+-0.15 ; on=true
+redstop
+wait 800
+dir F
+reset
+wait 1500
+expect zturn=0+-0.15 ; on=true
+nx 359
+expect on=false
+== MANUAL THREAD: at rest after every reversal the tool is in the same groove, to 0.01 mm
+mode manual
+go 40 5
+nx 362
+key 1.5
+nx 363
+nx 358
+wait 500
+dir 0
+wait 4000
+mark
+expect on=true ; zturn=0+-0.001
+dir F
+reset
+wait 1500
+dir 0
+wait 4000
+expect on=true ; zturn=0+-0.011
+dir R
+reset
+wait 2500
+dir 0
+wait 4000
+expect on=true ; zturn=0+-0.011
+dir F
+reset
+wait 1000
+dir 0
+wait 4000
+expect on=true ; zturn=0+-0.011
+stop
+== MANUAL THREAD: left hand runs the other way for the same spindle
+go 40 20
+mode manual
+nx 362
+key 1.5
+nx 363
+nx 309
+nx 358
+expect on=true ; man.left=true ; man.dir=-1 ; pitch=-1.5
+wait 1000
+expect z<20
+nx 359
+== MANUAL THREAD: refused when the spindle turns too fast for the pitch
+go 40 20
+mode manual
+nx 362
+key 6
+nx 363
+pot 1
+wait 800
+nx 358
+expect on=false ; prompt~Too fast ; prompt~rpm at most
+pot 0.3
+wait 800
+nx 358
+expect on=true
+nx 359
+== MANUAL THREAD: ends at the stop
+go 40 20
+mode manual
+nx 362
+key 1.5
+nx 363
+key 22
+nx 369
+nx 358
+wait 3000
+expect on=false ; z=22 ; prompt=At the stop
+== MANUAL: Carriage Lock refuses Z and the thread, lets X go, and ends a run along Z
+go 40 5
+mode manual
+carriage 1
+nx 356
+expect on=false
+nx 358
+expect on=false
+nx 354
+expect on=true ; man.sel=x
+nx 359
+carriage 0
+nx 356
+expect on=true
+carriage 1
+wait 200
+expect on=false
+carriage 0
+== MANUAL: the Pi sets values but never starts
+go 40 5
+mode manual
+ws {"t":"num","value":0.25}
+ws {"t":"act","id":2,"code":363}
+expect err=null ; man.fz=0.25
+ws {"t":"act","id":3,"code":358}
+expect err=start only on the machine ; on=false
+ws {"t":"act","id":4,"code":30}
+expect err~only on the machine ; on=false

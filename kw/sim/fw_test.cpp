@@ -18,10 +18,10 @@ static void fail(const char* f, ...) {
 
 // ---------------------------------------------------------------- the machine around the ELS (model of io_test.cpp)
 struct Machine {
-  bool start = false, pause = false, cstop = false, stop = false, reset = false, estop = false, lock = false, alarm = false, automatic = true, carriage = false;
+  bool start = false, pause = false, cstop = false, stop = false, reset = false, estop = false, lock = false, alarm = false, automatic = true, carriage = false, manual = false;
   int dir = 1, jog = 0, joyX = 0, joyZ = 0; char key = 0; float pot = 0.5f;
   bool pilz = false, armed = false, perm = false, was = false;
-  double rpm = 0, counts = 0, spinScale = 1; uint64_t at = 0;
+  double rpm = 0, counts = 0, spinScale = 1, total = 0; uint64_t at = 0;   // total: turns of the spindle, as the ELS should have counted them
   static uint8_t bit(int b, bool on) { return on ? 1 << b : 0; }
   void panel() {
     if (estop) pilz = false; else if (was && !reset) pilz = true;
@@ -32,7 +32,7 @@ struct Machine {
     HostBoard& h = hostBoard;
     h.a2 = ~(bit(KW2A_START, start) | bit(KW2A_PAUSE, pause) | bit(KW2A_CSTOP, cstop) | bit(KW2A_SPSTOP, stop) | bit(KW2A_FWD, dir > 0) | bit(KW2A_REV, dir < 0) | bit(KW2A_JOGF, jog > 0) | bit(KW2A_RST, reset));
     h.b1 = ~bit(KW1B_SPL, lock);
-    h.b2 = ~(bit(KW2B_ESTOP, !estop) | bit(KW2B_JOGB, jog < 0) | bit(KW2B_CL, carriage));
+    h.b2 = ~(bit(KW2B_ESTOP, !estop) | bit(KW2B_JOGB, jog < 0) | bit(KW2B_CL, carriage) | bit(KW2B_T3, manual));
     h.b3 = ~(bit(KW3B_KALM, !alarm) | bit(KW3B_AUT, live && automatic) | bit(KW3B_PERM, perm));
     hostPins[KWIO_PILZ] = pilz;
     for (int r = 0; r < 4; r++) { h.cols[r] = 0xFF; for (int c = 0; c < 4; c++) if (key && "123A456B789C*0#D"[r * 4 + c] == key) h.cols[r] &= ~(1 << (4 + c)); }
@@ -43,7 +43,7 @@ struct Machine {
     if (automatic) { if (perm && o >> KW3A_SPRUN & 1 && !(o >> KW3A_SPPOS & 1)) want = hostBoard.dac / 4095.0 * 1980 * (o >> KW3A_SPREV & 1 ? -1 : 1); }
     else if (perm) want = pot * 2000 * dir;
     double a = 4000 * dt; rpm += std::max(-a, std::min(a, want - rpm));
-    counts += rpm / 60 * ENCODER_STEPS_INT * dt * spinScale;
+    counts += rpm / 60 * ENCODER_STEPS_INT * dt * spinScale; total += rpm / 60 * dt * spinScale;
     int n = (int) counts; if (n) { counts -= n; if (!hostPcnt.empty()) hostPcnt[0]->count += n; }
   }
 };
@@ -140,6 +140,7 @@ static std::string jget(const std::string& key) {      // "gc.prog" from the sta
   if (s.size() > 1 && s[0] == '"') { std::string u; for (size_t i = 1; i + 1 < s.size(); i++) { if (s[i] == '\\') i++; u += s[i]; } return u; }
   return s;
 }
+static double markZ = 0, markT = 0;       // "mark": where the tool and the spindle were; zturn = how far the tool is off the thread since then
 static std::string num(double v) { char b[32]; snprintf(b, sizeof(b), "%.4f", v == 0 ? 0.0 : v); return b; }
 static std::string get(const std::string& k) {
   auto dia = [&](const char* q) { std::string v = jget(q); return v == "null" ? v : num(-2 * atof(v.c_str())); };
@@ -152,6 +153,7 @@ static std::string get(const std::string& k) {
     for (auto& p : raw) { double q = k[0] == 'd' ? p.first : p.second; v = k[2] == 'i' ? std::min(v, q) : std::max(v, q); } return num(v);
   }
   if (k == "path") return pathText();
+  if (k == "zturn") return num(toolZ() - markZ - atof(jget("pitch").c_str()) * (m.total - markT));
   if (k == "err") { for (size_t i = wsOut.size(); i-- > 0;) if (wsOut[i].find("\"t\":\"err\"") != std::string::npos) { std::string keep = status; status = wsOut[i]; std::string r = jget("msg"); status = keep; return r; } return "null"; }
   if (k == "nxbaud") return std::to_string(disp.baud); if (k == "espbaud") return std::to_string(Serial1.baud); if (k == "draws") { int n = disp.draws; disp.draws = 0; return std::to_string(n); }
   return jget(k);
@@ -184,9 +186,11 @@ static void command(const std::string& line) {
   else if (c == "stop") press(m.cstop); else if (c == "pause") press(m.pause); else if (c == "reset") press(m.reset, 100); else if (c == "redstop") press(m.stop);
   else if (c == "hold") { m.cstop = true; step(v); m.cstop = false; step(60); }          // STOP held for ms
   else if (c == "estop") m.estop = v != 0; else if (c == "alarm") m.alarm = v != 0; else if (c == "lock") press(m.lock); else if (c == "carriage") { m.carriage = v != 0; step(60); }
+  else if (c == "mode") { m.manual = a == "manual"; step(100); }          // the MODE lever: closed = MANUAL
+  else if (c == "mark") { markZ = toolZ(); markT = m.total; quiet = true; }
   else if (c == "dir") m.dir = a == "F" ? 1 : a == "R" ? -1 : 0; else if (c == "auto") m.automatic = v != 0, m.perm = false; else if (c == "pot") m.pot = v;
   else if (c == "key") for (char k : a) { m.key = k == '.' ? 'D' : k; if (k == '#') lastNum = 0; step(40); m.key = 0; step(40); }
-  else if (c == "nx") { std::istringstream l(a); int code; while (l >> code) { if (code == KW_TAP_OUT) lastStart = kwNowUs; kwPushAction(code, true); step(60); } }   // BACK OUT ends a PAUSE
+  else if (c == "nx") { std::istringstream l(a); int code; while (l >> code) { if (code == KW_TAP_OUT || (code >= KW_MAN_XIN && code <= KW_MAN_THREAD)) lastStart = kwNowUs; kwPushAction(code, true); step(60); } }   // BACK OUT ends a PAUSE
   else if (c == "ws") { wsOut.clear(); if (a.find("\"code\":295") != std::string::npos) lastStart = kwNowUs; ws(a); }
   else if (c == "spin") m.spinScale = v;                  // the encoder counts so much of the turning: 0 = the tap is stuck, -1 = wrong way
   else if (c == "phase") { double left = 60000; while (left > 0 && get("tap.phase") != a) { step(10); left -= 10; } if (left <= 0) fail("tapping never got to %s", a.c_str()); return; }
