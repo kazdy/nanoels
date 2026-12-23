@@ -45,7 +45,7 @@ export function pointsPanel(L) {
       const prog = st.mode === MODE.PROGRAM && !P.pts.length ? L.panels.program.scene(st, true) : null; if (prog) return prog;
       return P.sceneOf(L.plainScene(st, { bar: Math.max(P.barAt(P.shape.end || 0), P.shape.max) }), L.point);
     },
-    onDim(id) { if (id.startsWith('sec-')) { askSection(app, P.section, id.slice(4)); return; } const i = Number(id.slice(1)); if (P.pts[i]) P.askInto(i, id[0]); },
+    onDim(id) { if (id === 'stick') { L.zeros(true); return; } if (id.startsWith('sec-')) { askSection(app, P.section, id.slice(4)); return; } const i = Number(id.slice(1)); if (P.pts[i]) P.askInto(i, id[0]); },
     onMark: (n, to, how) => P.onMark(n, to, how, { tap: L.goPoint }),
     onTap: (q) => P.tap(q, L.view),
     onLine: (q, how, by) => (L.st && L.st.on ? false : P.onLine(q, how, by, L.view.k)),

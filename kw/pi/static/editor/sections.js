@@ -59,7 +59,7 @@ async function cut(app, key, s) {
 export function sectionPanel(app, i, close) {
   const P = app.points, s = sectionsOf(P)[i]; if (!s) return null;
   return h('div.secpanel', { 'data-k': 'section' }, h('div.lhead', {}, h('b.secname', {}, sectionName(s)), h('div.sp'), h('button', { 'aria-label': 'Let the section go', onclick: close }, '✕')),
-    h('div.secinfo', {}, s.z1 === null ? `from Z ${num(s.z0)} to the chuck` : `Z ${num(s.z0)} to ${num(s.z1)}, ${short(s.z1 - s.z0)} long`),
+    h('div.secinfo', {}, s.z1 === null ? (app.els.st && app.els.st.lim && Number.isFinite(app.els.st.lim.chuck) && app.els.st.lim.ok !== false ? `from Z ${num(s.z0)}, ${short(app.els.st.lim.chuck - s.z0, 2)} to the chuck limit` : `from Z ${num(s.z0)} to the chuck`) : `Z ${num(s.z0)} to ${num(s.z1)}, ${short(s.z1 - s.z0)} long`),
     h('div.secsizes', {}, (s.kind === 'bar' ? [['d0', 'bar Ø', num(s.d0)]] : s.kind === 'flat' ? [['d0', 'Ø', num(s.d0)], ['len', 'length', num(s.z1 - s.z0)]] : [['d0', 'Ø right', num(s.d0)], ['d1', 'Ø left', num(s.d1)], ['len', 'length', num(s.z1 - s.z0)], ['angle', 'angle', `${half(s).toFixed(2)}°`]]).map(([k, l, v]) => h('button', { 'data-size': k, onclick: () => askSection(app, i, k) }, h('span', {}, l), h('b', {}, v)))),
     h('div.secgrid', {}, cutsFor(s, P).map(([k, t, no]) => h('button.big', { 'data-cut': k, disabled: no ? true : null, onclick: async () => { close(); try { await cut(app, k, s); } catch (e) { toast(e.message || String(e), 'err', 5000); } } }, h('b', {}, t), no ? h('span', {}, no) : null))));
 }

@@ -192,3 +192,11 @@ for (const where of ['points', 'dro']) test(`the sizes of a lit section are on t
   await page.evaluate(() => kwApp.points.light(1)); await panel.locator('[data-size="angle"]').click(); await type(45); expect(await pts()).toEqual([[16, 0], [16, 25], [22, 28], [22, 36]]);
   await panel.locator('[data-size="d1"]').click(); await type(24); expect(await pts()).toEqual([[16, 0], [16, 25], [24, 28], [22, 36]]); await expect(panel).toContainText('Slope');
 });
+
+for (const where of ['points', 'dro']) test(`how far the bar stands out shows only when the chuck limit is set, in ${where}`, async ({ app: page }, info) => {
+  await quiet(page); await page.evaluate(async (w) => { kwApp.points.change([[14, 0], [14, 20], [22, 32]].map(([d, z], i) => ({ name: `P${i + 1}`, d, z })), '', 25, 0); kwApp.sim.x = -30; kwApp.sim.z = -25; if (w === 'dro') kwApp.go('dro'); else await kwApp.lathe.openTab('points'); }, where);
+  const stick = () => page.evaluate((w) => { const V = w === 'dro' ? kwApp.views.dro.view : kwApp.lathe.view; V.draw(); const t = V.tags.find((q) => q.id === 'stick'); return V.s.stick && t ? V.s.stick.z1 - V.s.stick.z0 : null; }, where);
+  await page.waitForTimeout(200); expect(await stick()).toBeNull(); await page.evaluate(() => kwApp.els.limit('chuck', { pos: 45 })); await expect.poll(stick).toBe(45); await info.attach('stick', { body: await page.screenshot(), contentType: 'image/png' });
+  await page.evaluate(() => { kwApp.sim.limitsOk = false; }); await expect.poll(stick).toBeNull(); await page.evaluate(() => { kwApp.sim.limitsOk = true; if (kwApp.lathe.zerosOpen) kwApp.lathe.zeros(false); }); await expect.poll(stick).toBe(45);      // Lathe asks by itself whether the limits still fit
+  await page.evaluate(() => kwApp.els.limit('chuck', { clear: true })); await expect.poll(stick).toBeNull();
+});

@@ -13,6 +13,8 @@ const pic = (kind) => h('div', { html: `<svg viewBox="0 0 60 40" width="96" heig
 const r3 = (v) => Math.round(v * 1000) / 1000;
 const val = (v, here) => (v === 'here' ? +here.toFixed(3) : typeof v === 'number' ? v : null);
 
+// how far the bar stands out of the chuck; null when the chuck limit was not set, or not confirmed after switching on: then nothing is claimed
+export const stickOut = (st, z0) => (st && st.lim && Number.isFinite(st.lim.chuck) && st.lim.ok !== false && st.lim.chuck > z0 + 0.5 ? { z0, z1: st.lim.chuck } : null);
 export function pointList(app) {
   if (app.points) return app.points;
   const fns = new Set(), P = app.points = { pts: load(KEY, []).map((p) => ({ ...p })), bar: load(BAR, 0), name: load('kw-shape-name', ''), face: load(FACE, null), turned: load('kw-shape-turned', []), shown: [], on(f) { fns.add(f); } };
@@ -93,7 +95,7 @@ export function pointList(app) {
   // ---------------------------------------------------------------- on the drawing
   // fields for PartView: the line of the part, the points, the segments that a tap changes. sizes:true = tags with Ø and Z
   P.sceneOf = (base, sel, { sizes = true, names = true } = {}) => {
-    const S = P.shape, pts = P.pts, s = { ...base, front: true, icons: null, rays: null, hot: hot(), lit: P.held && P.held.moved ? null : sectionsOf(P)[P.section] || null }; P.shown = pts.map((p, i) => i).filter((i) => complete(pts[i]));
+    const S = P.shape, pts = P.pts, s = { ...base, front: true, icons: null, rays: null, hot: hot(), lit: P.held && P.held.moved ? null : sectionsOf(P)[P.section] || null, stick: stickOut(st(), P.faceZ()) }; P.shown = pts.map((p, i) => i).filter((i) => complete(pts[i]));
     const f0 = P.faceZ(), zs = P.shown.map((i) => Number(pts[i].z)), tz = base.tool ? [base.tool.at ?? base.tool.z] : [], rs = P.shown.map((i) => Number(pts[i].d) / 2);
     s.marks = P.shown.map((i) => ({ z: Number(pts[i].z), r: Number(pts[i].d) / 2, label: names || i === sel ? pts[i].name : '', on: i === sel }));
     if (S.loose.length) s.rays = S.loose.map((i) => (pts[i].z === null ? { r: Number(pts[i].d) / 2, label: `${pts[i].name} Ø${short(Number(pts[i].d))}` } : { z: Number(pts[i].z), label: `${pts[i].name} Z ${short(Number(pts[i].z))}` }));
