@@ -142,6 +142,7 @@ function modeLever(st) {
 export function go(id, sub) {
   closeHelp();
   const a = ALIAS[id]; if (a) { sub = sub ?? a[1]; id = a[0]; }
+  if (app.mode === 'manual' && ['lathe', 'part', 'library'].includes(id) && sub !== 'zeros') { toast('Turn MODE on the panel to AUTO for this', 'warn', 4000); return false; }
   if (id === 'assist') { assist.toggle(true); return; }
   if (!app.views[id]) id = 'lathe';
   const changed = app.current !== id; app.current = id; if (changed) closeDialogs(); if (id === 'dro' || id === 'lathe') ls.set('kw-view', id);
@@ -292,7 +293,7 @@ app.programOf = async (name) => {
   if (r) cache.set(name, r); return r;
 };
 app.ctx = () => ({ machine: app.machine, materials: app.materials, tools: app.tools });
-app.partSteps = (p) => { if (p) { go('lathe'); app.views.lathe.steps(p); } };
+app.partSteps = (p) => { if (p && go('lathe') !== false) app.views.lathe.steps(p); };
 app.guide = app.partSteps;
 
 // Send G-code to the ELS: only while it is idle. { program } keeps the part with it.

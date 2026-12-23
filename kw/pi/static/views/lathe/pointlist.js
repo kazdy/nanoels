@@ -91,7 +91,7 @@ export function pointList(app) {
   // ---------------------------------------------------------------- on the drawing
   // fields for PartView: the line of the part, the points, the segments that a tap changes. sizes:true = tags with Ø and Z
   P.sceneOf = (base, sel, { sizes = true, names = true } = {}) => {
-    const S = P.shape, pts = P.pts, s = { ...base, front: true, icons: null, rays: null }; P.shown = pts.map((p, i) => i).filter((i) => complete(pts[i]));
+    const S = P.shape, pts = P.pts, s = { ...base, front: true, icons: null, rays: null, hot: hot() }; P.shown = pts.map((p, i) => i).filter((i) => complete(pts[i]));
     const f0 = P.faceZ(), zs = P.shown.map((i) => Number(pts[i].z)), tz = base.tool ? [base.tool.at ?? base.tool.z] : [], rs = P.shown.map((i) => Number(pts[i].d) / 2);
     s.marks = P.shown.map((i) => ({ z: Number(pts[i].z), r: Number(pts[i].d) / 2, label: names || i === sel ? pts[i].name : '', on: i === sel }));
     if (S.loose.length) s.rays = S.loose.map((i) => (pts[i].z === null ? { r: Number(pts[i].d) / 2, label: `${pts[i].name} Ø${short(Number(pts[i].d))}` } : { z: Number(pts[i].z), label: `${pts[i].name} Z ${short(Number(pts[i].z))}` }));
@@ -108,6 +108,29 @@ export function pointList(app) {
     const i = P.shown[n]; if (i === undefined) return; if (how === 'tap') { tap(i); return; }
     if (how === 'end') { P.grab = false; return; } if (!drag) return; if (!P.grab) { P.grab = true; keep(); }
     P.pts = P.pts.map((p, q) => (q === i ? { ...p, z: +to.z.toFixed(3), d: +(2 * to.r).toFixed(3) } : p)); store(); tell();
+  };
+  // A finger on a line of the part takes the whole line along: a cylinder changes its Ø, a shoulder its Z, a slope moves as it is. Steps of 0.5 mm.
+  // Two ends that differ only by what a hand can feel (0.1 mm) become one Ø or one Z.
+  P.lineAt = ({ z, r }, k) => {
+    let best = null, bd = 24;
+    for (const q of P.shape.segs) for (let n = 1; n < q.pts.length; n++) {
+      const [a, b] = [q.pts[n - 1], q.pts[n]], dx = b[0] - a[0], dy = (b[1] - a[1]) / 2, l = dx * dx + dy * dy, u = l ? Math.max(0, Math.min(1, ((z - a[0]) * dx + (r - a[1] / 2) * dy) / l)) : 0, e = Math.hypot(a[0] + dx * u - z, a[1] / 2 + dy * u - r) * k; if (e >= bd) continue; bd = e;
+      const flat = Math.abs(a[1] - b[1]) <= 0.1, square = Math.abs(dx) <= 0.05, three = q.pts.length > 2, both = q.from === null ? [q.to] : [q.from, q.to];
+      best = { kind: flat ? 'flat' : square ? 'square' : 'slope', ids: !three ? both : q.kind === 'step' ? [n === 1 ? q.from : q.to] : [n === 1 ? q.from : q.to], a, b };
+    }
+    return best;
+  };
+  P.onLine = (q, how, by, k) => {
+    if (how === 'hit') { P.held = P.lineAt(q, k); return !!P.held; }
+    const G = P.held; if (how !== 'move') { P.held = null; if (G && G.moved) tell(); return; } if (!G) return;
+    if (!G.moved) { keep(); G.moved = true; G.was = P.pts; const o = P.pts.map((p, i) => ({ i, z: Number(p.z) })).filter((p) => complete(P.pts[p.i]) && !G.ids.includes(p.i)), zs = G.ids.map((i) => Number(P.pts[i].z)), lo = Math.min(...zs), hi = Math.max(...zs); G.min = Math.max(-Infinity, ...o.filter((p) => p.z <= lo + 0.05).map((p) => p.z)) - lo; G.max = Math.min(Infinity, ...o.filter((p) => p.z >= hi - 0.05).map((p) => p.z)) - hi; }
+    const half = (v) => Math.round(v * 2) / 2, W = G.was, d0 = Number(W[G.ids[0]].d), z0 = Number(W[G.ids[0]].z), dMin = Math.min(...G.ids.map((i) => Number(W[i].d)));
+    const shift = Math.max(-dMin, G.kind === 'slope' ? half(2 * by.dr) : half(d0 + 2 * by.dr) - d0), dz = Math.max(G.min, Math.min(G.max, G.kind === 'slope' ? half(by.dz) : half(z0 + by.dz) - z0));
+    P.pts = W.map((p, i) => (!G.ids.includes(i) ? p : G.kind === 'flat' ? { ...p, d: r3(d0 + shift) } : G.kind === 'square' ? { ...p, z: r3(z0 + dz) } : { ...p, d: r3(Number(p.d) + shift), z: r3(Number(p.z) + dz) })); store(); tell();
+  };
+  const hot = () => {
+    const G = P.held; if (!G || !G.moved) return null; const W = G.was, p = P.pts[G.ids[0]], dd = Number(p.d) - Number(W[G.ids[0]].d), dz = Number(p.z) - Number(W[G.ids[0]].z), flat = G.kind === 'flat', sq = G.kind === 'square';
+    return { pts: [G.a, G.b].map(([z, d]) => ({ z: flat ? z : z + dz, r: Math.max(0, flat ? Number(p.d) : sq ? d : d + dd) / 2 })), label: flat ? `Ø${num(Number(p.d))}` : sq ? `Z ${num(Number(p.z))}` : `Ø ${dd < 0 ? '−' : '+'}${short(Math.abs(dd))}   Z ${dz < 0 ? '−' : '+'}${short(Math.abs(dz))}` };
   };
   // a tap on the line between two points: slope <-> step
   P.tapLine = ({ z, r }, k) => {

@@ -98,7 +98,7 @@ footer b{color:var(--ink)}
 .cap2{grid-column:1/-1;text-align:center;font:600 11px Inter,sans-serif;color:#9aa1ab;letter-spacing:.08em}
 .row4{display:grid;grid-template-columns:minmax(0,1fr) 31%;align-items:stretch}
 .cyc{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;padding:10px 6px 6px;border-radius:12px;background:rgba(88,166,255,.08);margin:8px 8px 0 0}
-#spMode{border-radius:0 0 12px 12px}#spMode .lbl{margin:4px 0;font-weight:600}#spMode .lbl.on{color:#f0c050}
+#modeBox{justify-content:center;border-radius:0 0 12px 12px;background:#1a2230}#spMode{border-radius:8px;padding:2px 0}#modeBox .lbl,#spMode .lbl{margin:4px 0;font-weight:600}#spMode .lbl{margin:1px 0}#modeBox .lbl.on,#spMode .lbl.on{color:#f0c050}
 .nx.dead canvas{filter:brightness(0)}
 </style>
 </head>
@@ -177,11 +177,11 @@ footer b{color:var(--ink)}
           <div class="ctl"><button class="pb" id="cstop" style="--c:#1d4fb8;--c2:#5d8cf0" aria-label="Cycle STOP"></button><div class="lbl">STOP</div></div>
           <div class="cap2">CYCLE</div>
         </div>
-        <div class="ctl spindle" id="spMode"><span class="lbl" id="modeA">ELS</span><button class="tog on" id="mode" role="switch" aria-checked="true" aria-label="Spindle ELS or BYPASS"></button><span class="lbl" id="modeM">BYPASS</span></div>
+        <div class="ctl" id="modeBox"><span class="lbl on" id="mdA">AUTO</span><button class="tog on" id="modesw" role="switch" aria-checked="true" aria-label="Mode AUTO or MANUAL"></button><span class="lbl" id="mdM">MANUAL</span></div>
       </div>
       <div class="lower">
         <div><div class="joy" id="joy" style="margin:0 auto"><button class="u" data-k="23" aria-label="X toward centre">X+</button><button class="d" data-k="24" aria-label="X toward operator">X−</button><button class="l" data-k="21" aria-label="Z toward chuck">◀Z</button><button class="r" data-k="22" aria-label="Z toward tailstock">Z▶</button><span class="k"></span></div><div class="lbl" style="max-width:150px">Joystick: hold, or arrow keys. Shift = faster</div></div>
-        <div class="tg6" id="tg6"></div>
+        <div class="tg6" id="tg6"><div class="ctl spindle" id="spMode"><span class="lbl" id="modeA">ELS</span><button class="tog on" id="mode" role="switch" aria-checked="true" aria-label="Spindle ELS or BYPASS"></button><span class="lbl" id="modeM">BYPASS</span></div></div>
       </div>
     </div>
   </section>

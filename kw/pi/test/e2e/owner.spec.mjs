@@ -109,3 +109,49 @@ test('Carriage Lock: a program does not start, thrown while it cuts everything s
   await page.evaluate(() => kwApp.sim.setCarriage(true)); await expect(page.locator('#line .t')).toContainText('Release it, then START'); const z = await page.evaluate(() => kwApp.sim.z); await page.waitForTimeout(300); expect(await page.evaluate(() => kwApp.sim.z)).toBe(z);
   await page.evaluate(() => { kwApp.sim.setCarriage(false); kwApp.sim.stop(); });
 });
+
+test('MANUAL: the small screen cannot choose a cycle, a program or a thread cycle, AUTO cannot feed; nothing is changed by trying', async ({ app: page }) => {
+  await quiet(page); const run = (f, ...a) => page.evaluate(([f, a]) => new Function('S', 'a', f)(kwApp.sim, a), [f, a]), st = () => page.evaluate(() => { const S = kwApp.sim; return [S.mode, S.pitch, S.cone, S.cutoff, S.passes, JSON.stringify(S.stops)]; });
+  await run("S.setMode('auto'); S.setMode('manual')"); const was = await st(); expect(was[0]).toBe(0);
+  for (const code of [98, 99, 101, 102, 100, 105, 290, 380]) { await run('S.panel(a[0], true); S.panel(a[0], false)', code); expect(await st(), `code ${code}`).toEqual(was); await expect.poll(() => page.evaluate(() => kwApp.sim.prompt().text)).toBe('Turn MODE to AUTO for this'); }
+  expect(await page.evaluate(() => kwApp.els.setup({ mode: 7, pitch: 1.5 }).then(() => 'ok', (e) => e.message))).toContain('Turn MODE to AUTO'); expect(await st()).toEqual(was);
+  await page.evaluate(() => kwApp.go('lathe')); await expect(page.locator('.view.on')).toHaveAttribute('data-v', 'dro');
+  await page.getByRole('button', { name: 'MORE' }).click(); await page.getByRole('button', { name: /ZEROS & LIMITS/ }).last().click(); await expect(page.getByText('Drive close to the jaws')).toBeVisible(); await page.getByRole('button', { name: 'CLOSE', exact: true }).click(); await expect(page.locator('.view.on')).toHaveAttribute('data-v', 'dro');
+  await run("S.setMode('auto')"); await expect(page.locator('.view.on')).toHaveAttribute('data-v', 'lathe'); await expect(page.locator('.ltabs [data-t="feed"]')).toBeHidden(); await run('S.panel(97, true)'); expect((await st())[0]).toBe(4);
+  await run('S.setMode(null)');
+});
+
+test('Part: every cut and every step has its own delete button, UNDO brings it back', async ({ app: page }, info) => {
+  await quiet(page); const n = () => page.evaluate(() => kwApp.program ? kwApp.program.ops.map((o) => o.op).join() : '');
+  await page.evaluate(() => { kwApp.setProgram({ name: 'x', title: 'New part', kind: 'wizard', material: 'c45', stock: { d: 30, len: 60 }, ops: [{ op: 'face', p: {} }, { op: 'contour', tool: 'T1', p: {}, points: [{ d: 22, z: 0 }, { d: 22, z: 10 }, { d: 26, z: 10 }, { d: 26, z: 20 }, { d: 30, z: 20 }] }] }); kwApp.go('part', 'shape'); });
+  await expect(page.locator('.p-opw')).toHaveCount(2); await page.locator('.p-op').nth(1).click(); await expect(page.locator('.p-stepx')).toHaveCount(2);
+  await info.attach('part', { body: await page.screenshot(), contentType: 'image/png' });
+  await page.getByRole('button', { name: 'Delete step 1' }).click(); await expect(page.locator('.p-step:not(.add)')).toHaveCount(1); await expect(page.locator('.p-stepx')).toHaveCount(0);
+  await page.locator('#line').getByRole('button', { name: 'UNDO' }).click(); await expect(page.locator('.p-step:not(.add)')).toHaveCount(2);
+  await page.getByRole('button', { name: 'Delete Face' }).click(); await expect(page.locator('.p-opw')).toHaveCount(1); expect(await n()).toBe('contour');
+  await page.locator('#line').getByRole('button', { name: 'UNDO' }).click(); await expect(page.locator('.p-opw')).toHaveCount(2); expect(await n()).toBe('face,contour');
+});
+
+test('Points: a finger takes a whole line along; a cylinder changes its Ø, a slope keeps its angle, UNDO brings it back', async ({ app: page }, info) => {
+  await quiet(page); await page.getByRole('button', { name: 'Points', exact: true }).click(); const set = [[18.5, 32.3], [9.5, 11.6], [0, 0], [9.542, 20.136]];
+  await page.evaluate((s) => { kwApp.points.change(s.map(([d, z], i) => ({ name: `P${i + 1}`, d, z })), '', 25, null); kwApp.sim.x = -30; kwApp.sim.z = -20; }, set);
+  const at = (z, d) => page.evaluate(([z, d]) => { const V = kwApp.lathe.view, r = V.cv.getBoundingClientRect(); return { x: r.left + V.X(z), y: r.top + V.Y(d / 2), k: V.k }; }, [z, d]), pts = () => page.evaluate(() => kwApp.points.pts.map((p) => [p.d, p.z]));
+  await expect.poll(() => page.evaluate(() => kwApp.lathe.view.s.marks && kwApp.lathe.view.s.marks.length)).toBe(4); await page.waitForTimeout(200);
+  const pull = async (z, d, dd, dz, shot) => { const a = await at(z, d), b = await at(z + dz, d + dd); await page.mouse.move(a.x, a.y); await page.mouse.down(); await page.mouse.move((a.x + b.x) / 2, (a.y + b.y) / 2, { steps: 4 }); await page.mouse.move(b.x, b.y, { steps: 4 }); if (shot) { await page.waitForTimeout(150); await info.attach(shot, { body: await page.screenshot(), contentType: 'image/png' }); } await page.mouse.up(); await page.waitForTimeout(150); };
+  await pull(17.5, 9.52, 4, 0, 'line');                                                  // between P4 and P2, beside the points
+  let p = await pts(); expect(p[1][0]).toBe(p[3][0]); expect(Math.abs(p[1][0] - 13.5)).toBeLessThanOrEqual(0.5); expect(p[1][1]).toBe(11.6); expect(p[3][1]).toBe(20.136); expect(p[0]).toEqual(set[0]); expect(p[2]).toEqual(set[2]);
+  await page.locator('.lathe .side').getByRole('button', { name: 'UNDO' }).click(); expect(await pts()).toEqual(set);
+  await page.waitForTimeout(150); await pull(29.2, 16.2, 3, 0); p = await pts();                 // the slope P4 to P1, not on its button in the middle
+  expect(p[0][0] - set[0][0]).toBeCloseTo(p[3][0] - set[3][0], 3); expect(p[0][1] - set[0][1]).toBeCloseTo(p[3][1] - set[3][1], 3); expect(p[0][0]).toBeGreaterThan(20);
+});
+
+test('Part and Tools: blocks change their order by pulling them, a short tap still chooses', async ({ app: page }, info) => {
+  await quiet(page); await page.evaluate(() => { kwApp.setProgram({ name: 'x', title: 'New part', kind: 'wizard', material: 'c45', stock: { d: 30, len: 60 }, ops: [{ op: 'face', p: {} }, { op: 'contour', tool: 'T1', p: {}, points: [{ d: 24, z: 0 }, { d: 24, z: 40 }] }, { op: 'groove', p: { z: 20, w: 3, d: 24, dg: 20 } }] }); kwApp.go('part', 'shape'); });
+  const ops = () => page.evaluate(() => kwApp.program.ops.map((o) => o.op).join()), box = (i) => page.locator('.p-opw').nth(i).boundingBox(); await expect(page.locator('.p-opw')).toHaveCount(3);
+  const pull = async (A, B, shot) => { await page.mouse.move(A.x + 60, A.y + A.height / 2); await page.mouse.down(); await page.mouse.move(A.x + 62, A.y + A.height / 2 + 20, { steps: 3 }); await page.mouse.move(B.x + 62, B.y + B.height / 2 + (B.y > A.y ? 6 : -6), { steps: 8 }); if (shot) { await page.waitForTimeout(220); await info.attach(shot, { body: await page.screenshot(), contentType: 'image/png' }); } await page.mouse.up(); await page.waitForTimeout(80); };
+  await pull(await box(2), await box(1), 'pull'); await expect.poll(ops).toBe('face,groove,contour'); await pull(await box(0), await box(2)); await expect.poll(ops).toBe('groove,contour,face');
+  await page.locator('#line').getByRole('button', { name: 'UNDO' }).click(); await expect.poll(ops).toBe('face,groove,contour');
+  await page.locator('.p-op').nth(1).click(); await expect(page.locator('.p-op').nth(1)).toHaveClass(/\bon\b/); expect(await ops()).toBe('face,groove,contour');
+  await page.evaluate(() => kwApp.go('tools')); const ids = () => page.locator('.t-tool:not(.add)').evaluateAll((q) => q.map((b) => b.dataset.id)); const was = await ids(), T = page.locator('.t-tool:not(.add)'), a = await T.nth(0).boundingBox(), b = await T.nth(1).boundingBox();
+  await page.mouse.move(a.x + a.width / 2, a.y + 60); await page.mouse.down(); await page.waitForTimeout(320); await page.mouse.move(b.x + b.width / 2 + 8, a.y + 60, { steps: 8 }); await page.mouse.up(); await expect.poll(ids).toEqual([was[1], was[0], ...was.slice(2)]);
+});

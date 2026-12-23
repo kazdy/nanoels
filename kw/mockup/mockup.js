@@ -146,9 +146,8 @@ import { watchKeys, joyKeys } from 'kw/keyjoy.js';
   });
   watchKeys(document, keyJoy);
   const tg6 = $('#tg6');
-  {      // MODE: the first of the levers; up = AUTO (cycles and programs), down = MANUAL (DRO and feeding by hand)
-    const w = document.createElement('div'); w.className = 'ctl modelever'; w.innerHTML = '<span class="lbl">AUTO</span><button class="tog on" id="modesw" role="switch" aria-checked="true" aria-label="Mode AUTO or MANUAL"></button><span class="lbl">MANUAL</span>';
-    tg6.append(w); const b = w.querySelector('button'), [a, m] = w.querySelectorAll('.lbl'), put = (auto) => { levers.auto = auto; if (sim) sim.setMode(auto ? 'auto' : 'manual'); b.classList.toggle('on', auto); b.setAttribute('aria-checked', auto); a.classList.toggle('on', auto); m.classList.toggle('on', !auto); };
+  {      // MODE, beside CYCLE; up = AUTO (cycles and programs), down = MANUAL (DRO and feeding by hand)
+    const b = $('#modesw'), a = $('#mdA'), m = $('#mdM'), put = (auto) => { levers.auto = auto; if (sim) sim.setMode(auto ? 'auto' : 'manual'); b.classList.toggle('on', auto); b.setAttribute('aria-checked', auto); a.classList.toggle('on', auto); m.classList.toggle('on', !auto); };
     b.addEventListener('click', () => put(!levers.auto)); put(true);
   }
   for (const name of ['Carriage Lock', 'MQL', 'spare', 'spare', 'spare']) {

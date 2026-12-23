@@ -1,6 +1,6 @@
 // PART, step 1 SHAPE: the list of operations, a big drawing with sizes that can be tapped, a few main fields, the rest under
 // "More". The drawing shows what the chosen operation takes off (hatched), its passes and the tool where it works.
-import { h, clear, fmt, numpad as pad, sheet, toast, undoToast } from '../ui.js';
+import { h, clear, fmt, numpad as pad, sheet, toast, undoToast, sortable } from '../ui.js';
 import { icon } from '../icons.js';
 import { OPS, generate, stepsOf, pointsOf, angleOfStep, threadBar, MOUNT, high } from '../gen.js';
 import { sayCorr } from '../rerun.js';
@@ -61,7 +61,7 @@ export function mount(el, app, part) {
   let sel = 0, step = 0, more = false, view = 'cut', result = null, rd = null, snaps = [], ask = null;
   const prog = () => part.prog;
 
-  const list = h('div.p-ops.scroll'), addBtn = h('button.big.p-add', { onclick: palette }, '+ ADD');
+  const list = h('div.p-ops.scroll'); sortable(list, '.p-opw', (a, b) => moveOp(a, b)); const addBtn = h('button.big.p-add', { onclick: palette }, '+ ADD');
   const left = h('div.p-left', {}, h('div.p-order1', {}, 'Cuts, one after another'), list, addBtn);
   const cv = h('canvas'), pv = new PartView(cv, { onDim: (id) => edit(id) });
   const views = h('div.p-seg', {}, ...[['cut', 'This cut'], ['done', 'Finished'], ['3d', '3D']].map(([k, l]) => h('button', { 'data-k': k, onclick: () => { view = k; draw(); } }, l)));
@@ -98,11 +98,18 @@ export function mount(el, app, part) {
       drillFace: () => `${p.n} × Ø${fmt(t && t.dia)}, front`, drillRadial: () => `${p.n} × Ø${fmt(t && t.dia)}, side`, drillAngle: () => `${p.n} × Ø${fmt(t && t.dia)}, ${fmt(p.ang)}°`, sinkAngle: () => `${p.n} × ${fmt(p.ang)}° at Ø${fmt(p.d)}`, keyway: () => `${fmt(t && t.dia)} wide, side`, slotFace: () => `${fmt(t && t.dia)} wide, front`, flats: () => `${p.n} flats, ${fmt(p.af)} across` }[o.op]();
   }
   const sg = (v) => `${v > 0 ? '+' : '−'}${fmt(Math.abs(v))}`;
+  // every cut and every step goes away with one tap, and UNDO brings it back
+  function dropOp(at) { const was = prog().ops.splice(at, 1)[0]; if (sel > at || sel >= prog().ops.length) sel = Math.max(0, sel - 1); step = 0; changed(); undoToast(`${OPS[was.op].name} deleted`, () => { prog().ops.splice(at, 0, was); sel = at; changed(); }); }
+  function moveOp(a, b) { const put = (from, to) => { const q = prog().ops; q.splice(to, 0, q.splice(from, 1)[0]); sel = to; step = 0; changed(); }; put(a, b); undoToast(`${OPS[prog().ops[b].op].name} is now cut ${b + 1}`, () => put(b, a)); }
+  function dropStep(o, n) {
+    const was = clean(o.points), Q = stepsOf(o.points), ins = o.op === 'bore'; Q.steps.splice(n, 1); Q.steps.forEach((x, i) => { x.z0 = i ? Q.steps[i - 1].z : 0; }); if (Q.last < Q.steps[Q.steps.length - 1].d1 && !ins) Q.last = Q.steps[Q.steps.length - 1].d1;
+    o.points = pointsOf(Q); step = Math.max(0, Math.min(step > n ? step - 1 : step, Q.steps.length - 1)); changed(); undoToast('Step deleted', () => { o.points = was; step = n; changed(); });
+  }
   function renderList() {
     clear(list);
     prog().ops.forEach((o, i) => {
       const e = errOf(i), w = warnOf(i), b = h('button.p-op' + (i === sel ? '.on' : '') + (e ? '.bad' : w.length ? '.warn' : ''), { onclick: () => { sel = i; step = 0; more = false; paint(); } }, opIcon(o.op), h('span', {}, h('b', {}, OPS[o.op].name), h('i', {}, e ? bare(e) : summary(o)), o.corr && (o.corr.dia || o.corr.len) ? h('em.p-corr', {}, `${o.corr.dia ? `Ø ${sg(o.corr.dia)}` : ''}${o.corr.dia && o.corr.len ? ', ' : ''}${o.corr.len ? `Z ${sg(o.corr.len)}` : ''}`) : null));
-      list.append(b); if (i === sel) requestAnimationFrame(() => b.scrollIntoView({ block: 'nearest' }));
+      list.append(h('div.p-opw', {}, b, h('button.p-del', { 'data-nodrag': 1, 'aria-label': `Delete ${OPS[o.op].name}`, onclick: () => dropOp(i) }, '✕'))); if (i === sel) requestAnimationFrame(() => b.scrollIntoView({ block: 'nearest' }));
     });
     if (!prog().ops.length) list.append(h('div.empty', {}, 'Add the first cut'));
   }
@@ -235,7 +242,7 @@ export function mount(el, app, part) {
     }
     if (o.op === 'contour' || o.op === 'bore') {
       const S = stepsOf(o.points || []); step = Math.max(0, Math.min(step, S.steps.length - 1)); const s = S.steps[step]; strip.hidden = false;
-      S.steps.forEach((q, i) => strip.append(h('button.p-step' + (i === step ? '.on' : ''), { onclick: () => { step = i; renderSide(); draw(); } }, h('i', {}, String(i + 1)), h('b', {}, Math.abs(q.d1 - q.d) > 1e-6 ? `Ø${fmt(q.d)} to ${fmt(q.d1)}` : `Ø${fmt(q.d)}`), h('span', {}, `Z ${fmt(q.z)}`))));
+      S.steps.forEach((q, i) => strip.append(h('button.p-step' + (i === step ? '.on' : ''), { onclick: () => { step = i; renderSide(); draw(); } }, h('i', {}, String(i + 1)), h('b', {}, Math.abs(q.d1 - q.d) > 1e-6 ? `Ø${fmt(q.d)} to ${fmt(q.d1)}` : `Ø${fmt(q.d)}`), h('span', {}, `Z ${fmt(q.z)}`)), S.steps.length > 1 ? h('button.p-stepx', { 'aria-label': `Delete step ${i + 1}`, onclick: () => dropStep(o, i) }, '✕') : ''));
       strip.append(h('button.p-step.add', { onclick: () => addStep(o) }, '+ STEP'));
       if (s) {
         const tap = Math.abs(s.d1 - s.d) > 1e-6, ins = o.op === 'bore', go = (k) => stepSize(o, stepsOf(o.points), stepsOf(o.points).steps[step], k), upd = (f) => { const Q = stepsOf(o.points); f(Q.steps[step]); o.points = pointsOf(Q); changed(); };
@@ -245,7 +252,7 @@ export function mount(el, app, part) {
       }
     } else for (const k of [...(def.main || []), ...(slide() && def.params.some((q) => q[0] === 'h') ? ['h'] : [])]) if (def.params.some((q) => q[0] === k)) put(right, paramField(o, k, p));
     if (result && result.stats && !def.tail && !e) { const cd = speeds(o); info.textContent = cd || ''; } if ((o.op === 'tap' || o.op === 'die') && !e && tl) info.textContent = p.els > 0 ? `${fmt(p.rpm)} rpm · ${fmt(p.fwd)} in${p.back > 0 ? `, ${fmt(p.back)} back` : ''} · ${fmt(p.z / (tl.pitch || 1.25), 1)} turns` : 'by hand, spindle off';
-    if ((o.op === 'contour' || o.op === 'bore') && more) { const S = stepsOf(o.points || []), ins = o.op === 'bore'; put(right, S.steps.length > 1 ? h('button.p-more.danger', { onclick: () => { const was = clean(o.points), Q = stepsOf(o.points); Q.steps.splice(step, 1); Q.steps.forEach((x, i) => { x.z0 = i ? Q.steps[i - 1].z : 0; }); if (Q.last < Q.steps[Q.steps.length - 1].d1 && !ins) Q.last = Q.steps[Q.steps.length - 1].d1; o.points = pointsOf(Q); changed(); undoToast('Step deleted', () => { o.points = was; changed(); }); } }, 'DELETE STEP') : null); }
+    if ((o.op === 'contour' || o.op === 'bore') && more) { const S = stepsOf(o.points || []), ins = o.op === 'bore'; put(right, S.steps.length > 1 ? h('button.p-more.danger', { onclick: () => { dropStep(o, step); } }, 'DELETE STEP') : null); }
     const rest = def.params.filter(([k]) => !(def.main || []).includes(k) && !(o.op === 'thread' && k === 'p') && k !== 'h' && !(['fwd', 'back', 'rpm'].includes(k) && def.params.some((q) => q[0] === 'els') && !(p.els > 0)) && !(k === 'w' && o.op === 'keyway' && !slide()));
     if (o.corr && (o.corr.dia || o.corr.len)) put(right, h('div.p-msg.info', {}, h('span', {}, `Corrected after measuring: ${sayCorr(o.op === 'bore' ? 'bore' : o.op, o.corr, o.op === 'bore')}`), h('button.sm', { onclick: () => { const was = o.corr; delete o.corr; changed(); undoToast('Correction removed', () => { o.corr = was; changed(); }); } }, 'REMOVE')));
     if (!rest.length && !(def.main || []).length) put(right, h('div.p-help', {}, def.help));
@@ -278,7 +285,7 @@ export function mount(el, app, part) {
   function menu() {
     const o = prog().ops[sel], go = (f) => () => { close(); f(); }, mv = (d) => { const a = prog().ops, j = sel + d; if (j < 0 || j >= a.length) return; [a[sel], a[j]] = [a[j], a[sel]]; sel = j; changed(); };
     const close = sheet({ title: OPS[o.op].name, width: 520, body: () => h('div.p-col', {}, h('button.big', { disabled: sel === 0, onclick: go(() => mv(-1)) }, '↑ EARLIER'), h('button.big', { disabled: sel === prog().ops.length - 1, onclick: go(() => mv(1)) }, '↓ LATER'), h('button.big', { onclick: go(() => { prog().ops.splice(sel + 1, 0, clean(o)); sel++; changed(); }) }, 'COPY'),
-      h('button.big.danger', { style: { marginTop: '28px' }, onclick: go(() => { const at = sel, was = prog().ops.splice(sel, 1)[0]; sel = Math.max(0, sel - 1); changed(); undoToast(`${OPS[was.op].name} deleted`, () => { prog().ops.splice(at, 0, was); sel = at; changed(); }); }) }, 'DELETE')) });
+      h('button.big.danger', { style: { marginTop: '28px' }, onclick: go(() => { dropOp(sel); }) }, 'DELETE')) });
   }
 
   // ---------------------------------------------------------------- adding

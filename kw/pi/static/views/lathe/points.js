@@ -45,6 +45,7 @@ export function pointsPanel(L) {
     onDim(id) { const i = Number(id.slice(1)); if (P.pts[i]) P.askInto(i, id[0]); },
     onMark: (n, to, how) => P.onMark(n, to, how, { tap: L.goPoint }),
     onTap: (q) => P.tapLine(q, L.view.k),
+    onLine: (q, how, by) => (L.st && L.st.on ? false : P.onLine(q, how, by, L.view.k)),
     line(st) {
       if (L.go || st.num && st.num.active || st.promptKind === 2 && st.prompt) return null; const O = (line, kind = '') => ({ own: { state: 'IDLE', cls: 'idle', line, kind } }), S = P.shape;
       if (passMode(st.mode) && !jobStep(st)) return O(`Points. Careful: START cuts the ${MODE_WORD(st)} that is set, not these points`, 'warn');

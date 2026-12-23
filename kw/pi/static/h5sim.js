@@ -11,6 +11,7 @@ export const B = {
   MODE_GEARS: 97, MODE_TURN: 98, MODE_FACE: 99, MODE_CONE: 100, MODE_CUT: 101, MODE_THREAD: 102, MODE_ASYNC: 103,
   MODE_ELLIPSE: 104, MODE_GCODE: 105, MODE_Y: 106, MODE_JOYSTICK: 108, MODE_XGEAR: 109, MODE_SLOT: 110,
 };
+const MODE_LOCK = Symbol('MODE lever');
 const CL_START = 'Carriage Lock is on: release it', CL_HOLD = 'Release Carriage Lock, then START';
 export const MODE_BY_CODE = { 97: 0, 109: 1, 103: 2, 100: 3, 98: 4, 99: 5, 101: 6, 102: 7, 104: 8, 105: 9, 106: 10, 108: 11, 110: 12 };
 export const MODE_NAMES = ['FEED', 'FEED X', 'ASYNC', 'TAPER', 'TURN', 'FACE', 'GROOVE', 'THREAD', 'ELLIPSE', 'PROGRAM', 'Y AXIS', 'JOYSTICK', 'SLOT', 'TAP'];
@@ -111,9 +112,10 @@ export class H5Sim {
   // null = a panel without the lever (the firmware does not send it yet)
   setMode(v) { this.md = v === 'manual' || v === 'auto' ? v : null; if (!this.md) this.mdNow = null; this.modeSync(); this.lastStatus = ''; }
   modeSync() {
-    if (!this.md || this.md === this.mdNow || this.locked) return; const first = !this.mdNow; this.mdNow = this.md; this.guide = null; this.num = null;
+    if (!this.md || this.md === this.mdNow || this.locked) return; const first = !this.mdNow; this.mdNow = this.md; this.guide = null; this.num = null; this.mdMove = true;
     if (this.md === 'manual') { this.mdJob = [this.mode, this.inside, this.cutoff]; if (this.mode > 1) this.goJob(0, false); }
     else if (!first && this.mode < 2) { const [m, inside, cut] = this.mdJob && this.mdJob[0] > 1 ? this.mdJob : [4, false, false]; this.goJob(m, inside, false, cut); }
+    this.mdMove = false;
   }
   // Carriage Lock: the carriage is clamped. What needs Z does not start, and holds like after PAUSE when the lever is thrown while it runs. Grooves and feed X go on.
   setCarriage(on) { this.carLock = !!on; this.lastStatus = ''; }
@@ -133,7 +135,8 @@ export class H5Sim {
   blocked() { this.spLock = false; if (this.locked) this.finishRun('estop'); this.zero = { x: false, z: false }; this.limitsOk = this.lim.every((l) => l === null); this.held = null; }
 
   // ---------------------------------------------------------------- protocol
-  send(text) {
+  send(text) { try { return this.sendIt(text); } catch (e) { if (e !== MODE_LOCK) throw e; let id; try { id = JSON.parse(text).id; } catch { /* no id */ } this.emit({ t: 'err', id, msg: this.modeWord() }); } }
+  sendIt(text) {
     let j;
     try { j = JSON.parse(text); } catch { return; }
     if (!this.power) return;
@@ -295,7 +298,8 @@ export class H5Sim {
   }
 
   // ---------------------------------------------------------------- actions 1..255 (keys, Nextion, Pi)
-  action(code, press) {
+  action(code, press) { try { return this.act(code, press); } catch (e) { if (e !== MODE_LOCK) throw e; this.say(this.modeWord()); } }
+  act(code, press) {
     if (!this.power) return;
     if (code >= 256) { if (press) this.screenAction(code); return; }
     if (code >= B.LEFT && code <= B.DOWN) {                      // here the arrows are the joystick
@@ -360,7 +364,10 @@ export class H5Sim {
     this.jobs.set(this.jobAt, o);
   }
   jobStop(k, o) { const v = o ? o.at[k] : null; if (v === null || v === undefined) this.clearStop(k); else this.setStop(k, o.typed[k] ? v : r4(v - this.org[k[0]]), o.typed[k]); }
+  // the MODE lever decides: feeding only in MANUAL, cycles and programs only in AUTO. Refused before anything is changed
+  modeWord() { return this.mdNow === 'manual' ? 'Turn MODE to AUTO for this' : 'Turn MODE to MANUAL to feed'; }
   goJob(m, inside, fresh = false, cutoff = false) {
+    if (this.mdNow && !this.mdMove && (m < 2) !== (this.mdNow === 'manual')) throw MODE_LOCK;
     const to = this.slot(m, inside, cutoff), from = this.jobAt;
     if (to === from && this.mode === m) return;
     this.jobNew();

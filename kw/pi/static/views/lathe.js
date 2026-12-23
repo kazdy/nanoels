@@ -43,7 +43,7 @@ export function mount(el, app) {
   const root = h('div.lathe', {}, dro, tabs, strip, body, over);
   el.append(root);
   L.view = new PartView(cv, { onDim: (id) => (id === 'steps' ? null : L.panel && L.panel.onDim ? L.panel.onDim(id) : L.typeSize(id)),
-    onMark: (i, to, how) => L.panel && L.panel.onMark && L.panel.onMark(i, to, how), onTap: (q) => L.panel && L.panel.onTap && L.panel.onTap(q) });
+    onMark: (i, to, how) => L.panel && L.panel.onMark && L.panel.onMark(i, to, how), onTap: (q) => L.panel && L.panel.onTap && L.panel.onTap(q), onLine: (q, how, by) => !!(L.panel && L.panel.onLine) && L.panel.onLine(q, how, by) });
   L.stageBtns = tools2; L.view.corner = OVER_W;
 
   L.toggleInc = toggleInc; L.first = first;
@@ -195,7 +195,7 @@ export function mount(el, app) {
     // tabs, or how far the work is
     const k = p.key(st), busy = running(st), tip = helpFor(L, st); if (help.textContent !== tip) { help.textContent = tip; col.classList.toggle('helped', !!tip); L.view.resize(); } again.paint(st); barb.paint(st); tabs.style.display = busy || L.zerosOpen ? 'none' : ''; root.classList.toggle('zopen', !!(!busy && L.zerosOpen)); zb.classList.toggle('on', !!L.zerosOpen); zb.classList.toggle('check', askLimits(st)); strip.style.display = busy ? '' : 'none';
     body.classList.toggle('ways', p === P.way); root.classList.toggle('busy', busy && !(st.mode === MODE.PROGRAM && st.paused));
-    for (const b of tabs.children) b.classList.toggle('on', b.dataset.t === (L.steps ? 'points' : L.tab)); if (busy) progress(st, p);
+    for (const b of tabs.children) { b.classList.toggle('on', b.dataset.t === (L.steps ? 'points' : L.tab)); if (b.dataset.t === 'feed') b.style.display = app.mode === 'auto' ? 'none' : ''; }      // feeding belongs to MANUAL if (busy) progress(st, p);
     if (k !== sig) { sig = k; clear(side); L.lives = []; p.paint(side, st); }
     for (const f of L.lives || []) f(st);
   }

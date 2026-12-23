@@ -167,3 +167,26 @@ export function pick({ title, items, value }) {
         h('div', {}, it.label), it.sub ? h('div.dim.small', {}, it.sub) : null)))));
   });
 }
+
+// Blocks that a finger puts into another order, like on a phone: hold a block a moment (or pull it at once when the list does not scroll), it lifts, the
+// others make room, let go. A short tap stays a tap. box: the list, pick: selector of its blocks, onMove(from, to). dir 'y' or 'x'.
+export function sortable(box, pick, onMove, dir = 'y') {
+  const X = dir === 'x', pos = (e) => (X ? e.clientX : e.clientY), size = (r) => (X ? r.width : r.height), start = (r) => (X ? r.left : r.top), shift = (el, v) => { el.style.transform = v ? `translate${X ? 'X' : 'Y'}(${v}px)` : ''; };
+  box.addEventListener('pointerdown', (e) => {
+    const el = e.target.closest(pick); if (!el || !box.contains(el) || e.button || e.target.closest('[data-nodrag]')) return;
+    const all = [...box.querySelectorAll(pick)], from = all.indexOf(el), R = all.map((q) => q.getBoundingClientRect()), scrolls = X ? box.scrollWidth > box.clientWidth + 2 : box.scrollHeight > box.clientHeight + 2, p0 = pos(e), other0 = X ? e.clientY : e.clientX, scale = el.offsetWidth ? el.getBoundingClientRect().width / el.offsetWidth : 1; if (all.length < 2) return;
+    let on = false, to = from, last = p0; const gap = all.length > 1 ? Math.max(0, start(R[1]) - start(R[0]) - size(R[0])) : 0;
+    const lift = () => { on = true; el.classList.add('lifted'); box.classList.add('sorting'); try { box.setPointerCapture(e.pointerId); } catch { /* the finger is gone */ } if (navigator.vibrate) navigator.vibrate(15); };
+    const hold = setTimeout(lift, 260);
+    const move = (m) => {
+      last = pos(m); const d = last - p0; if (!on) { if (Math.hypot(d, (X ? m.clientY : m.clientX) - other0) < 8) return; if (scrolls) { end(); return; } clearTimeout(hold); lift(); }
+      m.preventDefault(); shift(el, d / scale); const mid = start(R[from]) + size(R[from]) / 2 + d; to = from; R.forEach((r, i) => { const c = start(r) + size(r) / 2; if (i < from && mid < c + 2) to = Math.min(to, i); if (i > from && mid > c - 2) to = Math.max(to, i); });
+      all.forEach((q, i) => { if (q !== el) shift(q, (i > from && i <= to ? -(size(R[from]) + gap) : i < from && i >= to ? size(R[from]) + gap : 0) / scale); });
+    };
+    const end = () => { clearTimeout(hold); removeEventListener('pointermove', move); removeEventListener('pointerup', up); removeEventListener('pointercancel', cancel); box.classList.remove('sorting'); el.classList.remove('lifted'); all.forEach((q) => shift(q, 0)); };
+    const up = () => { const was = on; end(); if (!was) return; const stop = (c) => { c.stopPropagation(); c.preventDefault(); }; addEventListener('click', stop, { capture: true, once: true }); setTimeout(() => removeEventListener('click', stop, { capture: true }), 50); if (to !== from) onMove(from, to); };
+    const cancel = () => end();
+    addEventListener('pointermove', move, { passive: false }); addEventListener('pointerup', up); addEventListener('pointercancel', cancel);
+  });
+  box.addEventListener('touchmove', (e) => { if (box.classList.contains('sorting')) e.preventDefault(); }, { passive: false });
+}

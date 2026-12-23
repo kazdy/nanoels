@@ -18,7 +18,7 @@ export function stepsPanel(L) {
   }
   function load(p, { style: st = style } = {}) {
     prog = p; style = st; S = guidePlan(p, app.ctx(), { style }); i = 0; stopped = false; group(); rd = null; try { rd = tidy(readProgram(generate(p, app.ctx()).gcode, { tools: app.tools, machine: app.machine })); } catch (e) { console.warn(e); }
-    L.steps = true; L.tab = 'points'; L.point = -1; app.go('lathe'); enter();
+    if (app.go('lathe') === false) return; L.steps = true; L.tab = 'points'; L.point = -1; enter();
   }
   const targets = () => { const s = cur(); if (!s || !MOVES.includes(s.phase)) return null; const t = {}; if (s.axis === 'x') t.x = dia(s.dia !== undefined ? s.dia / 2 : s.pos); else t.z = s.pos; return t; };
   async function enter() {

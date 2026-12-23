@@ -1,7 +1,7 @@
 // TOOLS: the lathe with its tools the way they stand in front of the operator. Chuck left, tool post tools below the bar,
 // tailstock right with its own magazine. Tap a tool: it is in use. Touch off with two plain questions. One table of offsets
 // (tool.offX / offZ), written only through app.touchOff (app.js) and used by Lathe and by the programs.
-import { h, clear, fmt, textInput, sheet, toast, undoToast } from '../ui.js';
+import { h, clear, fmt, textInput, sheet, toast, undoToast, sortable } from '../ui.js';
 import { drawTool, toolIcon, isTail, isLive, TAIL_NAMES } from '../tooldraw.js';
 import { isTapDie, labelOf, drillFor, barFor, tapRpm, tapTool, dieSize, DIE_OD } from '../tapdie.js';
 import { pickThreadTool } from './threadpick.js';
@@ -24,6 +24,8 @@ export function mount(el, app) {
   el.append(h('div.t-page', {}, stage, info));
   const posts = () => app.tools.filter((t) => t.slot !== 'tail'), tails = () => app.tools.filter((t) => t.slot === 'tail'), cur = () => app.tool(focus === 'post' ? sel ?? app.active.tool : app.active.tail);
   const save = async () => { try { await app.saveTools(app.tools); } catch (e) { toast(e.message, 'err'); } };
+  // the tools stand in the order the operator wants: pull one to another place
+  sortable(row, '.t-tool:not(.add)', (a, b) => { const was = [...app.tools], q = posts(); q.splice(b, 0, q.splice(a, 1)[0]); app.tools = [...q, ...tails()]; save(); paint(); undoToast(`${q[b].name} has a new place`, () => { app.tools = was; save(); paint(); }); }, 'x');
   const newId = (slot) => { let n = slot === 'tail' ? 20 : 1; while (app.tool(`T${n}`)) n++; return `T${n}`; };
   const change = (t, patch, text) => { const was = clean(t); Object.assign(t, patch); for (const [k, v] of Object.entries(patch)) if (v === undefined) delete t[k]; delete t.example; save(); paint(); if (text) undoToast(text, () => { for (const k of Object.keys(t)) delete t[k]; Object.assign(t, was); save(); paint(); }); };
 
