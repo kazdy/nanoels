@@ -5,20 +5,11 @@ import { h, clear, fmt, textInput, sheet, toast, undoToast } from '../ui.js';
 import { drawTool, toolIcon, isTail, isLive, TAIL_NAMES } from '../tooldraw.js';
 import { threadHole } from '../gen.js';
 import { cutting } from '../cutting.js';
-import { METRIC } from '../threads.js';
 import { useCss } from './part.js';
 import { numpad, clean, toolCanvas, put, matName } from './create.js';
+import { toolWizard, pickInsert, insertOf, insertPicture } from './toolwizard.js';
+import { seatOf } from '../toollib.js';
 
-const post = (o) => ({ slot: 'post', material: 'carbide', ...o }), tail = (o) => ({ slot: 'tail', material: 'hss', ...o });
-// a sensible start for every kind; the owner changes what is different
-const NEW = {
-  post: [
-    ['Turning 80°', post({ kind: 'turn', name: 'Turning tool 95°', insert: 'CCMT 09T304', noseR: 0.4 })], ['Finishing 35°', post({ kind: 'turn', name: 'Finishing tool 35°', insert: 'VCMT 110302', noseR: 0.2 })], ['HSS tool', post({ kind: 'turn', name: 'HSS turning tool', insert: '-', material: 'hss', noseR: 0.5 })],
-    ['Groove, part off', post({ kind: 'groove', name: 'Grooving and parting 2 mm', insert: 'MGMN 200', width: 2, reach: 20 })], ['Outside thread', post({ kind: 'thread', name: 'Outside threading 60°', insert: '16ER AG60', noseR: 0.05, sharp: true })], ['Inside thread', post({ kind: 'thread', name: 'Inside threading 60°', insert: '11IR A60', noseR: 0.05, sharp: true, inside: true, dia: 10, minD: 13, reach: 40 })],
-    ['Boring bar', post({ kind: 'bore', name: 'Boring bar 8 mm', insert: 'CCMT 060204', noseR: 0.4, dia: 8, minD: 10, reach: 32 })], ['Live: end mill', post({ kind: 'mill', name: 'End mill 6 mm (live tool)', dia: 6, flutes: 3 })], ['Live: drill', post({ kind: 'drill', name: 'Drill 5 mm (live tool)', dia: 5, material: 'hss' })]],
-  tail: [['Centre drill', tail({ kind: 'centredrill', name: 'Centre drill A3.15', d: 3.15, len: 20, out: 35 })], ['Drill', tail({ kind: 'drill', name: 'Drill 10 mm', d: 10, len: 87, out: 100 })], ['Reamer', tail({ kind: 'reamer', name: 'Reamer 10 H7', d: 10, len: 38, out: 100 })], ['Tap', tail({ kind: 'tap', name: 'Tap M8', d: 8, pitch: 1.25, len: 30, out: 60 })], ['End mill', tail({ kind: 'endmill', name: 'End mill 10 mm', d: 10, len: 22, out: 40 })],
-    ['Live centre', tail({ kind: 'livecentre', name: 'Live centre MT2', d: 44, len: 45, out: 25, material: 'steel' })], ['Dead centre', tail({ kind: 'deadcentre', name: 'Dead centre MT2', d: 17.8, len: 30, out: 30, material: 'carbide' })]],
-};
 // fields: [key, label, unit, chips, kinds, hint]
 const F = [['noseR', 'nose radius', 'mm', [0.1, 0.2, 0.4, 0.8], ['turn', 'bore']], ['width', 'blade width', 'mm', [1.5, 2, 2.5, 3, 4], ['groove']], ['reach', 'reach', 'mm', [], ['groove', 'bore', 'inside'], 'how deep it can go before the holder touches the part'], ['dia', 'bar Ø', 'mm', [6, 8, 10, 12], ['bore', 'inside']], ['minD', 'smallest hole Ø', 'mm', [], ['bore', 'inside']], ['dia', 'cutter Ø', 'mm', [3, 4, 5, 6], ['live']], ['flutes', 'cutting edges', '', [2, 3, 4], ['mill']], ['out', 'cutter out of the collet', 'mm', [], ['live']],
   ['d', 'Ø', 'mm', [], ['tail']], ['pitch', 'pitch', 'mm', [0.5, 0.8, 1, 1.25, 1.5, 1.75, 2], ['tap']], ['len', 'cutting length', 'mm', [], ['tailcut'], 'the deepest it can go'], ['out', 'stick-out', 'mm', [], ['tail'], 'from the drill chuck or the sleeve to the tip'], ['len', 'body length', 'mm', [], ['centre']]];
@@ -38,7 +29,7 @@ export function mount(el, app) {
   // ---------------------------------------------------------------- the picture
   function paintStage() {
     clear(row); const now = app.active.tool;
-    for (const t of posts()) row.append(h('button.t-tool' + (t.id === now ? '.on' : '') + (t.id === (cur() || {}).id && focus === 'post' ? '.sel' : ''), { 'data-id': t.id, onclick: () => use(t), title: t.name }, toolCanvas(t, 104, 128, { pad: 4, live: isLive(t) ? 'radial' : undefined }), h('b', {}, short(t)), h('i', {}, app.offsetKnown(t) ? '✓ touched off' : isLive(t) ? 'live tool' : 'not touched off')));
+    for (const t of posts()) row.append(h('button.t-tool' + (t.id === now ? '.on' : '') + (t.id === (cur() || {}).id && focus === 'post' ? '.sel' : ''), { 'data-id': t.id, onclick: () => use(t), title: t.name }, toolCanvas(t, 104, 128, { pad: 4, live: isLive(t) ? 'radial' : undefined }), h('b', {}, short(t)), h('i', {}, app.offsetKnown(t) ? '✓ touched off' : t.retouch ? 'touch it off again' : isLive(t) ? 'live tool' : 'not touched off')));
     row.append(h('button.t-tool.add', { onclick: () => add('post') }, h('b', {}, '+'), h('span', {}, 'ADD')));
     const tl = app.tool(app.active.tail); tailBtn.className = `t-tail${focus === 'tail' ? ' sel' : ''}`; tailBtn.onclick = () => { focus = 'tail'; paint(); }; clear(tailBtn).append(h('b', {}, tl ? tl.name : 'Tailstock empty'), h('span', {}, 'tap to change'));
     requestAnimationFrame(() => { background(); const on = row.querySelector('.sel') || row.querySelector('.on'); if (on) on.scrollIntoView({ block: 'nearest', inline: 'nearest' }); });
@@ -73,9 +64,11 @@ export function mount(el, app) {
     }
     const tip = t.kind === 'thread' ? field('tip', t.sharp ? 'sharp tip' : 'full form', () => pickTip(t)) : null;
     const own = [tip, ...fieldsOf(t).map((f) => field(f[1], fmt(t[f[0]] ?? undefined), () => num(t, f)))].filter(Boolean);
-    if (own.length < 4) own.push(field('material', t.material === 'hss' ? 'HSS' : 'carbide', () => change(t, { material: t.material === 'hss' ? 'carbide' : 'hss' })));
-    if (own.length < 4 && !isLive(t)) own.push(field('insert', t.insert && t.insert !== '-' ? t.insert : 'none', async () => { const v = await textInput({ title: 'Insert', value: t.insert === '-' ? '' : t.insert || '' }); if (v !== null) change(t, { insert: v || '-' }); }));
-    info.append(h('div.t-fields', {}, own.slice(0, 4)));
+    const ins = seatOf(t) || (t.insert && t.insert !== '-') ? insertOf(t) : null, tile = seatOf(t) || ins ? h('button.t-insert', { onclick: async () => { if (await pickInsert(app, t, save)) paint(); } }, ins ? insertPicture(ins, 76, 58) : h('span.p-none', {}, '?'), h('span', {}, h('i', {}, 'insert, tap to change'), h('b', {}, ins ? t.insert : 'choose'))) : null;
+    const worn = Number(t.wearX) || Number(t.wearZ), sg = (v) => `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v || 0).toFixed(3)}`, wear = isLive(t) ? null : h('button.p-field' + (worn ? '.worn' : ''), { onclick: () => wearSheet(t) }, h('span', {}, 'wear'), h('b', {}, worn ? `Ø ${sg(t.wearX)}${Number(t.wearZ) ? `, Z ${sg(t.wearZ)}` : ''}` : 'none'));
+    if (own.length < 3 && !tile) own.push(field('material', t.material === 'hss' ? 'HSS' : 'carbide', () => change(t, { material: t.material === 'hss' ? 'carbide' : 'hss' })));
+    const room = 4 - (tile ? 1 : 0) - (wear ? 1 : 0); void tip;
+    info.append(h('div.t-fields', {}, tile, own.filter((q) => !(tile && q === tip)).slice(0, room), wear)); return;
   }
   function magazine() {
     const now = app.active.tail, t = app.tool(now), strip = h('div.t-mag.scroll', {}, h('button.t-tool.low' + (!t ? '.on' : ''), { onclick: () => useTail(null) }, h('div.t-none'), h('b', {}, 'Empty')), tails().map((q) => h('button.t-tool.low' + (q.id === now ? '.on' : ''), { onclick: () => useTail(q.id), title: q.name }, toolCanvas(q, 124, 62, { pad: 4 }), h('b', {}, q.name))), h('button.t-tool.low.add', { onclick: () => add('tail') }, h('b', {}, '+'), h('span', {}, 'ADD')));
@@ -89,7 +82,7 @@ export function mount(el, app) {
   // ---------------------------------------------------------------- touch off
   async function touchX(t) {
     const st = app.els.st, ins = t.kind === 'bore' || t.inside, v = await numpad({ title: ins ? 'How big is the hole?' : 'How big is the part here?', unit: 'mm', hint: ins ? 'touch the wall, measure the hole, type it' : 'touch or skim it, measure, type it', check: (q) => (!(q > 0) ? 'more than 0' : q > (app.machine.swingMm || 250) ? 'more than the lathe swings' : null) });
-    if (v === null || !st) return; await app.touchOff('x', v); paint();
+    if (v === null || !st) return; if (await app.touchOff('x', v) !== false && t.retouch) { delete t.retouch; save(); } paint();
   }
   async function touchZ(t) {
     if (t.kind !== 'groove') { await app.touchOff('z', 0); paint(); return; }
@@ -110,11 +103,17 @@ export function mount(el, app) {
         Number.isFinite(t.offX) || Number.isFinite(t.offZ) ? field('touch-off', 'FORGET', () => { change(t, { offX: undefined, offZ: undefined }, 'Touch-off forgotten'); draw(); }) : null); };
     draw(); const close = sheet({ title: t.name, sub: t.id, width: 900, body: () => box });
   }
-  function add(slot) {
-    const close = sheet({ title: slot === 'tail' ? 'What goes into the tailstock?' : 'What kind of tool?', width: 1040, body: () => h('div.p-tiles.c5.t-new', {}, NEW[slot].map(([l, d]) => h('button', { onclick: () => { close(); create(d); } }, toolCanvas(d, 150, 92, { pad: 4, live: isLive(d) ? 'radial' : undefined }), h('b', {}, l)))) });
+  // wear: how much smaller (or bigger) this tool makes the part. It goes into every program that is sent.
+  function wearSheet(t) {
+    const box = h('div.p-col'), one = (k, l, d) => { const v = Number(t[k]) || 0, set = (q) => { q = Math.round(q * 1000) / 1000; if (Math.abs(q) > 0.5) { toast('More than 0.5 is not wear: touch the tool off again', 'warn', 5000); return; } change(t, { [k]: q || undefined }); draw(); };
+      return [h('b', {}, l), h('div.p-seg', {}, h('button', { onclick: () => set(v - 0.01) }, '−0.01'), h('button.val', { onclick: async () => { const q = await numpad({ title: `Wear, ${l}`, unit: 'mm', value: v ? String(v) : '', allowNeg: true, chips: [{ label: 'none', value: 0 }, -0.01, -0.02, 0.01], hint: d, check: (z) => (Math.abs(z) > 0.5 ? '0.5 at most' : null) }); if (q !== null) set(q); } }, v ? `${v > 0 ? '+' : '−'}${Math.abs(v).toFixed(3)}` : '0.000'), h('button', { onclick: () => set(v + 0.01) }, '+0.01'))]; },
+      draw = () => { const x = Number(t.wearX) || 0, z = Number(t.wearZ) || 0, ins = t.kind === 'bore' || t.inside; put(clear(box), h('div.x-wear', {}, one('wearX', ins ? 'hole Ø' : 'Ø', '− makes the Ø smaller, + bigger'), one('wearZ', 'Z', '+ cuts further to the chuck')), h('div.p-help', {}, x || z ? `Every program you send cuts with ${t.name}: ${[x ? `the ${ins ? 'hole ' : ''}Ø ${Math.abs(x).toFixed(3)} ${x < 0 ? 'smaller' : 'bigger'}` : '', z ? `${Math.abs(z).toFixed(3)} ${z > 0 ? 'further to the chuck' : 'towards the tailstock'}` : ''].filter(Boolean).join(', ')}.` : 'The part came out 0.02 too big? Set Ø to −0.02: every program you send with this tool corrects it.'), x || z ? h('button.big', { onclick: () => { change(t, { wearX: undefined, wearZ: undefined }, 'Wear is 0 again'); draw(); } }, 'RESET, NEW EDGE') : null); };
+    draw(); sheet({ title: 'Wear of the edge', sub: t.name, width: 720, body: () => box });
   }
-  async function create(d) {
-    const t = { id: newId(d.slot), ...clean(d) }; app.tools = [...app.tools, t]; await save(); if (t.slot === 'tail') { focus = 'tail'; await app.setActive({ tail: t.id }); } else { focus = 'post'; sel = t.id; } paint(); if (t.kind === 'tap') { const m = METRIC.find((q) => q.dia === t.d); void m; } edit(t); undoToast(`${t.id} added`, () => { app.tools = app.tools.filter((q) => q !== t); if (app.active.tail === t.id) app.setActive({ tail: null }); sel = null; save(); paint(); });
+  function add(slot) { toolWizard(app, { slot }).then((q) => { if (q) create(q.tool, q); }); }
+  async function create(d, { mount = false, edit: more = false } = {}) {
+    const t = { id: newId(d.slot), ...clean(d) }, act = { ...app.active }; app.tools = [...app.tools, t]; await save(); if (t.slot === 'tail') { focus = 'tail'; if (mount) await app.setActive({ tail: t.id }); } else { focus = 'post'; sel = t.id; if (mount) await app.setActive({ tool: t.id }); } paint(); if (more) edit(t);
+    undoToast(`${t.name} added`, async () => { app.tools = app.tools.filter((q) => q !== t); if (app.active.tail === t.id) await app.setActive({ tail: act.tail }); if (app.active.tool === t.id) await app.setActive({ tool: act.tool }); sel = null; save(); paint(); });
   }
   async function copy(t) { const q = clean(t); delete q.offX; delete q.offZ; delete q.example; q.id = newId(t.slot); q.name = `${t.name} copy`; app.tools = [...app.tools, q]; await save(); if (t.slot === 'tail') await app.setActive({ tail: q.id }); else sel = q.id; paint(); undoToast(`${q.id} is a copy of ${t.id}`, () => { app.tools = app.tools.filter((x) => x !== q); sel = null; save(); paint(); }); }
   async function del(t) {

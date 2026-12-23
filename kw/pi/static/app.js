@@ -12,11 +12,13 @@ import { describe, short, num } from './views/lathe/model.js';
 import { programInLimits } from './views/lathe/zeros.js';
 import { parseGcode } from './stock.js';
 import * as assist from './views/assist.js';
+import { withWear } from './rerun.js';
+import { pointList } from './views/lathe/pointlist.js';
 
-export const VIEWS = [['lathe', 'Lathe'], ['part', 'Part'], ['library', 'Library'], ['tools', 'Tools'], ['settings', 'Settings']];
-const FILES = { lathe: ['lathe'], part: ['part', 'create'], library: ['library', 'programs'], tools: ['tools'], settings: ['machine'] };
+export const VIEWS = [['dro', 'DRO'], ['lathe', 'Lathe'], ['part', 'Part'], ['library', 'Library'], ['tools', 'Tools'], ['settings', 'Settings']];
+const FILES = { dro: ['dro'], lathe: ['lathe'], part: ['part'], library: ['library'], tools: ['tools'], settings: ['machine'] };
 // old names of the views, still used by links and by the assistant: [view, what to open in it]
-const ALIAS = { dro: ['lathe', 'points'], run: ['lathe'], create: ['part', 'shape'], dryrun: ['part', 'check'], programs: ['library', 'mine'], import: ['library', 'usb'], machine: ['settings'] };
+const ALIAS = { run: ['lathe'], create: ['part', 'shape'], dryrun: ['part', 'check'], programs: ['library', 'mine'], import: ['library', 'usb'], machine: ['settings'] };
 
 const ls = { get(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* sandboxed page: kept until reload */ } } };
 
@@ -48,11 +50,12 @@ async function boot() {
   app.program = ls.get('kw-els:draft', null);
   if (app.active.tool && !app.tool(app.active.tool)) app.active.tool = null;
   if (app.active.tail && !app.tool(app.active.tail)) app.active.tail = null;
+  pointList(app);
   await buildShell();
   keySource.els = app.els;
   connect();
   if (app.embed) embedCommands();
-  go(q.get('view') || 'lathe');
+  go(q.get('view') || ls.get('kw-view', 'lathe'));
   if (q.get('assist')) assist.toggle(true);
 }
 
@@ -114,6 +117,7 @@ async function buildShell() {
   app.els.on('conn', (ok) => { document.body.classList.toggle('noels', !ok); paintTop(); for (const [id] of VIEWS) app.views[id].conn?.(ok); });
   app.els.on('status', (st) => {
     if (st.on && !was) { closeDialogs(); if (app.current !== 'lathe') go('lathe'); app.views.lathe.started?.(st); }      // the machine starts: show it
+    if (!!st.on !== was) app.ui.line.say({ done: true });
     was = !!st.on;
     paintTop(st); for (const [id] of VIEWS) app.views[id].status?.(st); assist.status(st);
   });
@@ -125,7 +129,7 @@ export function go(id, sub) {
   const a = ALIAS[id]; if (a) { sub = sub ?? a[1]; id = a[0]; }
   if (id === 'assist') { assist.toggle(true); return; }
   if (!app.views[id]) id = 'lathe';
-  const changed = app.current !== id; app.current = id; if (changed) closeDialogs();
+  const changed = app.current !== id; app.current = id; if (changed) closeDialogs(); if (id === 'dro' || id === 'lathe') ls.set('kw-view', id);
   for (const el of document.querySelectorAll('.view')) el.classList.toggle('on', el.dataset.v === id);
   for (const b of document.querySelectorAll('#rail button[data-v]')) b.classList.toggle('on', b.dataset.v === id || (b.dataset.v === 'assist' && assist.isOpen()));
   for (const [vid] of VIEWS) { const v = app.views[vid]; if (vid === id) v.show?.(sub); else if (changed) v.hide?.(); }
@@ -136,7 +140,7 @@ app.go = go;
 // The line: wraps to two lines; a longer text runs slowly to its end and back (or turns pages when animations are off). Never cut.
 class TopLine {
   constructor() { this.txt = h('div.t'); this.act = h('div.act'); this.el = h('div#line', { role: 'status' }, h('div.clip', {}, this.txt), this.act); this.base = { text: '', kind: '' }; this.note = null; new ResizeObserver(() => { this.shown = ''; this.paint(); }).observe(this.el); }
-  set(text, kind) { if (text === this.base.text && kind === this.base.kind) return; this.base = { text, kind }; if (kind === 'alarm') this.note = null; if (!this.note) this.paint(); }
+  set(text, kind) { if (text === this.base.text && kind === this.base.kind) return; this.base = { text, kind }; if (kind === 'alarm' || (kind === 'warn' && this.note && !this.note.action && ['ok', 'info'].includes(this.note.kind))) this.note = null; if (!this.note) this.paint(); }
   say(m) {                                                              // a message for a while, with an optional button
     clearTimeout(this.timer); if (m.done) { this.note = null; this.paint(); return; }
     this.note = m; this.paint(); if (m.ms !== Infinity) this.timer = setTimeout(() => { this.note = null; this.paint(); }, m.ms || 3000);
@@ -165,13 +169,18 @@ class TopLine {
   }
 }
 
+// Away from Lathe the line says only where the tool is; the DRO has its own words; an alarm, a cycle and a pause show everywhere.
+function topLine(st, ok) {
+  const V = app.views, x = ok && st && V.lathe && V.lathe.line ? V.lathe.line(st) : {}, d = x.own || describe(st, ok, x); if (!ok || !st || !app.current || app.current === 'lathe' || ['ALARM', 'RUNNING', 'PAUSED'].includes(d.state)) return d;
+  return app.current === 'dro' && V.dro.line ? V.dro.line(st) : { state: 'IDLE', cls: 'idle', line: `X Ø${num(2 * Math.abs(st.x.pos))}    Z ${num(st.z.pos)}`, kind: '' };
+}
 function paintTop(st = app.els.st) {
-  const u = app.ui, ok = app.els.connected, x = ok && st && app.views.lathe && app.views.lathe.line ? app.views.lathe.line(st) : {}, full = x.own || describe(st, ok, x), away = ok && st && app.current && app.current !== 'lathe' && !['ALARM', 'RUNNING', 'PAUSED'].includes(full.state), d = away ? { state: 'IDLE', cls: 'idle', line: `X Ø${num(2 * Math.abs(st.x.pos))}    Z ${num(st.z.pos)}`, kind: '' } : full;      // away from Lathe: only where the tool is
+  const u = app.ui, ok = app.els.connected, d = topLine(st, ok);
   if (ok && !st) { u.state.textContent = '…'; u.state.className = 'idle'; u.line.set('Waiting for the lathe control', ''); return; }
   if (u.state.textContent !== d.state) u.state.textContent = d.state;
   u.state.className = d.cls; u.line.set(d.line, d.kind);
   u.stop.classList.toggle('live', !!(ok && st && (st.on || st.paused))); u.stop.disabled = !ok;
-  u.stop.firstChild.textContent = ok ? 'STOP CYCLE' : 'NO LINK'; u.stop.lastChild.textContent = ok ? 'the spindle keeps turning' : 'use STOP on the panel';
+  u.stop.firstChild.textContent = ok ? 'STOP CYCLE' : 'NO LINK'; u.stop.lastChild.textContent = !ok ? 'use STOP on the panel' : st.rpm > 0 ? 'the spindle keeps turning' : st.on || st.paused ? (st.gc ? 'ends the program' : 'ends the cycle') : 'nothing is running';
   if (!ok) { u.rpm.textContent = '—'; u.dir.textContent = 'rpm'; u.sp.className = ''; return; }
   const sp = st.sp || {}, dir = st.rpm > 0 ? (st.sim ? (st.sim.sw < 0 ? 'R' : 'F') : sp.dir ? (sp.dir < 0 ? 'R' : 'F') : '') : '';
   u.rpm.textContent = String(st.rpm ?? 0); u.dir.textContent = `rpm${dir ? ` ${dir}` : ''}${sp.run && sp.ctl && sp.ov && sp.ov !== 100 ? ` · ${sp.ov} %` : ''}`;
@@ -249,7 +258,8 @@ const chooseFace = (t, knows) => new Promise((resolve) => {
 // ---------------------------------------------------------------- programs
 // What was sent from this screen, so that the lathe view can draw it when it is chosen on the panel.
 const sent = () => ls.get('kw-sent', {});
-app.remember = (name, text, program = null) => { const all = sent(); all[name] = { text, program, at: Date.now() }; const keys = Object.keys(all).sort((a, b) => all[b].at - all[a].at); for (const k of keys.slice(12)) delete all[k]; ls.set('kw-sent', all); cache.delete(name); };
+// meta: rerun = this is one operation of another program, stale = changed here, the lathe still has the old text
+app.remember = (name, text, program = null, meta = {}) => { const all = sent(); all[name] = { text, program, at: Date.now(), ...meta }; const keys = Object.keys(all).sort((a, b) => all[b].at - all[a].at); for (const k of keys.slice(12)) delete all[k]; ls.set('kw-sent', all); cache.delete(name); app.views.lathe && app.views.lathe.programChanged?.(name); };
 const cache = new Map();
 app.programOf = async (name) => {
   if (!name) return null; if (cache.has(name)) return cache.get(name);
@@ -264,8 +274,8 @@ app.partSteps = (p) => { if (p) { go('lathe'); app.views.lathe.steps(p); } };
 app.guide = app.partSteps;
 
 // Send G-code to the ELS: only while it is idle. { program } keeps the part with it.
-app.sendToEls = async (name, gcode, { ask = true, select = true, program = null } = {}) => {
-  const els = app.els;
+app.sendToEls = async (name, gcode, { ask = true, select = true, program = null, meta = {} } = {}) => {
+  const els = app.els; if (!meta.rerun) try { gcode = withWear(gcode, app.tools, app.machine); } catch (e) { console.warn('tool wear', e); }
   if (!els.connected) { toast('No link to the lathe control', 'err'); return false; }
   if (!els.idle) { toast('The lathe is working. Programs are sent when it stands still', 'warn', 4000); return false; }
   const out = els.st && els.st.lim ? programInLimits(parseGcode(gcode), els.st.lim) : '';
@@ -275,7 +285,7 @@ app.sendToEls = async (name, gcode, { ask = true, select = true, program = null 
   const line = app.ui.line, step = (p) => line.say({ text: `Sending ${name}`, kind: 'info', ms: Infinity, progress: p }); step(0);
   try {
     await els.upload(name, gcode, step);
-    app.remember(name, gcode, program || (app.program && (app.program.name || 'part') === name ? JSON.parse(JSON.stringify(app.program)) : null));
+    app.remember(name, gcode, program || (app.program && (app.program.name || 'part') === name ? JSON.parse(JSON.stringify(app.program)) : null), meta);
     if (select) await els.select(name).catch(() => {});
     line.say({ done: true }); toast(`${name} is on the lathe${select ? ' and chosen' : ''}`, 'ok', 4000);
     return true;

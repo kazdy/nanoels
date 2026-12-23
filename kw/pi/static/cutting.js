@@ -23,12 +23,14 @@ export function powerAt(machine, rpm) {
   return Math.min(sp.powerKw * eff * 0.75, 0.95 * torque * rpm / 9550);
 }
 
-export function cutting({ material, toolMat = 'carbide', kind = 'rough', dia, machine, toolDia = 0, flutes = 2, liveMaxRpm = 0, inside = false, pitch = 0, live = false }) {
+export function cutting({ material, toolMat = 'carbide', kind = 'rough', dia, machine, toolDia = 0, flutes = 2, liveMaxRpm = 0, inside = false, pitch = 0, live = false, tool = null }) {
   const notes = [];
   const lib = material && material[toolMat === 'hss' ? 'hss' : 'carbide'];
   if (!lib) return { error: 'no data for this material' };
   const sp = machine.spindle, maxSpindle = Math.min(sp.maxRpm, machine.chuck ? machine.chuck.maxRpm : sp.maxRpm);
   const onSpindle = kind === 'ream' || kind === 'centredrill' || (kind === 'drill' && !live && !liveMaxRpm);
+  // brazed tips and uncoated inserts in steel stand less speed than the coated inserts of the table (assumed factors, not from a catalogue)
+  const k = !tool || toolMat === 'hss' ? 1 : tool.brazed ? 0.55 : tool.coated === false && !['N', 'O'].includes(material.iso) ? 0.7 : 1, R = tool && tool.ins && kind !== 'thread' && kind !== 'mill' && kind !== 'drill' ? tool.ins : null;
   let vc, f = 0, ap = 0, rpm, feedMmMin, d = dia;
   if (kind === 'drill' || kind === 'mill' || kind === 'ream' || kind === 'centredrill') {
     d = toolDia || dia;
@@ -42,10 +44,12 @@ export function cutting({ material, toolMat = 'carbide', kind = 'rough', dia, ma
     else { const fz = lerp(L.fz, POS.f); f = fz; feedMmMin = fz * flutes * rpm; ap = Math.min(d * 0.5, 1.0); notes.push(`fz ${fz.toFixed(3)} mm/tooth × ${flutes}`); }
   } else {
     const L = kind === 'thread' ? { vc: [lib.thread.vc, lib.thread.vc] } : kind === 'groove' ? lib.groove : lib[kind];
-    vc = lerp(L.vc, POS.vc);
+    vc = lerp(L.vc, POS.vc) * k;
+    if (k < 1) notes.push(tool.brazed ? 'brazed tip: half the speed' : 'insert without coating: less speed');
     if (L.f) f = lerp(L.f, POS.f);
     if (L.ap) ap = lerp(L.ap, POS.ap);
     if (inside && kind !== 'thread') { f /= 2; ap /= 2; if (kind === 'rough') notes.push('boring bar: half the depth and feed'); }
+    if (R) { if (R.f && f) f = Math.min(R.f[1], Math.max(R.f[0], f)); if (R.ap && ap) ap = Math.min(R.ap[1], Math.max(kind === 'finish' ? 0 : R.ap[0], ap)); }     // what the insert is made for
     rpm = 1000 * vc / (Math.PI * Math.max(d, 1));
     if (rpm > maxSpindle) { rpm = maxSpindle; vc = rpm * Math.PI * d / 1000; notes.push(`speed limited to ${maxSpindle} rpm (machine / chuck)`); }
     if (rpm < sp.minRpm) { rpm = sp.minRpm; notes.push(`speed raised to the minimum ${sp.minRpm} rpm`); }

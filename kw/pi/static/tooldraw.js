@@ -4,7 +4,7 @@
 // Tool frame, mm: [a, c], the tip is at (0, 0), a grows to the right (towards the tailstock), c grows down (away from the axis).
 //   toolShape(tool) -> { kind, cut:'left'|'front'|'right', insert:[[a,c]..], holder:[[a,c]..], screw:{a,c,r}|null, box:{a0,a1,c0,c1}, turned?:[..] }
 //   drawTool(ctx, tool, scale, x, y, opts) draws it with the tip at (x, y); scale = px per mm.
-//      opts: { ghost:true (outline only), minInsert: px (small scales keep the insert readable), len: mm of holder shown, live:'axial'|'radial', half:true }
+//      opts: { ghost:true (outline only), minInsert: px (small scales keep the insert readable), len: mm of holder shown, live:'axial'|'radial'|'angle', ang: degrees for 'angle', half:true }
 //   toolIcon(canvas, tool, opts) fits one tool into a small canvas (buttons, cards)
 //   drawFront(ctx, {...}) front view of the part for work with the live tool: angle C, holes / flats / keyway, the cutter
 // Kinds: turn, face, bore, groove (= part), thread, chamfer; mill / drill = live tool (axial or radial);
@@ -98,8 +98,8 @@ export function liveShape(t, pos = 'radial') {
   T.push({ s0: p, s1: out * 0.8, r0: r, r1: r, look: 'hss', helix: (drill ? 5.6 : 4.2) * d }, { s0: out * 0.8, s1: out, r0: r, r1: r, look: 'hss' },
     { s0: out, s1: out + 3, r0: 6, r1: 8, look: 'steel' }, { s0: out + 3, s1: out + 13, r0: 8, r1: 8, look: 'steel', hex: true }, { s0: out + 13, s1: out + 17, r0: 9.5, r1: 9.5, look: 'steel' },
     { s0: out + 17, s1: out + 20, r0: 15, r1: 17, look: 'body' }, { s0: out + 20, s1: out + 86, r0: 17, r1: 17, look: 'body', ring: out + 27, led: out + 33 }, { s0: out + 86, s1: out + 94, r0: 6, r1: 5, look: 'dark' });
-  const ax = pos === 'axial', q = (s, w) => (ax ? [s, w] : [w, s]);
-  return { kind: t.kind, live: pos, axis: pos, cut: ax ? 'left' : 'front', turned: T, insert: [q(0, 0), q(r, r), q(out, r), q(out, -r), q(r, -r)], holder: [q(out, -17), q(out + 86, -17), q(out + 86, 17), q(out, 17)], screw: null,
+  const ax = pos !== 'radial', q = (s, w) => (ax ? [s, w] : [w, s]);
+  return { kind: t.kind, live: pos, axis: ax ? 'axial' : 'radial', cut: ax ? 'left' : 'front', turned: T, insert: [q(0, 0), q(r, r), q(out, r), q(out, -r), q(r, -r)], holder: [q(out, -17), q(out + 86, -17), q(out + 86, 17), q(out, 17)], screw: null,
     box: ax ? { a0: 0, a1: out + 90, c0: -17, c1: 17 } : { a0: -17, a1: 17, c0: 0, c1: out + 90 } };
 }
 
@@ -161,7 +161,7 @@ export function drawTool(ctx, tool, scale, x, y, opts = {}) {
   if (opts.ghost) ctx.globalAlpha *= 0.4;
   if (S.turned) {
     if (opts.half) { ctx.beginPath(); ctx.rect(-4, 0, 1e5, 1e5); ctx.clip(); }
-    if (S.axis === 'radial') ctx.rotate(Math.PI / 2);
+    if (S.axis === 'radial') ctx.rotate(Math.PI / 2); else if (opts.live === 'angle') ctx.rotate((opts.ang || 45) * RAD);      // 0 = from the front, 90 = from the side
     drawTurned(ctx, S.turned, k, opts);
     ctx.restore(); return { shape: S, k };
   }
@@ -203,6 +203,7 @@ export function toolIcon(cv, tool, opts = {}) {
   const k = Math.min((w - 2 * pad) / (a1 - a0), (h - 2 * pad) / (c1 - c0));
   const x = (w - (a1 - a0) * k) / 2 - a0 * k, y = (h - (c1 - c0) * k) / 2 - c0 * k;
   ctx.save(); ctx.beginPath(); ctx.rect(0, 0, w, h); ctx.clip();
+  if (opts.live === 'angle') { const q = Math.min(w, h) / 70; drawTool(ctx, tool, q, w * 0.16, h * 0.16, { live: 'angle', ang: opts.ang, len: 100 }); ctx.restore(); return; }
   drawTool(ctx, tool, k, x, y, { live: opts.live, len: S.turned ? (S.axis === 'radial' ? c1 : a1) : S.inside ? a1 : c1 });
   ctx.restore();
 }

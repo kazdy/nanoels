@@ -48,8 +48,11 @@
   "collet": "ER11",
   "positions": [
    "axial",
-   "radial"
+   "radial",
+   "angle"
   ],
+  "height": "fixed",
+  "heightMax": 20,
   "note": "small spindle in a Multifix holder: axial = tool axis along Z (face work), radial = along X (OD work)"
  },
  "gcode": {

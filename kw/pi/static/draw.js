@@ -10,10 +10,10 @@
 //   bar:{d,len,bore,z0}          z0 = raw face (negative when there is stock in front of the finished face)
 //   model                        what is left now: anything with rAt(z), optional boreAt(z) and rev (bump it after a change)
 //   final:[{z,r}..]              finished outside contour, finalIn:[{z,r}..] finished bore
-//   threads:[{z0,z1,d,root,pitch,inside,left,depth(0..1)}], holes (from a StockModel: faceHoles, radialHoles, keyways, flats are taken from model)
+//   threads:[{z0,z1,d,root,pitch,starts,inside,left,depth(0..1)}], holes (from a StockModel: faceHoles, radialHoles, keyways, flats are taken from model)
 //   chuck:{jawZ} | null          jawZ missing = the place is not known: a break line is drawn in the bar
 //   tailstock:{kind,d,len,out,z} z = where its tip is (0 = touching the face)
-//   tool:{x,z,shape:tool,live:'axial'|'radial',feed:[dz,dx],at}    x = radius (sign ignored); at = displayed Z when the shape is drawn
+//   tool:{x,z,shape:tool,live:'axial'|'radial'|'angle',ang,feed:[dz,dx],at}    x = radius (sign ignored); at = displayed Z when the shape is drawn
 //                                beside it (a blade is drawn at z = Z - width, because Z is its chuck-side edge)
 //   path:[{x0,z0,x1,z1,kind:'rapid'|'cut'|'thread',pass}], pass: current one, upto: index of the current segment
 //   finish: mm of the last pass, section:true = always a section view, tint: '#rrggbb' of the material
@@ -21,6 +21,9 @@
 //   guide:{x,z}                  target of "go to", marks:[{z,r,label,on}] (draggable with onMark), rays:[{r}|{z}, label] thin dashed lines
 //   limits:{chuck,tail,xout,ok}  the tool may not go behind chuck (z), beyond tail (z) or outside xout (r): red hatched zones; ok:false = not confirmed
 //   room:{z0,z1,r}               this much must be visible (z0 right, z1 left), zeroMark, scales, title, time, view:'side'|'3d'
+//   front:true                   the contour, the points and their names stay above the tool, which turns see-through; icons:[{z,r,kind:'slope'|'step',span}]
+//   scale: px per mm             fixed scale around the tool instead of the whole part; pad: px kept free at the bottom (buttons)
+//   axes:true ticks on the centre line and at Z 0, cross:true points as crosshairs, over:true red where less is left than the line
 //   points:[{d,z,c,r}]           editable contour (drag with a finger), needs onContour
 import { drawTool, toolShape } from './tooldraw.js';
 
@@ -38,7 +41,7 @@ const TAG = { h: 66, pad: 14, lab: 20, val: 38, gap: 10 }, SCALE_B = 28, SCALE_R
 const nice = (mm) => { for (const s of [0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 50, 100]) if (s >= mm) return s; return 200; };
 let ids = 0; const refs = new WeakMap();
 const sig = (v) => { if (v === null || typeof v !== 'object') return String(v); if (Array.isArray(v) && v.length <= 60) return JSON.stringify(v); if (!Array.isArray(v) && !v.rAt) return JSON.stringify(v); if (!refs.has(v)) refs.set(v, ++ids); return `#${refs.get(v)}:${v.length ?? v.rev ?? v.applied ?? 0}`; };
-const STATIC = ['bar', 'final', 'finalIn', 'threads', 'chuck', 'tailstock', 'path', 'finish', 'section', 'tint', 'scales', 'zeroMark', 'room', 'lens', 'rays', 'limits'];
+const STATIC = ['bar', 'final', 'finalIn', 'threads', 'chuck', 'tailstock', 'path', 'finish', 'section', 'tint', 'scales', 'zeroMark', 'room', 'lens', 'rays', 'limits', 'scale', 'axes', 'pad', 'over'];
 
 // radius of a contour [{z,r}] at z; before its first point 0 (cut away), after the last one Infinity (not touched)
 export function contourAt(P, z, out = Infinity) {
@@ -94,16 +97,20 @@ export class PartView {
     const room = s.room || {}; if (room.r) rs.push(room.r);
     let work = Math.max(6, ...zs, room.z1 ?? 0), right = Math.min(0, ...zs, room.z0 ?? 0), R = Math.max(4, ...rs);
     const dia = dims.some((d) => d.type === 'dia' || d.type === 'angle'), bot = dims.some((d) => d.type === 'z' || d.type === 'len');
-    this.topBand = dia ? TAG.h + 12 : s.title ? 40 : 14; this.botBand = (s.scales === false ? 6 : SCALE_B) + (bot ? TAG.h + 26 : 6);
+    this.topBand = dia ? TAG.h + 12 : s.title ? 40 : 14; this.botBand = (s.scales === false ? 6 : SCALE_B) + (bot ? TAG.h + 26 : 6) + (s.pad || 0);
     this.right = s.scales === false ? 8 : SCALE_R;
     const oy = this.topBand + 16, H = this.h - oy - this.botBand, W = this.w - this.right, jawZ = s.chuck && Number.isFinite(s.chuck.jawZ) ? s.chuck.jawZ : null;
     const chuckPx = s.chuck === null || s.chuck === undefined ? 14 : Math.min(116, W * 0.15);
-    const toolPx = s.noTool ? 26 : Math.min(130, H * 0.42);
+    const toolPx = s.noTool ? 26 : Math.min(110, H * 0.3);
     let z1 = work + (jawZ === null ? 3 : 0), broken = s.chuck && jawZ === null;
     if (jawZ !== null) { if (jawZ - work > 0.6 * (work - right) + 14) broken = true; else z1 = Math.max(work, jawZ); }
     const z0 = right - (s.noTool ? 4 : 0);
     const rightPx = s.noTool ? 18 : Math.min(120, W * 0.15);
     const k = Math.max(0.2, Math.min((W - chuckPx - rightPx) / Math.max(4, z1 - z0), (H - toolPx) / R, 26));
+    if (s.scale) {                                                // fixed scale: the picture moves when the tool comes near its edge
+      const t = s.tool || { x: 0, z: 0 }, r = Math.abs(t.x), n = this.near = { z: t.z, r }; Object.assign(this, { k: s.scale, z1, broken: !!broken, jawZ, R, work });
+      this.ox = Math.round(W / 2 + n.z * this.k); this.oy = Math.round(Math.min(oy, this.topBand + H * 0.45 - n.r * this.k)); return;
+    }
     const used = (z1 - z0) * k + chuckPx + rightPx, spare = Math.max(0, W - used);
     this.k = k; this.oy = Math.round(oy); this.ox = Math.round(W - rightPx - spare * 0.4 + z0 * k); this.z1 = z1; this.broken = !!broken; this.jawZ = jawZ; this.R = R; this.work = work;
   }
@@ -113,6 +120,7 @@ export class PartView {
     if (this.w < 10 || this.h < 10) return;
     const s = this.s, P = this.P = drawPalette(), t0 = performance.now();
     if (s.view === '3d' && this.m3 && this.m3.ok) { this.draw3d(); return; }
+    if (s.scale && s.tool && this.near) { const x = this.X(s.tool.z), y = this.Y(Math.abs(s.tool.x)), W = this.w - this.right, H = this.h - this.botBand; if (x < W * 0.16 || x > W * 0.84 || y > H * 0.88 || (y < H * 0.12 && this.oy < 0)) this.key = ''; }
     const rev = s.model ? sig(s.model) : '', key = STATIC.map((f) => sig(s[f])).join('|') + `|${this.dims4()}|${this.w}x${this.h}@${this.dpr}|${P === PALS.light}|${s.pass ?? ''}`;
     if (key !== this.key || (rev !== this.rev && t0 - (this.baseAt || 0) > 70)) {
       this.layout(); if (![this.k, this.ox, this.oy].every(Number.isFinite) || this.k <= 0) { console.error('PartView: the scene has a number that is not one', JSON.stringify({ k: this.k, ox: this.ox, bar: s.bar, room: s.room, dims: s.dims, final: s.final, threads: s.threads })); return; }
@@ -120,10 +128,12 @@ export class PartView {
     } else if (rev !== this.rev) { clearTimeout(this.late); this.late = setTimeout(() => this.ask(), 80); }
     const c = this.ctx; c.setTransform(1, 0, 0, 1, 0, 0); c.drawImage(this.base, 0, 0); c.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     if (s.guide) this.drawGuide(c, s.guide);
-    if (s.marks) this.drawMarks(c, s.marks);
     if (s.tool) this.drawToolAt(c, s.tool);
+    if (s.front && s.final && s.final.length) this.contour(c, s.final);
     if (s.points && this.onContour) this.drawPoints(c, s.points);
-    this.drawDims(c, s.dims || []);
+    this.lines = []; this.drawDims(c, s.dims || []);
+    if (s.icons) this.drawIcons(c, s.icons);
+    if (s.marks) this.drawMarks(c, s.marks);
     this.drawTitle(c);
     this.ms = performance.now() - t0;
   }
@@ -169,7 +179,7 @@ export class PartView {
   material(c, xa = 0, xb = this.w - this.right) {
     const s = this.s, P = this.P, dpr = this.dpr, k = this.k, oy = this.oy; if (!s.bar && !s.model) return;
     const fin = s.final && s.final.length ? s.final : null, fIn = s.finalIn && s.finalIn.length ? s.finalIn : null, band = Math.max(s.finish || 0, s.finish > 0 ? 4 / k : 0);
-    const end = fin ? fin[fin.length - 1].z : 0, cutK = s.showCut !== false;
+    const cutK = s.showCut !== false;
     const cols = []; let last = null, anyBore = !!s.section;
     for (let i = Math.max(0, Math.floor(xa * dpr)); i < Math.min(xb, this.w - this.right) * dpr; i++) {
       const z = this.toZ((i + 0.5) / dpr), ro = this.rNow(z), ri = Math.min(ro, this.bNow(z));
@@ -180,12 +190,13 @@ export class PartView {
       const v = [ro, ri, fo, fi, bo, bi];
       if (last && v.every((q, n) => q === last.v[n] || Math.abs(q - last.v[n]) < 1e-4)) last.b = i + 1; else cols.push(last = { a: i, b: i + 1, v });
     }
-    void end;
+    // a small centre hole in a solid part is shown where it is; the rest stays a shaft. A real bore turns the whole picture into a section.
+    let deep = 0, wide = 0; for (const q of cols) if (q.v[1] > 0 || q.v[3] > 0) { deep = Math.max(deep, this.toZ(q.a / dpr)); wide = Math.max(wide, q.v[1], q.v[3]); } const local = !s.section && anyBore && deep < 14 && wide < 6; if (local) anyBore = false;
     const box = (q, r0, r1) => { if (r1 - r0 < 1e-4) return; c.fillRect(q.a / dpr, oy + r0 * k, (q.b - q.a) / dpr, (r1 - r0) * k); };
     for (const q of cols) {
       const [ro, ri, fo, fi, bo, bi] = q.v, so = Math.min(ro, fo), si = Math.min(so, Math.max(ri, fi)), x = q.a / dpr, w = (q.b - q.a) / dpr;
       if (ro <= 0) continue;
-      if (anyBore) {
+      if (anyBore || (local && (ri > 0 || fi > 0))) {
         if (ri > 0) c.drawImage(this.hollow, 0, 0, 1, 256, x, oy, w, ri * k);
         c.fillStyle = P.sec; box(q, si, so); c.fillStyle = this.hatchSec; box(q, si, so);
       } else if (so > 0) c.drawImage(this.steel, 0, 0, 1, 256, x, oy, w, so * k);
@@ -200,23 +211,26 @@ export class PartView {
       if (open && cols.length) c.lineTo(cols[cols.length - 1].b / dpr, oy);
       c.strokeStyle = color; c.lineWidth = lw; c.lineJoin = 'round'; c.stroke();
     };
+    if (s.over && fin) {                                       // cut too deep: red, at least 3 px
+      c.fillStyle = '#FF5C54'; for (const q of cols) { const z = this.toZ((q.a + q.b) / 2 / dpr), f = Math.min(q.v[2], contourAt(fin, z - 0.12), contourAt(fin, z + 0.12)); if (Number.isFinite(f) && q.v[0] < f - 0.008) c.fillRect(q.a / dpr, oy + q.v[0] * k, (q.b - q.a) / dpr, Math.max(3, (f - q.v[0]) * k)); }
+    }
     if (!anyBore) {                                            // edges across the part: every shoulder is a line, like on a real shaft
       c.fillStyle = P.edge; let p = null;
       for (const q of cols) { const r = Math.min(q.v[0], q.v[2]); if (p && Math.abs(r - p.r) > 0.02 && (q.b - q.a > 3 || p.w > 3)) { const h = Math.max(r, p.r) * k; if (h > 0 && Math.min(r, p.r) > 0) { c.globalAlpha = 0.55; c.fillRect(q.a / dpr - 0.6, oy, 1.2, h); c.globalAlpha = 0.18; c.fillRect(q.a / dpr + (r > p.r ? -7 : 0), oy, 7, Math.min(r, p.r) * k); c.globalAlpha = 1; } } p = { r, w: q.b - q.a }; }
     }
     for (const t of s.threads || []) this.thread(c, t, anyBore);
     line((v) => v[0], P.rim, 1.4);
-    if (anyBore) line((v) => (v[1] > 0 ? v[1] : 0), P.rim, 1.2);
+    if (anyBore || local) line((v) => (v[1] > 0 ? v[1] : 0), P.rim, 1.2);
     if (fin && cutK) this.contour(c, fin);
     if (fIn && cutK) this.contour(c, fIn);
     this.features(c);
   }
   contour(c, pts) {
-    const P = this.P, a = pts[0], b = pts[pts.length - 1], over = this.rNow(b.z + 0.2);
+    const P = this.P, b = pts[pts.length - 1], over = this.rNow(b.z + 0.2);
     c.beginPath(); pts.forEach((p, i) => (i ? c.lineTo(this.X(p.z), this.Y(p.r)) : c.moveTo(this.X(p.z), this.Y(p.r))));
     if (pts === this.s.final && Number.isFinite(over) && over > b.r + 1e-3) c.lineTo(this.X(b.z), this.Y(over));
     if (pts === this.s.finalIn) c.lineTo(this.X(b.z), this.Y(Math.min(b.r, this.bNow(b.z + 0.2))));
-    void a; c.strokeStyle = P.contour; c.lineWidth = 2.6; c.lineJoin = 'round'; c.stroke();
+    c.strokeStyle = P.contour; c.lineWidth = 2.6; c.lineJoin = 'round'; c.stroke();
   }
   // work of the live tool that a StockModel knows about
   features(c) {
@@ -226,6 +240,7 @@ export class PartView {
     for (const q of m.keyways || []) box(q.z0 - q.width / 2, q.z1 + q.width / 2, q.dBottom / 2, r((q.z0 + q.z1) / 2));
     for (const h of m.radialHoles || []) box(h.z - h.dia / 2, h.z + h.dia / 2, Math.max(0, h.dBottom / 2), r(h.z));
     for (const h of m.faceHoles || []) box(0, h.depth, Math.max(0, h.rad - h.dia / 2), h.rad + h.dia / 2);
+    for (const q of m.angled || []) { const x0 = this.X(q.z0), y0 = this.Y(Math.abs(q.d0) / 2), x1 = this.X(q.z), y1 = this.Y(Math.abs(q.d) / 2); c.save(); c.strokeStyle = dark; c.lineWidth = q.dia * this.k; c.beginPath(); c.moveTo(x0, y0); c.lineTo(x1, y1); c.stroke(); c.restore(); }
     if (m.flats) { const f = m.flats, x = this.X(f.z1), w = (f.z1 - f.z0) * this.k; c.fillStyle = 'rgba(203,229,251,.30)'; c.fillRect(x, this.oy, w, f.af / 2 * this.k); c.strokeRect(x, this.oy, w, f.af / 2 * this.k); }
   }
 
@@ -234,7 +249,7 @@ export class PartView {
     const P = this.P, k = this.k, oy = this.oy, z0 = Math.min(t.z0, t.z1), z1 = Math.max(t.z0, t.z1), pk = t.pitch * k, dep = t.depth === undefined ? 1 : Math.max(0, Math.min(1, t.depth));
     const R = t.d / 2, root = t.inside ? (t.root ?? t.d - 1.0825 * t.pitch) / 2 : R - (R - (t.root ?? t.d - 1.2269 * t.pitch) / 2) * dep;
     const x0 = this.X(z1), x1 = this.X(z0); if (x1 - x0 < 2 || pk <= 0) return;
-    const step = pk < 4 ? Math.ceil(4 / pk) : 1, p = pk * step, dir = t.left ? -1 : 1;
+    const step = pk < 4 ? Math.ceil(4 / pk) : 1, p = pk * step, dir = (t.left ? -1 : 1) * (t.starts || 1);
     c.save();
     if (t.inside) {                                            // nut: teeth cut into the wall of the bore, helix on the far wall
       const rr = root, RR = root + (R - root) * dep;
@@ -291,6 +306,11 @@ export class PartView {
     }
     c.fillStyle = P.bg; c.fillRect(0, 0, W, this.oy); 
     c.strokeStyle = P.axis; c.lineWidth = 1.5; c.setLineDash([22, 5, 4, 5]); c.beginPath(); c.moveTo(0, this.oy - 0.5); c.lineTo(W, this.oy - 0.5); c.stroke(); c.setLineDash([]);
+    if (this.s.axes) {                                           // the crossing axes of the workspace with ticks, like a DRO shows them
+      const s = nice(14 / this.k), x0 = this.X(0), H = this.h - SCALE_B, tick = (i) => (i % 10 ? (i % 5 ? 4 : 7) : 11); c.strokeStyle = P.ask; c.lineWidth = 1.4; c.globalAlpha = 0.75; c.beginPath(); c.moveTo(0, this.oy); c.lineTo(W, this.oy); c.moveTo(x0, this.oy); c.lineTo(x0, H);
+      for (let i = Math.ceil(this.toZ(W) / s), m = 0; m < 400; i++, m++) { const x = this.X(i * s); if (x < 0) break; c.moveTo(x, this.oy - tick(i)); c.lineTo(x, this.oy + tick(i)); }
+      for (let i = 1; i < 2000; i++) { const y = this.Y(i * s); if (y > H) break; if (y < 0) continue; c.moveTo(x0 - tick(i), y); c.lineTo(x0 + tick(i), y); } c.stroke(); c.globalAlpha = 1;
+    }
   }
   // where the tool may not go
   zones(c, L, W, H) {
@@ -374,10 +394,12 @@ export class PartView {
     c.save(); c.beginPath(); c.rect(0, 0, W, H); c.clip();
     c.strokeStyle = P.ask; c.globalAlpha = 0.4; c.lineWidth = 1; c.setLineDash([5, 5]); c.beginPath(); c.moveTo(xz, this.oy); c.lineTo(xz, H); c.moveTo(x, y); c.lineTo(W, y); c.stroke(); c.setLineDash([]); c.globalAlpha = 1;
     if (x > -10 && x < W + 12 && y < H + 4) {
-      drawTool(c, tool, this.k, x, y, { minInsert: 38, maxInsert: 84, live: t.live });
+      const opt = { minInsert: this.s.scale ? 22 : 38, maxInsert: this.s.scale ? 0 : 84, live: t.live, ang: t.ang }, veil = this.s.front && (this.s.marks || []).some((m) => { const mx = this.X(m.z), my = this.Y(m.r); return mx > x - 24 && mx < x + 110 && my > y - 20; });
+      if (veil) { const q = this.veil || (this.veil = document.createElement('canvas')); q.width = this.cv.width; q.height = this.cv.height; const g = q.getContext('2d'); g.setTransform(this.dpr, 0, 0, this.dpr, 0, 0); drawTool(g, tool, this.k, x, y, opt); c.globalAlpha = 0.65; c.drawImage(q, 0, 0, this.w, this.h); c.globalAlpha = 1; }
+      else drawTool(c, tool, this.k, x, y, opt);
       if (t.feed) this.feedArrow(c, x, y, t, tool);
     } else {                                                    // outside the picture: say where it is
-      const ax = Math.max(24, Math.min(W - 24, x)), ay = Math.max(this.oy + 24, Math.min(H - 24, y)), a = Math.atan2(y - ay, x - ax);
+      const ax = Math.max(24, Math.min(W - 24, x)), ay = Math.max(this.oy + 24, Math.min(H - 24 - (this.s.pad || 0), y)), a = Math.atan2(y - ay, x - ax);
       c.fillStyle = '#FFDB73'; c.translate(ax, ay); c.rotate(a); c.beginPath(); c.moveTo(16, 0); c.lineTo(-10, -13); c.lineTo(-10, 13); c.closePath(); c.fill();
     }
     c.restore(); this.nearLimit(c, t);
@@ -388,8 +410,8 @@ export class PartView {
   }
   feedArrow(c, x, y, t, tool) {
     const [dz, dx] = t.feed, L = Math.hypot(dz, dx); if (L < 1e-9) return;
-    const ux = -dz / L, uy = dx / L, live = t.live, off = live === 'axial' ? 30 : live === 'radial' ? 34 : 22, px = -uy, py = ux, sg = (live === 'radial' || Math.abs(ux) > 0.5) ? 1 : -1;
-    const sx = x + (Math.abs(ux) > 0.5 ? 0 : -off) + ux * 4, sy = y + (Math.abs(ux) > 0.5 ? off : 0) + uy * 4; void px; void py; void sg; void tool;
+    const ux = -dz / L, uy = dx / L, live = t.live, off = live === 'axial' ? 30 : live ? 34 : 22;
+    const sx = x + (Math.abs(ux) > 0.5 ? 0 : -off) + ux * 4, sy = y + (Math.abs(ux) > 0.5 ? off : 0) + uy * 4;
     c.strokeStyle = c.fillStyle = this.P.go; c.lineWidth = 5; c.lineCap = 'round'; c.beginPath(); c.moveTo(sx, sy); c.lineTo(sx + ux * 34, sy + uy * 34); c.stroke();
     const a = Math.atan2(uy, ux), ex = sx + ux * 50, ey = sy + uy * 50; c.beginPath(); c.moveTo(ex, ey); c.lineTo(ex - Math.cos(a - 0.5) * 20, ey - Math.sin(a - 0.5) * 20); c.lineTo(ex - Math.cos(a + 0.5) * 20, ey - Math.sin(a + 0.5) * 20); c.closePath(); c.fill(); c.lineCap = 'butt';
   }
@@ -398,10 +420,21 @@ export class PartView {
     if (Number.isFinite(g.z)) { c.moveTo(this.X(g.z), this.oy); c.lineTo(this.X(g.z), H); } if (Number.isFinite(g.x)) { c.moveTo(0, this.Y(Math.abs(g.x))); c.lineTo(W, this.Y(Math.abs(g.x))); } c.stroke(); c.setLineDash([]);
     if (Number.isFinite(g.z) && Number.isFinite(g.x)) { c.lineWidth = 3; c.beginPath(); c.arc(this.X(g.z), this.Y(Math.abs(g.x)), 10, 0, 7); c.stroke(); }
   }
+  // points with their names: the name stands beside its own point, never on a line, a size or another name
   drawMarks(c, marks) {
-    c.font = `600 20px ${FONT}`; c.textAlign = 'left'; c.textBaseline = 'middle'; const used = marks.map((m) => [this.X(m.z) - 7, this.Y(m.r) - 12, 14]);
-    for (const m of [...marks].sort((a, b) => !!a.on - !!b.on)) { const x = this.X(m.z), y = this.Y(m.r); if (x < 0 || x > this.w - this.right) continue; c.beginPath(); c.arc(x, y, m.on ? 10 : 5, 0, 7); c.fillStyle = m.on ? 'rgba(82,174,255,.25)' : this.P.bg; c.fill(); c.strokeStyle = m.on ? this.P.ask : this.P.rim; c.lineWidth = 2.5; c.stroke();
-      if (m.label) { const w = c.measureText(m.label).width + 8, spots = [[x + 9, y + 7], [x - w - 9, y + 7], [x + 9, y - 31], [x - w - 9, y - 31], [x - w / 2, y + 32], [x - w / 2, y - 56]], free = ([a, b]) => !used.some(([u, v, uw]) => a < u + uw && a + w > u && b < v + 24 && b + 24 > v) && b > this.oy; const [lx, ly] = spots.find(free) || spots[0]; used.push([lx, ly, w]); c.fillStyle = 'rgba(8,12,16,.72)'; c.fillRect(lx, ly, w, 24); c.fillStyle = m.on ? '#9CD0FF' : '#F7FBFF'; c.fillText(m.label, lx + 4, ly + 13); } }
+    c.font = `600 20px ${FONT}`; c.textAlign = 'left'; c.textBaseline = 'middle'; const used = [...(this.lines || []), ...this.tags.map((t) => [t.x, t.y, t.w, t.h]), ...marks.map((m) => [this.X(m.z) - 6, this.Y(m.r) - 6, 12, 12]), ...(this.s.icons || []).filter((q) => q.at).map((q) => [q.at[0] - 14, q.at[1] - 14, 28, 28])], F = this.s.final || [];
+    for (let i = 1; i < F.length; i++) { const x0 = this.X(F[i - 1].z), y0 = this.Y(F[i - 1].r), x1 = this.X(F[i].z), y1 = this.Y(F[i].r), n = Math.min(80, Math.ceil(Math.hypot(x1 - x0, y1 - y0) / 6)); for (let k = 0; k <= n; k++) used.push([x0 + (x1 - x0) * k / n - 1, y0 + (y1 - y0) * k / n - 1, 2, 2]); }
+    const W = this.w - this.right, cross = !!this.s.cross, o = cross ? 15 : 8;
+    for (const m of [...marks].sort((a, b) => !!a.on - !!b.on)) { const x = this.X(m.z), y = this.Y(m.r); if (x < 0 || x > this.w - this.right) continue; if (cross) { c.strokeStyle = m.on ? this.P.go : this.P.txt; c.lineWidth = m.on ? 3 : 1.8; c.beginPath(); c.arc(x, y, m.on ? 13 : 9, 0, 7); const q = m.on ? 26 : 17; c.moveTo(x - q, y); c.lineTo(x + q, y); c.moveTo(x, y - q); c.lineTo(x, y + q); c.stroke(); } else { c.beginPath(); c.arc(x, y, m.on ? 10 : 5, 0, 7); c.fillStyle = m.on ? 'rgba(82,174,255,.25)' : this.P.bg; c.fill(); c.strokeStyle = m.on ? this.P.ask : this.P.rim; c.lineWidth = 2.5; c.stroke(); }
+      if (m.label) { const w = c.measureText(m.label).width + 8, spots = [[x + o, y + 5], [x - w - o, y + 5], [x + o, y - 28], [x - w - o, y - 28], [x + 12, y - 12], [x - w - 12, y - 12], [x - w / 2, y + 12], [x - w / 2, y - 36], [x + 8, y + 22], [x - w - 8, y + 22], [x + 8, y - 46], [x - w - 8, y - 46]], hits = ([a, b]) => used.reduce((n, [u, v, uw, uh]) => n + (a < u + uw && a + w > u && b < v + uh && b + 24 > v), 0) + (b < this.oy || a < 2 || a + w > W ? 9 : 0); let lx, ly, few = Infinity; for (const q of spots) { const n = hits(q); if (n < few) { few = n; [lx, ly] = q; } if (!n) break; } used.push([lx, ly, w, 24]); c.fillStyle = 'rgba(8,12,16,.72)'; c.fillRect(lx, ly, w, 24); c.fillStyle = m.on ? '#9CD0FF' : '#F7FBFF'; c.fillText(m.label, lx + 4, ly + 13); } }
+  }
+  // on a line of the shape: a slope or a step; a tap changes it (onTap)
+  drawIcons(c, icons) {
+    const P = this.P; for (const q of icons) {
+      q.at = null; if (q.span * this.k < 24) continue; const x = this.X(q.z), y = this.Y(q.r); q.at = [x, y]; if (x < 12 || x > this.w - this.right - 12) continue;
+      c.beginPath(); c.arc(x, y, 14, 0, 7); c.fillStyle = P.touch; c.fill(); c.strokeStyle = P.contour; c.lineWidth = 1.8; c.stroke();
+      c.lineWidth = 2.4; c.strokeStyle = P.txt; c.beginPath(); if (q.kind === 'slope') { c.moveTo(x + 7, y - 5); c.lineTo(x - 7, y + 5); } else { c.moveTo(x + 7, y - 5); c.lineTo(x, y - 5); c.lineTo(x, y + 5); c.lineTo(x - 7, y + 5); } c.stroke();
+    }
   }
   drawTitle(c) {
     const s = this.s, P = this.P; if (!s.title && !s.time) return; if (this.topBand > 50) return;
@@ -433,7 +466,6 @@ export class PartView {
       order.forEach((t) => this.dimLine(c, t, y, row, T.indexOf(t)));
       for (const t of T) { this.tag(c, t, y, vs); this.tags.push({ id: t.d.id, x: t.x, y, w: t.w, h: TAG.h, state: t.d.state }); }
     }
-    void P;
   }
   dimLine(c, t, y, row, level) {
     const P = this.P, d = t.d, ask = d.state === 'ask', col = ask ? P.ask : P.txt, x = t.ax, inTag = Math.max(t.x + 14, Math.min(t.x + t.w - 14, x)); if (d.state === 'empty' && d.z === undefined) return;
@@ -441,13 +473,13 @@ export class PartView {
     const head = (hx, hy, a, z = 13) => { c.beginPath(); c.moveTo(hx, hy); c.lineTo(hx - Math.cos(a - 0.32) * z, hy - Math.sin(a - 0.32) * z); c.lineTo(hx - Math.cos(a + 0.32) * z, hy - Math.sin(a + 0.32) * z); c.closePath(); c.fill(); };
     c.setLineDash([]);
     if (row === 'top') {
-      const yr = this.Y(d.r || 0), y0 = y + TAG.h; c.beginPath(); c.moveTo(inTag, y0); if (inTag !== x) c.lineTo(x, y0 + 9); 
+      const yr = this.Y(d.r || 0), y0 = y + TAG.h; this.lines && this.lines.push([x - 2, y0, 4, yr - y0]); c.beginPath(); c.moveTo(inTag, y0); if (inTag !== x) c.lineTo(x, y0 + 9); 
       c.lineTo(x, yr - (d.type === 'dia' && yr - y0 > 16 ? 4 : 0)); c.stroke();
       if (d.type === 'dia') { if (yr - this.oy > 5) head(x, yr, Math.PI / 2); c.lineWidth = ask ? 3 : 1.4; const edge = this.rNow(this.toZ(x)); if (ask || Math.abs(edge - d.r) > 0.02) { c.setLineDash(ask ? [] : [5, 4]); c.beginPath(); c.moveTo(x - (ask ? 46 : 26), yr); c.lineTo(x + (ask ? 46 : 26), yr); c.stroke(); } }
       else { c.beginPath(); c.arc(x, yr, 4, 0, 7); c.fill(); }
     } else {
       const ends = d.type === 'len' ? [d.z0, d.z1] : [d.z], yl = y - 10 - (d.plain ? 0 : (level % 2) * 7);
-      for (const z of ends) { const ex = this.X(z), top = d.r !== undefined ? this.Y(d.r) : this.Y(Math.max(0, this.rNow(z + 0.05), this.rNow(z - 0.05))); c.beginPath(); c.moveTo(ex, ask ? this.oy + 2 : Math.min(top + 5, yl)); c.lineTo(ex, yl + 5); c.stroke(); }
+      for (const z of ends) { const ex = this.X(z), top = d.r !== undefined ? this.Y(d.r) : this.Y(Math.max(0, this.rNow(z + 0.05), this.rNow(z - 0.05))); this.lines && this.lines.push([ex - 2, Math.min(top + 5, yl), 4, yl - top]); c.beginPath(); c.moveTo(ex, ask ? this.oy + 2 : Math.min(top + 5, yl)); c.lineTo(ex, yl + 5); c.stroke(); }
       const a = this.X(d.type === 'len' ? d.z0 : 0), b = this.X(d.type === 'len' ? d.z1 : d.z), dir = Math.sign(b - a) || -1;
       if (!d.plain && Math.abs(b - a) > 3) { c.beginPath(); c.moveTo(a, yl); c.lineTo(b, yl); c.stroke(); if (Math.abs(b - a) > 18) { head(b, yl, dir > 0 ? 0 : Math.PI); if (d.type === 'len') head(a, yl, dir > 0 ? Math.PI : 0); else { c.beginPath(); c.arc(a, yl, 3.5, 0, 7); c.fill(); } } }
       const m = d.type === 'len' ? (a + b) / 2 : b; c.beginPath(); c.moveTo(m, yl); c.lineTo(Math.max(t.x + 14, Math.min(t.x + t.w - 14, m)), y); c.stroke();

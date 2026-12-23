@@ -46,9 +46,17 @@ export function convertCam(text, opts = {}) {
   // After a pause the operator may have left the tool anywhere (touch off, tool change), so the first rapid is split into
   // single axes: outside X out, Z, X in; inside (boring, drilling) Z in front of the face, X, Z. Safe Ø is known at the end.
   let lost = false, inside = false, respin = 0, spinning = false, everOn = false, dryCut = 0; const holes = [];
+  // Operations: a tool change or a comment line of the CAM program starts one. (@op n kind tool name) is what the apps read.
+  const opLine = { n: 0, at: -1, cuts: 0, name: '', kind: 'cut', tool: '-' }, tidy = (s) => { const w = s.replace(/[()@]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 40).toLowerCase(); return w ? w[0].toUpperCase() + w.slice(1) : ''; };
+  const OPK = { turn: 'contour', bore: 'bore', groove: 'groove', thread: 'thread', drill: 'camdrill' }, OPN = { contour: 'Turn', bore: 'Bore', groove: 'Groove', thread: 'Thread', camdrill: 'Drill' };
+  const opTag = () => { out[opLine.at] = `(@op ${opLine.n} ${opLine.kind} ${opLine.tool} ${opLine.name || OPN[opLine.kind] || 'Cut'})`; };
+  const newOp = (name, tool = opLine.tool, kind = opLine.kind === 'thread' ? 'contour' : opLine.kind) => { if (opLine.at >= 0 && !opLine.cuts) { if (name) opLine.name = name; opLine.tool = tool; opLine.kind = kind; opTag(); return; } Object.assign(opLine, { n: opLine.n + 1, at: out.length, cuts: 0, name, tool, kind }); out.push(''); opTag(); };
+  let pendName = '', started = false;
   const pauseOut = (tagText, text) => { if (tagText) out.push(`(${tagText})`); out.push(`M0 (${text})`); lost = true; };
   const toRad = (xv) => (st.xDia ? xv / 2 : xv);
   const emitMove = (k, xr, z, f, lineNo) => {
+    if (pendName || opLine.at < 0) { newOp(pendName); pendName = ''; }
+    if (k !== 'G0') { opLine.cuts++; if (k === 'G32' && opLine.kind !== 'thread') { opLine.kind = 'thread'; opTag(); } }
     if (respin && k !== 'G0' && !st.spun) { out.push(`G97 S${Math.round(respin)} M3`); rep.warnings.push({ line: lineNo, text: `the spindle was not started again after the tool change: S${Math.round(respin)} M3 added` }); }
     if (k !== 'G0' && respin) { spinning = everOn = true; respin = 0; }
     if (k !== 'G0' && !spinning && !dryCut) dryCut = lineNo;
@@ -74,7 +82,9 @@ export function convertCam(text, opts = {}) {
     let raw = lines[i].toUpperCase();
     const comment = (raw.match(/\(([^)]*)\)/) || [])[1];
     raw = raw.replace(/\([^)]*\)/g, ' ').replace(/;.*$/, '').replace(/^\s*N\d+/, '').trim();
-    if (!raw || raw === '%' || /^O\d+/.test(raw)) continue;
+    if (/^O\d+/.test(raw)) { started = true; continue; }
+    if (!raw && comment && started && !/^@|^T\d+ +D=|^(USING|NOTE|DATE|MACHINE)/.test(comment)) pendName = tidy(comment);     // the name of the operation that follows
+    if (!raw || raw === '%') continue; started = true;
     const t = tokens(raw);
     if (!t.length) continue;
     const gs = t.filter(([l]) => l === 'G').map(([, v]) => v), ms = t.filter(([l]) => l === 'M').map(([, v]) => v);
@@ -119,6 +129,7 @@ export function convertCam(text, opts = {}) {
       const tn = String(Math.floor(T)).padStart(4, '0').slice(0, 2);
       if (tn !== st.tool) { st.tool = tn; {
         const name = comment ? comment.replace(/[()]/g, '').trim() : '', id = 'T' + Number(tn), lib = (o.tools || []).find((q) => q.id === id) || null, kind = guessKind(name, lib);
+        newOp(pendName || tidy(name), id, OPK[kind] || 'contour'); pendName = '';
         out.push('M5'); spinning = false; if (st.x !== null) { holes.push({ at: out.length, away: true, inside }); out.push(''); }
         inside = kind === 'bore' || kind === 'drill';
         pauseOut(`@pause tool id=${id}${kind ? ` kind=${kind}` : ''}${lib && lib.width ? ` w=${lib.width}` : ''} cam=1`, `Mount ${id}${name ? `: ${name.toLowerCase().slice(0, 40)}` : ''}. Touch the Ø, touch the face, then START`);

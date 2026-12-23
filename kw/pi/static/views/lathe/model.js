@@ -49,6 +49,7 @@ export function stepWords(st, step) {
   if (step.k === 'len') return 'How long is the part? Type it, or drive the blade there';
   if (st.cutoff && step.role === 3) return 'How deep? 0 = to the centre';
   if (step.k === 'thick') return `Which ${farName(st)}? The length follows from the angle`;
+  if (M === MODE.THREAD && st.pitch < 0 && step.role < 2) return step.role ? 'Left hand: drive to the end, off the face' : 'Left hand: drive to the start, in the relief at the chuck side';
   if (step.role === 0) return `Drive ${M === MODE.THREAD ? `${short(Math.max(2, 2 * Math.abs(st.pitch)), 1)} mm or more ` : ''}off the face`;
   if (step.role === 1) return M === MODE.FACE ? 'How far does the face go? Drive there' : 'Drive to the end of the cut';
   if (step.role === 2) return 'Drive to the outside of the bar';
@@ -97,7 +98,7 @@ export function describe(st, connected = true, x = {}) {
   const M = MODE_WORD(st), S = st.sp || {}, D = (state, cls, line, kind = '') => ({ state, cls, line, kind }), spin = S.wait === 2 ? 'The spindle is off. Set the switch to F or R, press RESET' : 'The spindle is off. Press RESET';
   if (st.on || st.paused) {
     if (st.mode === MODE.PROGRAM) {
-      if (st.paused) return D('PAUSED', 'pause', st.reset || S.wait && /spindle|RESET/i.test(st.prompt) ? 'The machine is off: press RESET, then START. The program goes on' : (st.prompt || 'Paused. START goes on').replace(/^Pause: (KW )?/, '').replace(/\.?\s*START = continue$/, ''), 'warn');
+      if (st.paused) return D('PAUSED', 'pause', st.reset || S.wait && /spindle|RESET/i.test(st.prompt) ? 'The machine is off: press RESET, then START. The program goes on' : /^(Paused|Feed hold)\b/.test(st.prompt || 'Paused') ? 'Paused. START goes on, STOP ends the program' : (st.prompt || 'Paused. START goes on').replace(/^Pause: (KW )?/, '').replace(/\.?\s*START = continue$/, ''), 'warn');
       return D('RUNNING', 'run', x.progLine || `${progTitle(st)}: the program is cutting`);
     }
     if (st.paused || st.hold === 2) return D('PAUSED', 'pause', S.wait ? `${spin}, then START: the cut goes on` : `Paused${st.op ? ` in pass ${st.op}` : ''}. START goes on, STOP ends the cycle`, 'warn');

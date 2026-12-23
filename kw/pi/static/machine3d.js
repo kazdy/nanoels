@@ -74,6 +74,11 @@ function primMesh(p, v = []) {
   if (p.t === 'box') return box(p.a[0], p.a[1], p.c[0], p.c[1], p.h[0], p.h[1], v);
   if (p.t === 'acyl') return cyl('x', p.c, p.h, p.a[0], p.a[1], p.r, p.r, 32, null, v);
   if (p.t === 'ccyl') return cyl('y', p.a, p.h, p.c[0], p.c[1], p.r, p.r, 32, null, v);
+  if (p.t === 'tcyl') {                                         // a cylinder along x, turned towards the operator
+    const n0 = v.length, S = Math.sin(p.ang), K = Math.cos(p.ang); cyl('x', 0, 0, p.s[0], p.s[1], p.r, p.r, 32, null, v);
+    for (let i = n0; i < v.length; i += 3) { const s = v[i], w = v[i + 1], n = (i - n0) % 6 === 3; v[i] = -s * K + w * S + (n ? 0 : p.a); v[i + 1] = s * S + w * K + (n ? 0 : p.c); if (!n) v[i + 2] += p.h; }
+    return v;
+  }
   let rFn = null;
   if (p.clip) {
     const dx = p.clip.a - p.a, dy = p.clip.c - p.c, R2 = p.clip.r ** 2, d2 = dx * dx + dy * dy;
@@ -222,7 +227,7 @@ export class Machine3D {
     const faceX = this.S.faceX, v = [], NT = 48;
     const zs = [];
     let prev = -1;
-    const hasLive = model.flats || model.keyways.length || model.radialHoles.length;
+    const hasLive = model.flats || model.keyways.length || model.radialHoles.length || (model.angled && model.angled.length);
     for (let i = 0; i < model.n; i++) {
       const r = model.r[i];
       if (r <= 0) { prev = r; continue; }
@@ -233,7 +238,7 @@ export class Machine3D {
     }
     if (prev > 0) zs.push([model.zAt(model.n - 1), prev]);
     if (zs.length > max) { const k = Math.ceil(zs.length / max); for (let i = zs.length - 2; i > 0; i--) if (i % k && zs[i][0] !== zs[i + 1][0] && zs[i][0] !== zs[i - 1][0]) zs.splice(i, 1); }
-    const rad = (z, r, th) => (hasLive ? model.radius(z, th * 180 / Math.PI) : r);
+    const rad = (z, r, th) => (hasLive ? model.radius(z, -th * 180 / Math.PI) : r);         // seen from the tailstock C grows clockwise, th counts the other way
     for (let i = 0; i < zs.length - 1; i++) {
       const [za, ra] = zs[i], [zb, rb] = zs[i + 1];
       for (let k = 0; k < NT; k++) {

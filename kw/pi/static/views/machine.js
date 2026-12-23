@@ -5,7 +5,7 @@ import { useCss } from './part.js';
 import { numpad } from './create.js';
 
 export const LIMITS = [
-  ['Two axes, X and Z', 'plus the angle C when the spindle servo indexes. There is no Y axis: flats are cut with the end of the mill, so the mill must be wider than the flat.'],
+  ['Two axes, X and Z', 'plus the angle C when the spindle servo indexes. There is no Y axis: without a height slide flats are cut with the end of a mill that is wider than the flat, and every hole points at the centre line.'],
   ['No canned cycles', 'G71, G76 and similar are not understood. Part writes every cut out; in CAM switch the cycles off.'],
   ['Nose radius', 'Part allows for the round nose of the insert in Turn, Bore and Chamfer. A CAM program must already contain it ("computer" compensation).'],
   ['Threads', 'straight threads along Z, with straight infeed. Tapered threads only with TAPER on the panel.'],
@@ -14,7 +14,9 @@ export const LIMITS = [
   ['Tailstock', 'drills, reamers and taps are fed by hand. The program stops and says the depth and the speed.'],
   ['Undercut sizes', 'follow DIN 76, form A, for metric threads. With a sharp threading tip the groove gets 0.1 mm deeper than the thread. Inch and G threads use the same proportions.'],
   ['Spindle speed', 'a program turns the spindle on and off by itself. The SPEED knob changes speed and feed together, 50 to 150 %.'],
-  ['Live tool', 'its speed is set by hand on the live tool. The program says how to mount it and how fast.'],
+  ['Live tool', 'its speed is set by hand on the live tool. The program says how to mount it and how fast. At an angle: you turn it between the chuck and you, the program moves X and Z together along it.'],
+  ['Height of the live tool', 'the ELS has no free motor output (Z, X and the angle C use all three), so the height slide is set by hand: the program stops and says the height. Room for a motor is left in the program.'],
+  ['Tool wear and corrections', 'wear is up to 0.5 mm and goes into every program sent from this screen. A program that is already on the lathe does not change.'],
   ['Programs', 'are sent only while the lathe stands still and run from its own memory. START exists only on the panel.'],
   ['Check is a model', 'a simplified lathe, tool post and clamping. It finds the usual crashes, not every one: run the first part slowly.'],
   ['A light 1 kW lathe', 'depth of cut is held down by the power and the torque of the spindle. Listen to the cut.'],
@@ -34,11 +36,11 @@ export function mount(el, app) {
 
   function open(k) { tab = k; clearInterval(poll); for (const b of nav.children) b.classList.toggle('on', b.dataset.k === k); clear(body); ({ lathe, hold, conn, screen, ai, limits })[k](); }
   function lathe() {
-    const m = app.machine; m.toolChange = m.toolChange || { clearD: 80, z: 60 }; m.spindle.torqueNm = m.spindle.torqueNm || Math.round(m.spindle.powerKw * 95500 / m.spindle.maxRpm) / 10;
+    const m = app.machine; m.liveTool.height = m.liveTool.height || 'fixed'; m.toolChange = m.toolChange || { clearD: 80, z: 60 }; m.spindle.torqueNm = m.spindle.torqueNm || Math.round(m.spindle.powerKw * 95500 / m.spindle.maxRpm) / 10;
     body.append(card('Spindle', h('div.s-grid', {}, num(m.spindle, 'maxRpm', 'highest speed', 'rpm', { int: true }), num(m.spindle, 'minRpm', 'lowest speed', 'rpm', { int: true }), num(m.spindle, 'powerKw', 'power', 'kW'), num(m.spindle, 'torqueNm', 'torque at the chuck', 'Nm', { hint: 'a servo has the same torque at every speed: it limits big diameters' }), num(m.chuck, 'maxRpm', 'chuck limit', 'rpm', { int: true, hint: m.chuck.name }))),
       card('Carriage', h('div.s-grid', {}, num(m.axes.x, 'maxFeedMmMin', 'fastest X', 'mm/min', { int: true }), num(m.axes.z, 'maxFeedMmMin', 'fastest Z', 'mm/min', { int: true }), num(m, 'swingMm', 'swing over the bed, Ø', 'mm'))),
       card('Where the tool goes for a tool change', h('div.s-grid', {}, num(m.toolChange, 'clearD', 'X: bar Ø plus', 'mm', { chips: [40, 60, 80, 100] }), num(m.toolChange, 'z', 'Z: in front of the face', 'mm', { chips: [30, 60, 100] }))),
-      card('Live tool', h('div.s-grid', {}, sw('live tool is fitted', '', m.liveTool.present, async () => { m.liveTool.present = !m.liveTool.present; await save(); open('lathe'); }), num(m.liveTool, 'maxRpm', 'its highest speed', 'rpm', { int: true }), sw('the spindle servo turns to an angle', m.cAxis.mode === 'axis' ? '' : 'the program stops and you turn the chuck', m.cAxis.mode === 'axis', async () => { m.cAxis.mode = m.cAxis.mode === 'axis' ? 'manual' : 'axis'; await save(); open('lathe'); }))));
+      card('Live tool', h('div.s-grid', {}, sw('live tool is fitted', '', m.liveTool.present, async () => { m.liveTool.present = !m.liveTool.present; await save(); open('lathe'); }), num(m.liveTool, 'maxRpm', 'its highest speed', 'rpm', { int: true }), sw('the spindle servo turns to an angle', m.cAxis.mode === 'axis' ? '' : 'the program stops and you turn the chuck', m.cAxis.mode === 'axis', async () => { m.cAxis.mode = m.cAxis.mode === 'axis' ? 'manual' : 'axis'; await save(); open('lathe'); }), sw('height slide under it', m.liveTool.height === 'slide' ? 'holes, keyways and slots off the centre line' : 'fixed: the tip stands on the centre line', m.liveTool.height === 'slide', async () => { m.liveTool.height = m.liveTool.height === 'slide' ? 'fixed' : 'slide'; await save(); open('lathe'); }), m.liveTool.height === 'slide' ? num(m.liveTool, 'heightMax', 'it goes up and down', 'mm', { dflt: 20, hint: 'from the centre line, each way' }) : null)));
   }
   function hold() {
     const m = app.machine; m.workholding = m.workholding || {}; m.tailstock = m.tailstock || {}; const lab = { bodyD: 'body Ø', bodyL: 'body length', jawL: 'jaws stand out', jawOut: 'jaw height', maxRpm: 'highest speed', plateD: 'plate Ø', plateT: 'plate thickness', clampH: 'clamp height', clampReach: 'clamps reach out', dogL: 'dog width', dogOut: 'dog sticks out', centreOut: 'centre sticks out' };

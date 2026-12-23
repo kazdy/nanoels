@@ -976,9 +976,8 @@ class GRun {
     if (code === 'M') {
       if ([3, 4, 5].includes(op)) { s.dir = op; s.cmdAt = sim.clock; if (op === 5) s.rpm = s.css = 0; return 0; }
       if (op === 0 || op === 1) {
-        // the comment comes after M0 on its line, or stands right before it
-        const rest = this.text.slice(this.p, this.text.indexOf('\n', this.p) < 0 ? undefined : this.text.indexOf('\n', this.p)), m = rest.match(/\(([^)]*)\)/);
-        sim.m0Msg = cutBytes(m ? m[1] : this.comment || '', MAX_PAUSE_BYTES); this.comment = null;
+        // the last comment read so far, like kwComment in the firmware: on the same line or right before M0, never the next line
+        sim.m0Msg = cutBytes(this.comment || '', MAX_PAUSE_BYTES); this.comment = null;
         if (/LIVE TOOL (AXIAL|RADIAL)/i.test(sim.m0Msg)) sim.live = true; if (/LIVE TOOL DONE/i.test(sim.m0Msg)) sim.live = false;
         sim.hold = false; sim.hush(); this.first = true; this.rel = { x: sim.x, z: sim.z }; sim.on = false; sim.m0 = true; sim.mark(); return 1;
       }

@@ -1,6 +1,6 @@
 // From the ELS status to the picture: bar, what will be cut, passes, sizes with their names, and the material that is still there.
 import { stairPasses } from '../../threads.js';
-import { MODE, passMode, stopOf, roles, names, farName, jobStep, dia, num, outside, depthOf, leftAfter, finishOf, taperInfo, pickOf } from './model.js';
+import { MODE, passMode, stopOf, roles, names, farName, jobStep, dia, num, outside, depthOf, leftAfter, finishOf, taperInfo } from './model.js';
 
 const DZ = 0.1;
 // What a cycle has cut so far, from the positions of the tool. Same reading interface as StockModel (rAt, boreAt, rev).
@@ -8,7 +8,6 @@ export class CycleStock {
   constructor(st, g) {
     this.g = g; this.zMin = Math.min(-2, g.z0 - 1); this.len = Math.max(30, g.z1 + 60); this.n = Math.ceil((this.len - this.zMin) / DZ) + 1; this.rev = 1; this.last = null; this.depth = 0;
     this.r = new Float32Array(this.n); this.b = new Float32Array(this.n); for (let i = 0; i < this.n; i++) { const z = this.zAt(i); this.r[i] = z >= g.face - 1e-6 ? g.R : 0; this.b[i] = z >= g.face - 1e-6 ? g.bore : 0; }
-    void st;
   }
   zAt(i) { return this.zMin + i * DZ; }
   idx(z) { return Math.max(0, Math.min(this.n - 1, Math.round((z - this.zMin) / DZ))); }
@@ -79,7 +78,7 @@ export function cycleScene(st, { tool, tail, stock, typed = '', only = null }) {
     if (m === MODE.TURN && s.final && g.zs > 0) s.final.unshift({ z: 0, r: g.xs }, { z: g.zs, r: g.xs });
     if (m === MODE.FACE) s.final = g.xe > 0.01 ? [{ z: Math.min(g.zs, g.ze), r: g.xe }, { z: Math.max(g.zs, g.ze), r: g.xe }, { z: Math.max(g.zs, g.ze) + 1e-3, r: g.R }] : [{ z: Math.max(g.zs, g.ze), r: 0 }, { z: Math.max(g.zs, g.ze) + 1e-3, r: g.R }];
     if (m === MODE.CUT) { const a = Math.max(0, zt - g.w); s.final = zt <= 0 ? null : [{ z: 0, r: g.xs }, { z: a, r: g.xs }, { z: a, r: g.xe }, { z: zt, r: g.xe }, { z: zt, r: g.xs }, { z: zt + 1, r: g.xs }]; }
-    if (m === MODE.THREAD) { const p = pickOf(st), depth = stock && (on || st.done) ? stock.depth : 1; s.threads = [{ z0: Math.max(0, g.zs), z1: g.ze, d: 2 * Math.max(g.xs, g.xe), root: 2 * Math.min(g.xs, g.xe), pitch: Math.abs(st.pitch) * (st.starts || 1), inside: !out, left: st.left ?? st.pitch < 0, depth: out ? depth : 1 }]; void p; }
+    if (m === MODE.THREAD) { const depth = stock && (on || st.done) ? stock.depth : 1; s.threads = [{ z0: Math.max(0, g.zs), z1: g.ze, d: 2 * Math.max(g.xs, g.xe), root: 2 * Math.min(g.xs, g.xe), pitch: Math.abs(st.pitch), starts: st.starts || 1, inside: !out, left: st.pitch < 0, depth: out ? depth : 1 }]; }
     s.finish = finishOf(st, g.D);
     if (st.done) { s.final = s.finalIn = null; }
     if (!st.done) s.path = paths(st, g, on);
@@ -118,7 +117,7 @@ const g_w = (t) => (t && t.width ? Number(t.width) : 2), zs = (g) => g.zs, rTape
 // the passes as lines; the way of the current one back in the rapid colour
 function paths(st, g, on) {
   const P = [], n = Math.max(1, st.passes), D = Math.abs(g.D), sg = g.out ? 1 : -1, back = 0.5; if (n > 40) return null;
-  if (g.taper && st.rough === 'steps') return stairs(st, g, on, n, D);
+  if (g.taper && st.rough === 'steps') return stairs(st, g, n, D);
   for (let i = 1; i <= n; i++) {
     const L = leftAfter(st, i, D), x = g.xe + (g.xs - g.xe) * L, cur = on ? i === Math.max(1, st.op) : i === 1;
     if (g.mode === MODE.FACE) { const z = g.ze + (g.zs - g.ze) * L; P.push({ x0: g.xs, z0: z, x1: g.xe, z1: z, kind: 'cut', pass: i }); if (cur) P.push({ x0: g.xe, z0: z - back, x1: g.xs, z1: z - back, kind: 'rapid', pass: i }); } else if (g.mode === MODE.CUT) { if (i === 1) P.push({ x0: g.xs + 1, z0: st.z.pos - g.w / 2, x1: g.xe, z1: st.z.pos - g.w / 2, kind: 'cut', pass: i }); } else if (g.taper) {
@@ -131,11 +130,11 @@ function paths(st, g, on) {
 }
 
 // A taper out of a full bar: straight cuts, each one ends where the taper that the next passes leave begins, then along the taper.
-export function stairs(st, g, on, n, D) {
+export function stairs(st, g, n, D) {
   const P = [], k = Math.abs(g.taper) || 1e-9, sg = g.out ? 1 : -1, ns = stairPasses(n, D, st.finish || 0), at = (i) => g.xe + (g.xs - g.xe) * leftAfter(st, i, D), end = (x, from) => Math.min(g.ze, g.zs + Math.abs(x - from) / k);
   for (let i = 1; i <= ns; i++) { const x = at(i), z1 = end(x, at(ns + 1)); if (z1 - g.zs > 0.02) P.push({ x0: x, z0: g.zs, x1: x, z1, kind: 'cut', pass: i }); }
   for (let i = ns + 1; i <= n; i++) { const x = at(i), z1 = end(g.xs, x); P.push({ x0: x, z0: g.zs, x1: x + sg * k * (z1 - g.zs), z1, kind: 'cut', pass: i }); }
-  void on; return P;
+  return P;
 }
 
 // the tool that is drawn: the chosen one if it can do this job, otherwise the usual one for it

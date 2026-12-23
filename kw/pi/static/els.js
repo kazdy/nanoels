@@ -129,7 +129,3 @@ export class Els {
     return true;
   }
 }
-
-// helpers on a status object
-export const dia = (st) => (st ? 2 * Math.abs(st.x.pos) : 0);
-export const fmtMm = (v, d = 3) => (v === null || v === undefined || Number.isNaN(v) ? '—' : (Math.abs(v) < 0.5 * 10 ** -d ? 0 : v).toFixed(d));

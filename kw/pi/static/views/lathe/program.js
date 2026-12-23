@@ -1,9 +1,11 @@
 // PROGRAM: the part drawn from the program, the material going away with the real tool, the operations with their progress, the next
 // stop and the time that is left. The program can be chosen here or on the Nextion: the drawing follows by itself.
-import { h, sheet, toast } from '../../ui.js';
+import { h, sheet } from '../../ui.js';
 import { MODE, short, clock } from './model.js';
 import { readProgram, Player, findPause, pauseInfo } from '../../stock.js';
-import { startCap, cap } from './cycle.js';
+import { stateBefore, withWear } from '../../rerun.js';
+import { againPart, badge } from './again.js';
+import { cap } from './cycle.js';
 import { limitsOf, chuckOf } from './scene.js';
 import { contourAt } from '../../draw.js';
 
@@ -14,16 +16,18 @@ const TAIL = /^(tail|tailtool|support)$/;
 export function programPanel(L) {
   const { app } = L; let name = null, src = null, rd = null, pl = null, was = false, view = '2d', wait = null, holding = false;
   async function load(n) {
-    name = n; src = rd = pl = null; wait = n; if (!n) { wait = null; return; }
+    name = n; src = rd = pl = ready = null; wait = n; if (!n) { wait = null; return; }
     const p = await app.programOf(n).catch(() => null); if (name !== n) return; wait = null; src = p;
-    if (p) try { rd = tidy(readProgram(p.text, { tools: app.tools, machine: app.machine })); pl = new Player(rd); } catch (e) { console.warn('program', n, e); rd = null; }
+    let before = null; if (p && p.rerun) { const o = await app.programOf(p.rerun.of).catch(() => null); if (name !== n) return; if (o) try { before = stateBefore(withWear(o.text, app.tools, app.machine), p.rerun.done ?? p.rerun.op, { after: p.rerun.done !== undefined, tools: app.tools, machine: app.machine }); } catch (e) { console.warn('rerun', e); } }
+    if (p) try { rd = tidy(readProgram(p.text, { tools: app.tools, machine: app.machine, before })); pl = new Player(rd); } catch (e) { console.warn('program', n, e); rd = null; }
     L.repaint(); L.draw();
   }
+  const again = againPart(L, () => ({ name, src, rd })), note = () => (src && src.rerun ? src.rerun.note.replace(/Ø /g, 'Ø\u00a0') : ''), whole = new Set(); let ready = null;
   const prog = (st) => (st.gc && st.gc.prog) || '';
   const isPause = (st) => { if (!st.paused) return null; const t = String(st.prompt || '').replace(/^Pause:\s*/i, '').replace(/\.?\s*START = continue.*$/i, '').replace(/\s*\(now C.*\)$/, ''), w = st.sp && st.sp.wait && /spindle|RESET|set F|machine is off/i.test(t); if (!t || w || /^(Feed hold|Paused|Pause in the program|Spindle stopped)/i.test(t)) return null; return (rd && findPause(rd, t)) || { ...pauseInfo(null, t.replace(/^KW /, '')), line: -1 }; };
   const next = () => (rd && pl ? rd.pauses.find((p) => p.at > pl.at || (p.at === pl.at && !holding && !was)) : null);
   const left = () => (rd && pl ? Math.max(0, rd.time - pl.t) : null);
-  const toolNow = () => { const s = rd && pl ? rd.path[Math.min(pl.at, rd.path.length - 1)] : null; return s ? { t: app.tool(s.tool) || { kind: 'turn' }, live: s.live } : { t: app.tool(app.active.tool), live: null }; };
+  const toolNow = () => { const s = rd && pl ? rd.path[Math.min(pl.at, rd.path.length - 1)] : null; return s ? { t: app.tool(s.tool) || { kind: 'turn' }, live: s.live, ang: s.ang } : { t: app.tool(app.active.tool), live: null }; };
 
   async function choose() {
     const r = await app.els.progs().catch((e) => { L.err(e); return null; }); if (!r) return; const list = r.list || [];
@@ -34,31 +38,35 @@ export function programPanel(L) {
   return {
     track(st) {
       const n = st.mode === MODE.PROGRAM ? prog(st) : name; if (st.mode === MODE.PROGRAM && n !== name && n !== wait) load(n);
-      const on = st.mode === MODE.PROGRAM && (st.on || st.paused); if (on && !was) { if (pl) pl.reset(); L.freshTicks?.(); } was = on; holding = !!st.paused;
+      const on = st.mode === MODE.PROGRAM && (st.on || st.paused); if (st.mode === MODE.PROGRAM && !on && st.end === 'done') whole.add(n); if (on && !was) { whole.delete(n); if (pl) pl.reset(); L.freshTicks?.(); } was = on; holding = !!st.paused;
       if (on && pl && !st.paused) pl.follow({ x: st.x.pos, z: st.z.pos, progress: st.gc ? st.gc.progress : null, cmd: st.gc ? st.gc.cmd : '' });
       else if (!on && pl && st.end !== 'stopped' && st.end !== 'done' && st.end !== 'estop' && st.end !== 'error' && pl.at > 0) pl.reset();
     },
-    get rd() { return rd; }, get player() { return pl; },
+    changed(n) { if (n === name) load(n); }, reload() { if (name) load(name); }, again,
+    finished: (n) => whole.has(n), get rd() { return rd; }, get player() { return pl; },
     pause: isPause,
     line(st) {
       const S = st.prg || {}, sp = st.sp || {}, n = prog(st); if (st.on || st.paused) { const o = rd && pl ? rd.ops.find((q) => q.i === pl.op) : null; return { progLine: o ? `${n}. ${o.name}: ${rd.ops.indexOf(o) + 1} of ${rd.ops.length}` : `${n} is running` }; }
       if (!n || st.alarm || st.estop || (st.num && st.num.active) || st.guide || st.promptKind === 2 && !/spindle|RESET|F or R|No programs/i.test(st.prompt)) return {};
       const D = (state, cls, line, kind = '') => ({ own: { state, cls, line, kind } }), rpm = S.rpm > 0 ? S.rpm : firstRpm();
-      if (st.reset) return D('READY', 'ready', `The machine is off: press RESET once, then START runs ${n}`, 'warn');
       if (sp.auto === false && S.spindle !== false) return D('SET UP', 'idle', 'Set the SPINDLE switch to AUTO: this program runs the spindle itself', 'warn');
+      if (st.reset) return D('READY', 'ready', `The machine is off: press RESET once, then START runs ${n}`, 'warn');
       if (st.end === 'done') return D('DONE', 'done', `${n} is finished. START runs it again`);
       const no = st.end === 'stopped' || st.end === 'estop' || st.end === 'error' ? 'Stopped before the end. ' : '';
+      if (note() && S.spindle !== false) return D('READY', 'ready', `${no}START${st.setup >= 2 ? '' : ' twice'}: ${note()}. The chuck will turn${rpm ? ` at ${rpm}` : ''}`, st.setup >= 2 ? 'ask' : '');
       if (S.spindle === false) return D('READY', 'ready', st.setup >= 2 ? `START runs ${n} now` : `${no}START asks first, the second START runs ${n}`);
       return D('READY', 'ready', st.setup >= 2 ? `START runs ${n} now. The chuck will turn${rpm ? ` at ${rpm}` : ', SPEED sets how fast'}` : `${no}START asks first, the second START runs ${n} and turns the chuck${rpm ? ` at ${rpm}` : ', SPEED sets how fast'}`, st.setup >= 2 ? 'ask' : '');
     },
-    strip(st) { const o = rd ? rd.ops : [], i = pl ? o.findIndex((q) => q.i === pl.op) : -1, c = o[i]; void st; return { text: c ? `${i + 1} of ${o.length}: ${c.name}` : name || 'Program', n: o.length || 1, w: o.length ? o.map((q) => Math.max(1, q.t1 - q.t0)) : [1], i: Math.max(0, i), f: c ? (pl.t - c.t0) / Math.max(1, c.t1 - c.t0) : st.gc ? st.gc.progress : 0 }; },
-    key: (st) => JSON.stringify([name, !!rd, wait, st.on, st.paused, st.setup, st.end, st.sp && st.sp.wait, st.sp && st.sp.auto, st.reset, st.prg, pl && pl.op, view, app.active, st.on ? 0 : st.prompt]),
+    strip(st) { const o = rd ? rd.ops : [], i = pl ? o.findIndex((q) => q.i === pl.op) : -1, c = o[i]; return { text: c ? `${i + 1} of ${o.length}: ${c.name}` : name || 'Program', n: o.length || 1, w: o.length ? o.map((q) => Math.max(1, q.t1 - q.t0)) : [1], i: Math.max(0, i), f: c ? (pl.t - c.t0) / Math.max(1, c.t1 - c.t0) : st.gc ? st.gc.progress : 0 }; },
+    key: (st) => JSON.stringify([again.key(), src && src.stale, name, !!rd, wait, st.on, st.paused, st.setup, st.end, st.sp && st.sp.wait, st.sp && st.sp.auto, st.reset, st.prg, pl && pl.op, view, app.active, st.on ? 0 : st.prompt]),
     paint(side, st) {
       const run = st.on || st.paused;
       if (!name) { side.append(h('div.lempty', {}, h('b', {}, 'No program is chosen.'), h('span', {}, 'Choose one that is on the lathe, or make a part and send it.')), h('div.sp'), h('div.lact', {}, h('button.lmain.primary.two', { onclick: () => choose() }, h('span', {}, 'CHOOSE A PROGRAM'), h('b', {}, 'on the lathe')))); return; }
-      const head = h('div.lprog.wide', {}, rd ? h('div.v23', {}, [['2d', 'SIDE'], ['3d', '3D']].map(([k, l]) => h('button' + (view === k ? '.on' : ''), { 'data-view': k, onclick: () => { view = k; L.repaint(); L.draw(); } }, l))) : null, h('b', {}, (src && src.program && src.program.title) || name), h('span', {}, rd ? (run ? `bar Ø${short(rd.bar.d)}` : `Ø${short(rd.bar.d)} × ${short(rd.bar.len)}, ${clock(rd.time / 60)} min`) : wait ? 'reading…' : 'Drawing not available: it was not sent from this screen'));
+      if (!run && again.on) { again.paint(side); return; }
+      const head = h('div.lprog.wide', {}, rd ? h('div.v23', {}, [['2d', 'SIDE'], ['3d', '3D']].map(([k, l]) => h('button' + (view === k ? '.on' : ''), { 'data-view': k, onclick: () => { view = k; L.repaint(); L.draw(); } }, l))) : null, h('b', {}, note() ? note().replace(/^./, (c) => c.toUpperCase()) : (src && src.program && src.program.title) || name), h('span', {}, note() ? `from ${src.rerun.of}` : rd ? (run ? `bar Ø${short(rd.bar.d)}` : `Ø${short(rd.bar.d)} × ${short(rd.bar.len)}, ${clock(rd.time / 60)} min`) : wait ? 'reading…' : 'Drawing not available: it was not sent from this screen'));
       const ops = h('div.lops.scroll'), cur = pl ? pl.op : -1, active = run || pl && pl.at > 0;
-      if (rd) rd.ops.forEach((o, i) => { const done = active && cur > o.i || st.end === 'done' && !run, on = run && cur === o.i, t = app.tool(o.tool), nx = rd.pauses.find((p) => p.op === o.i && TAIL.test(p.what)); ops.append(h('div.lop' + (on ? '.on' : done ? '.done' : ''), {}, h('i', {}, done ? '✓' : String(i + 1)), h('b', {}, o.name), h('span', {}, nx ? 'tailstock' : t ? t.id : o.tool || ''), on ? h('u', {}) : null)); });
+      const A = again.list(), row = (o, cls, ...k) => (run || !A ? h('div.lop' + cls, {}, ...k) : h('button.lop' + cls, { 'aria-label': `${o.name}: run it again`, onclick: () => again.open(o.i) }, ...k));
+      if (rd) rd.ops.forEach((o, i) => { const sv = A && A.find((q) => q.id === o.i); const done = active && cur > o.i || st.end === 'done' && !run, on = run && cur === o.i, t = app.tool(o.tool), nx = rd.pauses.find((p) => p.op === o.i && TAIL.test(p.what)); ops.append(row(o, on ? '.on' : done ? '.done' : '', h('i', {}, done ? '✓' : String(i + 1)), h('b', {}, o.name), sv ? badge(sv.corr, sv.sizes.some((q) => q.inside)) : null, h('span', {}, nx ? 'tailstock' : t ? t.id : o.tool || ''), on ? h('u', {}) : null)); });
       side.append(head, ops); const u = ops.querySelector('.on u'); if (u) { const o = rd.ops.find((q) => q.i === cur); L.live(() => { u.style.width = `${Math.round(100 * Math.max(0, Math.min(1, (pl.t - o.t0) / Math.max(1, o.t1 - o.t0))))}%`; }); requestAnimationFrame(() => { const e = ops.querySelector('.on'); if (e) ops.scrollTop = Math.max(0, e.offsetTop - ops.offsetTop - 60); }); }
       if (run) {
         const a = h('b', {}, ''), b = h('b', {}, ''); side.append(h('div.lrows.tight', {}, h('div.lr', {}, h('span', {}, 'time left'), a), h('div.lr', {}, h('span', {}, 'next stop'), b)));
@@ -66,18 +74,23 @@ export function programPanel(L) {
         const w = st.sp && st.sp.wait || st.reset; if (st.paused) side.append(h('div.lact', {}, w ? cap('white', 'RESET, then START', 'on the panel') : cap('green', 'START on the panel', 'the program goes on'))); else side.append(h('div.lact', {}, h('div.lcap', {}, h('div.knob.yellow'), h('div.knob.black'), h('div', {}, h('b', {}, 'PAUSE and STOP'), h('span', {}, 'SPEED now ', L.live2((s) => `${(s.sp && s.sp.ov) || 100} %`))))));
         return;
       }
-      side.append(h('div.lact', {}, h('button.ltype', { onclick: () => choose() }, 'CHOOSE', h('span', {}, 'another')), st.reset ? cap('white', 'RESET on the panel', 'once, then START') : st.sp && st.sp.auto === false ? startCap({ ...st, sp: {} }) : cap('green', 'START on the panel', st.setup >= 2 ? 'the chuck will turn' : 'asks first')));
+      const cutOff = A && ['stopped', 'estop', 'error'].includes(st.end) && pl && pl.at > 0 && rd.ops.find((o) => o.i === pl.op);
+      if (cutOff) side.append(h('button.hintbtn', { onclick: () => again.open(cutOff.i, 'from') }, h('b', {}, 'GO ON'), h('span', {}, `from ${rd.ops.indexOf(cutOff) + 1}. ${cutOff.name}`)));
+      else if (src && src.stale) side.append(h('button.hintbtn', { onclick: () => again.resend().catch(L.err) }, h('b', {}, 'SEND AGAIN'), h('span', {}, 'the correction is new')));
+      else if (src && src.rerun) side.append(h('button.hintbtn', { onclick: () => app.els.select(src.rerun.of).catch(L.err) }, h('b', {}, 'WHOLE PROGRAM'), h('span', {}, `back to ${src.rerun.of}`)));
+      else if (A && A.length) side.append(h('div.lhint', {}, 'Tap an operation to run it again or to correct it'));
+      side.append(h('div.lact', {}, h('button.ltype', { onclick: () => choose() }, 'CHOOSE', h('span', {}, 'another')), st.sp && st.sp.auto === false && !(st.prg && st.prg.spindle === false) ? cap('white', 'SPINDLE to AUTO', 'then RESET and START') : st.reset ? cap('white', 'RESET on the panel', 'once, then START') : cap('green', 'START on the panel', st.setup >= 2 ? 'the chuck will turn' : 'asks first')));
     },
     scene(st, small) {
       if (!rd || !pl) return small ? null : { ...L.plainScene(st, {}), title: name || '' };
-      const run = st.on || st.paused, T = toolNow(), seg = rd.path[pl.at], model = run || pl.at > 0 ? pl.model : pl.model, passes = seg ? rd.path.filter((q) => q.op === seg.op) : [], near = passes.length > 240 ? passes.slice(Math.max(0, rd.path.indexOf(seg) - passes[0].line * 0 - rd.path.indexOf(passes[0]) - 60), rd.path.indexOf(seg) - rd.path.indexOf(passes[0]) + 160) : passes;
-      const sup = rd.support && app.tool(rd.support), tail = sup || (app.tool(app.active.tail)), i0 = near.length ? rd.path.indexOf(near[0]) : 0; void model;
-      return { noTool: false, bar: { d: rd.bar.d, len: rd.bar.len, bore: rd.bar.bore, z0: -(rd.bar.face || 0) }, model: pl.model, final: rd.final.length ? rd.final : null, finalIn: rd.bore.length ? rd.bore : null, threads: !run && !pl.at ? rd.threads : pl.model.threads.map((t) => ({ z0: Math.max(0, Math.min(t.zStart, t.zEnd)), z1: threadEnd({ z0: Math.min(t.zStart, t.zEnd), z1: Math.max(t.zStart, t.zEnd), d: t.dMajor, inside: t.inside }, rd), d: t.dMajor, root: t.dMinor, pitch: t.pitch, inside: !!t.inside, left: !!t.left })), chuck: chuckOf(st).jawZ ? chuckOf(st) : { jawZ: rd.bar.len }, limits: limitsOf(st), rays: null, marks: null, points: null, guide: null, section: false,
-        pass: seg && (run || pl.at) ? seg.pass : null, path: run || pl.at ? near.filter((q) => seg && (q.pass === seg.pass || q.kind !== 'rapid' && q.pass > seg.pass && q.pass <= seg.pass + 2)) : null, upto: null, finish: 0.0, lens: null, dims: [], room: { z0: -rd.bar.face - 2, z1: 0, r: rd.bar.d / 2 }, title: small ? (src && src.program && src.program.title) || name : '', time: '', view: view === '3d' && !small ? '3d' : 'side', angle: st.angle, machine: app.machine,
-        tool: { x: st.x.pos, z: st.z.pos - (T.t && T.t.kind === 'groove' ? Number(T.t.width) || 2 : 0), at: st.z.pos, shape: T.t, live: T.live, feed: T.live && seg && seg.kind === 'cut' ? [seg.z1 - seg.z0, seg.x1 - seg.x0] : null }, tailstock: tail && tail.kind !== 'empty' && /centre$/.test(tail.kind) ? { ...tail, z: 0 } : null, tint: null };
+      const run = st.on || st.paused, T = toolNow(), seg = rd.path[pl.at], passes = seg ? rd.path.filter((q) => q.op === seg.op) : [], near = passes.length > 240 ? passes.slice(Math.max(0, rd.path.indexOf(seg) - rd.path.indexOf(passes[0]) - 60), rd.path.indexOf(seg) - rd.path.indexOf(passes[0]) + 160) : passes;
+      const sup = rd.support && app.tool(rd.support), tail = sup || (app.tool(app.active.tail));
+      return { noTool: false, bar: { d: rd.bar.d, len: rd.bar.len, bore: rd.bar.bore, z0: -(rd.bar.face || 0) }, model: !run && !pl.at && view === '3d' && !small ? ready || (ready = rd.model()) : pl.model, final: rd.final.length ? rd.final : null, finalIn: rd.bore.length ? rd.bore : null, threads: !run && !pl.at ? rd.threads : pl.model.threads.map((t) => ({ z0: Math.max(0, Math.min(t.zStart, t.zEnd)), z1: threadEnd({ z0: Math.min(t.zStart, t.zEnd), z1: Math.max(t.zStart, t.zEnd), d: t.dMajor, inside: t.inside }, rd), d: t.dMajor, root: t.dMinor, pitch: t.pitch, inside: !!t.inside, left: !!t.left })), chuck: chuckOf(st).jawZ ? chuckOf(st) : { jawZ: rd.bar.len }, limits: limitsOf(st), rays: null, marks: null, points: null, guide: null, section: false,
+        pass: seg && (run || pl.at) ? seg.pass : null, path: run || pl.at ? near.filter((q) => seg && (q.pass === seg.pass || q.kind !== 'rapid' && q.pass > seg.pass && q.pass <= seg.pass + 2)) : null, upto: null, finish: 0.0, lens: null, dims: !run && !small && again.on && view !== '3d' ? again.dims() : [], room: { z0: -rd.bar.face - 2, z1: 0, r: rd.bar.d / 2 }, title: small ? (src && src.program && src.program.title) || name : '', time: '', view: view === '3d' && !small ? '3d' : 'side', angle: st.angle, machine: app.machine,
+        tool: { x: st.x.pos, z: st.z.pos - (T.t && T.t.kind === 'groove' ? Number(T.t.width) || 2 : 0), at: st.z.pos, shape: T.t, live: T.live, ang: T.ang, feed: T.live && seg && seg.kind === 'cut' ? [seg.z1 - seg.z0, seg.x1 - seg.x0] : null }, tailstock: tail && tail.kind !== 'empty' && /centre$/.test(tail.kind) ? { ...tail, z: 0 } : null, tint: null };
     },
+    onDim: (id) => again.onDim(id),
     leave() { L.stageBtns.replaceChildren(); },
   };
   function firstRpm() { const m = src && src.text.match(/^[^(\n]*\bS(\d+)/m); return m ? Number(m[1]) : 0; }
 }
-void toast;

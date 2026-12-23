@@ -1,16 +1,16 @@
 // PART STEPS: a whole part, one cut after the other. The readouts count down to the next target, the ELS cuts the cylinders and
 // threads by itself (or everything by hand), and the list moves on when the tool is there. A cut that was stopped is not done.
-import { h, clear, numpad, toast, confirmBox } from '../../ui.js';
+import { h, numpad, toast, confirmBox } from '../../ui.js';
 import { guidePlan, generate } from '../../gen.js';
 import { readProgram } from '../../stock.js';
 import { num, short, dia } from './model.js';
-import { main, cap, startCap } from './cycle.js';
+import { main, startCap } from './cycle.js';
 import { limitsOf, chuckOf } from './scene.js';
 import { tidy } from './program.js';
 
 const ARRIVE = 0.0051, HOLD = 450, MOVES = ['move', 'cut', 'retract'], WORD = { tool: 'TOOL', tail: 'TAILSTOCK', move: 'GO TO', cut: 'CUT', retract: 'BACK OFF', cycle: 'ELS CUTS', measure: 'MEASURE', index: 'TURN', note: 'BY HAND' };
 export function stepsPanel(L) {
-  const { app } = L; let prog = null, S = [], G = [], i = 0, style = 'cycle', at = 0, ran = false, stopped = false, sent = 0, rd = null, skip = '';
+  const { app } = L; let prog = null, S = [], G = [], i = 0, style = 'cycle', at = 0, ran = false, stopped = false, sent = 0, rd = null;
   const cur = () => S[i];
   function group() {
     G = []; S.forEach((s, n) => { const g = G[G.length - 1], m = MOVES.includes(s.phase); if (g && m && g.move && g.op === s.op && g.pass === s.pass && g.passes === s.passes && !(s.phase === 'move' && S[n - 1].phase === 'retract')) { g.b = n; g.steps.push(s); } else G.push({ a: n, b: n, op: s.op, pass: s.pass, passes: s.passes, move: m, steps: [s] }); });
@@ -20,7 +20,7 @@ export function stepsPanel(L) {
     prog = p; style = st; S = guidePlan(p, app.ctx(), { style }); i = 0; stopped = false; group(); rd = null; try { rd = tidy(readProgram(generate(p, app.ctx()).gcode, { tools: app.tools, machine: app.machine })); } catch (e) { console.warn(e); }
     L.steps = true; L.tab = 'points'; L.point = -1; app.go('lathe'); enter();
   }
-  const targets = () => { const s = cur(); if (!s || !MOVES.includes(s.phase)) return null; const g = G.find((q) => i >= q.a && i <= q.b), t = {}; if (s.axis === 'x') t.x = dia(s.dia !== undefined ? s.dia / 2 : s.pos); else t.z = s.pos; void g; return t; };
+  const targets = () => { const s = cur(); if (!s || !MOVES.includes(s.phase)) return null; const t = {}; if (s.axis === 'x') t.x = dia(s.dia !== undefined ? s.dia / 2 : s.pos); else t.z = s.pos; return t; };
   async function enter() {
     const s = cur(), my = sent = Math.random(); at = 0; ran = false; stopped = false; L.go = null; if (s && s.axis && s.axis !== 'c') L.axis = s.axis; const t = targets(); L.repaint(); L.draw();
     try {
@@ -45,7 +45,7 @@ export function stepsPanel(L) {
       if (!done) at = 0; else if (!at) at = now; else if (now - at > HOLD) { at = Infinity; go(1); }
     },
     line(st) { const s = cur(), O = (state, cls, line, kind = '') => ({ own: { state, cls, line, kind } }); if (st.num && st.num.active) return {}; if (!s) return O('DONE', 'done', 'All steps are done. Measure the part'); if (s.phase === 'cycle') { if (stopped) return O('SET UP', 'idle', 'Stopped, not done. START cuts this step again', 'warn'); return {}; } return O(`${i + 1} / ${S.length}`, 'idle', MOVES.includes(s.phase) ? `${s.text}. The axis stops there by itself` : s.text, MOVES.includes(s.phase) ? 'ask' : ''); },
-    key: (st) => JSON.stringify([i, S.length, style, stopped, skip, st.on, st.setup, st.sp && st.sp.wait, prog && prog.name]),
+    key: (st) => JSON.stringify([i, S.length, style, stopped, st.on, st.setup, st.sp && st.sp.wait, prog && prog.name]),
     paint(side, st) {
       const s = cur(), list = h('div.lsteps.scroll'); L.stageBtns.replaceChildren();
       side.append(h('div.lhead', {}, h('div.lprog', {}, h('b', {}, prog.title || prog.name), h('span', {}, s ? `step ${i + 1} of ${S.length}` : 'finished')), h('div.sp'), h('button', { onclick: () => load(prog, { style: style === 'cycle' ? 'hand' : 'cycle' }) }, style === 'cycle' ? 'BY HAND' : 'ELS CUTS'), h('button', { onclick: end }, 'CLOSE')), list);
@@ -53,18 +53,17 @@ export function stepsPanel(L) {
       const act = h('div.lact', {}), back = h('button.ltype', { disabled: i ? null : true, onclick: () => go(-1) }, 'BACK'), next = (l, sub = '') => main(l, sub, () => go(1), '.two');
       if (!s) { act.append(back, main('NEW PART', 'the same steps', () => { i = 0; enter(); }, '.two')); side.append(h('div.lsay', {}, h('b', {}, 'All steps are done')), act); return; }
       const chips = [s.rpm ? `${s.rpm} rpm` : '', s.feed ? `feed ${short(s.feed)}` : '', s.phase === 'cycle' ? `${s.passes} ${s.passes === 1 ? 'pass' : 'passes'}` : ''].filter(Boolean).join(', '); side.append(h('div.lsay', {}, stopped ? h('b.warn', {}, 'Stopped, not done') : null, chips ? h('i', {}, chips) : null));
-      if (s.phase === 'tool' || s.phase === 'tail') { const t = app.tool(s.tool), raw = String(s.text).match(/type Z (-?[\d.]+)/), faceZ = raw ? Number(raw[1]) : 0, z = s.phase === 'tool' && (!!raw || !(t && app.offsetKnown(t))); if (z) side.append(h('div.lpair', {}, h('button.big', { onclick: async () => { if (t) await app.setActive({ tool: t.id }); L.measured(); } }, 'MEASURED Ø'), h('button.big', { onclick: () => app.touchOff('z', faceZ, { scope: faceZ ? 'all' : null }) }, `Z = ${short(faceZ)} HERE`))); act.append(back, main('IT IS IN', t ? t.name : '', async () => { if (t) await app.setActive(s.phase === 'tail' ? { tail: t.id } : { tool: t.id }); go(1); }, '.two')); }
+      if (s.phase === 'tool' || s.phase === 'tail') { const t = app.tool(s.tool), raw = String(s.text).match(/type Z (-?[\d.]+)/), faceZ = raw ? Number(raw[1]) : 0, z = s.phase === 'tool' && (!!raw || !(t && app.offsetKnown(t))); if (z) side.append(h('div.lpair', {}, h('button.big', { onclick: async () => { if (t) await app.setActive({ tool: t.id }); L.measured(); } }, 'MEASURED Ø'), h('button.big', { onclick: () => app.touchOff('z', faceZ, { scope: faceZ ? 'all' : null }) }, `Z = ${short(faceZ)} HERE`))); act.append(back, main('IT IS IN', t ? t.name.replace(/\(.*\)/, '').slice(0, 22).trim() : '', async () => { if (t) await app.setActive(s.phase === 'tail' ? { tail: t.id } : { tool: t.id }); go(1); }, '.two')); }
       else if (s.phase === 'cycle') { if (stopped) act.append(back, h('div.lcol.grow', {}, startCap(st), h('button', { onclick: skipCut }, 'SKIP THIS CUT'))); else act.append(h('div.lcol', {}, back, h('button.ltype', { onclick: skipCut }, 'SKIP')), startCap(st)); }
       else if (s.phase === 'measure' && s.dia) act.append(back, main('TYPE THE MEASURED Ø', `it should be Ø${num(s.dia)}`, async () => { const v = await numpad({ title: 'Which Ø did you measure?', unit: 'mm', hint: `it should be ${num(s.dia)}`, check: (q) => (Math.abs(q - s.dia) > 2 ? 'More than 2 mm off: measure again' : null) }); if (!(v > 0)) return; if (Math.abs(v - s.dia) > 5e-4 && !(await app.touchOff('x', dia(L.st.x.pos) + v - s.dia, { quiet: true }))) return; toast(`X is corrected by ${short(v - s.dia)} on the Ø`, 'ok', 4000); go(1); }, '.two'));
       else if (MOVES.includes(s.phase)) act.append(back, h('button.lmain.two.plain', { onclick: () => go(1) }, h('span', {}, 'NEXT'), h('b', {}, 'goes on by itself')));
       else if (s.phase === 'index') { const b = main('NEXT', '', () => go(1), '.two'); L.live((q) => { const d = Math.abs(((s.c - q.c) % 360 + 540) % 360 - 180); b.lastChild.textContent = d <= 0.2 ? 'on the angle' : `${d.toFixed(1)}° to go`; }); act.append(back, b); }
       else act.append(back, next('NEXT', s.phase === 'measure' ? 'it fits' : 'done'));
-      side.append(act); void cap;
+      side.append(act);
     },
     scene(st) {
       const s = cur(); if (s && s.phase === 'cycle' || !rd) return L.cycleScene(st);
       const b = L.plainScene(st, { bar: rd.bar.d }); return { ...b, bar: { d: rd.bar.d, len: rd.bar.len, z0: -(rd.bar.face || 0), bore: rd.bar.bore }, final: rd.final, finalIn: rd.bore.length ? rd.bore : null, threads: rd.threads, room: { z0: -2, z1: 0, r: rd.bar.d / 2 }, limits: limitsOf(st), chuck: chuckOf(st).jawZ ? chuckOf(st) : { jawZ: rd.bar.len } };
     },
   };
-  void clear; void skip;
 }

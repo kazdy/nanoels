@@ -5,7 +5,7 @@ import { h, clear, numpad, toast, undoToast } from '../ui.js';
 import { B } from '../els.js';
 import { PartView } from '../draw.js';
 import { MAX_DIA } from '../threads.js';
-import { MODE, TABS, TAB_MODE, tabOf, passMode, num, short, dia, stopOf, KEYS, SIDE, roles, names, nameOf, farName, jobStep, check, taperInfo, outside, clock, cycleMinutes, depthOf } from './lathe/model.js';
+import { MODE, TABS, TAB_MODE, tabOf, passMode, MODE_WORD, num, short, dia, stopOf, KEYS, SIDE, roles, names, nameOf, farName, jobStep, check, taperInfo, outside, cycleMinutes } from './lathe/model.js';
 import { CycleStock, geometry, geometryKey, cycleScene, plainScene, toolFor } from './lathe/scene.js';
 import { cyclePanel, runPanel, feedPanel } from './lathe/cycle.js';
 import { chamferPanel } from './lathe/chamfer.js';
@@ -44,6 +44,7 @@ export function mount(el, app) {
     onMark: (i, to, how) => L.panel && L.panel.onMark && L.panel.onMark(i, to, how), onTap: (q) => L.panel && L.panel.onTap && L.panel.onTap(q) });
   L.stageBtns = tools2;
 
+  L.toggleInc = toggleInc; L.first = first;
   function toggleInc(k) { if (!L.st) return; L.mode[k] = L.mode[k] === 'abs' ? 'inc' : 'abs'; if (L.mode[k] === 'inc') L.inc[k] = L.st[k].pos; numbers(); }
   function first(k) { if (L.mode[k] === 'inc') { L.inc[k] = L.st[k].pos; numbers(); } else if (k === 'x') L.measured(); else app.touchOff('z', 0); }
   L.measured = async (title = 'Which Ø is here?', hint = 'touch the part with the tool, measure it, type the Ø') => {
@@ -55,37 +56,40 @@ export function mount(el, app) {
     if (locked()) return; const v = await numpad(k === 'x' ? { title: 'Stop at which Ø?', unit: 'mm', hint: 'drive X with the joystick: it stops there', check: (q) => (q > MAX_DIA ? `The lathe swings ${MAX_DIA} mm at most` : null) } : { title: 'Stop at which Z?', unit: 'mm', allowNeg: true, hint: 'drive Z with the joystick: it stops there', check: (q) => (Math.abs(q) > 600 ? 'Z is outside the lathe' : null) });
     if (typeof v === 'number') L.goTo({ [k]: k === 'x' ? Math.abs(v) : v, one: true });
   }
-  // targets { x: Ø, z }: the ELS guards the axis that is being moved
+  // targets { x: Ø, z }: the ELS stops the axis that is being moved there; free: only the countdown; one: over when it is reached
   L.goTo = (t) => { L.go = t; L.from = {}; L.arrived = 0; const k = t.x !== undefined && (t.z === undefined || Math.abs(toGo('x')) > ARRIVE * 2) ? 'x' : 'z'; guard(k); numbers(); draw(); };
   L.cancelGo = () => { L.go = null; L.point = -1; app.els.clearGuide().catch(() => {}); L.repaint(); };
-  const guard = (k) => { L.axis = k; L.from[k] = null; const t = L.go; (k === 'x' ? app.els.guideXPos(-t.x / 2) : app.els.guideZ(t.z)).catch(L.err); };
+  const guard = (k) => { L.axis = k; L.from[k] = null; const t = L.go; if (t.free) return; (k === 'x' ? app.els.guideXPos(-t.x / 2) : app.els.guideZ(t.z)).catch(L.err); };
   const toGo = (k) => (k === 'x' ? L.go.x - dia(L.st.x.pos) : L.go.z - L.st.z.pos);
 
+  // what a readout shows now: the place, the way from here (INC) or the way still to go; used by the DRO too
+  L.read = (k) => {
+    const st = L.st, has = !!(st && L.go && L.go[k] !== undefined), inc = L.mode[k] === 'inc'; if (!st) return { has: false, inc, v: null };
+    const abs = k === 'x' ? dia(st.x.pos) : st.z.pos, now = `${k === 'x' ? 'Ø' : 'Z '}${num(abs)}`; if (!has) return { has, inc, abs, now, hit: false, v: inc ? (k === 'x' ? 2 * (Math.abs(st.x.pos) - Math.abs(L.inc.x)) : st.z.pos - L.inc.z) : abs };
+    let v = toGo(k); const hit = Math.abs(v) <= ARRIVE * (k === 'x' ? 2 : 1); if (hit) v = 0; if (!L.from[k]) L.from[k] = Math.max(Math.abs(v), 0.5); return { has, inc, abs, now, hit, v, goal: k === 'x' ? `Ø${num(L.go.x)}` : `Z ${num(L.go.z)}` };
+  };
   function numbers() {
     const st = L.st;
     for (const k of ['x', 'z']) {
-      const A = ax[k], has = st && L.go && L.go[k] !== undefined, inc = L.mode[k] === 'inc'; A.root.classList.toggle('inc', inc); A.m.textContent = inc ? 'INC' : 'ABS';
+      const A = ax[k], { has, inc, v, hit, now, goal } = L.read(k); A.root.classList.toggle('inc', inc); A.m.textContent = inc ? 'INC' : 'ABS';
       const lab1 = inc ? 'ZERO' : k === 'x' ? 'MEASURED Ø' : 'Z = 0'; if (A.b1.textContent !== lab1) A.b1.textContent = lab1;
       const lab2 = has ? 'CANCEL' : 'GO TO'; if (A.b2.textContent !== lab2) A.b2.textContent = lab2;
       if (!st) { A.n.textContent = '—'; A.root.classList.remove('go', 'hit'); A.top.firstChild.textContent = A.top.lastChild.textContent = ''; A.bar.style.width = 0; continue; }
-      const abs = k === 'x' ? dia(st.x.pos) : st.z.pos; let v = inc ? (k === 'x' ? 2 * (Math.abs(st.x.pos) - Math.abs(L.inc.x)) : st.z.pos - L.inc.z) : abs, hit = false;
-      if (has) {
-        v = toGo(k); hit = Math.abs(v) <= ARRIVE * (k === 'x' ? 2 : 1); if (hit) v = 0; if (!L.from[k]) L.from[k] = Math.max(Math.abs(v), 0.5);
-        A.bar.style.width = `${Math.round(100 * (1 - Math.min(1, Math.abs(v) / L.from[k])))}%`;
-        A.top.firstChild.textContent = hit ? 'on target' : `to go to ${k === 'x' ? `Ø${num(L.go.x)}` : `Z ${num(L.go.z)}`}`; A.top.lastChild.textContent = `now ${k === 'x' ? 'Ø' : 'Z '}${num(abs)}`;
-      } else { A.top.firstChild.textContent = inc ? 'from here' : ''; A.top.lastChild.textContent = inc ? `now ${k === 'x' ? 'Ø' : 'Z '}${num(abs)}` : st[k].ena === false ? 'axis is off' : ''; A.bar.style.width = '0%'; }
-      A.root.classList.toggle('go', !!has && !hit); A.root.classList.toggle('hit', hit); A.root.classList.toggle('top', has || inc || st[k].ena === false);
+      const off = st[k].ena === false; A.bar.style.width = has ? `${Math.round(100 * (1 - Math.min(1, Math.abs(v) / L.from[k])))}%` : '0%';
+      A.top.firstChild.textContent = has ? (hit ? 'on target' : `to go to ${goal}`) : inc ? 'from here' : ''; A.top.lastChild.textContent = has || inc ? `now ${now}` : off ? 'axis is off' : '';
+      A.root.classList.toggle('go', has && !hit); A.root.classList.toggle('hit', hit); A.root.classList.toggle('top', has || inc || off);
       const t = num(v); if (A.n.textContent !== t) A.n.textContent = t; A.n.classList.toggle('long', t.length === 7); A.n.classList.toggle('xlong', t.length > 7);
     }
   }
 
   // ---------------------------------------------------------------- zeros and limits
-  L.zeros = (v) => { L.zerosOpen = v; body.classList.toggle('zeros', !!v); requestAnimationFrame(() => L.view.resize()); L.repaint(); draw(); };
+  L.zeros = (v, back = null) => { if (!v && L.zerosBack) { const q = L.zerosBack; L.zerosBack = null; app.go(q); } else if (v) L.zerosBack = back; L.zerosOpen = v; body.classList.toggle('zeros', !!v); requestAnimationFrame(() => L.view.resize()); L.repaint(); draw(); };
 
   // ---------------------------------------------------------------- jobs
   async function openTab(t) {
     const st = L.st; if (!st || st.on || st.paused) return; if (L.steps && t !== L.tab) { if (t !== 'points') L.endSteps(); }
     if (L.zerosOpen) L.zeros(false);
+    L.busy = true; app.ui.line.say({ done: true });
     const was = L.tab, cham = L.chamfer; L.tab = t; L.chamfer = t === 'chamfer'; L.quick = t === 'points' ? L.quick : false; L.repaint();
     try {
       if (t === 'points') return;
@@ -97,7 +101,8 @@ export function mount(el, app) {
       else if (t === 'chamfer') { if (!cham) { if (st.mode !== m) { await app.els.tap(B.MODE_CONE); await L.until((s) => s.mode === m, 700); } L.taperKept = taperSizes(L.st); await wipe(); P.chamfer.fresh(); } }
       else if (t === 'taper' && st.mode === m) { if (cham) { await wipe(); if (L.taperKept) await app.els.setup(L.taperKept); L.taperKept = null; } }
       else if (st.mode !== m) await app.els.tap({ [MODE.FACE]: B.MODE_FACE, [MODE.CUT]: B.MODE_CUT, [MODE.THREAD]: B.MODE_THREAD, [MODE.TAPER]: B.MODE_CONE, [MODE.PROGRAM]: B.MODE_GCODE }[m]);
-    } catch (e) { L.tab = was; L.err(e); L.repaint(); }
+      const want = t === 'feed' ? null : t; if (want) await L.until((s) => tabOf(s, L.chamfer) === want, 700);
+    } catch (e) { L.tab = was; L.err(e); } finally { L.busy = false; L.repaint(); }
   }
   // Chamfer borrows the taper cycle: the sizes of the taper are put aside, so START never runs the wrong one
   const taperSizes = (st) => { const o = {}; for (const k of KEYS) if (stopOf(st, k) !== null) o[k] = stopOf(st, k); return Object.keys(o).length ? { mode: MODE.TAPER, cone: st.cone, aux: outside(st), passes: st.passes, pitch: st.pitch, ...(st.rough ? { rough: st.rough } : {}), ...o, ...(st.thick != null ? { thick: st.thick } : {}) } : null; };
@@ -126,6 +131,7 @@ export function mount(el, app) {
     const isX = k[0] === 'x', cur = stopOf(st, k), name = passMode(st.mode) ? nameOf(st, k) : { zr: 'start Z', zl: 'end Z', xo: 'start Ø', xi: 'end Ø' }[k];
     const v = await numpad({ check: (q) => (isX && q < 0 ? 'A Ø is never negative' : check(L.st, k, q)), title: name, unit: 'mm', value: cur === null ? '' : short(isX ? dia(cur) : cur), allowNeg: !isX, hint: isX ? 'type the Ø' : 'measured from the face, + towards the chuck',
       chips: k === roles(st)[3] && st.mode === MODE.FACE ? [{ label: 'to the centre', value: 0 }] : [], here: { label: `SET ${name.toUpperCase()} HERE`, pos: () => (isX ? `Ø${num(dia(L.st.x.pos))}` : `Z ${num(L.st.z.pos)}`) }, clearLabel: cur === null ? '' : `Clear ${name}` });
+    if (v === null || !L.sameJob(st)) return;
     if (v === 'here') L.set(k, isX ? L.st.x.pos : L.st.z.pos, true);
     else if (v === 'clear') { await L.set(k, null); undoToast(`${name} is cleared`, () => L.set(k, cur)); }
     else if (typeof v === 'number') L.set(k, isX ? -Math.abs(v) / 2 : v);
@@ -135,7 +141,7 @@ export function mount(el, app) {
     const near = dia(xe), bar = xs === null ? null : dia(xs), t = taperInfo(st), name = farName(st);
     const v = await numpad({ title: name, unit: 'mm', value: t.d === undefined ? '' : short(t.d), hint: 'the length follows from the angle', chips: bar ? [{ label: `up to the ${o ? 'bar' : 'hole'}, Ø${short(bar)}`, value: bar }] : [], clearLabel: t.d === undefined ? '' : 'Clear',
       check: (q) => ((o ? q <= near : q >= near) ? `Must be ${o ? 'more' : 'less'} than Ø${short(near)}` : bar && (o ? q > bar : q < bar) ? `The ${o ? 'bar' : 'hole'} is Ø${short(bar)}` : null) });
-    if (v === 'clear') L.set('zl', null); else if (typeof v === 'number') L.setFar(v);
+    if (v === null || !L.sameJob(st)) return; if (v === 'clear') L.set('zl', null); else if (typeof v === 'number') L.setFar(v);
   }
   L.setFar = (d) => app.els.setup({ thick: d, aux: outside(L.st), passes: L.st.passes }).catch(L.err);
   L.thread = (p) => app.els.setup(prepSetup(p, outside(L.st))).catch(L.err);
@@ -155,10 +161,14 @@ export function mount(el, app) {
     return passMode(st.mode) ? P.cycle : P.points;
   }
   let sig = '', overSig = '';
-  function follow(st) {                                                 // the panel, the Nextion or a program changed the job
-    if (st.mode !== MODE.TAPER) L.chamfer = false;
-    if (L.tab !== 'points' && !L.steps) { const t = tabOf(st, L.chamfer); if (t && t !== L.tab && !(L.switching > performance.now())) L.tab = t; }
+  // The panel or the Nextion changed the job: this screen shows the same one. An open dialog stays open; what it was asked for is
+  // only sent when the job is still the same (sameJob). In Points a job counts as chosen there when a size or its kind changes.
+  let jobWas = null; const jobSign = (st) => JSON.stringify([st.passes, st.pick, st.len ?? null, ...KEYS.map((k) => stopOf(st, k) !== null)]);
+  function follow(st) {
+    if (st.mode !== MODE.TAPER) L.chamfer = false; const t = tabOf(st, L.chamfer), j = jobSign(st), was = jobWas; jobWas = { t, j };
+    if (!t || L.steps || L.busy || !was) return; if (L.tab === 'points' ? was.t !== t || was.j !== j && !L.zerosOpen : t !== L.tab) { L.tab = t; if (L.go) { L.go = null; L.point = -1; } }
   }
+  L.sameJob = (st) => { if (tabOf(L.st || {}, L.chamfer) === tabOf(st, L.chamfer)) return true; toast(`The lathe is in ${MODE_WORD(L.st)} now: nothing was set`, 'warn', 5000); return false; };
   L.repaint = () => { sig = ''; overSig = ''; if (L.st) paint(); };
   function paint() {
     const st = L.st, p = choose(st); if (p !== L.panel) { L.panel && L.panel.leave && L.panel.leave(); L.panel = p; sig = ''; clear(tools2); L.view.clear(); L.view.touch(); }
@@ -176,7 +186,7 @@ export function mount(el, app) {
   L.live = (f) => { L.lives.push(f); f(L.st); return f; };
   L.live2 = (f) => { const e = h('em'); L.live((s) => { const t = f(s); if (e.textContent !== t) e.textContent = t; }); return e; };
   function progress(st, p) {
-    const s = p.strip ? p.strip(st) : passMode(st.mode) ? { text: `Pass ${Math.max(1, st.op)} of ${st.passes * (st.starts || 1)}`, n: st.passes * (st.starts || 1), i: Math.max(1, st.op) - 1, f: L.runs ? L.runs.f : 0 } : { text: 'Feeding', n: 0 };
+    const s = p.strip ? p.strip(st) : passMode(st.mode) ? { text: st.cutoff ? 'Cutting the part off' : `Pass ${Math.max(1, st.op)} of ${st.passes * (st.starts || 1)}`, n: st.passes * (st.starts || 1), i: Math.max(1, st.op) - 1, f: L.runs ? L.runs.f : 0 } : { text: 'Feeding', n: 0 };
     strip.firstChild.textContent = s.text; const box = strip.lastChild, w = s.w || Array(Math.min(60, s.n)).fill(1);
     if (box.childElementCount !== w.length) { clear(box); w.forEach((g) => box.append(h('div', { style: { flex: `${Math.max(0.05, g)} 1 0` } }, h('i')))); }
     [...box.children].forEach((e, i) => { e.firstChild.style.width = `${i < s.i ? 100 : i === s.i ? Math.round(100 * Math.max(0.02, s.f || 0)) : 0}%`; });
@@ -195,7 +205,7 @@ export function mount(el, app) {
     if (!st.on) { L.runs = null; return; }
     if (!st.paused) L.stock.follow(st);
     const a = side ? g.xs : g.zs, b = side ? g.xe : g.ze, p = side ? Math.abs(st.x.pos) : st.z.pos, f = Math.max(0, Math.min(1, (p - a) / (b - a || 1))), n = st.passes * (st.starts || 1);
-    const r = L.runs = L.runs && L.runs.op === st.op ? L.runs : { op: st.op, f: 0, rpm: L.runs ? L.runs.rpm : 0 }; r.f = Math.max(r.f, f); r.rpm = st.rpm || r.rpm; r.toGo = Math.abs(b - p);
+    const r = L.runs = L.runs && L.runs.op === st.op ? L.runs : { op: st.op, f: 0, rpm: L.runs ? L.runs.rpm : 0 }; r.f = Math.max(r.f, f); if (!st.paused && !(st.sp && st.sp.wait)) r.rpm = st.rpm || r.rpm; r.toGo = Math.abs(b - p);
     const all = cycleMinutes(st, r.rpm); r.left = all === null ? null : all * (1 - (Math.max(1, st.op) - 1 + r.f) / n);
   }
 
@@ -225,7 +235,6 @@ export function mount(el, app) {
     L.was = !!st.on;
   }
 
-  void depthOf; void clock;
   return {
     status,
     conn(ok) { if (!ok) { L.st = null; numbers(); clear(over); overSig = ''; over.classList.add('on', 'full'); alarm.paint(over, 'NO LINK'); } else { overSig = '?'; } },
@@ -233,11 +242,9 @@ export function mount(el, app) {
     hide() { L.shown = false; },
     started(st) { L.quick = false; const t = tabOf(st, L.chamfer); if (t && !L.steps) L.tab = t; },
     line(st) { const s = L.panel, x = { asked: null }; if (st.num && st.num.active) { const q = jobStep(st); x.asked = q ? nameOf(st, q.k) : null; } if (st.mode === MODE.PROGRAM) Object.assign(x, P.program.line(st)); else if (L.steps && !st.on && !st.alarm && !st.estop) Object.assign(x, P.steps.line(st)); else if (s && s.line && !st.on) Object.assign(x, s.line(st) || {}); return x; },
-    active() { L.repaint(); draw(); },
+    active() { L.repaint(); draw(); }, programChanged(name) { P.program.changed(name); },
     theme() { L.view.touch(); },
     steps(p, o) { P.steps.load(p, o); },
     get L() { return L; },
   };
 }
-export { fmtTime };
-const fmtTime = clock;

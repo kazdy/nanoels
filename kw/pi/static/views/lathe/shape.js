@@ -1,12 +1,12 @@
-// The list of points is a drawing. Points with Ø and Z are sorted along the part and connected; what lies between that line and
-// the axis is metal. Pure functions, no DOM.
-//   point { name, d, z, join:'step'|'taper'|'here', c }     join = how the line goes on to the next point:
-//     step  = stays on this Ø until the Z of the next point, then goes square to its Ø (default)
-//     taper = straight to the next point;  here = goes square to the next Ø already at this Z
+// The list of points is a drawing. Points with Ø and Z are sorted along the part and joined by straight lines: another Ø at another
+// Z is a slope, the same Ø a cylinder, the same Z a shoulder. What lies between that line and the axis is metal. No DOM here.
+//   point { name, d, z, join, c }     join = how the line goes on to the next point:
+//     (none) = straight;  'step' = stays on this Ø until the Z of the next point, then goes square to its Ø
+//     'here' = goes square to the next Ø already at this Z
 //   c = chamfer on the front edge of the Ø that begins at this point
 import { expandContour } from '../../gen.js';
 
-export const SAME_Z = 0.05, FLAT = 0.2, NEAR = 0.1;
+export const SAME_Z = 0.05, NEAR = 0.1;
 const isNum = (v) => v !== null && v !== undefined && v !== '' && Number.isFinite(Number(v));
 export const complete = (p) => isNum(p.d) && isNum(p.z);
 const r3 = (v) => Math.round(v * 1000) / 1000;
@@ -30,15 +30,15 @@ export function sorted(points) {
 export function shapeOf(points, bar = 0) {
   const order = sorted(points), loose = points.map((p, i) => i).filter((i) => !complete(points[i]) && (isNum(points[i].d) || isNum(points[i].z))), N = [], segs = [];
   const add = (d, z, i, c = 0) => { const p = N[N.length - 1]; if (p && Math.abs(p.d - d) < 1e-6 && Math.abs(p.z - z) < 1e-6) { if (c) p.c = c; if (p.i === undefined) p.i = i; return; } N.push({ d, z, ...(c ? { c } : {}), i }); };
-  const P = order.map((i) => ({ i, d: Number(points[i].d), z: Math.max(0, Number(points[i].z)), join: points[i].join || 'step', c: Number(points[i].c) || 0 }));
+  const P = order.map((i) => ({ i, d: Number(points[i].d), z: Math.max(0, Number(points[i].z)), join: points[i].join || 'taper', c: Number(points[i].c) || 0 }));
   P.forEach((p, n) => {
     if (n === 0) { if (p.z > 1e-6) { add(p.d, 0, undefined, p.c); add(p.d, p.z, p.i); segs.push({ from: null, to: p.i, kind: 'flat', pts: [[0, p.d], [p.z, p.d]] }); } else add(p.d, 0, p.i, p.c); return; }
     const a = P[n - 1], dz = p.z - a.z, dd = p.d - a.d;
     if (dz <= SAME_Z) { add(p.d, a.z, p.i, p.c); segs.push({ from: a.i, to: p.i, kind: 'shoulder', pts: [[a.z, a.d], [a.z, p.d]] }); p.z = a.z; return; }
-    if (Math.abs(dd) <= FLAT) { add(p.d, p.z, p.i); segs.push({ from: a.i, to: p.i, kind: 'flat', pts: [[a.z, a.d], [p.z, p.d]] }); return; }
-    if (a.join === 'taper') { add(p.d, p.z, p.i, p.c); segs.push({ from: a.i, to: p.i, kind: 'taper', pts: [[a.z, a.d], [p.z, p.d]] }); return; }
+    if (Math.abs(dd) < 1e-6) { add(p.d, p.z, p.i); segs.push({ from: a.i, to: p.i, kind: 'flat', pts: [[a.z, a.d], [p.z, p.d]] }); return; }
     if (a.join === 'here') { add(p.d, a.z, undefined, p.c); add(p.d, p.z, p.i); segs.push({ from: a.i, to: p.i, kind: 'here', pts: [[a.z, a.d], [a.z, p.d], [p.z, p.d]] }); return; }
-    add(a.d, p.z, undefined); add(p.d, p.z, p.i, p.c); segs.push({ from: a.i, to: p.i, kind: 'step', pts: [[a.z, a.d], [p.z, a.d], [p.z, p.d]] });
+    if (a.join === 'step') { add(a.d, p.z, undefined); add(p.d, p.z, p.i, p.c); segs.push({ from: a.i, to: p.i, kind: 'step', pts: [[a.z, a.d], [p.z, a.d], [p.z, p.d]] }); return; }
+    add(p.d, p.z, p.i, p.c); segs.push({ from: a.i, to: p.i, kind: 'taper', pts: [[a.z, a.d], [p.z, p.d]] });
   });
   let falling = null; for (let n = 1; n < N.length; n++) if (N[n].d < N[n - 1].d - 1e-6) { const drop = N[n - 1].d - N[n].d; if (!falling || drop > falling.drop) falling = { z: N[n].z, from: N[n - 1].d, to: N[n].d, drop: r3(drop) }; }
   const last = N[N.length - 1], outline = N.length ? expandContour(N).map((p) => ({ z: p.z, r: p.d / 2 })) : [];

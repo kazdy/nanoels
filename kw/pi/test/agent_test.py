@@ -116,6 +116,17 @@ lib["tools"][at].update(offX=-1.5, offZ=0.25); store.save_tools(lib)
 run("save_tool", {"tool": {"id": "T1", "kind": "turn", "name": "DCMT 55", "noseR": 0.4, "offX": 99, "example": True}})
 t1 = store.tools()["tools"][at]
 assert t1["id"] == "T1" and t1["offX"] == -1.5 and t1["offZ"] == 0.25 and "example" not in t1 and len(store.tools()["tools"]) == n, t1
+# wear belongs to the operator; the drawing stays while holder and insert are the same, and is not sent to the model
+lib = store.tools(); lib["tools"][at].update(holder="SCLCR 1212F09", insert="CCMT 09T304", seat="CC09T3", geo={"form": "C"}, ins={"f": [0.1, 0.2]}, wearX=-0.02); store.save_tools(lib)
+seen = [t for t in run("get_tool_library", {})["tools"] if t["id"] == "T1"][0]
+assert "geo" not in seen and "ins" not in seen and seen["seat"] == "CC09T3" and seen["wearX"] == -0.02
+run("save_tool", {"tool": {"id": "T1", "kind": "turn", "name": "Rough", "insert": "CCMT 09T304", "noseR": 0.4, "wearX": 5}})
+t1 = store.tools()["tools"][at]
+assert t1["geo"] == {"form": "C"} and t1["ins"] and t1["wearX"] == -0.02 and t1["holder"] == "SCLCR 1212F09" and t1["offX"] == -1.5, t1
+run("save_tool", {"tool": {"id": "T1", "kind": "turn", "name": "Rough", "insert": "CCMT 09T308", "noseR": 0.8}})
+assert "ins" not in store.tools()["tools"][at] and store.tools()["tools"][at]["seat"] == "CC09T3"
+for w in ("drillAngle", "sinkAngle", "height slide", "wear", "DRO"):
+    assert w in a.system, w
 # parts are not overwritten without the operator
 part = {"title": "Pin", "material": "c45", "stock": {"d": 12, "len": 40}, "ops": []}
 run("save_program", {"name": "pin", "program": dict(part)})

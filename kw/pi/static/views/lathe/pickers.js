@@ -2,7 +2,7 @@
 import { h, numpad, sheet, toast } from '../../ui.js';
 import { FEEDS, METRIC, INCH, TAPERS, MODE, rootDia, boreDia, tipDia, threadPasses, ratioOf } from '../../threads.js';
 import { cutting } from '../../cutting.js';
-import { toolIcon, isTail, isLive, TAIL_KINDS, TAIL_NAMES } from '../../tooldraw.js';
+import { toolIcon, isTail, isLive, TAIL_NAMES } from '../../tooldraw.js';
 import { short, halfAngle, outside, depthOf, stopOf, roles, dia, prepDia } from './model.js';
 
 export const threadSetup = (p, { left = false, aux = true, sharp = false } = {}) => ({ mode: MODE.THREAD, pitch: left ? -p.pitch : p.pitch, starts: 1, passes: threadPasses(p), aux, pick: p.i, xo: -(aux ? p.dia : tipDia(p, sharp)) / 2, xi: -(aux ? rootDia(p, sharp) : boreDia(p)) / 2 });
@@ -43,11 +43,10 @@ export function pickThread(L, tab = null) {
 }
 
 // from a full bar (stairs first) or already roughed (all passes along the taper)
-const BAR = 'M6 8H114V52H70L6 34Z', LINES = { steps: '<path d="M114 58H86M114 52H70M114 46H50M114 40H30" />', along: '<path d="M114 58L78 58M114 58M114 52L20 26" /><path d="M114 46L20 20M114 40L20 14"/>' };
 export const roughPic = (kind) => `<svg viewBox="0 0 120 80"><path d="M8 6H112V38L8 64Z" fill="#7FB2E5"/><path d="${kind === 'steps' ? 'M112 38V64H8Z' : 'M112 38V50L8 76V64Z'}" fill="rgba(127,178,229,.35)"/><g stroke="#FFD35C" stroke-width="2.4" fill="none">${kind === 'steps' ? '<path d="M114 58H36M114 51H64M114 44H92"/><path d="M114 38L8 64" stroke-width="3.4"/>' : '<path d="M114 46L8 72"/><path d="M114 42L8 68"/><path d="M114 38L8 64" stroke-width="3.4"/>'}</g></svg>`;
 export function pickRough(L) {
   const st = L.st, use = (v, done) => { done(); L.app.els.setup({ mode: MODE.TAPER, rough: v, aux: outside(st) }).catch(L.err); }, c = (k, b, s) => h('button.choice' + (st.rough === k ? '.on' : ''), { onclick: () => use(k, L.closeRough), html: `${roughPic(k)}<b>${b}</b><span>${s}</span>` });
-  L.closeRough = sheet({ title: 'What do you start from?', width: 860, body: () => h('div.g2', {}, c('steps', 'From a bar', 'straight steps first, then along the taper'), c('along', 'Already roughed', 'every pass runs along the taper')) }); void BAR; void LINES;
+  L.closeRough = sheet({ title: 'What do you start from?', width: 860, body: () => h('div.g2', {}, c('steps', 'From a bar', 'straight steps first, then along the taper'), c('along', 'Already roughed', 'every pass runs along the taper')) });
 }
 
 export function pickTaper(L) {
@@ -92,4 +91,3 @@ export function pickTail(L) {
   sheet({ title: 'What is in the tailstock?', width: 1150, cls: 'tools', body: (done) => h('div', {}, h('div.tcards.scroll', {}, card({ kind: 'empty', name: 'Empty' }, !cur, 'nothing in the way', () => { done(); app.setActive({ tail: null }); }), tail.map((t) => card(t, t.id === cur, [t.d ? `Ø${short(Number(t.d))}` : '', t.out ? `${short(Number(t.out))} mm out` : ''].filter(Boolean).join(', ') || TAIL_NAMES[t.kind], () => { done(); app.setActive({ tail: t.id }); }))),
     tail.length ? null : h('div.row', { style: { marginTop: '10px' } }, h('div.dim.grow', {}, 'There are no tailstock tools in the list yet'), h('button.big', { onclick: () => { done(); app.go('tools'); } }, 'ADD THEM IN TOOLS'))) });
 }
-export { TAIL_KINDS };

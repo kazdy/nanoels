@@ -1,8 +1,8 @@
 // CUTOFF: part length from the face, the ELS drives the blade there, cuts in steps, takes it out. Own sizes, apart from Groove.
-import { h, numpad, toast } from '../../ui.js';
-import { MODE, num, short, dia, stopOf, jobStep, outside, roles } from './model.js';
+import { h, numpad } from '../../ui.js';
+import { MODE, num, short, dia, stopOf, jobStep, roles } from './model.js';
 import { tile, main, startCap, toolTiles } from './cycle.js';
-import { pickFeed, pickMaterial, pickTool, advice } from './pickers.js';
+import { pickFeed, pickMaterial, advice } from './pickers.js';
 import { toolFor, limitsOf, chuckOf } from './scene.js';
 
 export function cutoffPanel(L) {
@@ -33,7 +33,7 @@ export function cutoffPanel(L) {
         return;
       }
       if (st.done > 0) { side.append(h('div.lsay', {}, h('b', {}, 'Done.'), h('i', {}, 'The next one: pull the bar out, touch the face')), h('div.lact', {}, main('NEXT PART', 'the same length', () => app.els.code(342).catch(L.err), '.two'))); return; }
-      side.append(h('div.lsay', {}, h('b', {}, `Part ${num(st.len)} long`), w ? h('i.warn', {}, w) : h('i', {}, 'Catch the part. Keep your fingers away')), h('div.lact', {}, h('button.ltype', { onclick: () => L.clearSizes().then(() => set({ len: null })).catch(() => {}) }, 'CLEAR', h('span', {}, 'sizes')), startCap(st))); void toast; void pickTool;
+      side.append(h('div.lsay', {}, h('b', {}, `Part ${num(st.len)} long`), w ? h('i.warn', {}, w) : h('i', {}, 'Catch the part. Keep your fingers away')), h('div.lact', {}, h('button.ltype', { onclick: () => L.clearSizes().then(() => set({ len: null })).catch(() => {}) }, 'CLEAR', h('span', {}, 'sizes')), startCap(st)));
     },
     scene(st) {
       const [vs, ve] = ends(st), step = jobStep(st), on = !!st.on, R = vs === null ? Math.max(4, Math.min(125, Math.abs(st.x.pos))) : Math.abs(vs), re = ve === null ? 0 : Math.abs(ve), w = blade(st), len = st.len ?? null, askL = step && step.k === 'len', at = len ?? Math.max(1, st.z.pos), typed = st.num && st.num.active ? st.num.text : '', T = toolFor(st, app.tool(app.active.tool));
@@ -43,7 +43,7 @@ export function cutoffPanel(L) {
       if (len !== null && !st.done) s.path = [{ x0: R + 1.5, z0: len + w / 2, x1: re, z1: len + w / 2, kind: 'cut', pass: 1 }];
       s.dims = [{ id: 'xs', type: 'dia', z: at + w + (s.room.z1 - at - w) * 0.5, r: R, label: step && step.role === 2 ? 'bar Ø?' : 'bar Ø', value: step && step.role === 2 && typed ? typed : num(dia(vs ?? st.x.pos)), live: vs === null, state: state(vs, step && step.role === 2) }, { id: 'xe', type: 'dia', z: at + w / 2, r: re, label: step && step.role === 3 ? 'end Ø?' : 'end Ø', value: ve === null ? (typed && step && step.role === 3 ? typed : null) : num(dia(ve)), state: state(ve, step && step.role === 3) },
         { id: 'len', type: 'len', z0: 0, z1: at, label: askL ? 'part length?' : 'part length', value: askL ? typed || num(st.z.pos) : len === null ? null : num(len), live: askL && !typed, state: state(len, askL) }];
-      s.tool = { x: st.x.pos, z: zt, at: st.z.pos, shape: { ...T, kind: 'groove', width: w, reach: Math.max(Number(T.reach) || 0, 14) } }; s.limits = limitsOf(st); s.chuck = chuckOf(st); void outside; return s;
+      s.tool = { x: st.x.pos, z: zt, at: st.z.pos, shape: { ...T, kind: 'groove', width: w, reach: Math.max(Number(T.reach) || 0, 14) } }; s.limits = limitsOf(st); s.chuck = chuckOf(st); return s;
     },
     onDim(id) { if (id === 'len') askLen(); else L.typeSize(roles(L.st)[id === 'xs' ? 2 : 3]); },
   };

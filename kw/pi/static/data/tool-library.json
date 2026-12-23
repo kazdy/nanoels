@@ -1,0 +1,173 @@
+{"version":1,"note":"Made by make-library.mjs, do not edit. shank sizes: h x b, l = length, f = tip to the far side of the shank, seat = shape + clearance + size of the insert, minD = smallest hole, assumed = not found in a catalogue","sources":{"sum":"Sumitomo General Catalogue, chapters C, D, E, F (my.c.misumi-ec.com/book/SED1_ENG_T01)","kor":"Korloy catalogue, Boring Bars B204-B215 and Turning Inserts B24-B99 (cutwel.co.uk)","hof":"Hoffmann / HOLEX data sheets (hoffmann-group.com, zoro.com)","tun":"Tungaloy External Toolholders 2021-2022","fmt":"FORMAT catalogue 23-24, pages 2/88-2/92, Wilke tools (wemag.de)","var":"Vargus Thread Turning Holders (cutwel.co.uk)","car":"Carmex holders (protool-ltd.co.uk)","dor":"Dormer Pramet, product page of DCLNR 1616H09","cut":"Cutwel, product page of MGEHL 1212-2","sec":"Seco / Pramet, product pages of DWLNR 1616H06"},"items":[
+{"id":"SCLCR","group":"insert","std":"ISO 5608","kind":"turn","name":"SCLCR 95°","jobs":["turn","face"],"kappa":95,"form":"C","hand":"R","say":"95°, for turning and facing with one tool","shanks":{"10":[
+{"code":"SCLCR 1010H06","h":10,"b":10,"l":100,"seat":"CC0602","f":12,"src":["sum"]}],"12":[
+{"code":"SCLCR 1212F09","h":12,"b":12,"l":80,"seat":"CC09T3","f":16,"src":["sum","hof"]},
+{"code":"SCLCR 1212H09","h":12,"b":12,"l":100,"seat":"CC09T3","f":16,"src":["sum"]}],"16":[
+{"code":"SCLCR 1616H09","h":16,"b":16,"l":100,"seat":"CC09T3","f":20,"src":["sum","tun"]}]}},
+{"id":"MWLNR","group":"insert","std":"ISO 5608","kind":"turn","name":"MWLNR 95°","jobs":["turn","face"],"kappa":95,"form":"W","hand":"R","say":"95°, strong, six cutting corners, takes heavy cuts","shanks":{"16":[
+{"code":"MWLNR 1616H06","h":16,"b":16,"l":100,"seat":"WN0604","f":20,"src":["sec"]}]}},
+{"id":"DCLNR","group":"insert","std":"ISO 5608","kind":"turn","name":"DCLNR 95°","jobs":["turn","face"],"kappa":95,"form":"C","hand":"R","say":"95°, strong double clamp, for heavier cuts","shanks":{"16":[
+{"code":"DCLNR 1616H09","h":16,"b":16,"l":100,"seat":"CN0903","f":20,"src":["dor"]}]}},
+{"id":"PCLNR","group":"insert","std":"ISO 5608","kind":"turn","name":"PCLNR 95°","jobs":["turn","face"],"kappa":95,"form":"C","hand":"R","say":"95°, lever clamp, the big CNMG 1204 insert","shanks":{"16":[
+{"code":"PCLNR 1616H12","h":16,"b":16,"l":100,"seat":"CN1204","f":20,"src":["tun"]}]}},
+{"id":"SDJCR","group":"insert","std":"ISO 5608","kind":"turn","name":"SDJCR 93°","jobs":["finish","copy"],"kappa":93,"form":"D","hand":"R","say":"93°, slim insert: finishing, shoulders and shallow shapes","shanks":{"10":[
+{"code":"SDJCR 1010H07","h":10,"b":10,"l":100,"seat":"DC0702","f":12,"src":["sum"]}],"12":[
+{"code":"SDJCR 1212H11","h":12,"b":12,"l":100,"seat":"DC11T3","f":16,"src":["sum"]},
+{"code":"SDJCR 1212F07","h":12,"b":12,"l":80,"seat":"DC0702","f":16,"src":["hof"]}],"16":[
+{"code":"SDJCR 1616H11","h":16,"b":16,"l":100,"seat":"DC11T3","f":20,"src":["sum","tun"]}]}},
+{"id":"SVJCR","group":"insert","std":"ISO 5608","kind":"turn","name":"SVJCR 93°","jobs":["finish","copy"],"kappa":93,"form":"V","hand":"R","say":"93°, very slim insert: finishing and copying close to a centre","shanks":{"10":[
+{"code":"SVJCR 1010H11","h":10,"b":10,"l":100,"seat":"VC1103","f":10,"src":["sum"]}],"12":[
+{"code":"SVJCR 1212F11","h":12,"b":12,"l":80,"seat":"VC1103","f":12,"src":["sum"]}],"16":[
+{"code":"SVJCR 1616H11","h":16,"b":16,"l":100,"seat":"VC1103","f":20,"assumed":true},
+{"code":"SVJCR 1616H16","h":16,"b":16,"l":100,"seat":"VC1604","f":20,"src":["tun"]}]}},
+{"id":"SVJBR","group":"insert","std":"ISO 5608","kind":"turn","name":"SVJBR 93°","jobs":["copy"],"kappa":93,"form":"V","hand":"R","say":"93°, slim insert with 5° clearance, stronger than VCMT","shanks":{"16":[
+{"code":"SVJBR 1616H16","h":16,"b":16,"l":100,"seat":"VB1604","f":20,"assumed":true}]}},
+{"id":"SVVCN","group":"insert","std":"ISO 5608","kind":"turn","name":"SVVCN 72.5°","jobs":["copy"],"kappa":72.5,"form":"V","hand":"N","say":"neutral, for copying to the left and to the right","shanks":{"12":[
+{"code":"SVVCN 1212F11","h":12,"b":12,"l":80,"seat":"VC1103","f":6,"src":["hof"]}],"16":[
+{"code":"SVVCN 1616H11","h":16,"b":16,"l":100,"seat":"VC1103","f":8,"assumed":true}]}},
+{"id":"SDNCN","group":"insert","std":"ISO 5608","kind":"turn","name":"SDNCN 62.5°","jobs":["copy"],"kappa":62.5,"form":"D","hand":"N","say":"neutral, for shapes and slopes on both sides","shanks":{"12":[
+{"code":"SDNCN 1212F07","h":12,"b":12,"l":80,"seat":"DC0702","f":6,"src":["hof"]},
+{"code":"SDNCN 1212H11","h":12,"b":12,"l":100,"seat":"DC11T3","f":6,"src":["hof"]}],"16":[
+{"code":"SDNCN 1616H11","h":16,"b":16,"l":100,"seat":"DC11T3","f":8,"assumed":true}]}},
+{"id":"SSDCN","group":"insert","std":"ISO 5608","kind":"turn","name":"SSDCN 45°","jobs":["chamfer","turn"],"kappa":45,"form":"S","hand":"N","say":"45° both ways, for chamfers and strong rough cuts","shanks":{"12":[
+{"code":"SSDCN 1212F09","h":12,"b":12,"l":80,"seat":"SC09T3","f":6,"src":["hof"]}],"16":[
+{"code":"SSDCN 1616H09","h":16,"b":16,"l":100,"seat":"SC09T3","f":8,"assumed":true}]}},
+{"id":"SCMCN","group":"insert","std":"ISO 5608","kind":"turn","name":"SCMCN 50°","jobs":["turn"],"kappa":50,"form":"C","hand":"N","say":"neutral, roughing towards both sides","shanks":{"12":[
+{"code":"SCMCN 1212F09","h":12,"b":12,"l":80,"seat":"CC09T3","f":6,"assumed":true}],"16":[
+{"code":"SCMCN 1616H09","h":16,"b":16,"l":100,"seat":"CC09T3","f":8,"assumed":true}]}},
+{"id":"STGCR","group":"insert","std":"ISO 5608","kind":"turn","name":"STGCR 91°","jobs":["turn"],"kappa":91,"form":"T","hand":"R","say":"91°, three corners, for turning up to a shoulder","shanks":{"10":[
+{"code":"STGCR 1010F09","h":10,"b":10,"l":80,"seat":"TC0902","f":12,"assumed":true}],"12":[
+{"code":"STGCR 1212F11","h":12,"b":12,"l":80,"seat":"TC1102","f":16,"assumed":true}],"16":[
+{"code":"STGCR 1616H16","h":16,"b":16,"l":100,"seat":"TC16T3","f":20,"assumed":true}]}},
+{"id":"SCGCR","group":"insert","std":"ISO 5608","kind":"turn","name":"SCGCR 90°","jobs":["turn"],"kappa":90,"form":"C","hand":"R","say":"90°, for turning up to a square shoulder","shanks":{"12":[
+{"code":"SCGCR 1212F09","h":12,"b":12,"l":80,"seat":"CC09T3","f":16,"assumed":true}],"16":[
+{"code":"SCGCR 1616H09","h":16,"b":16,"l":100,"seat":"CC09T3","f":20,"assumed":true}]}},
+{"id":"S-SCLCR","group":"insert","std":"ISO 6261","kind":"bore","name":"SCLCR bar 95°","jobs":["bore"],"kappa":95,"form":"C","hand":"R","say":"95°, bores and faces the bottom, the usual first bar","shanks":{"8":[
+{"code":"S08K-SCLCR06","bar":8,"l":125,"seat":"CC0602","minD":11,"f":6,"reach":32,"src":["sum","kor"]}],"10":[
+{"code":"S10K-SCLCR06","bar":10,"l":125,"seat":"CC0602","minD":13,"f":7,"reach":40,"src":["sum","kor"]}],"12":[
+{"code":"S12M-SCLCR06","bar":12,"l":150,"seat":"CC0602","minD":16,"f":9,"reach":48,"src":["sum","kor"]}],"16":[
+{"code":"S16R-SCLCR09","bar":16,"l":200,"seat":"CC09T3","minD":20,"f":11,"reach":64,"src":["sum","kor"]}]}},
+{"id":"S-SDUCR","group":"insert","std":"ISO 6261","kind":"bore","name":"SDUCR bar 93°","jobs":["bore","copy"],"kappa":93,"form":"D","hand":"R","say":"93°, slim insert, for shapes inside","shanks":{"10":[
+{"code":"S10M-SDUCR07","bar":10,"l":150,"seat":"DC0702","minD":13,"f":7,"reach":40,"src":["sum","kor"]}],"12":[
+{"code":"S12M-SDUCR07","bar":12,"l":150,"seat":"DC0702","minD":16,"f":9,"reach":48,"src":["sum","kor"]}],"16":[
+{"code":"S16R-SDUCR07","bar":16,"l":200,"seat":"DC0702","minD":20,"f":11,"reach":64,"src":["sum","kor"]}]}},
+{"id":"S-SDQCR","group":"insert","std":"ISO 6261","kind":"bore","name":"SDQCR bar 107.5°","jobs":["bore","copy"],"kappa":107.5,"form":"D","hand":"R","say":"107.5°, cuts back behind a small step","shanks":{"10":[
+{"code":"S10M-SDQCR07","bar":10,"l":150,"seat":"DC0702","minD":13,"f":7,"reach":40,"src":["sum","kor"]}],"12":[
+{"code":"S12M-SDQCR07","bar":12,"l":150,"seat":"DC0702","minD":16,"f":9,"reach":48,"src":["sum","kor"]}],"16":[
+{"code":"S16R-SDQCR07","bar":16,"l":200,"seat":"DC0702","minD":20,"f":11,"reach":64,"src":["sum","kor"]}]}},
+{"id":"S-STUPR","group":"insert","std":"ISO 6261","kind":"bore","name":"STUPR bar 93°","jobs":["bore"],"kappa":93,"form":"T","hand":"R","say":"93°, for small bores with a flat bottom","shanks":{"8":[
+{"code":"S08K-STUPR08","bar":8,"l":125,"seat":"TP0802","minD":10,"f":4,"reach":32,"src":["kor"]}],"10":[
+{"code":"C10K-STUPR11","bar":10,"l":125,"seat":"TP1103","minD":12,"f":6,"reach":60,"src":["kor"]}],"12":[
+{"code":"C12M-STUPR11","bar":12,"l":150,"seat":"TP1103","minD":15,"f":8,"reach":72,"src":["kor"]}]}},
+{"id":"S-STFCR","group":"insert","std":"ISO 6261","kind":"bore","name":"STFCR bar 90°","jobs":["bore"],"kappa":90,"form":"T","hand":"R","say":"90°, through bores and square bottoms","shanks":{"10":[
+{"code":"S10M-STFCR09","bar":10,"l":150,"seat":"TC0902","minD":13,"f":7,"reach":40,"src":["kor"]}],"12":[
+{"code":"S12M-STFCR11","bar":12,"l":150,"seat":"TC1102","minD":16,"f":9,"reach":48,"src":["kor"]}],"16":[
+{"code":"S16R-STFCR11","bar":16,"l":200,"seat":"TC1102","minD":20,"f":11,"reach":64,"src":["kor"]}]}},
+{"id":"S-SCFCR","group":"insert","std":"ISO 6261","kind":"bore","name":"SCFCR bar 90°","jobs":["bore"],"kappa":90,"form":"C","hand":"R","say":"90°, for square shoulders inside","shanks":{"10":[
+{"code":"S10K-SCFCR06","bar":10,"l":125,"seat":"CC0602","minD":13,"f":7,"reach":40,"assumed":true}],"12":[
+{"code":"S12M-SCFCR06","bar":12,"l":150,"seat":"CC0602","minD":16,"f":9,"reach":48,"assumed":true}]}},
+{"id":"SER","group":"insert","std":"laydown threading","kind":"thread","name":"Outside threading holder","jobs":["thread"],"kappa":90,"form":"E","hand":"R","say":"lay-down insert, for bolts","shanks":{"10":[
+{"code":"SER 1010H11","h":10,"b":10,"l":100,"seat":"ER11","f":12,"src":["car"]}],"12":[
+{"code":"SER 1212H16","h":12,"b":12,"l":100,"seat":"ER16","f":16,"src":["car"]}],"16":[
+{"code":"SER 1616H16","h":16,"b":16,"l":100,"seat":"ER16","f":16,"src":["sum","car"]}]}},
+{"id":"SIR","group":"insert","std":"laydown threading","kind":"thread","inside":true,"name":"Inside threading bar","jobs":["threadin"],"kappa":90,"form":"E","hand":"R","say":"lay-down insert, for nuts","shanks":{"10":[
+{"code":"SIR 0010K11","bar":10,"l":125,"seat":"IR11","minD":13,"reach":25,"f":7.3,"src":["var","car"]}],"12":[
+{"code":"SIR 0012M11","bar":12,"l":150,"seat":"IR11","minD":15,"reach":36,"f":8.3,"assumed":true}],"16":[
+{"code":"SIR 0016M16","bar":16,"l":150,"seat":"IR16","minD":20,"reach":40,"f":10.3,"src":["var","sum"]}]}},
+{"id":"MGEHR","group":"insert","std":"maker standard","kind":"groove","name":"Grooving and parting holder","jobs":["groove","part"],"kappa":90,"form":"G","hand":"R","say":"grooves and parts off with MGMN inserts","shanks":{"10":[
+{"code":"MGEHR 1010-1.5","h":10,"b":10,"l":100,"seat":"MG150","width":1.5,"reach":10,"assumed":true},
+{"code":"MGEHR 1010-2","h":10,"b":10,"l":100,"seat":"MG200","width":2,"reach":12,"assumed":true}],"12":[
+{"code":"MGEHR 1212-1.5","h":12,"b":12,"l":100,"seat":"MG150","width":1.5,"reach":12,"assumed":true},
+{"code":"MGEHR 1212-2","h":12,"b":12,"l":100,"seat":"MG200","width":2,"reach":14,"src":["cut"]},
+{"code":"MGEHR 1212-3","h":12,"b":12,"l":100,"seat":"MG300","width":3,"reach":14,"assumed":true}],"16":[
+{"code":"MGEHR 1616-2","h":16,"b":16,"l":100,"seat":"MG200","width":2,"reach":16,"assumed":true},
+{"code":"MGEHR 1616-3","h":16,"b":16,"l":100,"seat":"MG300","width":3,"reach":18,"assumed":true},
+{"code":"MGEHR 1616-4","h":16,"b":16,"l":100,"seat":"MG400","width":4,"reach":18,"assumed":true}]}},
+{"id":"SPB","group":"insert","std":"maker standard","kind":"groove","name":"Parting blade 26 mm","jobs":["part"],"kappa":90,"form":"G","hand":"N","say":"deep parting, the blade slides in its own holder","shanks":{"12":[
+{"code":"SPB 226 blade in a holder","h":26,"b":12,"l":110,"seat":"MG200","width":2,"reach":32,"assumed":true},
+{"code":"SPB 326 blade in a holder","h":26,"b":12,"l":110,"seat":"MG300","width":3,"reach":38,"assumed":true}]}},
+{"id":"MGIVR","group":"insert","std":"maker standard","kind":"groove","inside":true,"name":"Inside grooving bar","jobs":["groove"],"kappa":90,"form":"G","hand":"R","say":"grooves inside a hole. Part cuts grooves only outside","shanks":{"16":[
+{"code":"MGIVR 2016-2","bar":16,"l":150,"seat":"MG200","width":2,"minD":20,"reach":4,"assumed":true},
+{"code":"MGIVR 2016-3","bar":16,"l":150,"seat":"MG300","width":3,"minD":20,"reach":4,"assumed":true}]}},
+{"id":"ISO1","group":"brazed","iso":1,"din":4971,"std":"ISO 1 / DIN 4971","kind":"turn","name":"Straight turning tool","jobs":["turn"],"kappa":75,"eps":90,"shape":"straight","form":"solid","hand":"R","say":"roughing along the bar, 75°","src":["fmt","hof"],"shanks":{"10":[
+{"code":"ISO 1 R 1010","h":10,"b":10,"l":90,"src":["fmt","hof"]}],"12":[
+{"code":"ISO 1 R 1212","h":12,"b":12,"l":100,"src":["fmt","hof"]}],"16":[
+{"code":"ISO 1 R 1616","h":16,"b":16,"l":110,"src":["fmt","hof"]}]}},
+{"id":"ISO2","group":"brazed","iso":2,"din":4972,"std":"ISO 2 / DIN 4972","kind":"turn","name":"Bent turning tool","jobs":["turn","chamfer"],"kappa":45,"eps":90,"shape":"bent","form":"solid","hand":"R","say":"45°, turns, faces and breaks edges","src":["fmt","hof"],"shanks":{"10":[
+{"code":"ISO 2 R 1010","h":10,"b":10,"l":90,"src":["fmt","hof"]}],"12":[
+{"code":"ISO 2 R 1212","h":12,"b":12,"l":100,"src":["fmt","hof"]}],"16":[
+{"code":"ISO 2 R 1616","h":16,"b":16,"l":110,"src":["fmt","hof"]}]}},
+{"id":"ISO3","group":"brazed","iso":3,"din":4978,"std":"ISO 3 / DIN 4978","kind":"turn","name":"Offset corner tool","jobs":["turn","face","finish"],"kappa":93,"eps":80,"shape":"offset","form":"solid","hand":"R","say":"turns up to a shoulder and faces","src":["fmt","hof"],"shanks":{"12":[
+{"code":"ISO 3 R 1212","h":12,"b":12,"l":100,"src":["fmt","hof"]}],"16":[
+{"code":"ISO 3 R 1610","h":16,"b":10,"l":110,"src":["fmt","hof"]}]}},
+{"id":"ISO4","group":"brazed","iso":4,"din":4976,"std":"ISO 4 / DIN 4976","kind":"turn","name":"Broad finishing tool","jobs":["finish"],"kappa":0,"eps":180,"shape":"broad","form":"solid","hand":"N","say":"wide straight edge for fine, slow finishing","src":["fmt","hof"],"shanks":{"10":[
+{"code":"ISO 4 R 1010","h":10,"b":10,"l":90,"src":["fmt","hof"]}],"12":[
+{"code":"ISO 4 R 1212","h":12,"b":12,"l":100,"src":["fmt","hof"]}],"16":[
+{"code":"ISO 4 R 1616","h":16,"b":16,"l":110,"src":["fmt","hof"]}]}},
+{"id":"ISO5","group":"brazed","iso":5,"din":4977,"std":"ISO 5 / DIN 4977","kind":"turn","name":"Offset facing tool","jobs":["face"],"kappa":0,"eps":80,"shape":"facing","form":"solid","hand":"R","say":"for the face, cuts towards the centre","src":["fmt","hof"],"shanks":{"10":[
+{"code":"ISO 5 R 1010","h":10,"b":10,"l":90,"src":["fmt","hof"]}],"16":[
+{"code":"ISO 5 R 1616","h":16,"b":16,"l":110,"src":["fmt","hof"]}]}},
+{"id":"ISO6","group":"brazed","iso":6,"din":4980,"std":"ISO 6 / DIN 4980","kind":"turn","name":"Offset side tool","jobs":["turn","face","finish"],"kappa":90,"eps":80,"shape":"side","form":"solid","hand":"R","say":"90°, turns up to a square shoulder, the one for every day","src":["fmt","hof"],"shanks":{"10":[
+{"code":"ISO 6 R 1010","h":10,"b":10,"l":90,"src":["fmt","hof"]}],"12":[
+{"code":"ISO 6 R 1212","h":12,"b":12,"l":100,"src":["fmt","hof"]}],"16":[
+{"code":"ISO 6 R 1616","h":16,"b":16,"l":110,"src":["fmt","hof"]}]}},
+{"id":"ISO7","group":"brazed","iso":7,"din":4981,"std":"ISO 7 / DIN 4981","kind":"groove","name":"Parting tool","jobs":["part","groove"],"kappa":90,"eps":90,"shape":"parting","form":"solid","hand":"R","say":"grooves and parts off","src":["fmt","hof"],"shanks":{"12":[
+{"code":"ISO 7 R 1208","h":12,"b":8,"l":100,"width":3,"reach":12,"src":["fmt","hof"]}],"16":[
+{"code":"ISO 7 R 1610","h":16,"b":10,"l":110,"width":4,"reach":15,"src":["fmt","hof"]}]}},
+{"id":"ISO8","group":"brazed","iso":8,"din":4973,"std":"ISO 8 / DIN 4973","kind":"bore","inside":true,"name":"Boring tool","jobs":["bore"],"kappa":75,"eps":90,"shape":"boring","form":"solid","hand":"R","say":"for a hole that goes right through","src":["fmt","hof"],"shanks":{"8":[
+{"code":"ISO 8 R 0808","h":8,"b":8,"l":125,"minD":14,"reach":32,"src":["fmt","hof"]}],"10":[
+{"code":"ISO 8 R 1010","h":10,"b":10,"l":150,"minD":18,"reach":40,"src":["fmt","hof"]}],"12":[
+{"code":"ISO 8 R 1212","h":12,"b":12,"l":180,"minD":21,"reach":48,"src":["fmt","hof"]}],"16":[
+{"code":"ISO 8 R 1616","h":16,"b":16,"l":210,"minD":27,"reach":64,"src":["fmt","hof"]}]}},
+{"id":"ISO9","group":"brazed","iso":9,"din":4974,"std":"ISO 9 / DIN 4974","kind":"bore","inside":true,"name":"Boring tool for corners","jobs":["bore"],"kappa":92,"eps":80,"shape":"corner","form":"solid","hand":"R","say":"for a bore with a bottom or a shoulder","src":["fmt","hof"],"shanks":{"8":[
+{"code":"ISO 9 R 0808","h":8,"b":8,"l":125,"minD":14,"reach":32,"src":["fmt","hof"]}],"10":[
+{"code":"ISO 9 R 1010","h":10,"b":10,"l":150,"minD":18,"reach":40,"src":["fmt","hof"]}],"12":[
+{"code":"ISO 9 R 1212","h":12,"b":12,"l":180,"minD":21,"reach":48,"src":["fmt","hof"]}],"16":[
+{"code":"ISO 9 R 1616","h":16,"b":16,"l":210,"minD":27,"reach":64,"src":["fmt","hof"]}]}},
+{"id":"ISO10","group":"brazed","iso":10,"din":4975,"std":"ISO 10 / DIN 4975","kind":"turn","name":"Pointed tool","jobs":["finish","copy"],"kappa":50,"eps":80,"shape":"pointed","form":"solid","hand":"N","say":"neutral, for fine turning both ways and for shapes","src":["fmt","hof"],"shanks":{"16":[
+{"code":"ISO 10 R 1610","h":16,"b":10,"l":110,"src":["fmt","hof"]}]}},
+{"id":"DIN4951","group":"hss","din":4951,"std":"DIN 4951","kind":"turn","name":"Straight turning tool","jobs":["turn"],"kappa":75,"eps":90,"shape":"straight","form":"solid","hand":"R","say":"roughing along the bar","src":["fmt","hof"],"shanks":{"10":[
+{"code":"DIN 4951 R 1010","h":10,"b":10,"l":100,"src":["fmt","hof"]}],"12":[
+{"code":"DIN 4951 R 1212","h":12,"b":12,"l":110,"src":["fmt","hof"]}],"16":[
+{"code":"DIN 4951 R 1616","h":16,"b":16,"l":140,"src":["fmt","hof"]}]}},
+{"id":"DIN4952","group":"hss","din":4952,"std":"DIN 4952","kind":"turn","name":"Bent turning tool","jobs":["turn","chamfer"],"kappa":45,"eps":90,"shape":"bent","form":"solid","hand":"R","say":"45°, turns, faces and breaks edges","src":["fmt","hof"],"shanks":{"10":[
+{"code":"DIN 4952 R 1010","h":10,"b":10,"l":100,"src":["fmt","hof"]}],"12":[
+{"code":"DIN 4952 R 1212","h":12,"b":12,"l":110,"src":["fmt","hof"]}],"16":[
+{"code":"DIN 4952 R 1616","h":16,"b":16,"l":140,"src":["fmt","hof"]}]}},
+{"id":"DIN4953","group":"hss","din":4953,"std":"DIN 4953","kind":"bore","inside":true,"name":"Boring tool","jobs":["bore"],"kappa":75,"eps":90,"shape":"boring","form":"solid","hand":"R","say":"for a hole that goes right through","src":["fmt","hof"],"shanks":{"8":[
+{"code":"DIN 4953 R 0808","h":8,"b":8,"l":140,"minD":14,"reach":32,"src":["fmt","hof"]}],"10":[
+{"code":"DIN 4953 R 1010","h":10,"b":10,"l":160,"minD":18,"reach":40,"src":["fmt","hof"]}],"12":[
+{"code":"DIN 4953 R 1212","h":12,"b":12,"l":180,"minD":21,"reach":48,"src":["fmt","hof"]}],"16":[
+{"code":"DIN 4953 R 1616","h":16,"b":16,"l":180,"minD":27,"reach":64,"src":["fmt","hof"]}]}},
+{"id":"DIN4954","group":"hss","din":4954,"std":"DIN 4954","kind":"bore","inside":true,"name":"Boring tool for corners","jobs":["bore"],"kappa":92,"eps":80,"shape":"corner","form":"solid","hand":"R","say":"for a bore with a bottom or a shoulder","src":["fmt","hof"],"shanks":{"8":[
+{"code":"DIN 4954 R 0808","h":8,"b":8,"l":140,"minD":14,"reach":32,"src":["fmt","hof"]}],"10":[
+{"code":"DIN 4954 R 1010","h":10,"b":10,"l":160,"minD":18,"reach":40,"src":["fmt","hof"]}],"12":[
+{"code":"DIN 4954 R 1212","h":12,"b":12,"l":180,"minD":21,"reach":48,"src":["fmt","hof"]}],"16":[
+{"code":"DIN 4954 R 1616","h":16,"b":16,"l":180,"minD":27,"reach":64,"src":["fmt","hof"]}]}},
+{"id":"DIN4955","group":"hss","din":4955,"std":"DIN 4955","kind":"turn","name":"Pointed tool","jobs":["finish","copy"],"kappa":50,"eps":80,"shape":"pointed","form":"solid","hand":"N","say":"neutral, fine turning both ways and shapes","src":["fmt","hof"],"shanks":{"10":[
+{"code":"DIN 4955 R 1010","h":10,"b":10,"l":100,"src":["fmt","hof"]}],"12":[
+{"code":"DIN 4955 R 1212","h":12,"b":12,"l":110,"src":["fmt","hof"]}],"16":[
+{"code":"DIN 4955 R 1616","h":16,"b":16,"l":140,"src":["fmt","hof"]}]}},
+{"id":"DIN4956","group":"hss","din":4956,"std":"DIN 4956","kind":"turn","name":"Broad finishing tool","jobs":["finish"],"kappa":0,"eps":180,"shape":"broad","form":"solid","hand":"N","say":"wide straight edge for fine, slow finishing","src":["fmt","hof"],"shanks":{"10":[
+{"code":"DIN 4956 R 1010","h":10,"b":10,"l":100,"src":["fmt","hof"]}],"12":[
+{"code":"DIN 4956 R 1212","h":12,"b":12,"l":110,"src":["fmt","hof"]}],"16":[
+{"code":"DIN 4956 R 1616","h":16,"b":16,"l":140,"src":["fmt","hof"]}]}},
+{"id":"DIN4960","group":"hss","din":4960,"std":"DIN 4960","kind":"turn","name":"Offset side tool","jobs":["turn","face","finish"],"kappa":90,"eps":80,"shape":"side","form":"solid","hand":"R","say":"90°, turns up to a square shoulder","src":["fmt","hof"],"shanks":{"10":[
+{"code":"DIN 4960 R 1010","h":10,"b":10,"l":100,"src":["fmt","hof"]}],"12":[
+{"code":"DIN 4960 R 1212","h":12,"b":12,"l":110,"src":["fmt","hof"]}],"16":[
+{"code":"DIN 4960 R 1616","h":16,"b":16,"l":140,"src":["fmt","hof"]}]}},
+{"id":"DIN4961","group":"hss","din":4961,"std":"DIN 4961","kind":"groove","name":"Parting tool","jobs":["part","groove"],"kappa":90,"eps":90,"shape":"parting","form":"solid","hand":"R","say":"grooves and parts off","src":["fmt","hof"],"shanks":{"12":[
+{"code":"DIN 4961 R 1208","h":12,"b":8,"l":100,"width":3,"reach":12,"src":["fmt","hof"]}],"16":[
+{"code":"DIN 4961 R 1610","h":16,"b":10,"l":125,"width":3,"reach":15,"src":["fmt","hof"]}]}},
+{"id":"DIN4963","group":"hss","din":4963,"std":"DIN 4963","kind":"groove","inside":true,"name":"Hook tool","jobs":["groove"],"kappa":90,"eps":90,"shape":"hook","form":"solid","hand":"R","say":"grooves inside a hole","src":["fmt","hof"],"shanks":{"10":[
+{"code":"DIN 4963 R 1010","h":10,"b":10,"l":160,"minD":20,"reach":40,"src":["fmt","hof"]}],"12":[
+{"code":"DIN 4963 R 1212","h":12,"b":12,"l":180,"minD":22,"reach":48,"src":["fmt","hof"]}],"16":[
+{"code":"DIN 4963 R 1616","h":16,"b":16,"l":210,"minD":25,"reach":64,"src":["fmt","hof"]}]}},
+{"id":"DIN4965","group":"hss","din":4965,"std":"DIN 4965","kind":"turn","name":"Offset facing tool","jobs":["face"],"kappa":0,"eps":80,"shape":"facing","form":"solid","hand":"R","say":"for the face, cuts towards the centre","src":["fmt","hof"],"shanks":{"12":[
+{"code":"DIN 4965 R 1212","h":12,"b":12,"l":110,"src":["fmt","hof"]}],"16":[
+{"code":"DIN 4965 R 1616","h":16,"b":16,"l":140,"src":["fmt","hof"]}]}},
+{"id":"BLANK","group":"hss","std":"DIN 4964","kind":"turn","name":"Blank, ground by you","jobs":["turn","finish","face","copy","chamfer"],"kappa":92,"eps":75,"shape":"blank","form":"solid","hand":"R","say":"a square bar of HSS, you give it the shape","src":["hof"],"shanks":{"8":[
+{"code":"DIN 4964 8x8","h":8,"b":8,"l":100,"src":["hof"]}],"10":[
+{"code":"DIN 4964 10x10","h":10,"b":10,"l":100,"src":["hof"]}],"12":[
+{"code":"DIN 4964 12x12","h":12,"b":12,"l":100,"src":["hof"]}],"16":[
+{"code":"DIN 4964 16x16","h":16,"b":16,"l":160,"src":["hof"]}]}}]}

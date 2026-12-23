@@ -14,6 +14,7 @@
 // the cross slide's chuck-side edge. Simplified on purpose: boxes and cylinders, checked against the rotating
 // envelope (chuck, jaws, part) and the tailstock as solids of revolution.
 import { StockModel, parseGcode, timeMoves, toolOf as findTool, applyOf, holeOf, START_POS } from './stock.js';
+import { geoShape } from './toolgeo.js';
 export { parseGcode };
 
 export const CENTRE_Z = 296;           // world height of the spindle axis
@@ -56,17 +57,25 @@ export function carriageBodies(tool, live = null) {
     cut = [{ t: 'acyl', c: 0, h: 0, r: td / 2, a: [-lo, 0] }];
     shank = [{ t: 'acyl', c: 0, h: 0, r: 9, a: [-lo - 17, -lo] }, { t: 'acyl', c: 0, h: 0, r: 17, a: [-lo - 86, -lo - 17] }];
     d = { a: -70, c: 30 };
+  } else if (kind === 'live-angle') {                        // turned between the chuck and the operator: 0 = along the axis, 90 = across it
+    const A = (Number(tool && tool.ang) || 45) * Math.PI / 180, cyl = (s0, s1, r) => ({ t: 'tcyl', a: 0, c: 0, h: 0, ang: A, s: [s0, s1], r });
+    cut = [cyl(0, lo, td / 2)]; shank = [cyl(lo, lo + 17, 9), cyl(lo + 17, lo + 86, 17)];
+    d = { a: -70 * Math.cos(A), c: 30 * Math.cos(A) + 40 * Math.sin(A) };                     // the holder turns with it on the post: a guess
   } else if (kind === 'bore') {
     // a round bar parallel to the axis, the tip cuts the wall on the operator's side; the holder grips it behind the reach
     const bd = (tool && tool.dia) || 8, len = (tool && tool.reach) || 40;
     cut = [{ t: 'box', a: [-3, 0], c: [-2.5, 0], h: [-3, 0] }];
-    shank = [{ t: 'acyl', c: -bd / 2 - 0.3, h: 0, r: bd / 2, a: [-len - 50, -1] }];
+    shank = [{ t: 'acyl', c: -(tool && tool.geo && tool.geo.f ? Math.max(tool.geo.f, bd / 2) : bd / 2 + 0.3), h: 0, r: bd / 2, a: [-len - 50, -1] }];
     d = { a: -(len + 6.5), c: -28 - bd / 2 };
   } else {
     // 95° holder (SCLCR / SVJCR): the insert corner stands about 2 mm proud of the shank side
     cut = [{ t: 'box', a: [-9, 0], c: [0, 8], h: [-4, 0] }];
     shank = [{ t: 'box', a: [-14, -2], c: [8, 88], h: [-12, 0] }];
   }
+  // a tool from the library: its real insert and the shank where it really is
+  const G = !live && tool && tool.geo && kind !== 'bore' && tool.geo.form !== 'G' ? geoShape(tool) : null;
+  if (G) { const at = (i) => G.insert.map((p) => p[i]), sh = G.holder.filter((p) => p[1] === 80).map((p) => p[0]), deep = Math.max(...at(1)); cut = [{ t: 'box', a: [-Math.max(...at(0)), -Math.min(...at(0))], c: [0, deep], h: [-4, 0] }]; if (sh.length > 1) shank = [{ t: 'box', a: [-Math.max(...sh), -Math.min(...sh)], c: [deep + 2, 88], h: [-(tool.geo.shank || 12), 0] }]; }
+  if (live && tool && tool.y) for (const p of [...cut, ...shank]) p.h += tool.y;           // the height slide: the spindle goes up, the carriage stays
   const P = (p) => shift(p, d);
   const pa = POST.a, pc = POST.c, ba = BASE.a, bc = BASE.c;
   return [
@@ -103,6 +112,11 @@ function primRects(p, a, out) {
   if (p.t === 'box') { if (a >= p.a[0] && a <= p.a[1]) out.push([p.c[0], p.c[1], p.h[0], p.h[1]]); return; }
   if (p.t === 'acyl') { if (a >= p.a[0] && a <= p.a[1]) { for (const [u, v] of ROUND) out.push([p.c - p.r * u, p.c + p.r * u, p.h - p.r * v, p.h + p.r * v]); } return; }
   if (p.t === 'ccyl') { const da = a - p.a; if (Math.abs(da) < p.r) { const w = Math.sqrt(p.r * p.r - da * da); out.push([p.c[0], p.c[1], p.h - w, p.h + w]); } return; }
+  if (p.t === 'tcyl') {                                         // axis from (a, c) outwards: (-cos, +sin) of the angle
+    const S = Math.sin(p.ang), K = Math.cos(p.ang), da = a - p.a;
+    for (const [u, v] of ROUND) { const w = p.r * u; let c0 = (-w - da * S) / K, c1 = (w - da * S) / K; c0 = Math.max(c0, (p.s[0] + da * K) / S); c1 = Math.min(c1, (p.s[1] + da * K) / S); if (c1 > c0) out.push([p.c + c0, p.c + c1, p.h - p.r * v, p.h + p.r * v]); }
+    return;
+  }
   // vcyl / cone, sliced in height
   const n = p.r1 !== undefined ? 8 : 1, dh = (p.h[1] - p.h[0]) / n;
   for (let k = 0; k < n; k++) {
@@ -117,6 +131,7 @@ function primRects(p, a, out) {
 
 function primARange(p) {
   if (Array.isArray(p.a)) return p.a;
+  if (p.t === 'tcyl') { const S = Math.sin(p.ang), K = Math.cos(p.ang); return [p.a - p.s[1] * K - p.r * S, p.a - p.s[0] * K + p.r * S]; }
   const r = p.t === 'vcyl' ? Math.max(p.r, p.r1 || 0) : p.r;
   return [p.a - r, p.a + r];
 }
@@ -199,18 +214,18 @@ export function resolveSetup(setup, machine = {}) {
 // ---------------------------------------------------------------- the run
 const fmt = (v) => { const s = (Math.round(v * 100) / 100).toFixed(2).replace(/\.?0+$/, ''); return s === '-0' ? '0' : s; };
 
-export function dryRun(gcode, setup, { machine = {}, tools = [], limits = null } = {}) {
+export function dryRun(gcode, setup, { machine = {}, tools = [], limits = null, model = null } = {}) {
   const S = resolveSetup(setup, machine);
   const moves = parseGcode(gcode);
   const known = new Map();                                     // tool as the program describes it (its tag), completed from Tools
   const toolOf = (id) => known.get(id) || tools.find((t) => t.id === id) || null;
   const bodyCache = new Map();
-  const bodiesFor = (toolId, live) => {
-    const key = `${toolId}|${live}`;
-    if (!bodyCache.has(key)) bodyCache.set(key, prepareBodies(carriageBodies(toolOf(toolId), live)));
+  const bodiesFor = (toolId, live, y = 0) => {
+    const tl = toolOf(toolId), key = `${toolId}|${live}|${tl && tl.ang}|${y}`;
+    if (!bodyCache.has(key)) bodyCache.set(key, prepareBodies(carriageBodies(y ? { ...tl, y } : tl, live)));
     return bodyCache.get(key);
   };
-  const stock = new StockModel({ d: setup.stockD, len: S.stockModelLen }, { faceStock: S.allow });
+  const fresh = () => (model ? model.clone() : new StockModel({ d: setup.stockD, len: S.stockModelLen }, { faceStock: S.allow })), stock = fresh();   // model: the part as it is now, for a program that cuts something again
   const events = [], segs = [];
   const ev = (level, code, text, seg, extra = {}) => {
     const same = seg && events.find((e) => e.code === code && e.key === (extra.key ?? text) && e.seg !== undefined);
@@ -231,7 +246,7 @@ export function dryRun(gcode, setup, { machine = {}, tools = [], limits = null }
   if (S.hold === 'faceplate') ev('info', 'faceplate', `Faceplate: balance the part, ${S.H.maxRpm} rpm max for this setup`);
 
   const start = setup.start || START_POS(d, S.allow), time = timeMoves(moves, machine, start);   // the same clock as in Part and Lathe
-  let pos = start, spinSeen = false, overRpm = false, zDeep = -Infinity, text = '', tailIn = S.tail;
+  let pos = start, spinSeen = false, overRpm = false, zDeep = -Infinity, text = '', tailIn = S.tail || !!(moves.part && moves.part.support);
   const baseStat = S.stat;
 
   for (let i = 0; i < moves.length; i++) {
@@ -259,11 +274,11 @@ export function dryRun(gcode, setup, { machine = {}, tools = [], limits = null }
     const rpm = m.rpm;
     if (m.spin) spinSeen = true;
     if (rpm > (S.H.maxRpm || 1e9) && !overRpm) { overRpm = true; ev('warn', 'rpm', `S${Math.round(rpm)} is over the ${S.H.maxRpm} rpm allowed for ${{ '3jaw': 'the 3-jaw chuck', '4jaw': 'the 4-jaw chuck', faceplate: 'the faceplate', centers: 'work between centres' }[S.hold]}`, { i: segs.length, line: m.line, t0: t }); }
-    const seg = { i: segs.length, k: m.k, line: m.line, x0, z0, x1, z1, t0: t, t1: m.t1, tool: m.tool, live: m.live, rpm, spin: !!m.spin, c: m.c, op: m.op, tail: tailIn, ap: applyOf(m, toolOf(m.tool) || { kind: 'turn' }) };
+    const seg = { i: segs.length, k: m.k, line: m.line, x0, z0, x1, z1, t0: t, t1: m.t1, tool: m.tool, live: m.live, rpm, spin: !!m.spin, c: m.c, y: m.y || 0, op: m.op, tail: tailIn, ap: applyOf(m, toolOf(m.tool) || { kind: 'turn' }) };
     segs.push(seg);
 
     // samples along the move, checked against the stock as it was before this move
-    const bodies = bodiesFor(m.tool, m.live);
+    const bodies = bodiesFor(m.tool, m.live, m.y || 0);
     const n = Math.max(1, Math.ceil(len / 0.5));
     let hit = null, rapidIn = false, touched = false, maxAp = 0, heavy = 0, sideLoad = false, pastCentre = false;
     const kind = m.live ? 'live' : ((toolOf(m.tool) || {}).kind || 'turn');
@@ -310,7 +325,7 @@ export function dryRun(gcode, setup, { machine = {}, tools = [], limits = null }
   if (zDeep > S.stickOut - S.allow) ev('crash', 'reach', `The program cuts to Z${fmt(zDeep)} but only ${fmt(S.stickOut - S.allow)} mm stick out past Z0`, null);
   S.stat = baseStat;
   const crashes = events.filter((e) => e.level === 'crash').length, warns = events.filter((e) => e.level === 'warn').length;
-  return { setup: S, segs, events, stats: { time, crashes, warns, moves: segs.length }, tools: [...new Set(moves.map((m) => m.tool).filter(Boolean))], bodiesFor, toolOf, model: stock };
+  return { setup: S, segs, events, stats: { time, crashes, warns, moves: segs.length }, tools: [...new Set(moves.map((m) => m.tool).filter(Boolean))], bodiesFor, toolOf, model: stock, fresh };
 }
 
 // the tool sits in a thread groove it has cut (G32 passes are not removed from the model, only recorded)
@@ -376,7 +391,7 @@ export function poseAt(run, t) {
 
 // stock state after segment index i (inclusive), for playback
 export function stockAt(run, setupIn, i) {
-  const S = run.setup, st = new StockModel({ d: setupIn.stockD, len: S.stockModelLen }, { faceStock: S.allow });
+  const S = run.setup, st = run.fresh ? run.fresh() : new StockModel({ d: setupIn.stockD, len: S.stockModelLen }, { faceStock: S.allow });
   for (let k = 0; k <= i && k < run.segs.length; k++) st.apply(run.segs[k].ap);
   return st;
 }

@@ -582,7 +582,8 @@
   ],
   "mount": "front",
   "shape": "hole",
-  "other": "drillRadial"
+  "other": "drillRadial",
+  "angle": "drillAngle"
  },
  "drillRadial": {
   "name": "Holes in the side",
@@ -629,6 +630,12 @@
     "Peck every",
     "mm",
     2
+   ],
+   [
+    "h",
+    "Height from the centre",
+    "mm",
+    0
    ]
   ],
   "help": "The cutter points at the part from your side. Depth 0 = right through.",
@@ -639,7 +646,134 @@
   ],
   "mount": "side",
   "shape": "hole",
-  "other": "drillFace"
+  "other": "drillFace",
+  "angle": "drillAngle"
+ },
+ "drillAngle": {
+  "name": "Hole at an angle",
+  "group": "live tool",
+  "kind": "drill",
+  "toolKinds": [
+   "drill",
+   "mill"
+  ],
+  "live": "angle",
+  "params": [
+   [
+    "d",
+    "Ø where it goes in",
+    "mm",
+    24
+   ],
+   [
+    "z",
+    "Z where it goes in",
+    "mm",
+    15
+   ],
+   [
+    "ang",
+    "Angle to the axis",
+    "°",
+    45
+   ],
+   [
+    "depth",
+    "Depth along the tool",
+    "mm",
+    8
+   ],
+   [
+    "n",
+    "How many",
+    "",
+    1
+   ],
+   [
+    "a0",
+    "First at C",
+    "°",
+    0
+   ],
+   [
+    "peck",
+    "Peck every",
+    "mm",
+    2
+   ]
+  ],
+  "help": "Oil holes, set screws in a cone. The live tool is turned, X and Z move together along it. Depth is measured along the tool, to its tip.",
+  "main": [
+   "d",
+   "z",
+   "ang",
+   "depth"
+  ],
+  "mount": "angle",
+  "shape": "hole"
+ },
+ "sinkAngle": {
+  "name": "Countersink an edge",
+  "group": "live tool",
+  "kind": "mill",
+  "toolKinds": [
+   "mill",
+   "drill"
+  ],
+  "live": "angle",
+  "params": [
+   [
+    "d",
+    "Ø at the edge",
+    "mm",
+    24
+   ],
+   [
+    "z",
+    "Z of the edge",
+    "mm",
+    0
+   ],
+   [
+    "ang",
+    "Angle to the axis",
+    "°",
+    45
+   ],
+   [
+    "depth",
+    "Depth along the tool",
+    "mm",
+    1
+   ],
+   [
+    "inside",
+    "Edge of a hole",
+    "yes",
+    0
+   ],
+   [
+    "n",
+    "How many",
+    "",
+    1
+   ],
+   [
+    "a0",
+    "First at C",
+    "°",
+    0
+   ]
+  ],
+  "help": "One plunge into an edge of the part, or into the edge of its hole (then the tool goes across the centre). Depth is measured along the tool.",
+  "main": [
+   "d",
+   "z",
+   "ang",
+   "depth"
+  ],
+  "mount": "angle",
+  "shape": "sink"
  },
  "slotFace": {
   "name": "Slot across the face",
@@ -679,6 +813,12 @@
     "Depth per pass",
     "mm",
     0.3
+   ],
+   [
+    "h",
+    "Height from the centre",
+    "mm",
+    0
    ]
   ],
   "help": "The mill points at the chuck and moves across the centre. Width = Ø of the mill.",
@@ -724,6 +864,12 @@
     3.5
    ],
    [
+    "w",
+    "Width (0 = the mill)",
+    "mm",
+    0
+   ],
+   [
     "n",
     "How many",
     "",
@@ -740,9 +886,15 @@
     "Depth per pass",
     "mm",
     0.5
+   ],
+   [
+    "h",
+    "Height from the centre",
+    "mm",
+    0
    ]
   ],
-  "help": "Width = Ø of the end mill, round ends. For a 6 x 6 key on Ø20: 6 mm mill, 3.5 deep.",
+  "help": "Width = Ø of the end mill, round ends. Wider, or off centre: only with a height slide. For a 6 x 6 key on Ø20: 6 mm mill, 3.5 deep.",
   "main": [
    "z0",
    "z1",
@@ -804,7 +956,7 @@
     0.5
    ]
   ],
-  "help": "Cut with the end of the mill, so the mill must be wider than the flat (there is no Y axis).",
+  "help": "Cut with the end of the mill. Without a height slide the mill must be wider than the flat; with one it cuts in rows.",
   "main": [
    "af",
    "z0",

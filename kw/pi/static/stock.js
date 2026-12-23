@@ -25,9 +25,10 @@ export class StockModel {
     this.ri = new Float32Array(this.n);      // radius of the hole, 0 = solid
     const zFace = -(opts.faceStock || 0), bore = (stock.bore || 0) / 2;
     for (let i = 0; i < this.n; i++) if (this.zAt(i) >= zFace - 1e-9) { this.r[i] = this.d / 2; this.ri[i] = bore; }
-    this.threads = []; this.faceHoles = []; this.radialHoles = []; this.keyways = []; this.faceSlots = []; this.holes = [];
+    this.threads = []; this.faceHoles = []; this.radialHoles = []; this.keyways = []; this.faceSlots = []; this.holes = []; this.angled = [];
     this.flats = null; this.last = null; this.applied = 0;
   }
+  clone() { const m = Object.assign(Object.create(StockModel.prototype), this); m.r = this.r.slice(); m.ri = this.ri.slice(); for (const k of ['threads', 'faceHoles', 'radialHoles', 'keyways', 'faceSlots', 'holes', 'angled']) m[k] = (this[k] || []).map((q) => ({ ...q })); m.last = null; return m; }
   zAt(i) { return this.zMin + i * DZ; }
   idx(z) { return Math.round((z - this.zMin) / DZ); }
   rAt(z) { const i = this.idx(z); return i < 0 || i >= this.n ? 0 : this.r[i]; }
@@ -134,17 +135,22 @@ export class StockModel {
         const s = this.faceSlots.find((s) => Math.abs(s.c - c) < 1e-6);
         if (s) s.depth = Math.max(s.depth, m.z); else this.faceSlots.push({ c, width: td, depth: m.z });
       }
+    } else if (m.live === 'angle') {                          // along a tilted tool: remember the deepest place of the tip
+      if (Math.abs(m.z - prev.z) < 1e-6 || m.z < prev.z) return; const A = m.ang || 45, sx = m.d < 0 && prev.d < 0 ? -1 : 1;
+      const h = this.angled.find((q) => Math.abs(q.c - c) < 1e-6 && Math.abs(q.ang - A) < 1e-6 && Math.abs((m.z - q.z) * Math.sin(A * Math.PI / 180) + (m.d - q.d) / 2 * Math.cos(A * Math.PI / 180)) < 0.02);
+      if (h) { if (m.z > h.z) { h.z = m.z; h.d = m.d; } } else this.angled.push({ z: m.z, d: m.d, ang: A, c, dia: td, z0: prev.z, d0: prev.d, inside: sx < 0 });
     } else {
-      // tool along X on the OD: a cross hole (plunge) or a keyway (travel in Z at depth)
+      // tool along X on the OD: a cross hole (plunge) or a keyway (travel in Z at depth); y = height above the centre line
+      const y = m.y || 0;
       if (Math.abs(m.z - prev.z) < 1e-6 && m.d < prev.d) {
         if (this.rAt(m.z) <= 0) return;
-        const h = this.radialHoles.find((h) => Math.abs(h.z - m.z) < 1e-6 && Math.abs(h.c - c) < 1e-6);
-        if (h) h.dBottom = Math.min(h.dBottom, m.d); else this.radialHoles.push({ z: m.z, c, dia: td, dBottom: m.d });
+        const h = this.radialHoles.find((h) => Math.abs(h.z - m.z) < 1e-6 && Math.abs(h.c - c) < 1e-6 && (h.y || 0) === y);
+        if (h) h.dBottom = Math.min(h.dBottom, m.d); else this.radialHoles.push({ z: m.z, c, y, dia: td, dBottom: m.d });
       } else if (Math.abs(m.z - prev.z) > 1e-6) {
         const z0 = Math.min(prev.z, m.z), z1 = Math.max(prev.z, m.z);
-        const k = this.keyways.find((k) => Math.abs(k.c - c) < 1e-6 && k.z0 <= z1 + td && k.z1 >= z0 - td);
+        const k = this.keyways.find((k) => Math.abs(k.c - c) < 1e-6 && (k.y || 0) === y && k.z0 <= z1 + td && k.z1 >= z0 - td);
         if (k) { k.z0 = Math.min(k.z0, z0); k.z1 = Math.max(k.z1, z1); k.dBottom = Math.min(k.dBottom, m.d); }
-        else this.keyways.push({ c, z0, z1, width: td, dBottom: m.d });
+        else this.keyways.push({ c, y, z0, z1, width: td, dBottom: m.d });
       }
     }
   }
@@ -160,18 +166,22 @@ export class StockModel {
         if (d > 1e-6) r = Math.min(r, (f.af / 2) / d);
       }
     }
+    // along the ray at th: inside a slot of half width hw at the height y the metal ends at x = dB / 2, or where the ray leaves the slot
+    const ray = (a, y, hw, dB) => {
+      const co = Math.cos(a), si = Math.sin(a), x = r * co, l = r * si; if (Math.abs(l - y) > hw || x < dB / 2) return;
+      let lo = dB > 0 ? dB / 2 / Math.max(co, 1e-3) : 0.3; if (Math.abs(y) > hw && Math.abs(si) > 1e-6) lo = Math.max(lo, (Math.abs(y) - hw) / Math.abs(si));
+      if (lo < r) r = Math.max(0.3, lo);
+    };
     for (const k of this.keyways) {
       if (z < k.z0 - k.width / 2 || z > k.z1 + k.width / 2) continue;
-      const ang = angDist(th, k.c) * Math.PI / 180, lateral = r * Math.sin(ang);
-      if (Math.cos(ang) <= 0 || Math.abs(lateral) > k.width / 2) continue;
-      let zc = z < k.z0 ? k.z0 : z > k.z1 ? k.z1 : z;  // round ends
-      if (Math.hypot(z - zc, lateral) > k.width / 2) continue;
-      r = Math.min(r, (k.dBottom / 2) / Math.cos(ang));
+      const zc = z < k.z0 ? k.z0 : z > k.z1 ? k.z1 : z, hw = Math.sqrt(Math.max(0, (k.width / 2) ** 2 - (z - zc) ** 2));   // round ends
+      ray(angDist(th, k.c) * Math.PI / 180, k.y || 0, hw, k.dBottom);
     }
-    for (const h of this.radialHoles) {
-      const ang = angDist(th, h.c) * Math.PI / 180;
-      if (Math.cos(ang) <= 0) continue;
-      if (Math.hypot(z - h.z, r * Math.sin(ang)) < h.dia / 2) r = Math.min(r, Math.max(h.dBottom / 2, 0.3));
+    for (const h of this.radialHoles) if (Math.abs(z - h.z) < h.dia / 2) ray(angDist(th, h.c) * Math.PI / 180, h.y || 0, Math.sqrt((h.dia / 2) ** 2 - (z - h.z) ** 2), h.dBottom);
+    for (const h of this.angled || []) {
+      const a = angDist(th, h.c) * Math.PI / 180, uz = -Math.cos(h.ang * Math.PI / 180), ux = Math.sin(h.ang * Math.PI / 180), co = Math.cos(a), si = Math.sin(a);
+      const inHole = (q) => { const wz = z - h.z, wx = q * co - h.d / 2, wy = q * si, s = wz * uz + wx * ux; return s > 0 && wz * wz + wx * wx + wy * wy - s * s < (h.dia / 2) ** 2; };
+      while (r > 0.3 && inHole(r)) r = Math.max(0.3, r - 0.2);
     }
     return r;
   }
@@ -191,7 +201,7 @@ export class StockModel {
 
   // a plunge that turned into a keyway is not a cross hole
   finish() {
-    this.radialHoles = this.radialHoles.filter((h) => !this.keyways.some((k) => Math.abs(angDist(k.c, h.c)) < 1e-6 && h.z >= k.z0 - 1e-6 && h.z <= k.z1 + 1e-6));
+    this.radialHoles = this.radialHoles.filter((h) => !this.keyways.some((k) => Math.abs(angDist(k.c, h.c)) < 1e-6 && (k.y || 0) === (h.y || 0) && h.z >= k.z0 - 1e-6 && h.z <= k.z1 + 1e-6));
     return this;
   }
 
@@ -245,8 +255,8 @@ export function findPause(rd, prompt) {
 // ---------------------------------------------------------------- G-code (subset of the H5) -> moves
 export function parseGcode(text) {
   const moves = [];
-  const st = { abs: true, inch: false, perRev: true, mode: 0, x: null, z: null, c: 0, f: 0, s: 0, css: false, vmax: 0, spin: false, tool: null, live: null, lastTool: null, td: null };
-  let op = null, tag = null, part = null;
+  const st = { abs: true, inch: false, perRev: true, mode: 0, x: null, z: null, c: 0, f: 0, s: 0, css: false, vmax: 0, spin: false, dir: 3, tool: null, live: null, lastTool: null, td: null, y: 0 };
+  let op = null, tag = null, part = null; const meta = {};
   const lines = text.split(/\r?\n/);
   for (let n = 0; n < lines.length; n++) {
     const raw = lines[n], cm = raw.match(/\(([^)]*)\)/), comment = cm ? cm[1] : '';
@@ -255,7 +265,7 @@ export function parseGcode(text) {
     if (comment[0] === '@') {
       const t = parseTag(comment);
       if (t && t.tag === 'op') op = { i: Number(t.what) - 1, op: t.rest.split(' ')[0], tool: t.rest.split(' ')[1], name: t.rest.split(' ').slice(2).join(' ') };
-      else if (t && t.tag === 'part') part = t; else if (t && t.tag === 'pause') tag = t;
+      else if (t && t.tag === 'part') part = t; else if (t && (t.tag === 'corr' || t.tag === 'wear')) (meta[t.tag] = meta[t.tag] || {})[t.what] = t; else if (t && t.tag === 'rerun') meta.rerun = t; else if (t && t.tag === 'mounted') { st.tool = st.lastTool = t.id; st.live = t.what === 'live' ? t.pos : null; st.td = t.kind ? t : null; } else if (t && t.tag === 'pause') tag = t;
     }
     if (!words.length) continue;
     let tx = null, tz = null, tc = null, motion = null;
@@ -267,18 +277,19 @@ export function parseGcode(text) {
         else if (v === 94) st.perRev = false; else if (v === 95) st.perRev = true;
         else if (v === 96) st.css = true; else if (v === 97) st.css = false;
       } else if (L === 'M') {
-        if (v === 3 || v === 4) st.spin = true; else if (v === 5) st.spin = false;
+        if (v === 3 || v === 4) { st.spin = true; st.dir = v; } else if (v === 5) st.spin = false;
         else if (v === 0 || v === 1) {
           const info = pauseInfo(tag, comment); tag = null;
           if (info.tag) {
             if (info.what === 'tool') { st.tool = st.lastTool = info.id; st.live = null; st.td = info; }
-            if (info.what === 'live') { st.live = info.off ? null : info.pos; st.tool = info.off ? st.lastTool : info.id; if (!info.off) st.td = info; }
+            if (info.what === 'live') { st.live = info.off ? null : info.pos; st.y = 0; st.tool = info.off ? st.lastTool : info.id; if (!info.off) st.td = info; }
+            if (info.what === 'height') st.y = Number(info.y) || 0;
           } else {                                        // older programs: the tool is only in the text
             const t = comment.match(/\bT(\d+)\b/i), lv = comment.match(/live tool\s+(AXIAL|RADIAL)/i);
             if (lv) { st.live = lv[1].toLowerCase(); if (t) st.tool = 'T' + Number(t[1]); } else if (/live tool done/i.test(comment)) { st.live = null; st.tool = st.lastTool; }
             else if (t) { st.tool = 'T' + Number(t[1]); st.lastTool = st.tool; st.live = null; st.td = null; info.id = st.tool; info.what = 'tool'; }
           }
-          moves.push({ k: 'pause', line: n + 1, text: comment, tool: st.tool, live: st.live, info, op });
+          moves.push({ k: 'pause', line: n + 1, text: comment, tool: st.tool, live: st.live, info, op, spin: st.spin, dir: st.dir, s: st.s, css: st.css ? st.vc : 0, vmax: st.vmax, perRev: st.perRev });
         }
       } else if (L === 'T') { st.tool = 'T' + Math.floor(v >= 100 ? v / 100 : v); st.lastTool = st.tool; st.td = null; }
       else if (L === 'S') { if (st.css) st.vc = v; else if (words.some(([a, b]) => a === 'G' && b === 50)) st.vmax = v; else st.s = v; }
@@ -294,9 +305,9 @@ export function parseGcode(text) {
     const z = tz === null ? st.z : (st.abs || st.z === null ? tz : st.z + tz);
     st.x = x; st.z = z;
     const k = st.mode === 0 ? 'G0' : st.mode === 32 ? 'G32' : 'G1';
-    moves.push({ k, x, z, c: st.c, f: st.f, perRev: st.perRev, s: st.s, css: st.css ? st.vc : 0, vmax: st.vmax, spin: st.spin, tool: st.tool, live: st.live, td: st.td, line: n + 1, op });
+    moves.push({ k, x, z, c: st.c, f: st.f, perRev: st.perRev, s: st.s, css: st.css ? st.vc : 0, vmax: st.vmax, spin: st.spin, dir: st.dir, w: (tx === null ? '' : 'x') + (tz === null ? '' : 'z'), tool: st.tool, live: st.live, td: st.td, ...(st.live && st.y ? { y: st.y } : {}), ...(st.live === 'angle' && st.td ? { ang: Number(st.td.ang) || 45 } : {}), line: n + 1, op });
   }
-  moves.part = part; moves.lines = lines.length;
+  moves.part = part; moves.meta = meta; moves.lines = lines.length;
   return moves;
 }
 
@@ -329,19 +340,20 @@ export const about = (s) => (s < 60 ? `about ${Math.max(5, Math.round(s / 5) * 5
 const GUESS = [[/BOR(E|ING)|WYTACZ/i, 'bore'], [/THREAD|GWINT|16ER|16IR/i, 'thread'], [/GROOV|PART|CUT.?OFF|MGMN|PRZECIN/i, 'groove'], [/DRILL|WIERT/i, 'drill']];
 export function toolOf(id, tools = [], tag = null, text = '') {
   const lib = tools.find((t) => t.id === id);
-  if (tag && tag.kind) return { ...(lib || {}), id, kind: tag.kind, ...(tag.w ? { width: tag.w } : {}), ...(tag.d ? { dia: tag.d } : {}), ...(tag.nr !== undefined ? { noseR: tag.nr } : {}), ...(tag.inside ? { inside: true } : {}) };
+  if (tag && tag.kind) return { ...(lib || {}), id, kind: tag.kind, ...(tag.w ? { width: tag.w } : {}), ...(tag.d ? { dia: tag.d } : {}), ...(tag.nr !== undefined ? { noseR: tag.nr } : {}), ...(tag.inside ? { inside: true } : {}), ...(tag.ang ? { ang: tag.ang } : {}) };
   if (lib) return lib;
   const g = GUESS.find(([re]) => re.test(text)); const w = text.match(/(\d+(?:\.\d+)?)\s*MM/i);
   return { id, kind: g ? g[1] : 'turn', guessed: true, ...(g && g[1] === 'groove' ? { width: w ? Number(w[1]) : 2 } : {}), ...(g && g[1] === 'drill' ? { dia: w ? Number(w[1]) : 8 } : {}) };
 }
-export const applyOf = (m, tl) => ({ k: m.k, d: -2 * m.x1, z: m.z1, f: m.f, c: m.c, live: m.live, tk: tl.kind === 'thread' && tl.inside ? 'threadin' : tl.kind, tw: tl.width, td: tl.dia, nr: tl.kind === 'turn' || tl.kind === 'bore' ? tl.noseR || 0 : 0 });
+export const applyOf = (m, tl) => ({ k: m.k, d: -2 * m.x1, z: m.z1, f: m.f, c: m.c, live: m.live, ...(m.y ? { y: m.y } : {}), ...(m.ang ? { ang: m.ang } : {}), tk: tl.kind === 'thread' && tl.inside ? 'threadin' : tl.kind, tw: tl.width, td: tl.dia, nr: tl.kind === 'turn' || tl.kind === 'bore' ? tl.noseR || 0 : 0 });
 export const holeOf = (info) => (info && info.what === 'tail' ? { kind: info.kind, d: info.d, z: info.z, p: info.p } : null);
 
 const BARS = [3, 4, 5, 6, 8, 10, 12, 14, 15, 16, 18, 20, 22, 25, 28, 30, 32, 35, 40, 45, 50, 55, 60, 65, 70, 75, 80, 90, 100, 110, 120, 125, 140, 150, 160, 180, 200];
 export const nextBar = (d) => BARS.find((b) => b >= d - 0.01) || Math.ceil(d);
 
 // Any program of our subset -> everything a drawing needs (fast: a few ms for a normal part, about 30 ms for 10 000 lines).
-export function readProgram(gcode, { tools = [], machine = {}, stock = null, name = '' } = {}) {
+// before: StockModel to start from instead of the bar (a program that runs an operation again, see rerun.js stateBefore)
+export function readProgram(gcode, { tools = [], machine = {}, stock = null, name = '', before = null } = {}) {
   const moves = parseGcode(gcode), part = moves.part, cuts = [];
   let px = null, raw = 0;
   for (const m of moves) { if (m.x === undefined || m.x === null) continue; if (m.k !== 'G0' && !m.live && px && m.z === px[1] && Math.abs(m.x) < Math.abs(px[0]) - 1) raw = Math.min(raw, m.z);   // facing: shows how far the raw face stands out
@@ -357,17 +369,18 @@ export function readProgram(gcode, { tools = [], machine = {}, stock = null, nam
     if (k2 !== tlKey) { tlKey = k2; tl = toolOf(m.tool, tools, m.td, m.k === 'pause' ? m.text : (pauses.length ? pauses[pauses.length - 1].text : '')); }
     const id = m.op ? 'o' + m.op.i : 't' + m.tool;
     if (id !== key) { key = id; pass = 0; wasCut = false; cur = { i: ops.length, src: m.op ? m.op.i : -1, op: m.op ? m.op.op : tl.kind, name: m.op ? m.op.name : opName(tl), tool: m.op ? m.op.tool : m.tool, from: path.length, to: path.length, t0: m.t0, t1: m.t1, line: m.line }; ops.push(cur); }
-    cur.t1 = m.t1;
-    if (m.k === 'pause') { const hole = holeOf(m.info); pauses.push({ ...m.info, line: m.line, t: m.t0, at: path.length, op: cur.i }); apply.push({ at: path.length, src: cur.src, m: { k: 'pause', hole } }); if (!m.op && m.info.what === 'tool' && !cur.named) { cur.named = true; } continue; }
-    if (m.k === 'C') { apply.push({ at: path.length, src: cur.src, m: { k: 'C', c: m.c } }); continue; }
+    cur.t1 = m.t1; m.oi = cur.i;
+    if (m.k === 'pause') { const hole = holeOf(m.info); pauses.push({ ...m.info, line: m.line, t: m.t0, at: path.length, op: cur.i }); apply.push({ at: path.length, op: cur.i, src: cur.src, m: { k: 'pause', hole } }); if (!m.op && m.info.what === 'tool' && !cur.named) { cur.named = true; } continue; }
+    if (m.k === 'C') { apply.push({ at: path.length, op: cur.i, src: cur.src, m: { k: 'C', c: m.c } }); continue; }
     const cut = m.k !== 'G0'; if (cut && !wasCut) pass++; wasCut = cut;
-    path.push({ x0: -m.x0, z0: m.z0, x1: -m.x1, z1: m.z1, kind: m.k === 'G0' ? 'rapid' : m.k === 'G32' ? 'thread' : 'cut', op: cur.i, src: cur.src, pass, line: m.line, tool: m.tool, live: m.live, c: m.c, f: m.f, rpm: m.rpm, t0: m.t0, t1: m.t1 });
-    apply.push({ at: path.length - 1, src: cur.src, m: applyOf(m, tl) });
+    path.push({ x0: -m.x0, z0: m.z0, x1: -m.x1, z1: m.z1, kind: m.k === 'G0' ? 'rapid' : m.k === 'G32' ? 'thread' : 'cut', op: cur.i, src: cur.src, pass, line: m.line, tool: m.tool, live: m.live, y: m.y, ang: m.ang, c: m.c, f: m.f, rpm: m.rpm, t0: m.t0, t1: m.t1 });
+    apply.push({ at: path.length - 1, op: cur.i, src: cur.src, m: applyOf(m, tl) });
     cur.to = path.length;
   }
   const rd = { name, bar, guessed: !part && !stock, material: part ? part.mat : null, support: part ? part.support : null, path, ops: ops.filter((o) => o.to > o.from || pauses.some((p) => p.op === o.i)), pauses, time, lines: moves.lines, apply, text: gcode.split(/\r?\n/) };
   rd.opOf = (i) => rd.ops.find((o) => o.src === i) || null;   // operation i of the wizard program
-  rd.fresh = () => { const m = new StockModel(bar, { faceStock: bar.face }); m.last = { k: 'G0', d: bar.d + 10, z: -bar.face - 5 }; return m; };
+  rd.meta = moves.meta; rd.moves = moves;
+  rd.fresh = () => { if (before) { const m = before.clone(); m.last = { k: 'G0', d: bar.d + 10, z: -bar.face - 5 }; return m; } const m = new StockModel(bar, { faceStock: bar.face }); m.last = { k: 'G0', d: bar.d + 10, z: -bar.face - 5 }; return m; };
   let done = null;
   rd.model = () => { if (!done) { done = rd.fresh(); for (const a of apply) done.apply(a.m); const fl = flatsOf(moves, ops); if (fl) done.flats = fl; done.finish(); } return done; };
   const m = rd.model();

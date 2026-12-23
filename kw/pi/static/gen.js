@@ -17,6 +17,7 @@
 // Lines only for the apps, the firmware skips them: (@part ...), (@op 2 contour T1 Turn), (@pause tool id=T3 ...).
 // The pause format is described in stock.js (parseTag, pauseInfo) and T/review/build-P/notes.md.
 
+import { applyTo } from './rerun.js';
 import OPS from './data/ops.json' with { type: 'json' };
 import { cutting, evenPasses, threadDepths, undercutFor } from './cutting.js';
 import { parseGcode, timeMoves, START_POS } from './stock.js';
@@ -189,16 +190,18 @@ const TOUCH = {                                             // zf: Z of the face
   bore: (t, zf) => `Touch the hole, measure it. Touch the face: Z ${fmt(zf)}`,
   turn: (t, zf) => (zf ? `Touch the Ø. Touch the raw face: type Z ${fmt(zf)}` : 'Touch the Ø, touch the face'),
 };
+export const high = (y) => `${y > 0 ? '+' : ''}${(y || 0).toFixed(3)}`;   // height above the centre line, always with its sign
 const tag = (what, o) => `@pause ${what} ${Object.entries(o).filter(([, v]) => v !== undefined && v !== null && v !== '').map(([k, v]) => `${k}=${typeof v === 'number' ? fmt(v) : String(v).replace(/[\s()=]+/g, '_')}`).join(' ')}`.trim();
 export const TEXT = {
   tool: (t, zf) => `Mount ${t.id}: ${toolWords(t)}. ${(TOUCH[t.kind] || TOUCH.turn)(t, zf)}${(t.kind === 'turn' || t.kind === 'groove') && !zf ? ', then START' : '. Then START'}`,
-  live: (t, side, rpm) => `Mount the live tool ${side === 'front' ? 'from the front' : 'from the side'}: ${toolWords(t)}${rpm ? `, ${rpm} rpm` : ''}. Tip on centre, then START`,
+  live: (t, side, rpm, ang) => `Mount the live tool ${side === 'front' ? 'from the front' : side === 'angle' ? `turned ${fmt(ang)}° between the chuck and you` : 'from the side'}: ${toolWords(t)}${rpm ? `, ${rpm} rpm` : ''}. Tip on centre, then START`,
+  height: (y) => `Set the height to ${high(y)}, ${y > 0 ? 'above' : y < 0 ? 'below' : 'on'} the centre line, then START`,
 };
 
 // ------------------------------------------------------------------ path
 class Path {
   constructor(cfg, stockD) { this.cfg = cfg; this.moves = []; this.pos = null; this.c = 0; this.feedMode = null; this.out = stockD + 2 * cfg.clearX; }
-  emit(m) { m.op = this.op; m.tk = this.tk; m.tw = this.tw; m.td = this.td; m.nr = this.nr; this.moves.push(m); if (m.d !== undefined) this.pos = { d: m.d, z: m.z }; }
+  emit(m) { m.op = this.op; m.tk = this.tk; m.tw = this.tw; m.td = this.td; m.nr = this.nr; if (this.live) { m.y = this.hy || 0; if (this.live === 'angle') m.ang = this.ang; } this.moves.push(m); if (m.d !== undefined) this.pos = { d: m.d, z: m.z }; }
   rapid(d, z, only) { if (!only && this.pos && Math.abs(this.pos.d - d) < 1e-9 && Math.abs(this.pos.z - z) < 1e-9) return; this.emit({ k: 'G0', d, z, only, c: this.c, live: this.live }); }
   cut(d, z, f) { this.emit({ k: 'G1', d, z, f, c: this.c, live: this.live }); }
   thread(z, pitch) { this.emit({ k: 'G32', d: this.pos.d, z, f: pitch, c: this.c }); }
@@ -208,6 +211,8 @@ class Path {
   mode(m) { if (this.feedMode !== m) { this.raw(m); this.feedMode = m; } }
   spindle(rpm) { if (rpm > 0) { this.raw(`G97 S${Math.round(rpm)} M3`); this.spin = true; } }
   stop() { if (this.spin !== false) { this.raw('M5'); this.spin = false; } }
+  // Height of the live tool above the centre line. The slide has no motor: the operator sets it. A motor later = a move here instead of the pause.
+  height(y) { y = r3(y || 0); if (y === (this.hy || 0)) return; if (this.pos && !this.lost) this.rapid(Math.max(this.out, this.pos.d), this.pos.z); this.pause(TEXT.height(y), 'height', { y }); this.hy = y; this.lost = true; }
   // X out, along Z, X in. `lost`: after a pause only X is known to be safe to move first.
   to(d, z) {
     const wide = Math.max(d, this.out, this.lost || !this.pos ? 0 : this.pos.d);
@@ -251,7 +256,7 @@ function auto(p, key, value) { if (p[key] === 'auto' || p[key] === undefined || 
 function cutFor(ctx, o, kind, dia, tool, x = {}) {
   if (!ctx.material) return null;
   const cd = cutting({ material: ctx.material, toolMat: tool ? tool.material : 'carbide', kind, dia, machine: ctx.machine,
-    toolDia: tool ? tool.dia ?? tool.d : 0, flutes: tool ? tool.flutes || 2 : 2, inside: !!tool && (tool.kind === 'bore' || !!tool.inside), ...x });
+    toolDia: tool ? tool.dia ?? tool.d : 0, flutes: tool ? tool.flutes || 2 : 2, inside: !!tool && (tool.kind === 'bore' || !!tool.inside), tool, ...x });
   if (!cd || cd.error) return null;
   if (ctx.holdRpm && !x.live && cd.rpm > ctx.holdRpm) { cd.rpm = ctx.holdRpm; cd.vc = Math.round(cd.rpm * Math.PI * cd.dia / 1000); }
   return cd;
@@ -536,35 +541,42 @@ const BUILD = {
   },
   drillRadial(P, p, c, ctx, tool) {
     if (!(p.d > 0 && p.n >= 1)) return 'all sizes must be more than 0';
-    const td = tool && tool.dia ? tool.dia : 5;
+    const td = tool && tool.dia ? tool.dia : 5, e = offCentre(P, ctx, p.h, p.d, td); if (e) return e;
     const cd = cutFor(ctx, null, tool && tool.kind === 'mill' ? 'mill' : 'drill', td, tool, { live: true });
     const f = cd ? cd.feedMmMin : FALLBACK.fm;
-    const dEnd = p.depth > 0 ? p.d - 2 * p.depth : -td * 0.6;   // na wylot: za oś o ~0,3 średnicy wiertła
-    startLive(P, ctx, tool, 'radial', cd);
+    const top = 2 * Math.sqrt(Math.max(0, (p.d / 2) ** 2 - p.h ** 2)), dEnd = p.depth > 0 ? top - 2 * p.depth : p.h ? -top - td * 0.6 : -td * 0.6;   // through: past the centre by 0.3 x the drill; off centre right to the other side
+    startLive(P, ctx, tool, 'radial', cd); P.height(p.h);
     const dSafe = p.d + 2 * c.clearX;
     for (let k = 0; k < p.n; k++) {
       P.index(p.a0 + k * 360 / p.n);
       P.to(dSafe, p.z);
-      let d = p.d; const step = p.peck > 0 ? 2 * p.peck : p.d;
+      let d = p.h ? top : p.d; const step = p.peck > 0 ? 2 * p.peck : 1e9;
       while (d > dEnd + 1e-6) { d = Math.max(dEnd, d - step); P.cut(d, p.z, f); P.rapid(dSafe, p.z); }
     }
     return null;
   },
+  drillAngle(P, p, c, ctx, tool) { return angled(P, p, c, ctx, tool, 'drill'); },
+  sinkAngle(P, p, c, ctx, tool) { return angled(P, p, c, ctx, tool, 'mill'); },
   keyway(P, p, c, ctx, tool) {
     if (!tool || tool.kind !== 'mill') return 'choose an end mill: the keyway is as wide as the mill';
     if (!(p.d > 0 && p.t > 0 && p.z1 > p.z0 && p.doc > 0)) return 'check the sizes: they must be more than 0 and end Z bigger than start Z';
+    if (p.w > 0 && p.w < tool.dia - 1e-6) return `the mill is Ø${fmt(tool.dia)}, the keyway only ${fmt(p.w)} wide`;
+    const e = offCentre(P, ctx, p.h, p.d, tool.dia); if (e) return e; if (p.w > tool.dia + 1e-6 && !slide(ctx)) return `a ${fmt(tool.dia)} mm mill cuts ${fmt(tool.dia)} wide: wider needs a height slide (Settings, Live tool)`;
     const cd = cutFor(ctx, null, 'mill', tool.dia, tool, { live: true }), f = cd ? cd.feedMmMin : FALLBACK.fm;
     startLive(P, ctx, tool, 'radial', cd);
     const dSafe = p.d + 2 * c.clearX;
-    for (let k = 0; k < p.n; k++) {
-      P.index(p.a0 + k * 360 / p.n);
-      let t = 0;
-      while (t < p.t - 1e-6) {
-        t = Math.min(p.t, t + p.doc);
-        const d = p.d - 2 * t;
-        P.to(dSafe, p.z0); P.cut(d, p.z0, f / 2); P.cut(d, p.z1, f); P.rapid(dSafe, p.z1);
+    for (const y of rowsOf(p.w, tool.dia, p.h)) {              // one row per height; a row per angle inside it, so the height is set as seldom as possible
+      P.height(y);
+      for (let k = 0; k < p.n; k++) {
+        P.index(p.a0 + k * 360 / p.n);
+        let t = 0;
+        while (t < p.t - 1e-6) {
+          t = Math.min(p.t, t + p.doc);
+          const d = p.d - 2 * t;
+          P.to(dSafe, p.z0); P.cut(d, p.z0, f / 2); P.cut(d, p.z1, f); P.rapid(dSafe, p.z1);
+        }
+        P.rapid(dSafe, p.z0);
       }
-      P.rapid(dSafe, p.z0);
     }
     return null;
   },
@@ -572,17 +584,20 @@ const BUILD = {
     if (!tool || tool.kind !== 'mill') return 'choose an end mill';
     if (!(p.d > 0 && p.af > 0 && p.af < p.d && p.n >= 1 && p.z1 > p.z0 && p.doc > 0)) return 'check the sizes: they must be more than 0 and end Z bigger than start Z';
     const w = 2 * Math.sqrt((p.d / 2) ** 2 - (p.af / 2) ** 2);
-    if (tool.dia < w + 0.5) return `end mill Ø${fmt(tool.dia)} is too narrow: the flat is ${fmt(w)} mm wide, it needs Ø${fmt(Math.ceil(w + 0.5))} or more`;
+    if (tool.dia < w + 0.5 && !slide(ctx)) return `end mill Ø${fmt(tool.dia)} is too narrow: the flat is ${fmt(w)} mm wide, it needs Ø${fmt(Math.ceil(w + 0.5))} or more, or a height slide`;
     const cd = cutFor(ctx, null, 'mill', tool.dia, tool, { live: true }), f = cd ? cd.feedMmMin : FALLBACK.fm;
     startLive(P, ctx, tool, 'radial', cd);
     const dSafe = p.d + 2 * c.clearX;
-    for (let k = 0; k < p.n; k++) {
-      P.index(p.a0 + k * 360 / p.n);
-      let r = p.d / 2;
-      while (r > p.af / 2 + 1e-6) {
-        r = Math.max(p.af / 2, r - p.doc);
-        P.to(dSafe, p.z0 - (p.z0 <= 0 ? tool.dia / 2 + c.clearZ : 0));
-        P.cut(2 * r, P.pos.z, f / 2); P.cut(2 * r, p.z1, f); P.rapid(dSafe, p.z1);
+    for (const y of tool.dia < w + 0.5 ? rowsOf(w + 0.5, tool.dia, 0) : [0]) {
+      P.height(y);
+      for (let k = 0; k < p.n; k++) {
+        P.index(p.a0 + k * 360 / p.n);
+        let r = p.d / 2;
+        while (r > p.af / 2 + 1e-6) {
+          r = Math.max(p.af / 2, r - p.doc);
+          P.to(dSafe, p.z0 - (p.z0 <= 0 ? tool.dia / 2 + c.clearZ : 0));
+          P.cut(2 * r, P.pos.z, f / 2); P.cut(2 * r, p.z1, f); P.rapid(dSafe, p.z1);
+        }
       }
     }
     ctx.flats = { af: p.af, n: p.n, a0: p.a0, z0: p.z0, z1: p.z1 };
@@ -592,7 +607,8 @@ const BUILD = {
     if (!tool || tool.kind !== 'mill') return 'choose an end mill';
     if (!(p.d > 0 && p.depth > 0 && p.doc > 0)) return 'check the sizes: they must be more than 0 and end Z bigger than start Z';
     const cd = cutFor(ctx, null, 'mill', tool.dia, tool, { live: true }), f = cd ? cd.feedMmMin : FALLBACK.fm;
-    startLive(P, ctx, tool, 'axial', cd);
+    const e = offCentre(P, ctx, p.h, p.d, tool.dia); if (e) return e; if (p.h && p.cross) return 'a cross slot goes through the centre: height 0';
+    startLive(P, ctx, tool, 'axial', cd); P.height(p.h);
     const reach = p.d + tool.dia + 2 * c.clearX;   // średnica „za krawędzią” z obu stron
     const angles = p.cross ? [p.a0, p.a0 + 90] : [p.a0];
     for (const a of angles) {
@@ -610,6 +626,40 @@ const BUILD = {
 };
 
 
+// ---- live tool at an angle, and off the centre line
+const slide = (ctx) => !!(ctx.machine.liveTool && ctx.machine.liveTool.height === 'slide');
+function offCentre(P, ctx, y, d, td) {
+  if (!y) return null; if (!slide(ctx)) return 'off centre needs a height slide for the live tool (Settings, Live tool)';
+  const max = (ctx.machine.liveTool && Number(ctx.machine.liveTool.heightMax)) || 20; if (Math.abs(y) > max) return `the height slide goes ${fmt(max)} mm up and down`;
+  return Math.abs(y) >= d / 2 ? `height ${high(y)} is outside the part Ø${fmt(d)}` : Math.abs(y) + td / 2 > d / 2 && ctx.warn(`the cutter runs off the side of Ø${fmt(d)} at height ${high(y)}`), null;
+}
+// heights of the rows that cut a width w with a mill Ø td around the height y, 0.8 x the mill apart
+export function rowsOf(w, td, y = 0) { const half = (w - td) / 2; if (!(half > 1e-6)) return [r3(y)]; const n = Math.ceil(2 * half / (0.8 * td) - 1e-6); return Array.from({ length: n + 1 }, (_, i) => r3(y - half + 2 * half * i / n)); }
+// Ø of the turned part at z, as far as the program knows it
+function surfaceAt(ctx, z) { const c = ctx.profile; if (!c || z > c[c.length - 1].z || z < c[0].z) return null; for (let i = 1; i < c.length; i++) if (z <= c[i].z + 1e-9 && c[i].z > c[i - 1].z) return c[i - 1].d + (c[i].d - c[i - 1].d) * (z - c[i - 1].z) / (c[i].z - c[i - 1].z); return null; }
+// Along the tool: from the point (d, z) on the surface, `depth` deep, the tool turned `ang` from the axis of the lathe: 0 would be "from the
+// front", 90 "from the side". Z grows and the Ø gets smaller on the way in. An edge of a hole is cut behind the centre (Ø negative).
+export const angleStart = (p, td) => { const a = p.ang * Math.PI / 180, s = Math.sin(a), k = Math.cos(a), ins = p.inside > 0, d = ins ? -p.d : p.d, clear = Math.max(2, ins ? (td / 2 * s + 0.5) / k : (td / 2 * k + 0.5) / s); return { at: (t) => ({ d: d - 2 * t * s, z: p.z + t * k }), clear }; };
+function angled(P, p, c, ctx, tool, kind) {
+  if (!tool) return 'choose a drill or an end mill for the live tool';
+  if (!(p.d > 0 && p.z >= 0 && p.depth > 0 && p.n >= 1)) return 'all sizes must be more than 0';
+  if (!(p.ang >= 5 && p.ang <= 85)) return 'the angle is between 5 and 85°: for 0 and 90° use the front or the side';
+  const td = tool.dia || 5, L = angleStart(p, td), q = surfaceAt(ctx, p.z), peck = p.peck > 0 ? p.peck : p.depth;
+  if (kind === 'drill' && q !== null && Math.abs(q - p.d) > 0.3) ctx.warn(`the part is Ø${fmt(q)} at Z ${fmt(p.z)}`, { key: 'd', value: r3(q) });
+  if (p.inside > 0 && !ctx.hole) return 'there is no hole yet: add Drill before it';
+  if (ctx.support && (p.inside > 0 || p.z < 5)) return 'the tailstock centre is in the way';
+  const cd = cutFor(ctx, null, tool.kind === 'mill' ? 'mill' : 'drill', td, tool, { live: true }), f = cd ? (kind === 'mill' ? cd.feedMmMin / 2 : cd.feedMmMin) : FALLBACK.fm;
+  startLive(P, ctx, tool, 'angle', cd, p.ang); P.height(0);
+  const s0 = L.at(-L.clear), chip = L.at(-0.5);
+  for (let k = 0; k < p.n; k++) {
+    P.index(p.a0 + k * 360 / p.n);
+    P.to(s0.d, s0.z); P.rapid(chip.d, chip.z);
+    let t = 0; while (t < p.depth - 1e-6) { t = Math.min(p.depth, t + peck); const q2 = L.at(t); P.cut(q2.d, q2.z, f); P.rapid(chip.d, chip.z); }
+    P.rapid(s0.d, s0.z);
+  }
+  P.rapid(P.out, s0.z);
+  return null;
+}
 const CENTRE_FACE = 12;                                      // Ø around a centre where the tool has no room
 const TH_DEPTH = (d, p, ctx) => { const t = ctx.program.ops.find((o) => o.op === 'thread'), tl = t && ctx.tools.find((q) => q.id === t.tool); return (d - threadEnd(d, p, { sharp: isSharp(tl) })) / 2; };
 // the groove in front of the shoulder where this thread ends
@@ -646,15 +696,16 @@ function tailOp(P, p, ctx, tool, say, kind, o) {
 export const MOUNT = {
   axial: { side: 'front', title: 'From the front', text: 'Mount it pointing at the chuck, tip on the centre line' },
   radial: { side: 'side', title: 'From the side', text: 'Mount it pointing at the part from your side, tip on the centre line' },
+  angle: { side: 'angle', title: 'At an angle', text: 'Turn the live tool {a}° between the chuck and you, tip on the centre line' },
 };
-function startLive(P, ctx, tool, position, cd) {
+function startLive(P, ctx, tool, position, cd, ang) {
   const id = tool ? tool.id : 'tool';
-  if (ctx.livePos !== position || ctx.liveId !== id) {
+  if (ctx.livePos !== position || ctx.liveId !== id || ctx.liveAng !== ang) {
     const rpm = cd ? cd.rpm : 0;
     P.park();
-    P.pause(TEXT.live(tool || { kind: 'mill', dia: 6 }, MOUNT[position].side, rpm), 'live', { pos: position, side: MOUNT[position].side, id, kind: tool ? tool.kind : 'mill', d: tool ? tool.dia : 6, rpm });
+    P.pause(TEXT.live(tool || { kind: 'mill', dia: 6 }, MOUNT[position].side, rpm, ang), 'live', { pos: position, ang, side: MOUNT[position].side, id, kind: tool ? tool.kind : 'mill', d: tool ? tool.dia : 6, rpm });
     if (ctx.cfg.cMode !== 'manual' && !ctx.cReady) { P.pause('Turn the Spindle Lock on and set C = 0, then START', 'lock', {}); ctx.cReady = true; }
-    ctx.livePos = position; ctx.liveId = id; P.lost = true;
+    ctx.livePos = position; ctx.liveId = id; ctx.liveAng = ang; P.hy = 0; P.ang = ang; P.lost = true;
   }
   P.mode('G94');
   P.live = position;
@@ -724,12 +775,19 @@ export function generate(program, ctxIn = {}) {
     }
     else lines.push(`G1 X${fmt(X)} Z${fmt(Z)} F${m.f < 5 ? fmt(m.f) : Math.round(m.f)}`);
     if (last) len += Math.hypot((m.d - last.d) / 2, m.z - last.z);
-    sim.push({ k: m.k, d: m.d, z: m.z, c: m.c, live: m.live || null, f: m.f, op: m.op, tk: m.tk, tw: m.tw, td: m.td, nr: m.nr, line: lines.length });
+    sim.push({ k: m.k, d: m.d, z: m.z, c: m.c, live: m.live || null, ...(m.y ? { y: m.y } : {}), ...(m.ang ? { ang: m.ang } : {}), f: m.f, op: m.op, tk: m.tk, tw: m.tw, td: m.td, nr: m.nr, line: lines.length });
     last = m;
   }
   lines.push('M5', 'M2');
-  const gcode = lines.join('\n') + '\n', time = timeMoves(parseGcode(gcode), machine, START_POS(stock.d, face));
-  return { gcode, moves: sim, errors, warnings, fixes, pauses: sim.filter((m) => m.k === 'pause'), stats: { len, time, timeMin: time / 60, lines: lines.length }, stock: { ...stock, face }, profile: ctx.profile, flats: ctx.flats, cfg };
+  let gcode = lines.join('\n') + '\n', parsed = parseGcode(gcode);
+  // corrections saved with the program after measuring a part: op.corr = { dia, len }, see rerun.js
+  const corr = Object.fromEntries(ops.map((o, i) => [i, o.corr]).filter(([, q]) => q && (q.dia || q.len)));
+  if (Object.keys(corr).length && !errors.length) {
+    gcode = applyTo(gcode, { corr, machine }).text; parsed = parseGcode(gcode); timeMoves(parsed, machine, START_POS(stock.d, face));
+    if (parsed.length === sim.length) sim.forEach((m, i) => { const q = parsed[i]; m.line = q.line; if (m.d !== undefined && q.x1 !== undefined) { m.d = -2 * q.x1; m.z = cfg.zSign * q.z1; } });
+  }
+  const time = timeMoves(parsed, machine, START_POS(stock.d, face));
+  return { gcode, moves: sim, errors, warnings, fixes, pauses: sim.filter((m) => m.k === 'pause'), stats: { len, time, timeMin: time / 60, lines: gcode.split('\n').length - 1 }, stock: { ...stock, face }, profile: ctx.profile, flats: ctx.flats, cfg };
 }
 
 // Steps for working cut by cut with the big readout (Lathe). Every step has one target, so the app can move on by
@@ -819,7 +877,9 @@ export function guidePlan(program, ctxIn = {}, { style = 'cycle' } = {}) {
       add('measure', 'Try the nut. Too tight: 0.05 DEEPER, then START', { thread: true });
     } else {
       const n = p.n || 1, a0 = p.a0 || 0, m = MOUNT[OPS[o.op].live];
-      add('tool', `Mount the live tool ${m.title.toLowerCase()}: ${toolWords(tool)}. Tip on the centre line`, { tool: tool && tool.id, live: OPS[o.op].live }); lastTool = null;
+      add('tool', OPS[o.op].live === 'angle' ? `Turn the live tool ${fmt(p.ang)}° between the chuck and you: ${toolWords(tool)}. Tip on the centre line` : `Mount the live tool ${m.title.toLowerCase()}: ${toolWords(tool)}. Tip on the centre line`, { tool: tool && tool.id, live: OPS[o.op].live, ang: p.ang }); lastTool = null;
+      if (OPS[o.op].live === 'angle') { add('note', `${title}: X and Z have to move together along the tool. Send it as a whole part`); return; }
+      if (p.h || (o.op === 'keyway' && tool && p.w > tool.dia) || (o.op === 'flats' && tool && tool.dia < 2 * Math.sqrt(Math.max(0, (p.d / 2) ** 2 - (p.af / 2) ** 2)) + 0.5)) add('note', p.h ? `Set the height of the live tool to ${high(p.h)}` : 'Several heights: send it as a whole part');
       for (let k = 0; k < n; k++) {
         const g = { pass: k + 1, passes: n }, a = a0 + k * 360 / n;
         add('index', `Turn the spindle to ${fmt(a)}°, Spindle Lock on`, { axis: 'c', c: a, ...g });

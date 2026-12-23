@@ -4,6 +4,7 @@
 import { h, clear, fmt, sheet, textInput, toast, confirmBox } from '../ui.js';
 import { mmss } from '../stock.js';
 import { PartView } from '../draw.js';
+import { withWear } from '../rerun.js';
 import * as shape from './create.js';
 import * as check from './dryrun.js';
 import { numpad, newProgram, slug, clean, toolCanvas, put, matName } from './create.js';
@@ -84,7 +85,8 @@ export function mount(el, app) {
     else import('../stock.js').then(({ readProgram }) => { const q = readProgram(s.gcode, { tools: app.tools, machine: app.machine }); sendView.set({ bar: { d: q.bar.d, len: q.bar.len, z0: 0 }, model: q.model(), threads: q.threads, chuck: { jawZ: q.bar.len + 3 }, noTool: true, view: 'side' }); });
   }
   async function sendAll(crash) {
-    const s = sourceOf(); if (crash && !(await confirmBox({ title: `${crash} ${crash === 1 ? 'problem' : 'problems'} in the check`, text: 'Send it only if you are sure that the model is wrong here.', ok: 'SEND ANYWAY', danger: true }))) return;
+    const s = sourceOf(); s.gcode = withWear(s.gcode, app.tools, app.machine);          // the wear of the tools now, not when the part was drawn
+    if (crash && !(await confirmBox({ title: `${crash} ${crash === 1 ? 'problem' : 'problems'} in the check`, text: 'Send it only if you are sure that the model is wrong here.', ok: 'SEND ANYWAY', danger: true }))) return;
     const have = app.els.connected ? await app.els.progs().catch(() => null) : null;
     if (have && (have.list || []).some((p) => p.name === s.name)) { const mem = await app.programOf(s.name); if (!mem || mem.text !== s.gcode) { if (!(await confirmBox({ title: `Replace "${s.name}" on the lathe?`, text: 'The lathe has an older program with this name.', ok: 'REPLACE' }))) return; } }
     if (await app.sendToEls(s.name, s.gcode, { ask: false, program: part.cam ? null : clean(part.prog) })) app.go('lathe', 'program');

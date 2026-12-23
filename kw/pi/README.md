@@ -1,13 +1,14 @@
 # KW ELS: aplikacja na Raspberry Pi
 
-Ekran 7" (1280×720) na ramieniu tokarki. Cały interfejs jest po angielsku. Pięć miejsc i szuflada asystenta:
+Ekran 7" (1280×720) na ramieniu tokarki. Cały interfejs jest po angielsku. Sześć miejsc i szuflada asystenta:
 
 | Miejsce | Co tam jest |
 |---|---|
+| **DRO** | czysty odczyt: duże X i Z, rysunek części i narzędzia, punkty do dojazdu ręką |
 | **Lathe** | pozycje X i Z, cykle (Turn, Bore, Face, Groove, Cutoff, Thread, Taper, Chamfer, Feed), punkty, ZEROS & LIMITS, program w trakcie pracy z rysunkiem na żywo |
 | **Part** | otwarta część w trzech krokach: *1 Shape* (operacje, wymiary na rysunku), *2 Check* (próba na modelu 3D tokarki), *3 Send* (cała część albo cięcie po cięciu) |
 | **Library** | *My parts*, *Ready made*, *USB / CAM*, *On the lathe* (programy w pamięci ELS) |
-| **Tools** | narzędzia w imaku i osobny magazyn konika, dojazd do Ø i do czoła |
+| **Tools** | narzędzia w imaku i osobny magazyn konika, dojazd do Ø i do czoła, płytka, zużycie ostrza (*wear*), kreator nowego narzędzia z biblioteką |
 | **Settings** | liczby tokarki, mocowanie, połączenie, ekrany, asystent, znane ograniczenia |
 | **Assist** | asystent (Claude albo mały model lokalny), szuflada z prawej |
 
@@ -91,12 +92,39 @@ pierwszym uruchomieniu przerabiany na nowy układ (imak / konik), a oryginał zo
 
 1. **Shape.** Lista operacji z lewej, rysunek w środku, kilka pól z prawej, reszta pod *MORE*. Wymiar na rysunku można dotknąć i wpisać.
    Toczenie i wytaczanie składa się ze stopni; przy każdym opcjonalnie fazka, promień albo stożek. Operacje konika (nakiełek, wiercenie,
-   rozwiercanie, gwintownik, kieł) robi się ręką: program staje i podaje głębokość i obroty. Narzędzie napędzane ma dwa obrazki:
-   *From the front* (frez wzdłuż Z, w czoło) i *From the side* (frez wzdłuż X, w walec).
+   rozwiercanie, gwintownik, kieł) robi się ręką: program staje i podaje głębokość i obroty. Narzędzie napędzane ma trzy położenia:
+   *From the front* (wzdłuż Z, w czoło), *From the side* (wzdłuż X, w walec) i *At an angle* (obrócone o 5–85°, X i Z jadą razem wzdłuż
+   narzędzia: otwory olejowe, wkręty w stożku, fazowanie krawędzi).
 2. **Check.** Ten sam G-code jedzie po modelu tokarki: szczęki, uchwyt, tarcza, konik, sama część, szybki ruch w materiał, cięcie przy
    stojącym wrzecionie i granice ustawione na maszynie (ZEROS & LIMITS). To model uproszczony: pierwszą sztukę puszczaj powoli.
 3. **Send.** *WHOLE PART*: program sam włącza i wyłącza wrzeciono (M3 S, M5), staje przy każdej zmianie narzędzia i mówi, co zamocować
    i czego dotknąć. *CUT BY CUT*: ELS robi jedno cięcie naraz, między cięciami mierzysz.
+
+### Jeszcze raz, z poprawką (`static/rerun.js`)
+
+Wyszło 20,012 zamiast 20,000? W Lathe → Program dotknij operacji, wybierz wymiar i wpisz, co zmierzyłeś. Aplikacja buduje z oryginału mały
+program (`shaft_op2`): bezpieczny dojazd, ta sama operacja albo tylko ostatnie przejście, przesunięte dokładnie o poprawkę. Oryginał zostaje.
+Działa też dla programów z CAM. Zawsze chodzi o wymiar części: „Ø 0,012 mniejsze”, na zewnątrz i w otworze tak samo. Cały kontur przesuwa się
+razem. Gwint można poprawić tylko w głąb i tylko wtedy, gdy część nie była ruszana w uchwycie, a ELS nie był wyłączany.
+Granice: 0,5 mm naraz, powyżej 0,2 mm pytanie.
+
+*Wear* w Tools (zużycie ostrza, Ø i Z) wchodzi do każdego programu przy wysyłaniu. Program, który już jest w ELS, się nie zmienia.
+
+### Nowe narzędzie (Tools → ADD)
+
+Pięć pytań z obrazkami: rodzaj, do czego, trzonek 10 / 12 / 16, narzędzie z biblioteki, płytka. Albo *I KNOW THE CODE*: wpisz oznaczenie
+z oprawki lub pudełka (`SCLCR 1212F09`, `S10K-SCLCR06`, `CCMT 09T304`, `16ER AG60`, `MGEHR 1212-2`, `ISO 6 R 1212`, `DIN 4951`), a ekran powie,
+co znaczy każda część. Dotknięcie płytki pokazuje tylko te, które pasują do gniazda; niepasujące do materiału są szare z powodem.
+Biblioteka: 45 narzędzi i 156 płytek w `static/data/*-library.json`. Pliki robi `node kw/pi/static/data/make-library.mjs` z krótkich tabel
+w tym samym skrypcie, razem ze źródłami (Sumitomo, Korloy, Tungaloy, Hoffmann, Wilke/FORMAT, Vargus). Czego nie było w katalogu, ma `assumed`
+i na ekranie „check on the tool”. Noże lutowane ISO 1–10 to po polsku: prosty, wygięty, odsadzony naroży, szeroki, czołowy, boczny,
+przecinak, wytaczak przelotowy, wytaczak do otworów nieprzelotowych, spiczasty.
+
+### Narzędzie napędzane na sankach pionowych
+
+Settings → Live tool → *height slide*. Wtedy otwory, wpusty i nacięcia mogą być poza osią, a ścięcia szersze niż frez (rzędami na kilku
+wysokościach). Wysokość ustawia się ręką: program staje z tekstem „Set the height to +3.000”. ELS nie ma na to wolnego wyjścia silnika
+(Z, X i C zajmują wszystkie trzy); w `gen.js` (`Path.height`) jest jedno miejsce, w które da się wstawić ruch.
 
 Zasady, które warto znać:
 
@@ -169,6 +197,8 @@ Mowa: przytrzymaj przycisk mikrofonu w szufladzie asystenta. *Voice on* czyta od
 node kw/pi/test/gen.test.mjs        # G-code z Part, dane skrawania, gwinty, DIN 76, teksty pauz
 node kw/pi/test/cam.test.mjs        # import z CAM (Fusion/Fanuc, LinuxCNC)
 node kw/pi/test/stock.test.mjs      # model materiału, czytanie programu do rysunku na żywo
+node kw/pi/test/rerun.test.mjs      # operacja jeszcze raz z poprawką, zużycie narzędzi: przesuwa się dokładnie ta powierzchnia
+node kw/pi/test/toollib.test.mjs    # biblioteka narzędzi i płytek, czytanie oznaczeń, gniazda, kształty
 node kw/pi/test/dryrun.test.mjs     # Check: gotowe części bez kolizji, celowe błędy i granice wykryte
 python3 kw/pi/test/tools_test.py    # przeróbka starego tools.json, zapis bez cichego nadpisywania
 node kw/pi/test/shots.mjs <adres> <folder> kw/pi/test/part.json     # Part, Library, Tools, Settings: nic nie ucięte, przyciski dość duże
@@ -195,11 +225,14 @@ W terminalu udawanego H5 wpisz `start`, `stop`, `estop`, `pot 0.7` itd., czyli t
 | `static/h5sim.js` | symulator H5 (demo, makieta, testy) |
 | `static/gen.js`, `cutting.js`, `templates.js` | część → G-code, dane skrawania, gotowe części |
 | `static/stock.js` | model materiału, czytanie dowolnego programu (`readProgram`, `Player`), znaczniki pauz, wspólny zegar |
+| `static/rerun.js` | operacje programu i ich wymiary, mały program z poprawką, zużycie narzędzi przy wysyłaniu |
+| `static/toollib.js`, `toolgeo.js` | biblioteka: oznaczenia, gniazda i płytki, z biblioteki do moich narzędzi / prawdziwe kształty do rysunków |
+| `static/angle2d.js` | narzędzie napędzane pod kątem i jego wysokość na rysunkach 2D |
 | `static/dryrun.js`, `machine3d.js` | kolizje i granice, model 3D tokarki |
 | `static/cam.js` | import z CAM: co zmienione, co usunięte, co blokuje |
 | `static/draw.js`, `tooldraw.js` | rysunek części z wymiarami, kształty narzędzi |
 | `static/views/lathe.js`, `views/lathe/*.js` | Lathe |
 | `static/views/part.js`, `create.js`, `dryrun.js` | Part: ramka i Send, Shape, Check |
-| `static/views/library.js`, `import.js`, `tools.js`, `machine.js`, `assist.js` | Library, USB / CAM, Tools, Settings, asystent |
+| `static/views/library.js`, `import.js`, `tools.js`, `toolwizard.js`, `machine.js`, `assist.js` | Library, USB / CAM, Tools, Settings, asystent |
 | `static/part.css`, `app.css` | wygląd Part, Library, Tools, Settings / wygląd reszty |
-| `static/data/*.json` | operacje, materiały, domyślna maszyna i narzędzia |
+| `static/data/*.json` | operacje, materiały, domyślna maszyna i narzędzia, biblioteka narzędzi i płytek (`make-library.mjs`) |

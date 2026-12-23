@@ -2,7 +2,7 @@
 // runPanel = the same place while a cycle cuts: four numbers and what still works. feedPanel = plain feeding.
 import { h, numpad, toast } from '../../ui.js';
 import { B } from '../../els.js';
-import { MODE, num, short, dia, stopOf, roles, names, nameOf, farName, outside, jobStep, stepWords, depthOf, deepest, finishOf, leftAfter, cycleMinutes, minutes, clock, taperInfo, threadName, pickOf, prepDia, halfAngle, taperName } from './model.js';
+import { MODE, num, short, dia, stopOf, roles, names, outside, jobStep, stepWords, depthOf, deepest, finishOf, leftAfter, cycleMinutes, minutes, clock, taperInfo, threadName, pickOf, prepDia, halfAngle, taperName } from './model.js';
 import { advice, pickFeed, pickThread, pickTaper, pickPasses, pickFinish, pickMaterial, pickTool, pickTail, pickRough, roughPic, threadSetup } from './pickers.js';
 import { fits } from './scene.js';
 import { toolIcon, isLive } from '../../tooldraw.js';
@@ -25,11 +25,11 @@ export function toolTiles(L, st) {
 // one amber sentence about what looks wrong, or nothing
 export function hint(L, st) {
   const D = depthOf(st), deep = deepest(st), a = advice(L.app, st), r = roles(st), zs = stopOf(st, r[0]), tail = L.app.tool(L.app.active.tail), m = st.mode, p = Math.abs(st.pitch);
-  if (m === MODE.THREAD && zs !== null && zs > -Math.max(2, 1.5 * p) + 1e-6) return `Only ${short(Math.max(0, -zs))} mm run-in: start ${short(Math.max(2, 2 * p), 1)} mm off the face or more`;
+  if (m === MODE.THREAD && st.pitch > 0 && zs !== null && zs > -Math.max(2, 1.5 * p) + 1e-6) return `Only ${short(Math.max(0, -zs))} mm run-in: start ${short(Math.max(2, 2 * p), 1)} mm off the face or more`;
   if (m === MODE.THREAD && st.maxRpm > 0 && st.rpm > st.maxRpm) return `Turn SPEED below ${st.maxRpm} rpm for this pitch`;
   if (m === MODE.FACE && tail && /centre$/.test(tail.kind) && stopOf(st, r[3]) !== null && dia(stopOf(st, r[3])) < 14) return 'There is a centre in the tailstock: stop at Ø14 or take it out';
   if (m === MODE.FACE && D > 15) return `${short(D, 1)} mm off the face? Check end Z`;
-  if (a && a.ap && deep && m !== MODE.THREAD && m !== MODE.CUT && deep > a.ap * 1.6) return `${short(deep, 2)} mm deep is much for ${a.name}: better ${short(a.ap, 2)}`;
+  if (a && a.ap && deep && m !== MODE.THREAD && m !== MODE.CUT && deep > a.ap * 1.6) return `${short(deep, 2)} mm deep is a lot for ${a.name}: better ${short(a.ap, 2)}`;
   if (a && st.rpm > 0 && m !== MODE.THREAD && Math.abs(st.rpm - a.rpm) > 0.4 * a.rpm) return `${a.name} at Ø${short(a.d, 0)}: SPEED to about ${a.rpm} rpm`;
   if (a && st.rpm > 0 && m === MODE.THREAD && st.rpm > a.rpm * 1.3) return `Slower is safer here: about ${a.rpm} rpm`;
   return '';
@@ -44,8 +44,8 @@ export function cyclePanel(L) {
     const m = st.mode;
     if (m === MODE.THREAD) {
       const p = pickOf(st), known = jobStep(st)?.k !== 'thread';
-      return [tile('thread', known ? threadName(st) : 'choose', known ? `pitch ${short(Math.abs(st.pitch))}, ${(st.left ?? st.pitch < 0) ? 'left' : 'right'}` : '', () => pickThread(L), known ? '.word' : '.word.none'), tile('passes', String(st.passes), st.starts > 1 ? `${st.starts} starts` : 'lighter each time', () => pickPasses(L)),
-        p ? tile(outside(st) ? 'first: bar Ø' : 'first: hole Ø', short(prepDia(p, outside(st)), 2), outside(st) ? 'turn it now' : 'bore it now', () => { L.thread(p); toast(`Turn the ${outside(st) ? 'bar' : 'hole'} to size first. ${p.label} stays remembered`, 'ok', 5000); }) : h('div.lt.off', {}, h('span', {}, 'first: bar Ø')), mat(st)];
+      return [tile('thread', known ? threadName(st) : 'choose', known ? `pitch ${short(Math.abs(st.pitch))}, ${st.pitch < 0 ? 'left' : 'right'}` : '', () => pickThread(L), known ? '.word' : '.word.none'), tile('passes', String(st.passes), st.starts > 1 ? `${st.starts} starts` : 'lighter each time', () => pickPasses(L)),
+        p ? tile(outside(st) ? 'first: bar Ø' : 'first: hole Ø', short(prepDia(p, outside(st)), 2), outside(st) ? 'turn it now' : 'bore it now', () => { L.thread(p); toast(`Turn the ${outside(st) ? 'bar' : 'hole'} to size first. ${p.label} stays remembered`, 'ok', 5000); }) : h('div.lt.off', {}, h('span', {}, outside(st) ? 'first: bar Ø' : 'first: hole Ø'), h('b', {}, '—')), mat(st)];
     }
     if (m === MODE.TAPER) return [tile(st.ratioSet === false ? 'taper' : `taper ${taperName(st.cone)}`, st.ratioSet === false ? 'choose' : `${halfAngle(st.cone).toFixed(3)}°`, st.ratioSet === false ? '' : outside(st) ? 'outside' : 'inside', () => pickTaper(L), st.ratioSet === false ? '.word.none' : ''), passes(st), st.rough ? h('button.lt.rough', { 'data-k': 'rough', onclick: () => pickRough(L), html: `${roughPic(st.rough)}<div><b>${st.rough === 'steps' ? 'from a bar' : 'already roughed'}</b></div>` }) : null, last(st), feed(st)].filter(Boolean);
     if (m === MODE.CUT) { const t = app.tool(app.active.tool); return [feed(st), passes(st), tile('blade', `${short(fits(st, t) ? Number(t.width) || 2 : 2)} mm`, fits(st, t) ? 'from the tool' : 'choose the tool', () => pickTool(L)), mat(st)]; }
@@ -68,7 +68,7 @@ export function cyclePanel(L) {
       side.append(t);
       if (step) { side.append(h('div.lsay', {}, h('span', {}, `step ${step.n} of ${step.of}`), h('b', {}, stepShort(st, step)), w ? h('i.warn', {}, w) : null), h('div.lact', {}, act(st, step))); return; }
       const ti = cycleMinutes(st, st.rpm || (advice(app, st) || {}).rpm), stopped = ['stopped', 'estop', 'error'].includes(st.end), th = st.mode === MODE.TURN ? pickOf(st) : null;
-      side.append(h('div.lsay', {}, h('b.time', {}, ti ? minutes(ti) : ''), w ? h('i.warn', {}, w) : null, stopped && !w ? h('i', {}, 'Stopped, not finished: the passes begin again') : null),
+      side.append(h('div.lsay', {}, h('b.time', {}, ti ? minutes(ti) : ''), stopped ? h('i.warn', {}, 'Stopped. All passes begin again') : w ? h('i.warn', {}, w) : null),
         h('div.lact', {}, th ? h('button.ltype', { onclick: () => app.els.setup(threadSetup(th, { aux: outside(st), left: !!st.left, sharp: !!st.sharp })).catch(L.err) }, h('span', {}, 'then cut'), th.label) : h('button.ltype', { onclick: () => L.clearSizes() }, 'CLEAR', h('span', {}, 'sizes')), startCap(st)));
     },
     scene: (st) => L.cycleScene(st),
@@ -87,7 +87,7 @@ export function cyclePanel(L) {
     toast(Math.abs(e) < 0.005 ? 'On size' : e > 0 ? `${short(v - want)} mm too big. START takes it off in one pass` : `Ø is ${short(Math.abs(e))} mm past the size. X is corrected for the next part`, e >= -0.005 ? 'ok' : 'warn', 7000);
   }
 }
-const stepShort = (st, step) => { const s = stepWords(st, step); return s.includes(':') ? s.split(':')[0] : s; };
+const stepShort = (st, step) => { const s = stepWords(st, step); return /[:?]/.test(s) ? s.replace(/([:?]).*$/, (m, c) => (c === '?' ? '?' : '')) : s; };
 export function startCap(st) {
   const S = st.sp || {}; if (S.wait) return cap('white', S.wait === 2 ? 'Set F or R, then RESET' : 'RESET on the panel', 'starts the spindle. Then START');
   return cap('green', 'START on the panel', st.setup ? 'the tool drives in and cuts' : st.done === 2 ? 'one pass' : 'first shows the way');
@@ -123,10 +123,9 @@ export function feedPanel(L) {
         side.append(h('div.lfeed', {}, h('button', { onclick: () => app.els.tap(B.MINUS).catch(L.err) }, '−'), h('div', {}, h('span', {}, 'feed, mm per turn'), f), h('button', { onclick: () => app.els.tap(B.PLUS).catch(L.err) }, '+')), h('div.lact', {}, h('div.lcap', {}, h('div.knob.black'), h('div', {}, h('b', {}, 'STOP on the panel'), h('span', {}, 'ends the feed'))))); return;
       }
       side.append(h('div.lchips', {}, FEEDS.map(ch), h('button.lchip', { onclick: () => pickFeed(L) }, 'MORE')), h('div.ltiles', {}, tile('along', X ? 'X' : 'Z', X ? 'to the centre' : 'to the chuck', () => app.els.tap(X ? B.MODE_GEARS : B.MODE_XGEAR).catch(L.err), '.word'), tile('direction', st.pitch < 0 ? 'back' : 'forward', st.pitch < 0 ? (X ? 'away from the centre' : 'to the tailstock') : X ? 'to the centre' : 'to the chuck', () => app.els.tap(B.REVERSE).catch(L.err), '.word'),
-        toolTiles(L, st)[0], tile('material', m ? m.name.split(' ')[0] : 'choose', a ? `${a.rpm} rpm, feed ${short(a.f)}` : 'for speed and feed', () => pickMaterial(L), m ? '.word' : '.word.none')), h('div.lsay', {}, h('i', {}, `Feed ${num(p, 3)} mm per turn`)),
+        toolTiles(L, st)[0], tile('material', m ? m.name.split(' ')[0] : 'choose', a ? `${a.rpm} rpm, feed ${short(a.f)}` : 'for speed and feed', () => pickMaterial(L), m ? '.word' : '.word.none')), h('div.sp'),
         h('div.lact', {}, st.sp && st.sp.wait ? startCap(st) : cap('green', 'START on the panel', `feeds along ${X ? 'X' : 'Z'} until STOP or the limit`)));
     },
     scene: (st) => L.plainScene(st, { limits: true, lock: !!st.on }),
   };
 }
-void nameOf; void farName;

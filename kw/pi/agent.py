@@ -36,7 +36,8 @@ LOCAL_TOOLS = ["get_machine", "get_tool_library", "get_material", "cutting_data"
 # tool kinds by place, like NEW in static/views/tools.js. "drill" exists in both: in the tool post it is the live tool.
 POST_KINDS = ("turn", "bore", "groove", "thread", "mill", "drill")
 TAIL_KINDS = ("centredrill", "drill", "endmill", "reamer", "tap", "livecentre", "deadcentre")
-MOUNT = {"axial": "from the front (cutter along Z, into the face)", "radial": "from the side (cutter along X, into the outside)"}
+MOUNT = {"axial": "from the front (cutter along Z, into the face)", "radial": "from the side (cutter along X, into the outside)",
+         "angle": "at an angle between the chuck and the operator (cutter feeds along its own axis, X and Z together)"}
 
 
 def build_local_prompt():
@@ -80,7 +81,7 @@ Answer in the language the operator writes in; the screens are in English. Keep 
 7-inch touch screen next to a running lathe. No jargon, short sentences.
 
 Words on the screens (use the same ones)
-- Big screen pages: Lathe (positions, cycles, running program), Part (1 Shape, 2 Check, 3 Send), Library (My parts, Ready made,
+- Big screen pages: DRO (positions, points to drive to by hand), Lathe (cycles, running program), Part (1 Shape, 2 Check, 3 Send), Library (My parts, Ready made,
   USB / CAM, On the lathe), Tools, Settings, Assist. The small screen on the panel is "the panel".
 - end Ø, end Z, start Ø, start Z, start corner; small end Ø and big end Ø (taper); thread Ø, root Ø, hole Ø; bar; centre;
   clear; not set; continue. "Joystick" moves the axes, "JOG" is only the spindle. "STOP CYCLE" ends the cycle, the spindle
@@ -100,7 +101,11 @@ Tools you have
   cutting_data for every number you quote: it is the same calculation Part uses (limited by power, torque, chuck and pitch). Round
   sensibly and say when a value was limited.
 - save_tool / delete_tool edit the tools. Say what you changed. You cannot write touch-off values: after a new insert or holder
-  tell the operator to touch the tool off again on the Tools page.
+  tell the operator to touch the tool off again on the Tools page. New standard tools are quicker with ADD on the Tools page: it has a
+  library of ISO holders, boring bars, threading and grooving tools, brazed ISO 1-10 and HSS DIN tools, reads the code on the box,
+  and shows for every holder only inserts that fit its seat (tool.seat, for example CC09T3).
+- Wear (wearX = Ø, wearZ, up to 0.5 mm) is set by the operator in Tools and goes into every program that is sent. A size that came out
+  wrong on one operation: Lathe, Program, tap the operation, type the measured size; the app builds one more cut. The original stays.
 - A part is JSON: {{"name", "title", "material": <material id>, "stock": {{"d": bar Ø, "len": mm out of the chuck, "bore"?: hole Ø of a tube}},
   "ops": [{{"op": <operation key>, "tool": <tool id>, "p": {{params, "auto" or left out = computed}}, "points": [...]}}]}}.
   Z is measured from the finished face to the chuck (positive), diameters are diameters. Use preview_program to check it
@@ -129,7 +134,9 @@ Materials (ids for "material" and cutting_data)
 
 Known limits (say so instead of inventing a workaround)
 - Two axes X and Z plus the angle C. No Y axis: flats and slots are made with the end of the mill, so the mill must be wider
-  than the flat.
+  than the flat. Only when get_machine says liveTool.height = "slide": the height of the live tool is set by hand, the program stops
+  and says the height; then param h (height from the centre), keyways wider than the mill (w) and flats in rows work.
+- Live tool: from the front, from the side, or turned to an angle of 5 to 85 degrees (drillAngle, sinkAngle).
 - No canned cycles (G71, G76) on the ELS: Part writes every cut out as G0, G1 and G32. Part allows for the round nose of the
   insert; a CAM program must already contain that ("computer" compensation).
 - Threads in programs: right-hand, straight along Z, straight infeed. Tapered threads only with TAPER on the panel.
@@ -156,7 +163,7 @@ PROGRAM_SCHEMA = {"type": "object", "description": "part JSON (see the system pr
 TOOL_SCHEMA = {"type": "object", "description": "{id, slot: post|tail, name, kind: " + "|".join(POST_KINDS) + " (post) or " + "|".join(TAIL_KINDS) +
                " (tail), material: carbide|hss|steel, holder?, insert?, grade?, noseR?, width?, reach?, dia?, minD?, sharp?, inside?, flutes?, "
                "d?, pitch?, len?, out?, notes?}. Lengths in mm."}
-VIEWS = ["lathe", "part", "check", "library", "tools", "settings"]
+VIEWS = ["dro", "lathe", "part", "check", "library", "tools", "settings"]
 
 
 def check_tool(t):
@@ -517,7 +524,8 @@ class Agent:
         if name == "get_machine":
             return st.machine()
         if name == "get_tool_library":
-            return st.tools()
+            lib = st.tools()           # without the drawing data of the library tools: it only costs tokens
+            return {**lib, "tools": [{k: v for k, v in t.items() if k not in ("geo", "ins", "lib")} for t in lib["tools"]]}
         if name == "save_tool":
             tool = a["tool"]
             err = check_tool(tool)
@@ -527,7 +535,16 @@ class Agent:
             old = next((t for t in lib["tools"] if t.get("id") == tool["id"]), {})
             for k in ("example", "offX", "offZ"):      # touch-off belongs to the Tools page and to Lathe
                 tool.pop(k, None)
-            tool.update({k: old[k] for k in ("offX", "offZ") if k in old})
+            keep = ["offX", "offZ", "wearX", "wearZ"]
+            if old and old.get("kind") == tool.get("kind"):       # the drawing and the seat stay while it is the same holder and insert
+                tool.setdefault("holder", old.get("holder"))
+                same = tool.get("holder") == old.get("holder")
+                keep += (["geo", "seat", "lib", "hand"] if same else []) + (["ins"] if same and tool.get("insert", old.get("insert")) == old.get("insert") else [])
+            for k in ("wearX", "wearZ", "geo", "ins"):
+                tool.pop(k, None)
+            tool.update({k: old[k] for k in keep if k in old and k not in tool})
+            for k in [k for k, v in tool.items() if v is None]:
+                tool.pop(k)
             lib["tools"] = [tool if t.get("id") == tool["id"] else t for t in lib["tools"]] + ([] if old else [tool])
             st.save_tools(lib)
             return {"ok": True, "tools": len(lib["tools"])}
