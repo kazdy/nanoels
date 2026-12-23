@@ -3,7 +3,7 @@
 import { h, numpad, toast } from '../../ui.js';
 import { B } from '../../els.js';
 import { MODE, num, short, dia, stopOf, roles, names, nameOf, farName, outside, jobStep, stepWords, depthOf, deepest, finishOf, leftAfter, cycleMinutes, minutes, clock, taperInfo, threadName, pickOf, prepDia, halfAngle, taperName } from './model.js';
-import { advice, pickFeed, pickThread, pickTaper, pickPasses, pickFinish, pickMaterial, pickTool, pickTail, threadSetup } from './pickers.js';
+import { advice, pickFeed, pickThread, pickTaper, pickPasses, pickFinish, pickMaterial, pickTool, pickTail, pickRough, roughPic, threadSetup } from './pickers.js';
 import { fits } from './scene.js';
 import { toolIcon, isLive } from '../../tooldraw.js';
 
@@ -29,15 +29,15 @@ export function hint(L, st) {
   if (m === MODE.THREAD && st.maxRpm > 0 && st.rpm > st.maxRpm) return `Turn SPEED below ${st.maxRpm} rpm for this pitch`;
   if (m === MODE.FACE && tail && /centre$/.test(tail.kind) && stopOf(st, r[3]) !== null && dia(stopOf(st, r[3])) < 14) return 'There is a centre in the tailstock: stop at Ø14 or take it out';
   if (m === MODE.FACE && D > 15) return `${short(D, 1)} mm off the face? Check end Z`;
-  if (a && a.ap && deep && m !== MODE.THREAD && m !== MODE.CUT && deep > a.ap * 1.6) return `${short(deep, 2)} mm in one pass is much for ${a.name}: ${short(a.ap, 2)} is safer`;
+  if (a && a.ap && deep && m !== MODE.THREAD && m !== MODE.CUT && deep > a.ap * 1.6) return `${short(deep, 2)} mm deep is much for ${a.name}: better ${short(a.ap, 2)}`;
   if (a && st.rpm > 0 && m !== MODE.THREAD && Math.abs(st.rpm - a.rpm) > 0.4 * a.rpm) return `${a.name} at Ø${short(a.d, 0)}: SPEED to about ${a.rpm} rpm`;
   if (a && st.rpm > 0 && m === MODE.THREAD && st.rpm > a.rpm * 1.3) return `Slower is safer here: about ${a.rpm} rpm`;
   return '';
 }
-const passSub = (st) => { const d = deepest(st), f = finishOf(st, depthOf(st) || 0); return d === null ? '' : `${short(d, 2)} mm deep${f ? ` + ${short(f)}` : ''}`; };
+const passSub = (st) => { if (st.done === 2) return 'only this one'; const d = deepest(st), f = finishOf(st, depthOf(st) || 0); return d === null ? '' : `${short(d, 2)} mm deep${f ? ` + ${short(f)}` : ''}`; };
 
 export function cyclePanel(L) {
-  const { app } = L, mat = (st) => { const a = advice(app, st), m = app.material(app.workMaterial); return tile('material', m ? m.name.split(' ')[0] : 'choose', a ? `${a.rpm} rpm, feed ${short(a.f)}` : 'for speed and feed', () => pickMaterial(L), m ? '.word' : '.word.none'); };
+  const { app } = L, mat = (st) => { const a = advice(app, st), m = app.material(app.workMaterial); return tile('material', m ? m.name.split(' ')[0] : 'choose', a ? `${a.rpm} rpm${st.mode === MODE.THREAD ? '' : `, feed ${short(a.f)}`}` : 'for speed and feed', () => pickMaterial(L), m ? '.word' : '.word.none'); };
   const feed = (st) => tile('feed, mm per turn', num(Math.abs(st.pitch), 3).replace(/0$/, ''), '', () => pickFeed(L)), passes = (st) => tile(st.mode === MODE.CUT ? 'steps' : 'passes', String(st.passes), passSub(st), () => pickPasses(L));
   const last = (st) => tile('last pass', st.finish > 0 ? num(st.finish, 2) : 'none', st.finish > 0 ? 'for the finish' : 'all are equal', () => pickFinish(L), st.finish > 0 ? '' : '.word.none');
   function tiles(st) {
@@ -47,7 +47,7 @@ export function cyclePanel(L) {
       return [tile('thread', known ? threadName(st) : 'choose', known ? `pitch ${short(Math.abs(st.pitch))}, ${(st.left ?? st.pitch < 0) ? 'left' : 'right'}` : '', () => pickThread(L), known ? '.word' : '.word.none'), tile('passes', String(st.passes), st.starts > 1 ? `${st.starts} starts` : 'lighter each time', () => pickPasses(L)),
         p ? tile(outside(st) ? 'first: bar Ø' : 'first: hole Ø', short(prepDia(p, outside(st)), 2), outside(st) ? 'turn it now' : 'bore it now', () => { L.thread(p); toast(`Turn the ${outside(st) ? 'bar' : 'hole'} to size first. ${p.label} stays remembered`, 'ok', 5000); }) : h('div.lt.off', {}, h('span', {}, 'first: bar Ø')), mat(st)];
     }
-    if (m === MODE.TAPER) return [tile(st.ratioSet === false ? 'taper' : `taper ${taperName(st.cone)}`, st.ratioSet === false ? 'choose' : `${halfAngle(st.cone).toFixed(3)}°`, st.ratioSet === false ? '' : 'on the slide', () => pickTaper(L), st.ratioSet === false ? '.word.none' : ''), passes(st), feed(st), last(st)];
+    if (m === MODE.TAPER) return [tile(st.ratioSet === false ? 'taper' : `taper ${taperName(st.cone)}`, st.ratioSet === false ? 'choose' : `${halfAngle(st.cone).toFixed(3)}°`, st.ratioSet === false ? '' : outside(st) ? 'outside' : 'inside', () => pickTaper(L), st.ratioSet === false ? '.word.none' : ''), passes(st), st.rough ? h('button.lt.rough', { 'data-k': 'rough', onclick: () => pickRough(L), html: `${roughPic(st.rough)}<div><b>${st.rough === 'steps' ? 'from a bar' : 'already roughed'}</b></div>` }) : null, last(st), feed(st)].filter(Boolean);
     if (m === MODE.CUT) { const t = app.tool(app.active.tool); return [feed(st), passes(st), tile('blade', `${short(fits(st, t) ? Number(t.width) || 2 : 2)} mm`, fits(st, t) ? 'from the tool' : 'choose the tool', () => pickTool(L)), mat(st)]; }
     return [feed(st), passes(st), last(st), mat(st)];
   }
@@ -61,21 +61,21 @@ export function cyclePanel(L) {
     return [st.mode === MODE.FACE && step.role === 3 ? h('div.lcol', {}, type(() => L.typeSize(step.k)), type(() => L.set(step.k, 0), 'CENTRE')) : type(() => L.typeSize(step.k)), b];
   }
   return {
-    key: (st) => JSON.stringify([st.mode, st.pitch, st.starts, st.passes, st.aux, st.pick, st.cone, st.thick, st.setup, st.done, st.take, st.end, st.finish, st.sharp, st.left, st.ratioSet, st.maxRpm, st.x.stopA, st.x.stopB, st.z.stopA, st.z.stopB, st.sp && st.sp.wait, Math.round((st.rpm || 0) / 25), app.active, app.workMaterial]),
+    key: (st) => JSON.stringify([st.mode, st.pitch, st.starts, st.passes, st.aux, st.pick, st.cone, st.thick, st.setup, st.done, st.take, st.end, st.finish, st.sharp, st.left, st.ratioSet, st.rough, st.maxRpm, st.lim && st.lim.ok, st.x.stopA, st.x.stopB, st.z.stopA, st.z.stopB, st.sp && st.sp.wait, Math.round((st.rpm || 0) / 25), app.active, app.workMaterial]),
     paint(side, st) {
-      const step = jobStep(st), t = h('div.ltiles', {}, tiles(st), toolTiles(L, st)), w = !step || step.role !== undefined ? hint(L, st) : '';
+      const step = jobStep(st), T = tiles(st), t = h('div.ltiles', {}, T, T.length > 4 ? toolTiles(L, st)[0] : toolTiles(L, st)), w = !step || step.role !== undefined ? hint(L, st) : '';
+      if (!step && st.done > 0) { side.append(h('div.ltiles', {}, T.slice(0, 2))); done(side, st); return; }
       side.append(t);
       if (step) { side.append(h('div.lsay', {}, h('span', {}, `step ${step.n} of ${step.of}`), h('b', {}, stepShort(st, step)), w ? h('i.warn', {}, w) : null), h('div.lact', {}, act(st, step))); return; }
-      if (st.done > 0) { done(side, st); return; }
       const ti = cycleMinutes(st, st.rpm || (advice(app, st) || {}).rpm), stopped = ['stopped', 'estop', 'error'].includes(st.end), th = st.mode === MODE.TURN ? pickOf(st) : null;
-      side.append(h('div.lsay', {}, w ? h('i.warn', {}, w) : h('b.time', {}, ti ? minutes(ti) : ''), stopped && !w ? h('i', {}, 'Stopped, not finished: the passes begin again') : null),
-        h('div.lact', {}, th ? h('button.ltype', { onclick: () => app.els.setup(threadSetup(th, { aux: outside(st) })).catch(L.err) }, h('span', {}, 'then cut'), th.label) : h('button.ltype', { onclick: () => L.clearSizes() }, 'CLEAR', h('span', {}, 'sizes')), startCap(st)));
+      side.append(h('div.lsay', {}, h('b.time', {}, ti ? minutes(ti) : ''), w ? h('i.warn', {}, w) : null, stopped && !w ? h('i', {}, 'Stopped, not finished: the passes begin again') : null),
+        h('div.lact', {}, th ? h('button.ltype', { onclick: () => app.els.setup(threadSetup(th, { aux: outside(st), left: !!st.left, sharp: !!st.sharp })).catch(L.err) }, h('span', {}, 'then cut'), th.label) : h('button.ltype', { onclick: () => L.clearSizes() }, 'CLEAR', h('span', {}, 'sizes')), startCap(st)));
     },
     scene: (st) => L.cycleScene(st),
   };
   function done(side, st) {
     const thr = st.mode === MODE.THREAD, size = st.mode === MODE.TURN || st.mode === MODE.CUT, two = st.done === 2, once = h('button.big', { onclick: () => app.els.code(343).catch(L.err) }, 'ONE MORE PASS'), fresh = h('button.big', { onclick: () => app.els.code(342).then(() => { L.stock = null; }).catch(L.err) }, 'NEW PART');
-    side.append(h('div.lsay.done', {}, h('b', {}, two ? `${short(st.take)} mm still to take off` : thr ? 'Try the nut. Too tight?' : size ? 'Done. Measure it.' : 'Done.'), h('i', {}, two ? 'START takes it off in one pass' : thr ? 'Leave the part in the chuck, the ELS keeps the thread' : size ? `it should be Ø${num(dia(stopOf(st, roles(st)[3])))}` : '')));
+    side.append(h('div.lsay.done', {}, h('b', {}, two ? (thr ? (st.take > 0 ? `${short(st.take / 2)} mm deeper` : 'Once more, the same size') : st.take > 0 ? `${short(st.take)} mm still to take off` : 'Once more, the same size') : thr ? 'Try the nut. Too tight?' : size ? 'Done. Measure it.' : 'Done.'), h('i', {}, two ? 'START cuts one pass' : thr ? 'Leave the part in the chuck, the ELS keeps the thread' : size ? `it should be Ø${num(dia(stopOf(st, roles(st)[3])))}` : '')));
     if (two) { side.append(h('div.lact', {}, h('div.lcol', {}, fresh), startCap(st))); return; }
     side.append(h('div.lpair', {}, once, fresh), h('div.lact', {}, thr ? main('0.05 MM DEEPER', 'and one more pass', () => app.els.code(344).catch(L.err), '.two') : size ? main('TYPE THE MEASURED Ø', 'the last cut follows it', () => measured(st), '.two') : main('ONE MORE PASS', 'the same depth', () => app.els.code(343).catch(L.err), '.two')));
     if (!thr && !size) once.remove();
@@ -99,15 +99,15 @@ export function runPanel(L) {
     key: (st) => JSON.stringify([st.mode, st.paused, st.hold, st.sp && st.sp.wait, st.pitch, st.aux]),
     paint(side, st) {
       const thr = st.mode === MODE.THREAD, face = st.mode === MODE.FACE, D = depthOf(st) || 0, r = roles(st), [zs, ze, xs, xe] = r.map((k) => stopOf(st, k)), R = [];
-      const a = row(face ? 'this pass Z' : 'this pass Ø'), b = row(face ? names(st)[1] : thr ? names(st)[3] : names(st)[3]), c = row(face || st.mode === MODE.CUT ? 'Ø to go' : 'Z to go'), d = row('time left'); R.push(a, b, c, d);
+      const a = row(face ? 'this pass Z' : st.mode === MODE.TAPER || st.cutoff ? 'now Ø' : 'this pass Ø'), b = row(face ? names(st)[1] : thr ? names(st)[3] : names(st)[3]), c = row(face || st.mode === MODE.CUT ? 'Ø to go' : 'Z to go'), d = row('time left'); R.push(a, b, c, d);
       b.b.replaceChildren(...zeros(face ? num(ze) : num(dia(xe)))); side.append(h('div.lrows', {}, R.map((q) => q.el)));
-      L.live((s) => { const k = leftAfter(s, Math.max(1, s.op), D); a.b.textContent = face ? num(ze + (zs - ze) * k) : num(dia(xe + (xs - xe) * k)); const q = L.runs; c.b.textContent = q ? num(face || s.mode === MODE.CUT ? 2 * q.toGo : q.toGo) : ''; d.b.textContent = q && q.left !== null && q.left !== undefined && q.rpm ? clock(q.left) : '…'; });
+      L.live((s) => { const k = leftAfter(s, Math.max(1, s.op), D); a.b.textContent = s.mode === MODE.TAPER || s.cutoff ? num(dia(s.x.pos)) : face ? num(ze + (zs - ze) * k) : num(dia(xe + (xs - xe) * k)); const q = L.runs; c.b.textContent = q ? num(face || s.mode === MODE.CUT ? 2 * q.toGo : q.toGo) : ''; d.b.textContent = q && q.left !== null && q.left !== undefined && q.rpm ? clock(q.left) : '…'; });
       if (st.paused || st.hold === 2) { const w = st.sp && st.sp.wait; side.append(h('div.lpause', {}, h('b', {}, w ? 'The spindle is off' : `Paused in pass ${st.op}`), h('span', {}, w ? 'RESET on the panel starts it, then START goes on' : 'START on the panel goes on. STOP CYCLE ends it')), h('div.lact', {}, w ? cap('white', 'RESET, then START', 'on the panel') : cap('green', 'START on the panel', 'goes on where it stopped'))); return; }
       if (thr) side.append(h('div.lsay', {}, h('b', {}, threadName(st)), h('i', {}, 'PAUSE waits until the tool is out')));
       else { const f = h('b', {}, num(Math.abs(st.pitch), 2)); side.append(h('div.lfeed', {}, h('button', { 'aria-label': 'less feed', onclick: () => app.els.tap(B.MINUS).catch(L.err) }, '−'), h('div', {}, h('span', {}, 'feed, mm per turn'), f), h('button', { 'aria-label': 'more feed', onclick: () => app.els.tap(B.PLUS).catch(L.err) }, '+'))); }
       side.append(h('div.lact', {}, h('div.lcap', {}, h('div.knob.yellow'), h('div.knob.black'), h('div', {}, h('b', {}, 'PAUSE and STOP'), h('span', {}, 'are on the panel')))));
     },
-    scene: (st) => L.cycleScene(st),
+    scene: (st) => (st.cutoff ? L.panels.cutoff.scene(st) : L.cycleScene(st)),
   };
 }
 
@@ -123,7 +123,7 @@ export function feedPanel(L) {
         side.append(h('div.lfeed', {}, h('button', { onclick: () => app.els.tap(B.MINUS).catch(L.err) }, '−'), h('div', {}, h('span', {}, 'feed, mm per turn'), f), h('button', { onclick: () => app.els.tap(B.PLUS).catch(L.err) }, '+')), h('div.lact', {}, h('div.lcap', {}, h('div.knob.black'), h('div', {}, h('b', {}, 'STOP on the panel'), h('span', {}, 'ends the feed'))))); return;
       }
       side.append(h('div.lchips', {}, FEEDS.map(ch), h('button.lchip', { onclick: () => pickFeed(L) }, 'MORE')), h('div.ltiles', {}, tile('along', X ? 'X' : 'Z', X ? 'to the centre' : 'to the chuck', () => app.els.tap(X ? B.MODE_GEARS : B.MODE_XGEAR).catch(L.err), '.word'), tile('direction', st.pitch < 0 ? 'back' : 'forward', st.pitch < 0 ? (X ? 'away from the centre' : 'to the tailstock') : X ? 'to the centre' : 'to the chuck', () => app.els.tap(B.REVERSE).catch(L.err), '.word'),
-        toolTiles(L, st), tile('material', m ? m.name.split(' ')[0] : 'choose', a ? `${a.rpm} rpm, feed ${short(a.f)}` : 'for speed and feed', () => pickMaterial(L), m ? '.word' : '.word.none'), h('div.lt.off', {}, h('span', {}, 'feed now'), h('b', {}, num(p, 3), h('u', {}, ' mm per turn')))), h('div.sp'),
+        toolTiles(L, st)[0], tile('material', m ? m.name.split(' ')[0] : 'choose', a ? `${a.rpm} rpm, feed ${short(a.f)}` : 'for speed and feed', () => pickMaterial(L), m ? '.word' : '.word.none')), h('div.lsay', {}, h('i', {}, `Feed ${num(p, 3)} mm per turn`)),
         h('div.lact', {}, st.sp && st.sp.wait ? startCap(st) : cap('green', 'START on the panel', `feeds along ${X ? 'X' : 'Z'} until STOP or the limit`)));
     },
     scene: (st) => L.plainScene(st, { limits: true, lock: !!st.on }),

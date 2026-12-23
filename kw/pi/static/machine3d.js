@@ -3,7 +3,7 @@
 // solid eccentric base, Multifix); the workholding (3-jaw, 4-jaw, faceplate, between centres) and the carriage
 // bodies are the same ones dryrun.js checks for collisions, so what you see is what is checked.
 // World: X along the bed (headstock at 0), Y depth (operator at -Y), Z up, spindle axis at Y 0 / Z 296.
-import { CENTRE_Z, NOSE_X, carriageBodies, resolveSetup } from './dryrun.js';
+import { CENTRE_Z, NOSE_X, carriageBodies, resolveSetup, tailBodies } from './dryrun.js';
 
 const VS = `attribute vec3 p; attribute vec3 n; uniform mat4 vp, model; varying vec3 vn; varying vec3 vw;
 void main(){ vn = mat3(model) * n; vec4 w = model * vec4(p, 1.0); vw = w.xyz; gl_Position = vp * w; }`;
@@ -167,17 +167,33 @@ export class Machine3D {
       this.mesh('jaws', revolve([[dog.x0 + 2, gR + 8], [dog.x1 - 6, gR + 8]], 40).concat(at(0, 0, 12, dog.x0 - 4, dog.x1 - 8, gR + 4, dog.r), at(0.0, 0, 8, dp.x1, dog.x0 + 4, dog.r - 12, dog.r - 4)), hex('#8D949E'), 0.45);
       spin.push('chuck', 'jaws');
     }
-    // tailstock: at the part when used, parked at the bed end otherwise
-    const ts = S.stat;
-    const tbx = ts.find((o) => o.box), tsX = S.tail && tbx ? tbx.x0 : 837;
-    const tb = [box(tsX + 42, tsX + 152, -60, 60, 171, 212), box(tsX, tsX + 152, -45, 45, 212, 322), cyl('x', 0, CENTRE_Z, tsX + 152, tsX + 205, 22, 22, 24), cyl('x', 0, CENTRE_Z, tsX + 205, tsX + 221, 50, 50, 36)];
-    this.mesh('tail', [].concat(...tb), NAVY);
-    const tq = S.tail ? revolve(ts.filter((o) => !o.box).map((o) => [[o.x0, o.r], [o.x1, o.r]]).flat())
-      : revolve([[tsX - 37, 16], [tsX, 16]]).concat(revolve([[tsX - 52, 0.5], [tsX - 37, 10]], 32));
-    this.mesh('quill', tq, STEEL, 0.5);
-    fixed.push('tail', 'quill');
-    this.groups.spin = spin; this.groups.hold = fixed;
+    this.groups.spin = spin; this.groups.hold = fixed; this.tailKey = null;
+    this.setTail(S.tail ? 'support' : null, setup.tailTool);
+    this.setLimits(this.limits);
     this.draw();
+  }
+
+  // tailstock: 'support' = the centre holds the part, a tool { kind, d, out, z: depth } = drilling, null = parked at the bed end
+  setTail(what, centre = null) {
+    if (!this.ok || !this.S) return;
+    const S = this.S, sup = what === 'support', tool = sup ? centre || this.centre || { kind: 'livecentre' } : what; if (centre) this.centre = centre;
+    const key = JSON.stringify([sup, tool]); if (key === this.tailKey) return; this.tailKey = key;
+    const L = tool ? tailBodies(S.T, tool, S.faceX + (sup ? S.rawFaceX - S.faceX : 0) - (sup ? 0 : tool.z || 0)) : null, tsX = L ? L.find((o) => o.box).x0 : 837;
+    this.mesh('tail', [].concat(box(tsX + 42, tsX + 152, -60, 60, 171, 212), box(tsX, tsX + 152, -45, 45, 212, 322), cyl('x', 0, CENTRE_Z, tsX + 152, tsX + 205, 22, 22, 24), cyl('x', 0, CENTRE_Z, tsX + 205, tsX + 221, 50, 50, 36)), NAVY);
+    let q;
+    if (L) {
+      q = revolve(L.filter((o) => !o.box).map((o) => [[o.x0, o.r], [o.x1, o.r]]).flat());
+      if (tool.kind === 'drill') { const f = L[0], tip = 0.3 * 2 * f.r; q = q.concat(revolve([[f.x0 - tip, 0.05], [f.x0, f.r]], 32)); }
+    } else q = revolve([[tsX - 37, 16], [tsX, 16]]).concat(revolve([[tsX - 52, 0.5], [tsX - 37, 10]], 32));
+    this.mesh('quill', q, STEEL, 0.5); this.groups.hold = ['tail', 'quill'];
+    this.draw();
+  }
+
+  // limits set on the machine: a red ring around the chuck side that the tool may not pass (z of the program frame)
+  setLimits(lim) {
+    this.limits = lim; if (!this.ok || !this.S) return; const v = [], f = this.S.faceX;
+    if (lim && typeof lim.chuck === 'number') { const x = f - lim.chuck, R = this.S.H.bodyD ? this.S.H.bodyD / 2 + 12 : 75; for (let k = 0; k < 48; k += 2) { const a = k / 48 * 2 * Math.PI, b = (k + 1) / 48 * 2 * Math.PI, P = (q, t, xx) => [xx, q * Math.cos(t), CENTRE_Z + q * Math.sin(t)]; quad(v, P(R, a, x), P(R, b, x), P(R + 7, b, x), P(R + 7, a, x), [1, 0, 0]); } }
+    this.mesh('limits', v, RED, 0.2); this.groups.limits = ['limits'];
   }
 
   // carriage bodies for the current tool (tool library entry) and live tool position
@@ -200,7 +216,7 @@ export class Machine3D {
   }
 
   // the part from a StockModel (stock.js): z from Z0 toward the chuck
-  setStock(model) {
+  setStock(model, max = 1600) {
     if (!this.ok || !this.S) return;
     this.stockModel = model;
     const faceX = this.S.faceX, v = [], NT = 48;
@@ -216,7 +232,7 @@ export class Machine3D {
       prev = r;
     }
     if (prev > 0) zs.push([model.zAt(model.n - 1), prev]);
-    if (zs.length > 1600) { const k = Math.ceil(zs.length / 1600); for (let i = zs.length - 2; i > 0; i--) if (i % k && zs[i][0] !== zs[i + 1][0] && zs[i][0] !== zs[i - 1][0]) zs.splice(i, 1); }
+    if (zs.length > max) { const k = Math.ceil(zs.length / max); for (let i = zs.length - 2; i > 0; i--) if (i % k && zs[i][0] !== zs[i + 1][0] && zs[i][0] !== zs[i - 1][0]) zs.splice(i, 1); }
     const rad = (z, r, th) => (hasLive ? model.radius(z, th * 180 / Math.PI) : r);
     for (let i = 0; i < zs.length - 1; i++) {
       const [za, ra] = zs[i], [zb, rb] = zs[i + 1];
@@ -244,9 +260,9 @@ export class Machine3D {
   setPath(segs) {
     if (!this.ok || !this.S) return;
     const gl = this.gl, f = this.S.faceX, p = [], c = [], idx = [];
-    const col = { G0: [1.0, 0.72, 0.2], G1: [0.25, 0.8, 1.0], G32: [0.75, 0.5, 1.0] };
+    const col = { G0: [0.9, 0.33, 0.29], G1: [1.0, 0.83, 0.36], G32: [1.0, 0.83, 0.36] };   // same colours as in the drawing: rapid red, cut yellow
     for (const s of segs) {
-      if (s.k === 'pause') continue;
+      if (s.k === 'pause' || s.k === 'C') continue;
       const cc = col[s.k] || col.G1;
       p.push(f - s.z0, s.x0, CENTRE_Z, f - s.z1, s.x1, CENTRE_Z); c.push(...cc, ...cc); idx.push(s.i, s.i);
     }
@@ -288,10 +304,10 @@ export class Machine3D {
     const S = this.S, tipX = S ? S.faceX - this.pose.z : 400;
     const V = {
       overview: [0.5, 0.42, 1300, [430, 0, 270]],
-      tool: [0.55, 0.5, 420, [tipX, this.pose.x * 0.5, CENTRE_Z]],
+      tool: [0.55, 0.55, 260, [tipX, this.pose.x * 0.5, CENTRE_Z]],
       top: [0.0, 1.52, 520, [tipX + 20, -40, CENTRE_Z]],
       front: [0.02, 0.12, 640, [tipX, 0, CENTRE_Z]],
-      setup: [0.7, 0.35, 620, [S ? (S.holdFace + S.rawFaceX) / 2 : 300, 0, CENTRE_Z - 30]],
+      setup: [0.62, 0.36, S ? Math.max(330, Math.min(620, 250 + 2 * S.stickOut)) : 620, [S ? S.holdFace + S.stickOut * 0.45 : 300, -18, CENTRE_Z - 14]],
       panel: [-0.6, 0.22, 900, [40, -60, 330]],
     }[view];
     if (!V) return;
@@ -331,6 +347,7 @@ export class Machine3D {
       for (const n of this.groups.tool) draw(n, toolM(tipX, this.pose.x));
       for (const n of this.groups.saddle) draw(n, toolM(tipX, 0));
     }
+    for (const n of this.groups.limits || []) draw(n);
     for (const n of this.groups.marks) draw(n);
     if (this.pathN) {
       gl.useProgram(this.lp);

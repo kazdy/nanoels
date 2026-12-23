@@ -1,107 +1,50 @@
-// IMPORT: G-code from CAM on a USB stick (or uploaded), converted to what the H5 runs, with a plain report of what
-// was converted, removed or cannot run. Nothing goes to the ELS until the report has no blocking items.
-import { h, clear, fmt, toast, textInput } from '../ui.js';
+// USB / CAM: G-code made by CAM, converted to what the ELS runs, with a plain report: what was changed, what was removed, what stops it.
+import { h, clear, fmt, toast, sheet } from '../ui.js';
 import { icon } from '../icons.js';
 import { convertCam, CAM_DEFAULTS } from '../cam.js';
-import { StockModel } from '../stock.js';
-import { Section2D } from '../viz2d.js';
+import { readProgram, mmss } from '../stock.js';
+import { PartView } from '../draw.js';
 import { slug } from './create.js';
 
+const stem = (n) => n.replace(/\.[^.]+$/, '');
 export function mount(el, app) {
-  let file = null, conv = null, opts = { xDiameter: true };
-  const files = h('div.col.scroll', { style: { flex: 1, minHeight: 0, gap: '6px' } });
-  const media = h('span.dim.small', {}, '');
-  const picker = h('input', { type: 'file', accept: '.nc,.ngc,.gcode,.gc,.tap,.txt,.cnc', style: { display: 'none' }, onchange: async (e) => {
-    const f = e.target.files[0]; if (!f) return;
-    const text = await f.text();
-    try { const r = await app.api.upload(f.name, text); toast(`Uploaded ${r.name}`, 'ok'); await list(); openText(r.name, text, r.path); } catch (err) { toast(err.message, 'err'); }
-  } });
-  const xMode = h('div.seg', {}, h('button.on', { 'data-x': '1', onclick: () => setX(true) }, 'X = diameter'), h('button', { 'data-x': '0', onclick: () => setX(false) }, 'X = radius'));
-  const title = h('h2', {}, 'Choose a file');
-  const report = h('div.report.scroll', { style: { flex: 1, minHeight: 0 } });
-  const cv = h('canvas');
-  const sec = new Section2D(cv);
-  const sendBtn = h('button.big.go', { disabled: true, onclick: send }, 'Send to ELS');
-  const saveBtn = h('button.big', { disabled: true, onclick: save }, 'Save to library');
-  const codeBtn = h('button.big', { disabled: true, onclick: showCode }, 'G-code');
-  const dryBtn = h('button.big', { disabled: true, onclick: () => app.dryrun(current()) }, icon('dryrun', 22), 'Dry run');
+  let file = null, conv = null, rd = null, radius = false, edited = '';
+  const files = h('div.u-files.scroll'), out = h('div.u-out');
+  const picker = h('input', { type: 'file', accept: '.nc,.ngc,.gcode,.gc,.tap,.txt,.cnc', style: { display: 'none' }, onchange: async (e) => { const f = e.target.files[0]; if (!f) return; const text = await f.text(); e.target.value = ''; try { const r = await app.api.upload(f.name, text); await list(); openText(r.name, text, r.path); } catch (err) { toast(err.message, 'err'); } } });
+  const buttons = [h('button.big', { onclick: () => picker.click() }, 'FROM A FILE'), h('button.big', { onclick: () => list() }, 'READ USB AGAIN'), picker];
+  el.append(h('div.u-page', {}, files, out)); empty();
 
-  el.append(h('div', { style: { display: 'grid', gridTemplateColumns: '400px 1fr', gap: '12px', height: '100%' } },
-    h('div.card', { style: { display: 'flex', flexDirection: 'column', gap: '8px', minHeight: 0 } },
-      h('div.row', {}, h('h2', {}, 'USB and uploads'), h('div.sp'), h('button.sm', { onclick: list }, 'Rescan')), media, files,
-      h('button.big', { onclick: () => picker.click() }, icon('import', 22), 'Upload a file'), picker,
-      h('div.small.dim', {}, 'Lathe posts that work: Fanuc / LinuxCNC style with canned cycles turned off. Arcs, G96, G95/G99, G33, G81-83 drilling and C moves are converted.')),
-    h('div', { style: { display: 'grid', gridTemplateRows: 'auto 260px 1fr auto', gap: '10px', minHeight: 0 } },
-      h('div.row', {}, title, h('div.sp'), xMode),
-      h('div.canvas', {}, cv),
-      h('div.card', { style: { display: 'flex', flexDirection: 'column', minHeight: 0 } }, report),
-      h('div.row.end', {}, codeBtn, saveBtn, dryBtn, sendBtn))));
-
+  function empty() { clear(out).append(h('div.l-empty', {}, h('b', {}, 'Choose a file from CAM'), h('span', {}, 'Plug in a USB stick. Lathe posts for Fanuc or LinuxCNC work, with canned cycles switched off.'))); }
+  let turn = 0;
   async function list() {
-    clear(files);
-    try {
-      const r = await app.api.usb();
-      media.textContent = `USB: ${r.media}`;
-      if (!r.files.length) files.append(h('div.empty', {}, 'No G-code files. Plug in a USB stick or upload one.'));
-      for (const f of r.files) files.append(h('div.item' + (file && file.path === f.path ? '.on' : ''), { onclick: () => openFile(f) },
-        h('div.ic', {}, icon(f.source === 'usb' ? 'usb' : 'file')),
-        h('div', { style: { minWidth: 0 } }, h('div.t', {}, f.name), h('div.s', {}, `${f.dir && f.dir !== '.' ? f.dir + ' · ' : ''}${fmt(f.size / 1024, 1)} kB`)), h('span')));
-    } catch (e) { files.append(h('div.bad', {}, e.message)); }
+    const me = ++turn; try {
+      const r = await app.api.usb(); if (me !== turn) return; clear(files); if (!r.files.length) files.append(h('div.p-help', {}, 'No G-code files on the USB stick yet.'));
+      for (const f of r.files) files.append(h('button.p-op' + (file && file.path === f.path ? '.on' : ''), { onclick: () => openFile(f), title: f.name }, icon(f.source === 'usb' ? 'usb' : 'file'), h('span', {}, h('b', {}, f.name), h('i', {}, `${f.source === 'usb' ? 'USB' : 'saved here'} · ${fmt(f.size / 1024, 1)} kB`))));
+    } catch (e) { clear(files).append(h('div.p-msg.bad', {}, e.message)); }
   }
-
-  async function openFile(f) {
-    try { const r = await app.api.file(f.path); openText(f.name, r.text, f.path); list(); } catch (e) { toast(e.message, 'err'); }
-  }
-
-  function openText(name, text, path) { file = { name, text, path }; convert(); }
-
-  function setX(v) { opts.xDiameter = v; for (const b of xMode.children) b.classList.toggle('on', (b.dataset.x === '1') === v); if (file) convert(); }
+  async function openFile(f) { try { const r = await app.api.file(f.path); openText(f.name, r.text, f.path); list(); } catch (e) { toast(e.message, 'err'); } }
+  function openText(name, text, path) { file = { name, text, path }; edited = text; radius = false; convert(); }
 
   function convert() {
-    const m = app.machine;
-    conv = convertCam(file.text, { ...CAM_DEFAULTS, xDiameter: opts.xDiameter, zSign: (m.gcode && m.gcode.zSign) || 1, maxRpm: Math.min(m.spindle.maxRpm, m.chuck ? m.chuck.maxRpm : 1e9), swingMm: m.swingMm || 250 });
-    title.textContent = file.name;
-    renderReport();
-    const pts = conv.moves.filter((p) => p.d !== undefined);
-    const dMax = Math.max(10, ...pts.map((p) => p.d)), zMax = Math.max(10, ...pts.map((p) => p.z));
-    const stock = { d: Math.ceil(dMax), len: Math.ceil(zMax) };
-    const model = new StockModel(stock);
-    for (const p of conv.moves) model.apply({ ...p, tk: 'turn' });
-    sec.set({ stock, model: model.finish(), moves: conv.moves, faceStock: 0 });
-    sendBtn.disabled = !conv.report.ok; saveBtn.disabled = false; codeBtn.disabled = false; dryBtn.disabled = !conv.report.ok;
+    const m = app.machine; conv = convertCam(edited, { ...CAM_DEFAULTS, xDiameter: !radius, tools: app.tools, zSign: (m.gcode && m.gcode.zSign) || 1, maxRpm: Math.min(m.spindle.maxRpm, m.chuck ? m.chuck.maxRpm : 1e9), swingMm: m.swingMm || 250, maxFeedMmMin: (m.axes && m.axes.z && m.axes.z.maxFeedMmMin) || 4500 });
+    try { rd = readProgram(conv.gcode, { tools: app.tools, machine: m }); } catch (e) { rd = null; console.warn(e); } paint();
   }
-
-  function renderReport() {
-    clear(report);
-    const r = conv.report;
-    report.append(h('div.row', {}, h('span.tag' + (r.ok ? '.ok' : '.err'), {}, r.ok ? 'can run on the ELS' : 'cannot run as is'), ...r.info.map((i) => h('span.dim.small', {}, i))));
-    if (r.blocking.length) report.append(h('div.sec', {}, h('h3.bad', {}, 'Blocking'), r.blocking.map((b) => h('div.line', {}, h('span.mono.dim', {}, b.line ? `line ${b.line}` : ''), h('span', {}, b.text)))));
-    if (r.blocking.length) report.append(h('div.small.warn', {}, 'Turn cycles off in the post processor ("Use cycles" / "Expand cycles"), or make this part with a wizard operation.'));
-    if (r.warnings.length) report.append(h('div.sec', {}, h('h3.warn', {}, 'Check'), r.warnings.map((b) => h('div.line', {}, h('span.mono.dim', {}, b.line ? `line ${b.line}` : ''), h('span', {}, b.text)))));
-    const bucket = (title, b, cls) => Object.keys(b).length ? h('div.sec', {}, h('h3' + cls, {}, title), Object.entries(b).map(([k, v]) => h('div.line', {}, h('span.mono.dim', {}, `${v.count}×`), h('span', {}, k)))) : null;
-    report.append(bucket('Converted', r.converted, '.ok'), bucket('Removed', r.dropped, '.dim'));
+  // lines the ELS cannot use and that do nothing here: home return, machine coordinates
+  const dropLines = (L) => { const a = edited.split('\n'); for (const n of L) a[n - 1] = `( removed: ${a[n - 1].replace(/[()]/g, '').trim()} )`; edited = a.join('\n'); convert(); };
+  const line = (cls, b, act) => h('div.p-msg.' + cls, {}, h('span', {}, b.line ? h('i', {}, `line ${b.line}`) : null, b.text.replace(/^./, (q) => q.toUpperCase())), act);
+  function paint() {
+    const r = conv.report, cv = h('canvas'), homes = r.blocking.filter((b) => b.code === 'G28' || b.code === 'G53'), rest = r.blocking.filter((b) => !homes.includes(b)), n = (o) => Object.entries(o);
+    const seg = h('div.p-seg', {}, [['X is a diameter', false], ['X is a radius', true]].map(([l, v]) => h('button' + (radius === v ? '.on' : ''), { onclick: () => { radius = v; convert(); } }, l)));
+    clear(out).append(h('div.u-head', {}, h('h2', { title: file.name }, file.name), seg), h('div.p-draw', {}, cv), h('div.u-rep.scroll', {},
+      h('div.p-result.' + (r.ok ? (r.warnings.length ? 'warn' : 'good') : 'bad'), {}, h('b', {}, r.ok ? 'The ELS can run it' : 'Not yet: the ELS cannot run it'), h('span', {}, rd ? `Ø${fmt(rd.bar.d)} bar, about ${mmss(rd.time)} min, ${rd.pauses.filter((q) => q.what === 'tool').length || 1} ${rd.pauses.filter((q) => q.what === 'tool').length > 1 ? 'tools' : 'tool'}` : '')),
+      homes.length ? line('bad', { text: `${homes.map((b) => b.code).filter((x, i, a) => a.indexOf(x) === i).join(' and ')} drives to the home of a big machine. The ELS has no home.`, line: homes[0].line }, h('button.sm', { onclick: () => dropLines(homes.map((b) => b.line)) }, 'REMOVE')) : null,
+      ...rest.map((b) => line('bad', b)), ...r.warnings.map((b) => line('', b)),
+      n(r.converted).length ? h('details.u-det', {}, h('summary', {}, `Changed for the ELS: ${n(r.converted).length}`), n(r.converted).map(([k, v]) => h('div', {}, `${v.count} × ${k}`))) : null, n(r.dropped).length ? h('details.u-det', {}, h('summary', {}, `Left out: ${n(r.dropped).length}`), n(r.dropped).map(([k, v]) => h('div', {}, `${v.count} × ${k}`))) : null)) || 0;
+    out.append(h('div.p-foot', {}, h('div.p-facts'), h('button.big', { onclick: () => sheet({ title: 'G-code for the lathe', width: 900, body: () => h('pre.p-code.scroll', {}, conv.gcode) }) }, 'G-CODE'), h('button.big', { onclick: save }, 'SAVE'), h('button.big.primary.p-next', { disabled: !r.ok, onclick: () => app.dryrun(current()) }, 'NEXT: CHECK')));
+    for (const x of [...out.querySelectorAll('.u-rep')]) for (const t of [...x.childNodes]) if (t.nodeType === 3) t.remove();
+    if (rd) new PartView(cv, {}).set({ bar: { d: rd.bar.d, len: rd.bar.len, z0: -rd.bar.face }, model: rd.model(), threads: rd.threads, path: rd.path.length < 900 ? rd.path.filter((q) => q.x0 < rd.bar.d && q.x1 < rd.bar.d && q.z0 > -12 && q.z1 > -12) : null, chuck: {}, noTool: true, view: 'side', room: { z0: -rd.bar.face - 2, z1: rd.bar.len, r: rd.bar.d / 2 } });
   }
-
-  async function save() {
-    const name = await textInput({ title: 'Save as', value: slug(file.name.replace(/\.[^.]+$/, '')) });
-    if (!name) return;
-    try { await app.api.saveProgram(slug(name), { kind: 'gcode', title: file.name, gcode: conv.gcode, source: file.path }); toast('Saved', 'ok'); } catch (e) { toast(e.message, 'err'); }
-  }
-
-  function current() { return file && conv ? { name: slug(file.name.replace(/\.[^.]+$/, '')), title: file.name, gcode: conv.gcode } : null; }
-
-  async function send() { await app.sendToEls(slug(file.name.replace(/\.[^.]+$/, '')), conv.gcode); }
-
-  function showCode() {
-    const back = h('div.overlay');
-    back.append(h('div.dialog', { style: { width: '900px', height: '620px' } }, h('div.np-head', {}, h('h2', {}, 'Converted G-code'), h('button.ghost', { onclick: () => back.remove() }, '✕')),
-      h('pre.mono.scroll', { style: { flex: 1, margin: 0, background: 'var(--bg)', padding: '12px', borderRadius: '12px', fontSize: '14px' } }, conv.gcode)));
-    document.getElementById('layer').append(back);
-  }
-
-  return {
-    show() { list(); requestAnimationFrame(() => { sec.resize(); if (conv) sec.fit(); sec.draw(); }); },
-    openGcode(name, gcode, path) { openText(name, gcode, path || name); },
-    current,
-  };
+  async function save() { const { saveAs } = await import('./part.js'); await saveAs(app, { kind: 'gcode', gcode: conv.gcode, source: file.path || file.name }, stem(file.name)); }
+  const current = () => (file && conv ? { name: slug(stem(file.name)), title: file.name, gcode: conv.gcode } : null);
+  return { show() { list(); if (conv) paint(); }, buttons, openGcode(name, gcode, path) { openText(name, gcode, path || name); }, current };
 }

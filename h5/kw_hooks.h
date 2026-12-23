@@ -8,6 +8,7 @@ bool kwUiActive();                                     // nowy interfejs Nextion
 void kwSetup();                                        // setup(): preferencje, kolejki
 void kwUiTick();                                       // taskDisplay: dotyk, rysowanie, status dla Pi
 void kwUiFinal();                                      // taskDisplay: po zatrzymaniu awaryjnym
+void kwNextionSlow();                                  // przed TFT: wyswietlacz z powrotem na 115200
 bool kwNextionMessage(const uint8_t* buf, int len);    // processNextionMessage(): zdarzenia dotyku sendxy
 bool kwReadAction(int* code, bool* press);             // processKeypadEvent(): akcje z ekranu KW i z Pi
 void kwKeypadTick();                                   // processKeypadEvent(): zadania czekajace na zmiane trybu
@@ -15,6 +16,13 @@ bool kwKbdForward(int keyCode, bool isPress);          // klawiatura fizyczna ->
 bool kwHoldStart();                                    // buttonOnOffPress: START puszcza program po PAUZIE albo zatrzymanym wrzecionie
 bool kwIoBegin();                                      // setup(): plytka KW-IO; false = nie ma jej, piny zostaja jak w NanoELS
 bool kwConeCycle();
+long kwLimitStep(Axis* a, long to);                    // stepTo(): granice maszyny dla kazdego ruchu
+long kwJogSpeed(Axis* a, int sign, long v);            // taskMoveZ/X: zwalnia przed granica
+bool kwMovePast(long xTo, long zTo);                   // G0/G1/G32: cel za granica = blad, zanim cos ruszy
+void kwPositionLost();                                 // reset(): kroki maszyny od nowa
+bool kwCutZ(long* steps);                              // CUTOFF: Z ostrza
+void kwCutCycle(long startStop, long endStop);         // modeCut(): GROOVE i CUTOFF na ekranie KW
+int kwRoughPasses(int passes, long depthDu);           // modeTurn(): TAPER, ile pierwszych przejsc to walce
 long kwStopClamp(Axis* a, long pos, long delta);       // taskMoveZ/X: wymiary cyklu nie blokuja joysticka, odjazd nigdy nie zmienia kierunku
 bool kwStopJog();                                      // STOP podczas jazdy joystickiem: tylko zatrzymanie (false = klasyczny ekran)
 bool kwNumOn();                                        // START albo # przy otwartej liczbie: liczba idzie do pola, nigdy do posuwu

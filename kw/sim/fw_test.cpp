@@ -49,6 +49,19 @@ struct Machine {
 };
 static Machine m;
 
+// the Nextion: understands only its own baud rate, answers sendme (up to the rate "best"), comes up at 115200
+struct Display {
+  int baud = 115200, best = 921600, draws = 0; bool deaf = false, junk = false;
+  void answer(std::initializer_list<int> b) { if (Serial1.baud == baud && baud <= best && !deaf) for (int v : b) Serial1.in.push_back(v); }
+  void cmd(const std::string& c) {
+    if (Serial1.baud != baud || deaf) { junk = true; return; }
+    if (junk || c.empty()) { junk = false; return; }           // the first terminator only ends the garbage
+    if (c.compare(0, 5, "baud=") == 0) baud = atoi(c.c_str() + 5); else if (c == "sendme") answer({0x66, 0, 0xFF, 0xFF, 0xFF}); else if (c.compare(0, 4, "fill") == 0 || c.compare(0, 4, "xstr") == 0) draws++;
+  }
+  void restart(bool heard) { baud = 115200; junk = false; if (heard) { int b = Serial1.baud; Serial1.baud = 115200; answer({0, 0, 0, 0xFF, 0xFF, 0xFF, 0x88, 0xFF, 0xFF, 0xFF}); Serial1.baud = b; } }
+};
+static Display disp;
+
 // ---------------------------------------------------------------- what the tool did
 static double toolD() { return -2.0 * (x.pos + x.originPos) * x.screwPitch / x.motorSteps / 10000; }   // operator's side = positive Ø
 static double toolZ() { return (double) (z.pos + z.originPos) * z.screwPitch / z.motorSteps / 10000; }
@@ -131,7 +144,7 @@ static std::string num(double v) { char b[32]; snprintf(b, sizeof(b), "%.4f", v 
 static std::string get(const std::string& k) {
   auto dia = [&](const char* q) { std::string v = jget(q); return v == "null" ? v : num(-2 * atof(v.c_str())); };
   auto plain = [&](const char* q) { std::string v = jget(q); return v == "null" ? v : num(atof(v.c_str())); };
-  if (k == "d") return dia("x.pos"); if (k == "z") return plain("z.pos");
+  if (k == "d") return num(toolD()); if (k == "z") return num(toolZ());   // where the tool is now; the status may be 100 ms old
   if (k == "xo") return dia("x.stopB"); if (k == "xi") return dia("x.stopA");
   if (k == "zr") return plain("z.stopB"); if (k == "zl") return plain("z.stopA");
   if (k == "dmin" || k == "dmax" || k == "zmin" || k == "zmax") {
@@ -140,7 +153,7 @@ static std::string get(const std::string& k) {
   }
   if (k == "path") return pathText();
   if (k == "err") { for (size_t i = wsOut.size(); i-- > 0;) if (wsOut[i].find("\"t\":\"err\"") != std::string::npos) { std::string keep = status; status = wsOut[i]; std::string r = jget("msg"); status = keep; return r; } return "null"; }
-  if (k == "beeps") return "null";
+  if (k == "nxbaud") return std::to_string(disp.baud); if (k == "espbaud") return std::to_string(Serial1.baud); if (k == "draws") { int n = disp.draws; disp.draws = 0; return std::to_string(n); }
   return jget(k);
 }
 static bool isNum(const std::string& s) { char* e; if (s.empty()) return false; strtod(s.c_str(), &e); return !*e; }
@@ -192,7 +205,7 @@ static void command(const std::string& line) {
   else if (c == "run") { double left = v > 0 ? v * 1000 : 240000; while (left > 0 && busy()) { step(50); left -= 50; } if (busy()) fail("still runs after %.0f s", v > 0 ? v : 240.0); }
   else if (c == "cut") { std::istringstream l(a); int op; double zz; l >> op >> zz; double left = 240000; while (left > 0 && isOn && !(opIndex == op && opSubIndex == (mode == MODE_CUT ? 1 : 2) && (mode == MODE_FACE || mode == MODE_CUT ? toolD() <= zz : dupr > 0 ? toolZ() >= zz : toolZ() <= zz))) { step(1); left -= 1; } if (!isOn || left <= 0) fail("never reached pass %d at %.2f", op, zz); return; }
   else if (c == "zabove") { double left = 240000; while (left > 0 && isOn && toolZ() < v) { step(1); left -= 1; } if (left <= 0 || !isOn) fail("never reached Z %.2f", v); return; }
-  else if (c == "shiftprog") { gcodeProgramIndex = (int) v; }
+  else if (c == "nxrestart") disp.restart(v != 0); else if (c == "nxbest") disp.best = (int) v; else if (c == "nxdeaf") disp.deaf = v != 0; else if (c == "nxslow") kwNextionSlow();
   else { fail("unknown command: %s", line.c_str()); return; }
   if (!quiet) settle();
   if (verbose || traceOut) {
@@ -210,7 +223,8 @@ int main(int argc, char** argv) {
 
   // power on: the KW screen is active, the Pi connects, the operator arms the Pilz and starts the spindle (first RESET arms, second runs)
   hostPrefs["h5.kwUi"] = "1"; hostPrefs["h5.v"] = "1"; hostPrefs["h5.mod"] = "4"; hostPrefs["h5.d"] = "1000"; hostPrefs["h5.sta"] = "1"; hostPrefs["h5.tp"] = "3";
-  hostWsOut = [](int, const std::string& t) { if (t.compare(0, 9, "{\"t\":\"st\"") == 0) status = t; else wsOut.push_back(t); };
+  hostWsOut = [](int, const std::string& t) { if (t.compare(0, 9, "{\"t\":\"st\"") == 0) { status = t; if (t.size() > sizeof(kwStatusBuf) - 200) fail("the status is %d bytes long, the buffer %d", (int) t.size(), (int) sizeof(kwStatusBuf)); } else wsOut.push_back(t); };
+  Serial1.onCmd = [](const std::string& c) { disp.cmd(c); };
   m.panel();
   setup();
   title = "power on"; ws("{\"t\":\"hello\"}"); step(8000);
@@ -218,7 +232,8 @@ int main(int argc, char** argv) {
   press(m.reset, 100); press(m.reset, 100); step(600);
   if (m.rpm < 300) { printf("FAIL the spindle does not run (%.0f rpm)\n", m.rpm); return 1; }
 
-  int bad = 0, ran = 0, jobs = 0, maxJobs = (int) sysconf(_SC_NPROCESSORS_ONLN); if (traceOut || verbose) maxJobs = 1;
+  int bad = 0, ran = 0, jobs = 0, maxJobs = (int) sysconf(_SC_NPROCESSORS_ONLN); if (verbose) maxJobs = 1;
+  char tmp[] = "/tmp/fw_trace_XXXXXX"; if (traceOut && !mkdtemp(tmp)) return 1;     // every scenario writes its own file, joined at the end
   auto reap = [&] { int s; if (wait(&s) > 0) { jobs--; if (s) bad++; } };
   for (int seed = 0; seed < (fuzz ? fuzz : 1); seed++) for (auto& sc : all) {
     if (!only.empty() && sc.first.find(only) == std::string::npos) continue;
@@ -226,6 +241,7 @@ int main(int argc, char** argv) {
     while (jobs >= maxJobs) reap();
     pid_t p = fork();
     if (p == 0) {
+      if (traceOut) freopen((std::string(tmp) + "/" + std::to_string(ran)).c_str(), "w", stdout);
       title = sc.first; if (verbose) printf("== %s\n", title.c_str());
       if (fuzz) { hostFuzz = true; hostRng.seed(seed * 7919 + 1); title += " (switches " + std::to_string(seed) + ")"; }
       command("go 60 5"); command("zero 60 5");
@@ -237,6 +253,10 @@ int main(int argc, char** argv) {
     jobs++;
   }
   while (jobs) reap();
+  if (traceOut) {
+    for (int i = 1; i <= ran; i++) { std::string n = std::string(tmp) + "/" + std::to_string(i); if (FILE* f = fopen(n.c_str(), "r")) { char b[8192]; size_t k; while ((k = fread(b, 1, sizeof(b), f)) > 0) fwrite(b, 1, k, stdout); fclose(f); unlink(n.c_str()); } }
+    rmdir(tmp);
+  }
   if (!traceOut) printf("%s: %d scenarios%s, %d bad\n", bad ? "FIRMWARE FAILED" : "firmware OK", ran, fuzz ? " with random task switches" : "", bad);
   return bad ? 1 : 0;
 }

@@ -1,251 +1,124 @@
-// DRY RUN: play a program on a model of this lathe and the setup (how the part is held, the bar size) before it
-// goes to the ELS, and list what would hit what: jaws, chuck, faceplate and clamps, lathe dog, tailstock, the
-// part itself, rapids into the material. Same G-code the ELS gets; nothing moves on the machine.
-import { h, clear, fmt, numpad, pick, toast, confirmBox } from '../ui.js';
+// PART, step 2 CHECK: the program runs on a model of this lathe and of the clamping before it goes to the ELS. What would hit
+// what, spindle on or off at every cut, the limits set on the machine. The same G-code, the same clock as in Lathe.
+import { h, clear, fmt, sheet } from '../ui.js';
 import { icon } from '../icons.js';
-import { generate } from '../gen.js';
 import { dryRun, defaultSetup, poseAt, HOLD_NAMES, HOLD_DEFAULTS } from '../dryrun.js';
+import { nextBar, mmss, readProgram } from '../stock.js';
 import { StockModel } from '../stock.js';
 import { Machine3D } from '../machine3d.js';
-import { tintFor } from '../viz2d.js';
+import { PartView } from '../draw.js';
+import { numpad, toolCanvas, n3 } from './create.js';
 
-const BARS = [6, 8, 10, 12, 16, 20, 25, 30, 32, 35, 40, 45, 50, 60, 70, 80, 100, 125];
+const BARS = [6, 8, 10, 12, 16, 20, 25, 30, 32, 35, 40, 45, 50, 60];
 const store = {
   get(k) { try { return JSON.parse(localStorage.getItem('kw-els:setup:' + k)); } catch { return null; } },
   set(k, v) { try { localStorage.setItem('kw-els:setup:' + k, JSON.stringify(v)); } catch { /* storage full or blocked */ } },
 };
-const mmss = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+const HOLD_ICON = { // small front pictures of the ways to hold a part
+  '3jaw': '<circle cx="24" cy="24" r="20"/><circle cx="24" cy="24" r="7"/><path d="M21 5h6v12h-6zM7 32l5-3 3 5-8 5zM41 32l-5-3-3 5 8 5z"/>', '4jaw': '<circle cx="24" cy="24" r="20"/><circle cx="24" cy="24" r="6"/><path d="M21 5h6v11h-6zM21 32h6v11h-6zM5 21h11v6H5zM32 21h11v6H32z"/>',
+  faceplate: '<circle cx="24" cy="24" r="20"/><rect x="16" y="16" width="16" height="16"/><path d="M24 6v6M24 36v6M6 24h6M36 24h6"/>', centers: '<path d="M4 14l9 10-9 10zM44 14l-9 10 9 10z"/><rect x="13" y="18" width="22" height="12"/>',
+};
+const holdSvg = (k) => { const s = h('span.p-hold'); s.innerHTML = `<svg viewBox="0 0 48 48">${HOLD_ICON[k]}</svg>`; return s; };
 
-export function mount(el, app) {
-  let src = null, setup = null, run = null, t = 0, playing = false, speed = 4, raf = 0, lastT = 0;
-  let live = null, liveSeg = -1, meshAt = 0, toolKey = '', angle = 0, selEvent = null;
+export function mount(el, app, part) {
+  let src = null, setup = null, run = null, rd = null, t = 0, playing = false, speed = 10, raf = 0, lastT = 0, view = '3d', sideReady = false;
+  let live = null, liveSeg = -1, meshAt = 0, toolKey = '', angle = 0, sel = null, guessed = true, frameKey = '', posed = null;
 
-  // ---------------- left: program and setup
-  const progTitle = h('div.t', { style: { fontWeight: 650, fontSize: '18px', overflow: 'hidden', textOverflow: 'ellipsis' } }, 'No program');
-  const progSub = h('div.small.dim', {}, 'Pick a program to check');
-  const holdBtns = h('div', { style: { display: 'grid', gridTemplateColumns: 'minmax(0,1fr) minmax(0,1fr)', gap: '6px' } },
-    ...Object.entries(HOLD_NAMES).map(([k, l]) => h('button.sm', { style: { padding: '0 6px' }, 'data-k': k, onclick: () => change({ hold: k }) }, l)));
-  const holdInfo = h('div.tiny.dim', { style: { minHeight: '30px' } }, '');
-  const fields = h('div.col', { style: { gap: '6px' } });
-  const toolsBox = h('div.col', { style: { gap: '4px' } });
-  const left = h('div.card', { style: { display: 'flex', flexDirection: 'column', gap: '8px', minHeight: 0 } },
-    h('div.row', {}, h('div', { style: { minWidth: 0, flex: 1 } }, progTitle, progSub), h('button.sm', { onclick: choose }, 'Change')),
-    h('div.label', {}, 'Holding'), holdBtns, holdInfo, fields,
-    h('div.label', {}, 'Tools in the program'), h('div.scroll', { style: { flex: 1, minHeight: 0 } }, toolsBox));
+  const fields = h('div.p-fields'), left = h('div.p-left.p-setup.scroll', {}, fields);
+  const cv = h('canvas'), m3 = new Machine3D(cv), side = h('canvas'), pv = new PartView(side, {});
+  const views = h('div.p-seg', {}, ...[['3d', 'Lathe'], ['tool', 'Tool'], ['side', 'Side']].map(([k, l]) => h('button', { 'data-k': k, onclick: () => { view = k; if (k !== 'side') { m3.frame(k === 'tool' ? 'tool' : 'setup'); frameKey = k; } show2(); } }, l)));
+  const now = h('div.p-now'), playBtn = h('button.big.p-play', { 'aria-label': 'Play', onclick: () => (playing ? pause() : play()) }, icon('play', 30));
+  const speeds = h('div.p-seg.flat', {}, ...[1, 10, 40].map((s) => h('button' + (s === speed ? '.on' : ''), { onclick: (e) => { speed = s; for (const b of speeds.children) b.classList.toggle('on', b === e.currentTarget); } }, `×${s}`)));
+  const scrub = h('input.scrub', { type: 'range', min: 0, max: 1000, value: 0, 'aria-label': 'Time', oninput: (e) => { pause(); seek(e.target.value / 1000 * (run ? run.stats.time : 0)); } }), marks = h('div.p-marks'), timeL = h('b.p-time', {}, '0:00');
+  const box = h('div.p-draw', {}, cv, side, views, now), stage = h('div.p-stage', {}, box, h('div.p-bar', {}, playBtn, speeds, h('div.p-scrub', {}, marks, scrub), timeL));
+  const verdict = h('div.p-verdict'), list = h('div.p-hits.scroll'), right = h('div.p-right', {}, verdict, list);
+  el.append(h('div.p-shape.check', {}, left, stage, right));
 
-  // ---------------- centre: 3D and playback
-  const cv = h('canvas');
-  const m3 = new Machine3D(cv);
-  const viewBtns = h('div.seg', {}, ...[['setup', 'Setup'], ['tool', 'Tool'], ['top', 'Top'], ['overview', 'Lathe']].map(([v, l]) => h('button.sm', { 'data-v': v, onclick: () => { m3.frame(v); markView(v); } }, l)));
-  const lineBox = h('div.mono.small', { style: { background: 'rgba(13,17,23,.85)', padding: '6px 10px', borderRadius: '8px', maxWidth: '100%', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, '');
-  const legend = h('div.tiny', { style: { background: 'rgba(13,17,23,.85)', padding: '6px 10px', borderRadius: '8px' } },
-    h('span', { style: { color: '#FFB833' } }, '— rapid  '), h('span', { style: { color: '#40CCFF' } }, '— feed  '), h('span', { style: { color: '#BF80FF' } }, '— thread  '), h('span', { style: { color: '#FF3B30' } }, '◆ hit'));
-  const top = h('div', { style: { position: 'absolute', left: '12px', top: '10px', right: '12px', display: 'flex', gap: '8px', alignItems: 'center', pointerEvents: 'none' } },
-    h('div', { style: { pointerEvents: 'auto' } }, viewBtns), h('div.sp'), legend);
-  const noGl = m3.ok ? null : h('div.empty', { style: { position: 'absolute', inset: 0, display: 'grid', placeItems: 'center' } }, '3D needs WebGL: the list on the right still shows every hit.');
-  const canvasBox = h('div.canvas', { style: { flex: 1, minHeight: 0 } }, cv, top, h('div.hud', {}, lineBox), noGl);
-  const playBtn = h('button', { onclick: () => (playing ? pause() : play()) }, icon('play', 22));
-  const speedSeg = h('div.seg', {}, ...[1, 4, 20].map((s) => h('button.sm' + (s === speed ? '.on' : ''), { onclick: (e) => { speed = s; for (const b of speedSeg.children) b.classList.toggle('on', b === e.currentTarget); } }, `×${s}`)));
-  const scrub = h('input.scrub', { type: 'range', min: 0, max: 1000, value: 0, style: { flex: 1 }, oninput: (e) => { pause(); seek(e.target.value / 1000 * (run ? run.stats.time : 0)); } });
-  const timeL = h('span.mono', { style: { minWidth: '108px', textAlign: 'right' } }, '0:00 / 0:00');
-  const bar = h('div.row', {}, playBtn, speedSeg, scrub, timeL);
-  const centre = h('div', { style: { display: 'flex', flexDirection: 'column', gap: '8px', minHeight: 0, minWidth: 0 } }, canvasBox, bar);
-
-  // ---------------- right: result
-  const verdict = h('div', { style: { borderRadius: '12px', padding: '12px 14px', fontWeight: 650, fontSize: '20px' } }, '');
-  const vsub = h('div.small.dim', {}, '');
-  const list = h('div.col.scroll', { style: { flex: 1, minHeight: 0, gap: '6px' } });
-  const sendBtn = h('button.big.go', { disabled: true, onclick: send }, icon('send', 20), 'Send to ELS');
-  const right = h('div.card', { style: { display: 'flex', flexDirection: 'column', gap: '8px', minHeight: 0 } },
-    verdict, vsub, list, h('div.tiny.dim', {}, 'Simplified model of this lathe, the Multifix on the solid base and the setup above. A clean run is not a guarantee: run the first part slowly with a hand on STOP.'), sendBtn);
-
-  el.append(h('div', { style: { display: 'grid', gridTemplateColumns: '292px minmax(0,1fr) 300px', gap: '12px', height: '100%' } }, left, centre, right));
-
-  // ---------------- program sources
-  async function choose() {
-    const items = [];
-    if (app.program) items.push({ value: 'wizard', label: `Create: ${app.program.title || app.program.name}`, sub: 'the part open in Create' });
-    const imp = app.views.import && app.views.import.current && app.views.import.current();
-    if (imp) items.push({ value: 'import', label: `Import: ${imp.title}`, sub: 'converted CAM file' });
-    let saved = [];
-    try { saved = await app.api.programs(); } catch { /* offline */ }
-    for (const p of saved) items.push({ value: 'p:' + p.name, label: p.title, sub: p.kind === 'gcode' ? 'G-code' : 'wizard' });
-    if (!items.length) { toast('No programs yet: make one in Create or Import', 'warn'); return; }
-    const v = await pick({ title: 'Program to check', items });
-    if (!v) return;
-    if (v === 'wizard') return openWizard(app.program);
-    if (v === 'import') return open(imp);
-    const full = await app.api.program(v.slice(2));
-    if (full.kind === 'gcode') open({ name: v.slice(2), title: full.title || v.slice(2), gcode: full.gcode });
-    else openWizard(full);
-  }
-
-  function openWizard(p) {
-    const r = generate(p, { machine: app.machine, materials: app.materials, tools: app.tools });
-    if (r.errors.length) { toast(`${p.title}: ${r.errors[0]}`, 'err', 5000); return; }
-    const face = p.ops.find((o) => o.op === 'face');
-    open({ name: p.name, title: p.title, gcode: r.gcode, stock: p.stock, material: p.material, allowance: face ? Number(face.p && face.p.depth) || 1 : 0 });
-  }
-
-  // src: { name, title, gcode, stock?: {d, len (out of the chuck)}, material?, allowance? }
+  // ---------------------------------------------------------------- program and clamping
   function open(s) {
-    src = s; pause();
-    progTitle.textContent = s.title || s.name;
-    const saved = store.get(s.name);
-    setup = saved || guessSetup(s);
-    progSub.textContent = saved ? 'setup remembered for this program' : 'setup guessed from the program: check it';
-    rerun(true);
+    src = s; pause(); const saved = s.setup || store.get(s.name); rd = readProgram(s.gcode, { tools: app.tools, machine: app.machine, stock: s.stock ? { ...s.stock, face: s.face } : null });
+    const need = Math.max(5, ...rd.path.filter((q) => q.kind !== 'rapid').map((q) => q.z1)), base = defaultSetup({ d: rd.bar.d, len: need }, { needZ: Math.max(need, (s.stock ? s.stock.len : need) - 8), allowance: rd.bar.face });
+    if (nextBar(rd.bar.d) > 100) base.hold = '4jaw';
+    guessed = !saved; setup = { ...base, ...(saved || {}), stockD: rd.bar.d, allowance: rd.bar.face };          // the bar and the raw face belong to the program
+    frameKey = ''; rerun();
   }
-
-  function guessSetup(s) {
-    const cuts = [];
-    for (const line of s.gcode.split('\n')) { const m = line.match(/^G1\b.*X(-?[\d.]+).*Z(-?[\d.]+)/) || line.match(/^G1\b.*Z(-?[\d.]+)/); if (m) cuts.push(m.length > 2 ? [Number(m[1]), Number(m[2])] : [null, Number(m[1])]); }
-    const zs = cuts.map((c) => c[1]), xs = cuts.map((c) => c[0]).filter((x) => x !== null);
-    const needZ = zs.length ? Math.max(...zs) : 30;
-    let d = s.stock && s.stock.d;
-    if (!d) { const dMax = xs.length ? 2 * Math.max(...xs.map(Math.abs)) : 30; d = BARS.find((b) => b >= dMax - 0.01) || Math.ceil(dMax); }
-    const allowance = s.allowance ?? Math.min(3, Math.max(0.5, Math.ceil(-Math.min(0, ...zs) * 2) / 2));
-    const st = defaultSetup({ d, len: needZ }, { needZ: Math.max(needZ, (s.stock && s.stock.len) || 0) - 5, allowance });
-    if (d > 100) st.hold = '4jaw';
-    return st;
-  }
-
   function change(patch) {
-    if (!setup) return;
-    setup = { ...setup, ...patch };
-    if (setup.hold === 'centers') setup.tailstock = true;
-    if (src) store.set(src.name, setup);
-    progSub.textContent = 'setup remembered for this program';
-    rerun(false);
+    setup = { ...setup, ...patch }; guessed = false; if (setup.hold === 'centers') setup.tailstock = true; else if (patch.hold) setup.tailstock = false; if (src) { store.set(src.name, setup); const g = part.setSetup(setup); if (g) src.gcode = g; } rerun();
   }
-
-  // ---------------- run and show
-  function rerun(first) {
+  function rerun() {
     if (!src) return;
-    run = dryRun(src.gcode, setup, { machine: app.machine, tools: app.tools });
-    paintSetup(); paintTools(); paintResult();
-    m3.partColor = null;
-    if (m3.ok) {
-      const tint = tintFor(src.material || '');
-      m3.partColor = [1, 3, 5].map((i) => parseInt(tint[0].slice(i, i + 2), 16) / 255);
-      m3.setSetup(setup, app.machine); m3.setPath(run.segs); m3.setMarks(run.events.filter((e) => e.level === 'crash'));
-    }
-    const firstCrash = run.events.find((e) => e.level === 'crash' && e.seg !== undefined);
-    live = null; liveSeg = -1; toolKey = ''; m3.highlightId = null;
-    seek(firstCrash ? firstCrash.t : run.stats.time);
-    if (first) { m3.frame(firstCrash ? 'tool' : 'setup'); markView(firstCrash ? 'tool' : 'setup'); }
-    if (firstCrash) select(firstCrash);
+    const tailTool = setup.tailTool && app.tool(setup.tailTool); run = dryRun(src.gcode, { ...setup, tailTool }, { machine: app.machine, tools: app.tools, limits: part.limits() });
+    part.check = { run, setup, guessed, text: src.gcode }; paintSetup(); paintResult();
+    if (m3.ok) { m3.partColor = [0.5, 0.7, 0.9]; m3.setSetup({ ...setup, tailTool }, app.machine); m3.setPath(run.segs); m3.setMarks(run.events.filter((e) => e.level === 'crash')); m3.setLimits?.(part.limits()); }
+    const bad = run.events.find((e) => e.level === 'crash' && e.seg !== undefined && e.seg >= 0); live = null; liveSeg = -1; toolKey = ''; m3.highlightId = null;
+    if (!frameKey) { frameKey = bad ? 'tool' : '3d'; view = view === 'side' ? 'side' : frameKey; m3.pose = { ...m3.pose, z: bad ? bad.z || 0 : 0 }; m3.frame(bad ? 'tool' : 'setup'); }
+    seek(bad ? bad.t : run.stats.time); if (bad) select(bad, false); show2(); part.checked();
   }
-
+  const field = (label, value, fn, cls = '') => h('button.p-field' + cls, { onclick: fn }, h('span', {}, label), h('b', {}, value));
+  const ask = (label, key, chips, hint, zero) => async () => { const v = await numpad({ title: label, unit: 'mm', value: fmt(setup[key]), chips, hint, check: (q) => (q > 0 || zero ? null : 'more than 0') }); if (v !== null) change({ [key]: v }); };
   function paintSetup() {
-    for (const b of holdBtns.children) b.classList.toggle('on', b.dataset.k === setup.hold);
-    const H = { ...HOLD_DEFAULTS[setup.hold], ...((app.machine.workholding || {})[setup.hold] || {}) };
-    holdInfo.textContent = `${H.name} · max ${H.maxRpm} rpm${setup.hold === '3jaw' || setup.hold === '4jaw' ? ` · jaws stand ${H.jawL} mm proud` : ''}`;
-    clear(fields);
-    const row = (label, key, unit, chips, opts = {}) => fields.append(h('div.row', {}, h('span.small', { style: { flex: 1 } }, label),
-      h('button.sm.mono', { style: { minWidth: '104px' }, onclick: async () => { const v = await numpad({ title: label, unit, value: setup[key], chips, hint: opts.hint || '' }); if (v !== null && v !== undefined && v !== '' && (v > 0 || (opts.zero && v >= 0))) change({ [key]: Number(v) }); } }, `${fmt(setup[key], 2)} ${unit}`)));
-    row('Bar Ø', 'stockD', 'mm', BARS.slice(0, 14));
-    row('Bar length', 'stockLen', 'mm', [40, 60, 80, 100, 120, 150, 200, 300], { hint: 'whole piece, including what is in the jaws' });
-    if (setup.hold !== 'centers') row(setup.hold === 'faceplate' ? 'Height off the plate' : 'Out of the jaws', 'stickOut', 'mm', [20, 30, 40, 50, 60, 70, 80, 100], { hint: 'from the jaw face (or plate) to the raw end of the bar' });
-    row('Face allowance', 'allowance', 'mm', [0, 0.5, 1, 2, 3], { zero: true, hint: 'raw end of the bar ahead of Z0 (the finished face)' });
-    if (setup.tailstock || setup.hold === 'centers') { if (setup.quillOut === undefined) setup.quillOut = { ...{ quillOut: 40 }, ...(app.machine.tailstock || {}) }.quillOut; row('Quill out', 'quillOut', 'mm', [20, 30, 40, 50, 60, 70], { zero: true, hint: 'how far the tailstock quill sticks out' }); }
-    if (setup.hold !== 'centers') fields.append(h('div.row', {}, h('span.small', { style: { flex: 1 } }, 'Tailstock centre'),
-      h('button.sm' + (setup.tailstock ? '.on' : ''), { style: { minWidth: '104px' }, onclick: () => change({ tailstock: !setup.tailstock }) }, setup.tailstock ? 'In' : 'Out')));
+    clear(fields); const H = { ...HOLD_DEFAULTS[setup.hold], ...((app.machine.workholding || {})[setup.hold] || {}) }, free = setup.stockLen - setup.stickOut;
+    fields.append(h('div.label', {}, 'How is it held?'), h('div.p-holds', {}, Object.entries(HOLD_NAMES).map(([k, l]) => h('button' + (k === setup.hold ? '.on' : ''), { onclick: () => change({ hold: k }) }, holdSvg(k), h('span', {}, l)))));
+    fields.append(field('bar Ø', n3(setup.stockD), () => part.toShape(), '.read'), field('bar length', n3(setup.stockLen), ask('Bar length', 'stockLen', [60, 80, 100, 150, 200], 'the whole piece, with the part inside the jaws')));
+    if (setup.hold !== 'centers') fields.append(field(setup.hold === 'faceplate' ? 'height' : 'out of the jaws', n3(setup.stickOut), ask('Out of the jaws', 'stickOut', [30, 40, 50, 60, 80, 100], `from the jaws to the raw end. ${fmt(free)} mm are inside now`)));
+    const inProg = src && /@pause (support|tail)/.test(src.gcode);
+    if (inProg) fields.append(h('div.p-help', {}, 'The program says when the tailstock comes in.'));
+    else if (setup.hold !== 'centers') fields.append(field('tailstock', setup.tailstock ? ((app.tool(setup.tailTool) || {}).name || 'centre') : 'empty', pickTail));
+    if (setup.tailstock || inProg) fields.append(field('quill out', n3(setup.quillOut ?? ({ quillOut: 75, ...(app.machine.tailstock || {}) }).quillOut), async () => { const v = await numpad({ title: 'Quill out', unit: 'mm', chips: [30, 50, 75, 90], hint: 'how far the sleeve stands out of the tailstock' }); if (v !== null) change({ quillOut: v }); }));
+    fields.append(h('div.p-help', {}, `${H.name}, ${H.maxRpm} rpm at most`)); if (guessed) fields.append(h('button.big.p-ok', { onclick: () => change({}) }, 'THIS IS RIGHT'));
+    const lim = part.limits(); fields.append(lim && [lim.chuck, lim.tail, lim.xout].some((v) => typeof v === 'number') ? h('div.p-help.lim', {}, 'Limits set on the machine are checked too.') : h('div.p-help', {}, 'No chuck limit is set on the machine.'));
   }
-
-  function paintTools() {
-    clear(toolsBox);
-    if (!run.tools.length) toolsBox.append(h('div.small.dim', {}, 'No tool changes in the program: checked with a 95° turning tool'));
-    for (const id of run.tools) {
-      const tl = app.tool(id);
-      toolsBox.append(h('div.row.small', {}, h('span.mono', { style: { minWidth: '34px' } }, id), h('span', { style: { flex: 1, overflow: 'hidden', textOverflow: 'ellipsis' } }, tl ? tl.name : 'not in the tool library (turning tool assumed)')));
-    }
+  function pickTail() {
+    const L = app.tools.filter((q) => /centre$/.test(q.kind)), close = sheet({ title: 'What is in the tailstock?', width: 820, body: () => h('div.p-tools', {}, h('button' + (!setup.tailstock ? '.on' : ''), { onclick: () => { close(); change({ tailstock: false, tailTool: null }); } }, h('b', {}, 'Empty, moved away')), L.map((q) => h('button' + (setup.tailTool === q.id && setup.tailstock ? '.on' : ''), { onclick: () => { close(); change({ tailstock: true, tailTool: q.id }); } }, toolCanvas(q, 110, 80), h('b', {}, q.name)))) });
   }
 
   function paintResult() {
-    const { crashes, warns } = run.stats;
-    verdict.textContent = crashes ? `${crashes} ${crashes === 1 ? 'collision' : 'collisions'}` : 'No collisions found';
-    verdict.style.background = crashes ? 'var(--red-dk)' : 'var(--green-dk)';
-    verdict.style.color = crashes ? 'var(--red-l)' : 'var(--green-l)';
-    verdict.style.border = `1px solid ${crashes ? 'var(--red)' : 'var(--green)'}`;
-    vsub.textContent = `${mmss(run.stats.time)} cycle (est.) · ${warns} ${warns === 1 ? 'warning' : 'warnings'} · ${HOLD_NAMES[setup.hold]}, bar Ø${fmt(setup.stockD)}`;
-    clear(list);
-    if (!run.events.length) list.append(h('div.empty', {}, 'Nothing to report.'));
-    for (const e of run.events) {
-      const col = e.level === 'crash' ? 'var(--red-l)' : e.level === 'warn' ? 'var(--amber)' : 'var(--dim)';
-      const it = h('div.item', { onclick: () => select(e), style: { alignItems: 'flex-start' } },
-        h('div', { style: { width: '10px', height: '10px', borderRadius: '5px', background: col, marginTop: '6px', flex: 'none' } }),
-        h('div', { style: { minWidth: 0 } }, h('div.small', { style: { color: e.level === 'info' ? 'var(--dim)' : 'var(--txt)' } }, e.text + (e.count > 1 ? ` · ${e.count} places` : '')),
-          h('div.tiny.dim', {}, e.line ? `line${e.lines.length > 1 ? 's' : ''} ${e.lines.join(', ')}${e.count > e.lines.length ? '…' : ''} · ${mmss(e.t)}` : 'setup')));
-      it.ev = e; list.append(it);
-    }
-    sendBtn.disabled = !src;
+    const { crashes, warns } = run.stats; verdict.className = `p-verdict ${crashes ? 'bad' : 'good'}`; clear(verdict).append(h('b', {}, crashes ? `${crashes} ${crashes === 1 ? 'problem' : 'problems'}` : 'No hits found'), h('span', {}, `about ${mmss(run.stats.time)} min${warns ? ` · ${warns} ${warns === 1 ? 'warning' : 'warnings'}` : ''}`));
+    clear(list); const order = { crash: 0, warn: 1, info: 2 };
+    for (const e of [...run.events].sort((a, b) => order[a.level] - order[b.level] || a.t - b.t)) { const b = h('button.p-hit.' + e.level, { onclick: () => select(e, true) }, h('i'), h('span', {}, h('b', {}, e.text + (e.count > 1 ? `, ${e.count} places` : '')), e.line ? h('em', {}, `line ${e.line}, at ${mmss(e.t)}`) : h('em', {}, 'clamping'))); b.ev = e; list.append(b); }
+    if (!run.events.length) list.append(h('div.p-help', {}, 'Every move was compared with the chuck, the jaws, the tailstock and the part.'));
+    list.append(h('div.p-help', {}, 'It is a simplified model: run the first part slowly, with a hand on STOP.'));
+    clear(marks); for (const e of run.events) if (e.level === 'crash' && e.t > 0) marks.append(h('i', { style: { left: `${100 * e.t / Math.max(1, run.stats.time)}%` } }));
   }
+  function select(e, jump) { sel = e; for (const b of list.children) if (b.ev) b.classList.toggle('on', b.ev === e); if (e.seg === undefined || e.seg < 0) return; pause(); m3.highlight(e.body || null); if (jump) { seek(e.t + 1e-6); if (view !== 'side') { view = 'tool'; m3.frame('tool'); } show2(); } }
+  function show2() { box.classList.toggle('side', view === 'side' || !m3.ok); cv.style.display = view === 'side' || !m3.ok ? 'none' : ''; side.style.display = view === 'side' || !m3.ok ? '' : 'none'; for (const b of views.children) b.classList.toggle('on', b.dataset.k === (m3.ok ? view : 'side')); if (view === 'side') { sideReady = false; requestAnimationFrame(() => { pv.resize(); paintSide(); }); } else requestAnimationFrame(() => m3.draw()); }
 
-  function select(e) {
-    selEvent = e;
-    for (const it of list.children) it.classList && it.classList.toggle('on', it.ev === e);
-    if (e.seg === undefined) return;
-    pause(); seek(e.t + 1e-6);
-    m3.highlight(e.body || null);
-    m3.frame('tool'); markView('tool');
-  }
-
-  function markView(v) { for (const b of viewBtns.children) b.classList.toggle('on', b.dataset.v === v); }
-
-  // ---------------- playback
-  function toolFor(seg) { return [app.tool(seg.tool), seg.live]; }
+  // ---------------------------------------------------------------- playback
   function seek(tt) {
-    if (!run) return;
-    t = Math.max(0, Math.min(run.stats.time, tt));
-    const p = poseAt(run, t);
-    if (!p) return;
-    // stock: apply forward progressively, rebuild when going back
-    if (!live || p.i < liveSeg) { live = new StockModel({ d: setup.stockD, len: run.setup.stockModelLen }, { faceStock: run.setup.allow }); liveSeg = -1; }
-    for (let k = liveSeg + 1; k < p.i; k++) applySeg(run.segs[k], 1);
-    if (p.i > liveSeg) liveSeg = p.i - 1;
-    applySeg(p.seg, p.f);
-    const key = `${p.seg.tool}|${p.seg.live}`;
-    if (key !== toolKey && m3.ok) { toolKey = key; m3.setTool(...toolFor(p.seg)); }
-    const now = performance.now();
-    if (m3.ok && (now - meshAt > 120 || !playing)) { meshAt = now; m3.setStock(live); }
-    m3.setUpto(p.i);
-    m3.setPose({ x: p.x, z: p.z, angle });
-    scrub.value = Math.round(t / Math.max(run.stats.time, 1e-9) * 1000);
-    timeL.textContent = `${mmss(t)} / ${mmss(run.stats.time)}`;
-    lineBox.textContent = p.seg.k === 'pause' ? `line ${p.seg.line}: M0 ${p.seg.text}` : `line ${p.seg.line}: ${src.gcode.split('\n')[p.seg.line - 1] || ''}${p.seg.tool ? '   · ' + p.seg.tool : ''}`;
+    if (!run || !run.segs.length) return; t = Math.max(0, Math.min(run.stats.time, tt)); const p = posed = poseAt(run, t); if (!p) return;
+    if (!live || p.i < liveSeg) { live = new StockModel({ d: setup.stockD, len: run.setup.stockModelLen, bore: rd.bar.bore }, { faceStock: run.setup.allow }); liveSeg = -1; }
+    for (let k = liveSeg + 1; k < p.i; k++) live.apply(run.segs[k].ap); if (p.i > liveSeg) liveSeg = p.i - 1;
+    const s = p.seg; if (s.k !== 'pause' && s.k !== 'C') live.apply({ ...s.ap, d: -2 * p.x, z: p.z }); else if (p.f >= 1) { live.apply(s.ap); liveSeg = p.i; }
+    const key = `${s.tool}|${s.live}`; if (key !== toolKey && m3.ok) { toolKey = key; m3.setTool(run.toolOf(s.tool), s.live); }
+    const nowT = performance.now(); if (view !== 'side' && m3.ok && (nowT - meshAt > 140 || !playing)) { meshAt = nowT; m3.setStock(live, playing ? 420 : 1600); }
+    if (m3.ok) { m3.setTail?.(s.tail ? 'support' : s.tailTool ? { ...s.tailTool, z: s.info && s.info.z } : null); m3.setUpto(p.i); m3.setPose({ x: p.x, z: p.z, angle }); } if (view === 'side') paintSide(p);
+    scrub.value = Math.round(t / Math.max(run.stats.time, 1e-9) * 1000); timeL.textContent = `${mmss(t)} / ${mmss(run.stats.time)}`; paintNow(s);
   }
-  function applySeg(s, f) {
-    if (s.k === 'pause') { if (f >= 1) live.apply({ k: 'pause' }); return; }
-    const x = s.x0 + (s.x1 - s.x0) * f, z = s.z0 + (s.z1 - s.z0) * f, tl = app.tool(s.tool) || {};
-    live.apply({ k: s.k, d: 2 * Math.abs(x), z, live: s.live, tk: tl.kind === 'groove' ? 'groove' : 'turn', tw: tl.width, td: tl.dia, c: s.c });
+  // the program waits for the operator: the picture stands still and the text is shown for a moment
+  function stopAt(k) {
+    const s = run.segs[k]; if (k > liveSeg) { for (let i = liveSeg + 1; i < k; i++) live.apply(run.segs[i].ap); liveSeg = k - 1; } if (m3.ok) { m3.setStock(live); m3.setPose({ x: s.x0, z: s.z0, angle }); m3.setTail?.(s.tail ? 'support' : s.tailTool ? { ...s.tailTool, z: s.info && s.info.z } : null); }
+    t = s.t0; posed = { i: k, seg: s, x: s.x0, z: s.z0, f: 0 }; if (view === 'side') paintSide(posed); paintNow(s); timeL.textContent = `${mmss(t)} / ${mmss(run.stats.time)}`; scrub.value = Math.round(t / Math.max(run.stats.time, 1e-9) * 1000);
+  }
+  function paintNow(s) {
+    const op = s.op, tl = run.toolOf(s.tool); clear(now); now.classList.toggle('pause', s.k === 'pause');
+    if (s.k === 'pause') { now.append(h('b', {}, 'Pause'), h('span', {}, s.text)); return; }
+    now.append(h('b', {}, op ? op.name : tl ? tl.name || tl.kind : 'Program'), tl && op ? h('span', {}, tl.name || tl.id) : null, h('em' + (s.spin || s.live ? '.on' : ''), {}, s.live ? 'spindle locked' : s.spin ? `spindle ${Math.round(s.rpm)} rpm` : 'spindle off'), h('span', {}, `line ${s.line}`));
+  }
+  function paintSide(p = posed || poseAt(run, t)) {
+    if (!p || !rd) return; const s = p.seg, S = run.setup, tl = run.toolOf(s.tool) || { kind: 'turn' }, blade = tl.kind === 'groove' ? tl.width || 2 : 0;
+    if (!sideReady) { sideReady = true; pv.clear().set({ bar: { d: setup.stockD, len: S.stickOut - S.allow, z0: -S.allow, bore: rd.bar.bore }, chuck: { jawZ: S.stickOut - S.allow }, room: { z0: -S.allow - 8, z1: S.stickOut - S.allow, r: setup.stockD / 2 + 4 }, final: rd.final, finalIn: rd.bore, zeroMark: true, limits: part.limits(), view: 'side' }); }
+    const tail = s.tail ? { ...(app.tool(setup.tailTool) || (rd.support && app.tool(rd.support)) || { kind: 'livecentre' }), z: 0 } : s.tailTool && s.info ? { ...s.tailTool, z: (s.info.z || 0) + (s.tailTool.kind === 'drill' ? 0.3 * s.tailTool.d : 0) } : null;
+    pv.set({ model: live, threads: live.threads.map((q) => ({ z0: Math.max(0, Math.min(q.zStart, q.zEnd)), z1: Math.max(q.zStart, q.zEnd), d: q.dMajor, root: q.dMinor, pitch: q.pitch, inside: !!q.inside })), path: rd.path.filter((q) => q.src === (s.op ? s.op.i : -1) && Math.abs(q.x0) < setup.stockD / 2 + 8 && Math.abs(q.x1) < setup.stockD / 2 + 8 && q.z0 > -10 && q.z1 > -10), tool: s.k === 'pause' ? null : { x: Math.abs(p.x), z: p.z - blade, shape: tl, live: s.live || undefined }, tailstock: tail });
   }
   function play() {
-    if (!run) return;
-    if (t >= run.stats.time - 1e-6) { live = null; seek(0); }
-    playing = true; playBtn.replaceChildren(icon('pause', 22)); lastT = performance.now();
-    const step = (now) => {
-      if (!playing) return;
-      const dt = Math.min(0.1, (now - lastT) / 1000); lastT = now;
-      const p = poseAt(run, t);
-      angle = (angle + Math.min(p && p.seg.rpm ? p.seg.rpm : 0, 240) * 6 * dt) % 360;
-      seek(t + dt * speed);
-      if (t >= run.stats.time) { pause(); m3.setStock(live); return; }
-      raf = requestAnimationFrame(step);
-    };
+    if (!run) return; if (t >= run.stats.time - 1e-6) { live = null; seek(0); } playing = true; playBtn.replaceChildren(icon('pause', 30)); lastT = performance.now();
+    let hold = 0, seen = Math.max(-1, liveSeg);
+    const step = (n) => { if (!playing) return; if (n < hold) { lastT = n; raf = requestAnimationFrame(step); return; } const dt = Math.min(0.1, (n - lastT) / 1000); lastT = n;
+      const to = t + dt * speed, wait = run.segs.findIndex((q, i) => i > seen && q.k === 'pause' && q.t0 <= to); if (wait >= 0) { seen = wait; stopAt(wait); live.apply(run.segs[wait].ap); liveSeg = Math.max(liveSeg, wait); hold = n + (speed > 20 ? 700 : 1600); raf = requestAnimationFrame(step); return; }
+      const p = poseAt(run, t); angle = (angle + Math.min(p && p.seg.rpm ? p.seg.rpm : 0, 240) * 6 * dt) % 360; seek(t + dt * speed); if (t >= run.stats.time) { pause(); return; } raf = requestAnimationFrame(step); };
     raf = requestAnimationFrame(step);
   }
-  function pause() { playing = false; cancelAnimationFrame(raf); playBtn.replaceChildren(icon('play', 22)); if (live && m3.ok) m3.setStock(live); }
-
-  async function send() {
-    if (!src) return;
-    if (run.stats.crashes && !(await confirmBox({ title: `${run.stats.crashes} collision${run.stats.crashes > 1 ? 's' : ''} in the dry run`, text: 'Fix the program or the setup first. Send anyway only if you know the model is wrong here.', ok: 'Send anyway', danger: true }))) return;
-    await app.sendToEls(src.name, src.gcode);
-  }
-
-  return {
-    show() { requestAnimationFrame(() => m3.draw()); if (!src && app.program) openWizard(app.program); },
-    hide() { pause(); },
-    open, openWizard, change,
-  };
+  function pause() { playing = false; cancelAnimationFrame(raf); playBtn.replaceChildren(icon('play', 30)); if (live && m3.ok) m3.setStock(live); }
+  return { open, change, pause, play, stopAt: (k) => { pause(); if (liveSeg >= k) { live = null; seek(run.segs[k].t0 - 1e-6); } stopAt(k); }, show() { show2(); }, get setup() { return setup; }, get run() { return run; }, seek, setView(v) { view = v; if (v !== 'side') m3.frame(v === 'tool' ? 'tool' : 'setup'); show2(); } };
 }
+export const savedSetup = (name) => store.get(name);

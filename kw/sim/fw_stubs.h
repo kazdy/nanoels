@@ -184,6 +184,7 @@ static inline int analogRead(int) { return 2048; }
 static inline void analogReadResolution(int) {}
 
 struct HostSerial {
+  int baud = 0;
   std::string out, line; std::deque<uint8_t> in; std::function<void(const std::string&)> onCmd;
   int ff = 0;
   template <class T> void print(const T& v) { put(String(v).s); }
@@ -192,9 +193,9 @@ struct HostSerial {
   void put(const std::string& v) { hostRace(); if (onCmd) line += v; }
   void write(uint8_t b) { if (!onCmd) return; if (b == 0xFF) { if (++ff == 3) { ff = 0; onCmd(line); line.clear(); } } else line += (char) b; }
   void write(const uint8_t*, size_t) {}
-  void begin(...) {}
+  void begin(int b, int = 0, int = 0, int = 0) { baud = b; }
   void flush() {}
-  void updateBaudRate(int) {}
+  void updateBaudRate(int b) { baud = b; }
   int available() { return (int) in.size(); }
   int read() { if (in.empty()) return -1; int b = in.front(); in.pop_front(); return b; }
 };

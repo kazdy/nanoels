@@ -48,6 +48,9 @@ assert.ok(g.includes('G32 Z15 F1.5'), 'G33 K -> G32 F');
 assert.equal(r.report.ok, false, 'G28 and G76 block');
 assert.ok(r.report.blocking.some((b) => /G28/.test(b.text)) && r.report.blocking.some((b) => /G76/.test(b.text)));
 assert.ok(Object.keys(r.report.dropped).some((k) => k.startsWith('M8')));
+// A2: in PROGRAM the ELS turns the spindle on M3 only, so an import says when it is missing
+{ const no = convertCam('G21 G18 G95\nG0 X30 Z2\nG1 X28 Z-10 F0.1\nM30').report.warnings.map((w) => w.text).join(); assert.match(no, /never starts the spindle/); assert.ok(!/never starts/.test(r.report.warnings.map((w) => w.text).join()));
+  const late = convertCam('G21 G18 G95\nG97 S500 M3\nG0 X30 Z2\nG1 X28 Z-10 F0.1\nM5\nG0 X30 Z2\nG1 X26 Z-10 F0.1\nM30').report.warnings.find((w) => w.code === 'spindle'); assert.equal(late.line, 7); assert.ok(convertCam('G96 S180 M4\nG50 S1500\nM5').gcode.includes('M4')); }
 // LinuxCNC radius mode G8 + R arcs, G83 peck, C axis
 const lcnc = `G21 G18 G8 G94
 G0 X10 Z1

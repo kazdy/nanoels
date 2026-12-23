@@ -2,10 +2,9 @@
 // Zasada: pokretlo nigdy nie powoduje skoku obrotow.
 //  - Praca reczna: pokretlo zadaje obroty (krzywa kwadratowa: drobna regulacja nisko).
 //  - Program G-code dziala (takze w pauzie): pokretlo staje sie override obrotow I posuwu. Pozycja pokretla przy starcie
-//    programu = 100 %, w gore do konca = 150 %, w dol do konca = 50 %. Bez S w programie 100 % = obroty sprzed startu.
+//    programu = 100 %, w gore do konca = 150 %, w dol do konca = 50 %. Program bez S: pokretlo zadaje obroty wprost.
 //    Posuw G95 (mm/obr) idzie za obrotami sam, G94 (mm/min) mnozy sie przez ten sam override. G0 bez zmian.
-//  - Koniec programu: obroty zostaja, pokretlo dalej reguluje od tej wartosci (w gore do maks., w dol do 0).
-//    Gdy pokretlo dojdzie do konca zakresu, mapowanie wraca do zwyklego (bezwzglednego).
+//  - Koniec programu: wrzeciono stoi (KwSpinRun), a pokretlo znowu znaczy obroty wprost.
 //  - Gwint (G32 albo tryb GWINT wlaczony): override zamrozony.
 // Opis: kw/docs/wrzeciono.md
 #pragma once
@@ -28,7 +27,7 @@ struct KwSpindleOut {
   float override;        // 0.5..1.5 w programie (obroty i posuw), 1.0 w pracy recznej
   bool fromProgram;      // obroty liczone z programu
   bool frozen;           // override zamrozony (gwint)
-  bool relative;         // pokretlo w trybie wzglednym (po przejeciu), nie bezwzglednym
+  bool relative;         // nieuzywane (zawsze false), zostaje dla protokolu
 };
 
 class KwSpindle {
@@ -40,15 +39,12 @@ class KwSpindle {
   float curve(float pot, float maxRpm) const { return pot * pot * maxRpm; }
   float programBase(const KwSpindleIn& in) const;
   bool wasProgram_ = false;
-  bool relative_ = false;      // reczny tryb wzgledny po zakonczeniu programu
   float anchorPot_ = 0;        // pozycja pokretla w chwili przejecia
-  float anchorRpm_ = 0;        // obroty w chwili przejecia (reczny wzgledny)
   float lastRpm_ = 0;
   float lastOverride_ = 1;
   float frozenOverride_ = 1;
   bool wasFrozen_ = false;
   float ovBase_ = 1;            // override w chwili zakotwiczenia
-  float baseRpm_ = 0;           // obroty przy starcie programu (gdy program nie podaje S)
 };
 
 // Wrzeciono z panelu. RESET / STOP przy pokretle SPEED to "twarde" wlaczenie i zatrzymanie maszyny (sprzetowo na KW-IO, +24 V z Pilza);
@@ -58,7 +54,9 @@ class KwSpindle {
 //    plytka nie daje wtedy zezwolenia PERM, wiec p.safe jest false przez cale to nacisniecie).
 //  - JOG to osobny przelacznik F / 0 / R ze sprezyna: kreci powoli w swoja strone, dopoki jest trzymany, niezaleznie od F/0/R.
 //    W pracy i bez zezwolenia nie robi nic.
-//  - M5 w programie nie kasuje startu: program sam wlacza je z powrotem przez M3.
+//  - PROGRAM (G-code, SPINDLE na AUTO): od pierwszego M3 / M4 / M5 wrzecionem rzadzi program, polozenie F/0/R i RESET nie maja znaczenia.
+//    Zezwolenie PERM musi byc caly czas. Gdy zniknie (czerwony STOP, E-STOP, Spindle Lock, MANUAL) albo ktos ruszy F/0/R, wrzeciono
+//    staje i wraca dopiero po START na maszynie (resume). Po programie stoi, dalej tylko RESET: nic nie rusza samo przez wybrane F.
 struct KwSpinPanel {
   int dir;               // przelacznik F / 0 / R: 1, 0, -1
   bool stop;             // czerwony STOP wcisniety
@@ -71,13 +69,20 @@ struct KwSpinPanel {
 class KwSpinRun {
  public:
   void update(const KwSpinPanel& p);      // co obieg petli
-  void halt() { halt_ = true; }           // M5 na koncu programu: dalej tylko od RESET
+  // Program: on = trwa (takze w pauzie), cmd: 1 = M3, -1 = M4, 0 = M5, 2 = jeszcze nic nie kazal; rpm = obroty teraz (zmiana kierunku przez zero)
+  void program(bool on, int cmd, int rpm, bool automatic = true) { prog_ = on; cmd_ = cmd; rpm_ = rpm; auto_ = automatic; }
+  int tripped() const { return trip_; }                // program czeka na START: 1 = zabraklo zezwolenia, 2 = ruszono F/0/R
+  bool permit() const { return permit_; }
+  void resume() { resume_ = true; trip_ = 0; }         // START na maszynie
   int runDir() const { return run_ ? dir_ : 0; }       // kierunek pracy, 0 = stoi
   int jogDir() const { return jog_; }
   int waiting() const { return run_ ? 0 : wait_; }     // wrzeciono stoi i czeka: 1 / -1 na RESET (kierunek wybrany), 2 = F/0/R na 0
 
  private:
-  volatile bool run_ = false, halt_ = false;
+  volatile bool run_ = false, prog_ = false, auto_ = true, resume_ = false, permit_ = false;
+  bool taken_ = false;
+  volatile int cmd_ = 2, rpm_ = 0, trip_ = 0;
+  int switch_ = 0;
   bool jogBlocked_ = false, used_ = false;
   volatile int dir_ = 0, jog_ = 0, wait_ = 0;
 };

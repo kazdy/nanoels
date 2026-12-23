@@ -1,7 +1,7 @@
 // node kw/pi/test/gen.test.mjs : testy generatora i danych skrawania
 import { generate, guidePlan, expandContour, noseShift, stepsOf, pointsOf, threadEnd, threadBar, threadHole, OPS } from '../static/gen.js';
 import { cutting, evenPasses, threadDepths, undercutFor, UNDERCUT, powerAt } from '../static/cutting.js';
-import { readProgram, parseTag } from '../static/stock.js';
+import { readProgram, parseTag, StockModel } from '../static/stock.js';
 import { TEMPLATES, fromTemplate } from '../static/templates.js';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -116,7 +116,7 @@ for (const t of TEMPLATES) {
 }
 // right zero in the text: the first tool touches the raw face, later ones the finished face, a blade its left edge
 const P = generate(shaft2, ctx).pauses.map((p) => p.text);
-assert.match(P[0], /raw face: type Z -1\./); assert.match(P[1], /^Mount T3: grooving 2 mm\. .*left edge on the face: type Z -2/i); assert.match(P[2], /Z 0\./);
+assert.match(P[0], /raw face: type Z -1\./); assert.match(P[1], /^Mount T3: grooving 2 mm\. Touch the Ø, touch the face with the chuck side of the blade, then START$/); assert.match(P[2], /Z 0\./);
 // 16. the template: Ø15.9, the thread ends inside the undercut, which is wider than 2 pitches and deeper than the thread
 const G2 = generate(shaft2, ctx), R2 = readProgram(G2.gcode, { tools, machine }), T0 = R2.threads[0], u = undercutFor(16, 2);
 near(T0.d, 15.9, 0.01); near(T0.root, 16 - 2 * 1.4656, 0.01); assert.ok(T0.z1 > 28 - u.w + 1 && T0.z1 < 28 - 1, `thread ends at ${T0.z1}`);
@@ -125,10 +125,23 @@ for (const [p2, x, w] of UNDERCUT) { assert.ok(w >= 2 * p2, `undercut P${p2} is 
 // chamfer at the face comes out at its real size, nose radius allowed for (0.5 x 45 used to come out 0.27 with R0.4)
 near(G2.moves.length ? R2.model().rAt(0.5) : 0, 15.9 / 2 - 1, 0.06, 'chamfer 1.5 at Z 0.5');
 const ns = noseShift([{ d: 14, z: 0 }, { d: 16, z: 1 }, { d: 16, z: 20 }, { d: 20, z: 20 }], 0.4); near(ns[0].z, 0.4 * (1 - Math.SQRT1_2), 0.001); near(ns[2].d, 16, 1e-6); near(ns[2].z, 20, 1e-6);
-// 14. parting: back to just above the bottom at rapid, a quarter of the feed in the last 2 mm, 0.5 mm before the centre
-const pin = generate(fromTemplate(TEMPLATES.find((t) => t.id === 'pin-ss')), ctx), off = pin.moves.filter((m) => m.op === 2 && m.k === 'G1'), bottom = off[off.length - 1];
-near(bottom.d, 1, 1e-6); assert.ok(bottom.f <= off[0].f / 4 + 1e-9);
-let air = 0, prevD = 12; for (const m of pin.moves.filter((q) => q.op === 2)) { if (m.k === 'G1' && prevD > m.d) air += Math.max(0, prevD - Math.min(prevD, 12)); if (m.d !== undefined) prevD = m.d; } assert.ok(air < 3);
+// 14 / A4. parting: the same numbers as the CUTOFF mode. Blade behind the part length (Z = its chuck side), half feed under Ø5, pecks without air
+const pin = generate(fromTemplate(TEMPLATES.find((t) => t.id === 'pin-ss')), ctx), offA = pin.moves.filter((m) => m.op === 2 && m.d !== undefined), off = offA.filter((m) => m.k === 'G1'), bottom = off[off.length - 1];
+near(bottom.d, 0, 1e-6); near(bottom.z, 30 + 2, 1e-6, 'blade 2 mm behind a 30 mm part'); assert.ok(bottom.f <= off[0].f / 2 + 1e-9 && off[0].f <= 0.04);
+{ let low = 12, air = 0, prev = null; for (const m of offA) { if (m.k === 'G1' && prev && m.d < prev.d) { air += Math.max(0, prev.d - Math.min(prev.d, low)) / 2; low = Math.min(low, m.d); } prev = m; } assert.ok(air < 1.2, `fed through ${air} mm of air`); }
+{ const p = { name: 'c', material: 'c45', stock: { d: 20 }, ops: [{ op: 'cutoff', tool: 'T3', p: { d: 20, z: 15, ch: 0.5 } }] }, rd = readProgram(generate(p, ctx).gcode, { tools, machine }), m = rd.model(); near(m.rAt(16), 0); near(m.rAt(14.6), 9.9, 0.04); near(m.rAt(14.9), 9.6, 0.06, 'chamfer on the part'); near(m.rAt(14), 10); near(m.rAt(17.2), 10); }
+// A3. tapers: straight passes, then one along the shape, then the finish cut; never deeper than the depth per pass
+{ const p = { name: 't', material: 'c45', stock: { d: 30, len: 60 }, ops: [{ op: 'contour', tool: 'T1', p: { doc: 0.5, allow: 0.2 }, points: [{ d: 16, z: 0 }, { d: 26, z: 40 }, { d: 30, z: 40 }] }] }, g = generate(p, ctx), cuts = g.moves.filter((m) => m.k === 'G1');
+  const slanted = g.moves.map((m, i) => [m, g.moves[i - 1]]).filter(([m, b]) => m.k === 'G1' && b && m.z - b.z > 20 && Math.abs(m.d - b.d) > 1); assert.equal(slanted.length, 2, 'semi-finish and finish follow the taper'); near(slanted[0][0].d - slanted[1][0].d, 0.4, 0.05); assert.ok(cuts.length > 15);
+  const m = new StockModel(g.stock, { faceStock: 0 }); let deep = 0; for (const q of g.moves) { const b = m.last; if (q.k === 'G1' && b && q.z > b.z + 5) for (let z = Math.max(0.5, b.z); z < q.z - 1; z += 0.5) deep = Math.max(deep, m.rAt(z) - (b.d + (q.d - b.d) * (z - b.z) / (q.z - b.z)) / 2); m.apply(q); } assert.ok(deep <= 0.56, `deepest cut ${deep}, the 0.05 comes from the allowance in Z and the round nose`); near(m.rAt(20), 10.5, 0.03); }
+// what is cut is what was drawn: tapers, edges and radii, also when an edge and a corner do not fit on a short shoulder
+const shapeOk = (points, m) => { const ex = expandContour(points); for (let z = 0.3; z < ex[ex.length - 1].z - 0.6; z += 0.37) { let r = 0; for (let i = 1; i < ex.length; i++) if (z >= ex[i - 1].z && z <= ex[i].z && ex[i].z > ex[i - 1].z) r = (ex[i - 1].d + (ex[i].d - ex[i - 1].d) * (z - ex[i - 1].z) / (ex[i].z - ex[i - 1].z)) / 2; if (ex.some((e, i) => i && Math.abs(e.z - z) < 0.55 && Math.abs(e.d - ex[i - 1].d) > 0.1 && Math.abs(e.z - ex[i - 1].z) < 0.6)) continue; assert.ok(Math.abs(m.rAt(z) - r) < 0.05, `at Z ${z.toFixed(2)}: Ø${(2 * m.rAt(z)).toFixed(2)}, drawn Ø${(2 * r).toFixed(2)}`); } };
+for (const points of [[{ d: 28, z: 0, c: 0.8 }, { d: 28, z: 20, r: 1 }, { d: 30, z: 20, c: 0.3 }, { d: 34, z: 50 }, { d: 34, z: 55 }, { d: 35, z: 55 }], [{ d: 10, z: 0, r: 3 }, { d: 10, z: 12, r: 2 }, { d: 20, z: 12, r: 2 }, { d: 30, z: 30 }, { d: 35, z: 30 }], [{ d: 0, z: 0 }, { d: 20, z: 10 }, { d: 20, z: 20 }, { d: 35, z: 20 }]]) {
+  const g = generate({ name: 's', material: 'c45', stock: { d: 35, len: 70 }, ops: [{ op: 'contour', tool: 'T1', p: {}, points }] }, ctx); assert.deepEqual(g.errors, []); shapeOk(points, readProgram(g.gcode, { tools, machine }).model());
+}
+for (const t of TEMPLATES) { const p = fromTemplate(t), c = p.ops.findIndex((o) => o.op === 'contour'); p.ops = p.ops.slice(0, c + 1); shapeOk(p.ops[c].points, readProgram(generate(p, ctx).gcode, { tools, machine }).model()); }
+// A2. the program runs the spindle by itself: M3 S before every cut, off at every tool change, off at the end
+for (const t of TEMPLATES) { const L = generate(fromTemplate(t), ctx).gcode.trim().split('\n'); let on = false, live = false; for (const l of L) { if (/^\(@pause live/.test(l)) live = !/off=1/.test(l); if (/^G97 S\d+ M3$/.test(l)) on = true; if (l === 'M5') on = false; if (/^G(1|32) /.test(l) && !live) assert.ok(on, `${t.id}: ${l} with the spindle off`); } assert.equal(on, false); assert.deepEqual(L.slice(-2), ['M5', 'M2']); }
 // bore: guards
 const bore = (x) => generate({ name: 'b', material: 'c45', stock: { d: 40, len: 40 }, ops: [{ op: 'centredrill', tool: 'T20' }, { op: 'drill', tool: 'T24', p: { z: 20 } }, { op: 'bore', tool: 'T9', p: {}, points: [{ d: 20, z: 0 }, { d: 20, z: x }] }] }, ctx);
 assert.deepEqual(bore(18).errors, []); assert.match(bore(25).errors[0], /only 20 deep/); assert.match(generate({ name: 'b', material: 'c45', stock: { d: 40 }, ops: [{ op: 'bore', tool: 'T9', points: [{ d: 20, z: 0 }, { d: 20, z: 5 }] }] }, ctx).errors[0], /no hole/);

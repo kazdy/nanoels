@@ -90,6 +90,7 @@ function fnv(s) { let h = 2166136261; for (const c of enc.encode(s)) h = Math.im
   const b = s.mode === 5 ? 3 : 1, c = s.mode === 5 ? 1 : 3;
   return !has[b] ? { f: ro[b], n: 2, of: 3 } : !has[c] ? { f: ro[c], n: 3, of: 3 } : { f: 0 };
 }''',
+    'threadText': 'const threadText = (s, label) => (s.starts > 1 && label ? `${label} x${s.starts}` : label);',
     'threadPicked': 'const threadPicked = (s) => s.pick >= KW_PICK_FEEDS && s.pick < KW_PICK_COUNT && kwPicks[s.pick].du === labs(s.duprDu);',
 }
 # funkcje z tablicami i wzorami, ktore makieta ma w threads.js
@@ -121,7 +122,7 @@ METH_HAND = {
     if (this.page_ === FIELD) return this.m_.field === KW_FD_MEAS ? KW_MEASURED - KW_FIELD_SET : this.m_.field === KW_FD_ZIS ? KW_ZIS - KW_FIELD_SET : this.m_.field;
     if (this.page_ === TAPER) return KW_TAPER_HALF - KW_FIELD_SET;
     if (this.page_ !== MAIN) return 0;
-    if (canMeasure(s)) return KW_MEASURED - KW_FIELD_SET;
+    if (canMeasure(s) || this.askZero(s)) return KW_MEASURED - KW_FIELD_SET;
     const f = nextStep(s).f;
     return (f >= 1 && f <= 4) || f === KW_FD_THICK || f >= KW_FD_BLADE ? f : 0;
   }''',
@@ -149,7 +150,7 @@ def restore(t):
 METHODS = set(re.findall(r'^\w[\w ]*?\*? ?KwUi::(\w+)\(', cpp, re.M)) | {'hit', 'out', 'pressable'}
 MEMBERS = set(re.findall(r'\b(\w+_)\b(?=\s*(?:=|,|;|\[))', hdr[hdr.index('KwUiSink* sink_'):]))
 MEMBERS |= {'full_', 'rounded_', 'pressedHit_', 'cache_', 'hits_', 'hitCount_', 'skY_', 'segPx_', 'm_', 'page_', 'drawnPage_'}
-TYPES = r'(?:static\s+)?(?:const\s+)?(?:unsigned\s+)?(?:long|int|double|bool|float|uint16_t|uint32_t|char|size_t|Job|Stop|Cone|Sk|KwPick|KwAxisView|Hit|IcoRect|KwTouch|KwUiState)\b'
+TYPES = r'(?:static\s+)?(?:const\s+)?(?:unsigned\s+)?(?:long|int|double|bool|float|uint16_t|uint32_t|char|size_t|Job|Stop|Cone|Over|Sk|KwPick|KwAxisView|Hit|IcoRect|KwTouch|KwUiState)\b'
 MK = {'e': "{{ l: {0}, sub: {1}, code: {2}, ico: {3}, cur: {4} }}", 'bs': "{{ l: {0}, sub: {1}, code: {2} }}"}
 
 
@@ -199,6 +200,7 @@ def expr(t):
     t = calls(t, 'snprintf', lambda a: '%s = %s' % (a[0], 'F(%s)' % ', '.join(a[2:])))
     for n in ('kwFmtLen', 'kwFmtPitch', 'num', 'dia', 'fmtTime', 'about', 'taperName', 'taperAngle'):
         t = calls(t, n, buf(n))
+    t = calls(t, 'threadText', lambda a: '%s = threadText(%s, %s)' % (a[2], a[0], a[1]))
     t = calls(t, 'passText', lambda a: '%s = passText(%s)' % (a[2], ', '.join(a[:2] + a[4:])))
     for n in ('upper', 'cap', 'short1'):
         t = calls(t, n, lambda a, n=n: '%s = %s(%s)' % (a[0], n, a[0]))
@@ -228,6 +230,7 @@ def body(t, method):
     t = re.sub(r'(\w+)\[n\+\+\] = \{(.*?)\};', lambda m: '%s[n++] = %s;' % (m.group(1), MK[m.group(1)].format(*split_args(m.group(2)))), t)
     t = re.sub(r'\bStop\{(\w+), (\w+)\}', r'{ has: \1, du: \2 }', t)
     t = re.sub(r'Cone c = \{false, 0, 0, false\};', 'const c = { ok: false, d: 0, len: 0, early: false };', t)
+    t = re.sub(r'Over (\w+) = \{(\w+), (\w+), (\w+)\};', r'const \1 = { f: \2, du: \3, which: \4 };', t)
     t = re.sub(r'struct \w+ \{[^}]*\};', '', t)
     t = re.sub(r'enum \{ WIDE, SIDE, HOLD \} lay = WIDE;', 'const WIDE = 0, SIDE = 1, HOLD = 2; let lay = WIDE;', t)
     t = re.sub(r'\n\s*(?:E|C1) \w+\[\d+\];', lambda m: '\n  const %s = [];' % re.search(r'(\w+)\[', m.group(0)).group(1), t)

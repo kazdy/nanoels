@@ -8,7 +8,21 @@
 #define KW_PREF_SHARP "kwSharp"
 #define KW_PREF_FINISH "kwFinishDu"
 #define KW_PREF_LIGHT "kwLight"
+#define KW_PREF_STEPS "kwSteps"
+#define KW_PREF_BLADE "kwBlade"
+#define KW_PREF_PECK "kwPeck"
+#define KW_PREF_EDGE "kwEdge"
 
+static void kwSay(const char* t);
+static volatile bool kwNoteSpin = false;       // komunikat o wrzecionie: tekst idzie za jego stanem
+static bool kwRatioSet = false;                // TAPER: stozek wybrany w tej robocie
+static bool kwSteps = true;                    // TAPER: z preta (najpierw schodki), false = juz zgrubnie zrobiony
+static bool kwCutoff = false, kwEdgeTail = false;                   // MODE_CUT jako CUTOFF; czola dotknela krawedz od konika
+static long kwCutLenDu = -1, kwBladeDu = 20000, kwPeckDu = 0;       // CUTOFF: dlugosc czesci, ostrze 2 mm, wiercenie co ile
+struct KwScan { bool spindle; int rpm; bool any[2]; long hi, lo, out; int hiLine, loLine, outLine; };   // wybrany program: wrzeciono i zasieg do pierwszego M0
+static KwScan kwScan = {};
+static bool kwLimitRefused();
+#define KW_MAX_RPM 2000                // do potwierdzenia: maks. obroty serwa wrzeciona przez pasek i uchwytu K11-125
 enum { KW_STOPSET = 290, KW_SET_NUM = 305, KW_SELECT_PROG = 306, KW_UI_KW = 307, KW_SETUP = 308 };
 #define KW_MAX_DIA_DU 2500000          // wznios: Ø 250 nad lozem
 
@@ -59,13 +73,76 @@ static volatile bool kwJogStopped = false, kwThreadOut = false, kwThreadRedo = f
 static long kwEndXGlobal = 0;          // gdzie stal X, gdy cykl sie skonczyl
 static KwUiState kwLastState;          // stan z ostatniego rysowania: ktore pole pokazuje ekran (klawisz #)
 static KwUiState kwNow();              // te same pola policzone teraz, do sprawdzania wymiarow
+// ------------------------------------------------------------------ granice maszyny: 0 szczeki (Z), 1 konik (Z), 2 X na zewnatrz
+// Trzymane w krokach maszyny (pos + kwFrame), wiec nie ruszaja ich zera, i w Preferences, wiec zostaja po wylaczeniu. Po wlaczeniu nie
+// wiadomo, czy nikt nie przesunal osi reka: kwLimitsOk = false, az operator potwierdzi ("Is the chuck limit still right?").
+// Pilnuje ich stepTo(), przez ktore idzie kazdy ruch: joystick, cykl, podjazd, odjazd, G-code. Odjazd od granicy jest zawsze wolny.
+// Miejsce na bazowanie na czujnikach: po najechaniu ustawic a->posGlobal i kwLimitsOk = true.
+static const char* kwLimKeys[3] = {"kwLimC", "kwLimT", "kwLimX"};
+static long kwLimAt[3] = {LONG_MIN, LONG_MIN, LONG_MIN};
+static volatile bool kwLimitsOk = true;
+static volatile bool kwZeroOk[2] = {false, false};       // zero X / Z ustawione od wlaczenia (albo od wylaczenia silnika)
+static volatile int kwLimHit = 0;                        // joystick stanal na granicy: 1 + numer
+static long kwFrame(Axis* a) { return a->posGlobal - a->motorPos; }      // pos + kwFrame = miejsce, ktorego nie ruszaja zera ani markOrigin
+static bool kwLimHas(int i) { return kwLimAt[i] != LONG_MIN; }
+static Axis* kwLimAxis(int i) { return i == 2 ? &x : &z; }
+static long kwLimDu(int i) { Axis* a = kwLimAxis(i); return stepsToDu(a, kwLimAt[i] - kwFrame(a) + a->originPos); }   // w ukladzie wyswietlanym
+long kwLimitStep(Axis* a, long to) {
+  if (!kwActive || a == &y) return to;
+  int hi = a == &z ? 0 : -1, lo = a == &z ? 1 : 2;
+  if (hi >= 0 && kwLimHas(hi)) { long l = kwLimAt[hi] - kwFrame(a); if (to > l && to > a->pos) to = max(l, a->pos); }
+  if (kwLimHas(lo)) { long l = kwLimAt[lo] - kwFrame(a); if (to < l && to < a->pos) to = min(l, a->pos); }
+  return to;
+}
+// Joystick zwalnia przed granica tak, zeby silnik zdazyl stanac
+long kwJogSpeed(Axis* a, int sign, long v) {
+  int i = a == &z ? (sign > 0 ? 0 : 1) : a == &x && sign < 0 ? 2 : -1;
+  if (!kwActive || i < 0 || !kwLimHas(i)) return v;
+  double dist = labs(kwLimAt[i] - kwFrame(a) - a->pos);
+  return min(v, max(1L, lround(sqrt((double) a->speedStart * a->speedStart / 4 + 2.0 * a->acceleration * dist * 0.5))));
+}
+static void kwLimSave(int i) { Preferences pref; pref.begin(PREF_NAMESPACE); pref.putLong(kwLimKeys[i], kwLimAt[i]); pref.end(); }
+static const char* kwLimName(int i) { return i == 0 ? "chuck limit" : i == 1 ? "tailstock limit" : "X limit"; }
+// du = polozenie wyswietlane
+static bool kwLimSet(int i, long du) {
+  Axis* a = kwLimAxis(i);
+  long at = duToSteps(a, du) - a->originPos + kwFrame(a);
+  if (i < 2 && kwLimHas(i ^ 1) && (i == 0 ? at <= kwLimAt[1] : at >= kwLimAt[0])) { kwSay(i == 0 ? "The chuck limit must be left of the tailstock limit" : "The tailstock limit must be right of the chuck limit"); return false; }
+  kwLimAt[i] = at;
+  bool other = false;
+  for (int k = 0; k < 3; k++) if (k != i && kwLimHas(k)) other = true;
+  if (!other) kwLimitsOk = true;                         // jedyna granica jest wlasnie ustawiona
+  setupIndex = 0;
+  kwLimSave(i);
+  return true;
+}
+static void kwLimClear(int i) {
+  kwLimAt[i] = LONG_MIN;
+  if (!kwLimHas(0) && !kwLimHas(1) && !kwLimHas(2)) kwLimitsOk = true;
+  setupIndex = 0;
+  kwLimSave(i);
+}
+void kwPositionLost() {                                  // stary ekran: reset() zeruje kroki maszyny; E-STOP: osie byly bez napedu
+  kwZeroOk[0] = kwZeroOk[1] = false;
+  if (kwLimHas(0) || kwLimHas(1) || kwLimHas(2)) kwLimitsOk = false;
+}
+static String kwLenText(long du) { return printDeciMicrons((du + 500) / 1000 * 1000, 1) + (measure == MEASURE_METRIC ? " mm" : " in"); }
+// "end Z is 3.2 mm behind the chuck limit"; pusty = miesci sie
+static String kwLimPast(const char* what, Axis* a, long du) {
+  long tol = 60;
+  if (a == &z && kwLimHas(0) && du > kwLimDu(0) + tol) return String(what) + " is " + kwLenText(du - kwLimDu(0) + 499) + " behind the chuck limit";
+  if (a == &z && kwLimHas(1) && du < kwLimDu(1) - tol) return String(what) + " is " + kwLenText(kwLimDu(1) - du + 499) + " past the tailstock limit";
+  if (a == &x && kwLimHas(2) && du < kwLimDu(2) - tol) return String(what) + " is " + kwLenText(kwLimDu(2) - du + 499) + " past the X limit";
+  return "";
+}
+
 // {"t":"setup"}: caly cykl jedna komenda (watek WiFi zapisuje, petla wykonuje)
 struct KwCycle {
-  bool cone = false; float coneV = 0; long thickDu = -1; bool mode, pitch, starts, passes, aux, stop[4]; int modeV, startsV, passesV; bool auxV; long pitchDu, stopDu[4]; int pick; };
+  bool cone = false; float coneV = 0; long thickDu = -1; bool mode, pitch, starts, passes, aux, stop[4]; int modeV, startsV, passesV; bool auxV; long pitchDu, stopDu[4]; int pick; long lenDu, bladeDu, peckDu; int8_t rough, cut; };
 static KwCycle kwCycle;
 static volatile bool kwSetupPending = false;
 // {"t":"stopset"} i {"t":"pos"}: wykonuje watek klawiatury, w kolejnosci z innymi akcjami
-struct KwStopCmd { uint8_t num; long id; int8_t i; bool clear, here; long du; };   // i: 0..3 ogranicznik, 4 X tutaj, 5 Z tutaj
+struct KwStopCmd { uint8_t num; long id; int8_t i; bool clear, here; long du; };   // i: 0..3 ogranicznik, 4 X tutaj, 5 Z tutaj, 10..12 granica maszyny
 static QueueHandle_t kwStopQ = NULL;
 
 // Zmiany z watkow (skok, ograniczniki, tryb...) wykonuje petla ruchu. Kazda akcja czeka, az petla je przyjmie: ograniczniki
@@ -94,6 +171,88 @@ class KwNextionSink : public KwUiSink {
 static KwNextionSink kwSink;
 
 bool kwUiActive() { return kwActive; }
+
+// ------------------------------------------------------------------ lacze z Nextionem
+// Ekran KW rysuje sie przy 921600 bodow. Ustawiane tylko w RAM (baud=, nigdy bauds=), wiec po wlaczeniu wyswietlacz zaczyna od 115200:
+// wgrywanie TFT i stary ekran dzialaja jak dotad. Po restarcie samego ESP wyswietlacz zostaje przy szybkiej predkosci, a po restarcie
+// samego wyswietlacza przy wolnej, dlatego najpierw przy kazdej znanej predkosci prosimy go o 115200, a potem sprawdzamy sendme.
+// 115200 tutaj = bez zmian predkosci.
+#define KW_NEXTION_BAUD 921600
+static const long kwBauds[] = {KW_NEXTION_BAUD, 256000, NEXTION_NORMAL_BAUD};
+enum { KW_LINK_OK = 0, KW_LINK_RESET, KW_LINK_ASK, KW_LINK_SWITCH, KW_LINK_WAIT, KW_LINK_BACK };
+static volatile int kwLink = KW_LINK_OK;
+static int kwLinkTry = 0;
+static bool kwLinkBlind = false;                         // rysujemy przy 115200, choc wyswietlacz nigdy nie odpowiedzial
+static unsigned long kwLinkAt = 0, kwLinkAsked = 0;
+static volatile unsigned long kwLinkSeen = 0;            // ostatnia odpowiedz wyswietlacza
+static void kwLinkBaud(long baud) { Serial1.flush(); beginNextionSerial(baud); }
+// Wywolywane co tick; true = mozna rysowac
+static bool kwLinkTick(unsigned long now) {
+  if (kwNeedInit && kwLink == KW_LINK_OK) { kwLink = KW_LINK_RESET; kwLinkTry = 0; }
+  switch (kwLink) {
+    case KW_LINK_RESET:                                  // gdziekolwiek jest: wroc na 115200
+      if (kwLinkTry < 3) { kwLinkBaud(kwBauds[kwLinkTry++]); toScreen(""); toScreen("baud=115200"); return false; }
+      kwLinkBaud(NEXTION_NORMAL_BAUD); toScreen("");
+      kwLinkTry = 0; kwLinkAt = now; kwLink = KW_LINK_ASK;
+      return false;
+    case KW_LINK_ASK:
+      if (now - kwLinkAt < 50) return false;
+      if (kwBauds[kwLinkTry] != NEXTION_NORMAL_BAUD) toScreen(String("baud=") + String(kwBauds[kwLinkTry]));
+      Serial1.flush();
+      kwLinkAt = now; kwLink = KW_LINK_SWITCH;
+      return false;
+    case KW_LINK_SWITCH:
+      if (now - kwLinkAt < 50) return false;
+      kwLinkBaud(kwBauds[kwLinkTry]);
+      toScreen(""); toScreen("sendme");
+      kwLinkAt = now; kwLink = KW_LINK_WAIT;
+      return false;
+    case KW_LINK_WAIT:
+      if ((long) (kwLinkSeen - kwLinkAt) >= 0 || kwBauds[kwLinkTry] == NEXTION_NORMAL_BAUD) {
+        kwLinkBlind = (long) (kwLinkSeen - kwLinkAt) < 0;
+        kwLinkSeen = kwLinkAsked = now; kwNeedInit = false; kwLink = KW_LINK_OK;   // przy 115200 rysujemy takze bez odpowiedzi
+        break;
+      }
+      if (now - kwLinkAt < 300) return false;
+      toScreen("baud=115200");                           // zle slychac: z powrotem i wolniej
+      Serial1.flush();
+      kwLinkAt = now; kwLink = KW_LINK_BACK;
+      return false;
+    case KW_LINK_BACK:
+      if (now - kwLinkAt < 50) return false;
+      kwLinkBaud(NEXTION_NORMAL_BAUD); toScreen("");
+      kwLinkTry++; kwLinkAt = now; kwLink = KW_LINK_ASK;
+      return false;
+    default:
+      if (kwLinkBlind && (long) (kwLinkSeen - kwLinkAsked) > 0) { kwLinkBlind = false; kwNeedInit = true; return false; }   // odezwal sie: sprobuj jeszcze raz szybko
+      if (now - kwLinkAsked >= 1000) {
+        kwLinkAsked = now;
+        toScreen("sendme");
+        // 2 s bez odpowiedzi: wyswietlacz wystartowal od nowa albo nie slychac go. Przy 115200 probujemy rzadziej, zeby nie migal.
+        if (now - kwLinkSeen > (nextionSerialBaud == NEXTION_NORMAL_BAUD && KW_NEXTION_BAUD != NEXTION_NORMAL_BAUD ? 10000UL : 2500UL)) { kwNeedInit = true; return false; }
+      }
+      return true;
+  }
+  toScreen("page 0");
+  toScreen("vis 255,0");
+  toScreen("sendxy=1");
+  toScreen("thsp=0");
+  kwUi.forceRedraw();
+  return true;
+}
+// Przed wgrywaniem TFT i przed starym ekranem: wyswietlacz i port wracaja na 115200
+void kwNextionSlow() {
+  if (nextionSerialBaud == NEXTION_NORMAL_BAUD) { kwLink = KW_LINK_OK; return; }
+  toScreen("");
+  toScreen("baud=115200");
+  Serial1.flush();
+  DELAY(50);
+  beginNextionSerial(NEXTION_NORMAL_BAUD);
+  kwLink = KW_LINK_OK;
+}
+
+static volatile bool kwSpinStopped = false;   // M5 w programie: wrzeciono stoi (os C moze je trzymac), M3 wlacza je z powrotem
+#include "kw_io_hw.h"   // KwSpinRun, stan panelu
 
 // ------------------------------------------------------------------ zrodlo programu: RAM albo plik
 // Programy do KW_PROG_RAM_MAX bajtow ida do RAM jak w NanoELS (zero dostepu do flash w trakcie pracy).
@@ -164,13 +323,17 @@ static float kwProgRpm = 0, kwCssVc = 0, kwCapRpm = 0;
 static int kwSpinDir = 0;            // 3 = M3, 4 = M4, 5 = M5, 0 = program jeszcze nic nie podal
 static volatile bool kwPaused = false;
 
-// Program potrzebuje wrzeciona: posuw na obrot albo podane S. Po M5 (live tool, os C, odjazd na koncu) nie.
-bool kwSpindleRequired() { return kwSpinDir != 5 && (kwPerRev || kwProgRpm > 0 || kwCssVc > 0); }
+// Program potrzebuje wrzeciona: kazal je wlaczyc (M3 / M4) albo skrawa z posuwem na obrot czy z S. Po M5 (live tool, os C, odjazd) nie.
+bool kwSpindleRequired() { return kwSpinDir != 5 && (kwSpinDir != 0 || kwPerRev || kwProgRpm > 0 || kwCssVc > 0); }
+static unsigned long kwSpinCmdAt = 0;      // ostatnia zmiana obrotow z programu
+static bool kwSpinSlow();
 // PAUZA w trakcie G32: noz stoi na dnie zwoju, wiec najpierw konczy sie zwoj i ruch po nim (odjazd). 1 = G32, 2 = odjazd.
 static volatile int kwG32Tail = 0;
 static bool kwSpinOff();
+static const char* kwProgBlock();
+void kwSpindleM(int op);
 static bool kwHoldLater() { return kwG32Tail && !kwSpinOff(); }
-bool kwMotionHold() { return (kwHold && !kwHoldLater()) || (SPINDLE_PAUSES_GCODE && kwSpindleRequired() && getApproxRpm() < GCODE_MIN_RPM); }
+bool kwMotionHold() { return (kwHold && !kwHoldLater()) || (SPINDLE_PAUSES_GCODE && kwSpindleRequired() && (kwSpinDir != 0 || !kwMoveRapid) && getApproxRpm() < GCODE_MIN_RPM) || kwSpinSlow(); }
 
 void kwSetFeedMode(bool perRev) { kwPerRev = perRev; if (!perRev) kwFeedRev = 0; else kwFeedMinDu = 0; }
 
@@ -188,11 +351,14 @@ static void kwFeedNow() {
   } else if (kwFeedMinDu > 0) gcodeFeedDuPerSec = max(1L, lround(kwFeedMinDu * kwOverride));
 }
 
+// Program skrawa, a nie napisal M3: pierwsze skrawanie wlacza wrzeciono w przod
+static void kwSpinImplied() { if (kwActive && kwSpinDir == 0 && kwSpindleRequired()) kwSpindleM(3); }
 void kwBeforeMove(const String& command, int op) {
   bool hasG = command.length() > 0 && command.charAt(0) == 'G';
   if (kwG32Tail) kwG32Tail = kwG32Tail == 1 ? 2 : 0;
   if (hasG) kwModal = op;
   kwMoveRapid = (hasG ? op : kwModal) == 0;
+  if (!kwMoveRapid) kwSpinImplied();
   if (kwMoveRapid) {
     if (kwPerRev) gcodeFeedDuPerSec = 100000000;   // obciete do predkosci ruchu recznego
     else if (kwFeedMinDu > 0) gcodeFeedDuPerSec = round(kwFeedMinDu);   // G94: jak w NanoELS, bez override
@@ -250,6 +416,16 @@ bool kwSplitMove(const String& command) {
   return true;
 }
 
+// Przed kazdym ruchem programu: cel za granica = program konczy sie bledem, zanim cos ruszy
+bool kwMovePast(long xTo, long zTo) {
+  if (!kwActive) return false;
+  String t = zTo != z.pos ? kwLimPast("Z", &z, stepsToDu(&z, zTo + z.originPos)) : String("");
+  if (t == "" && xTo != x.pos) t = kwLimPast("X", &x, stepsToDu(&x, xTo + x.originPos));
+  if (t == "") return false;
+  kwGcodeError("", t.c_str());
+  return true;
+}
+
 // Program zatrzymany z watku G-code: poczekaj, az petla to przyjmie, inaczej ruszylaby jeszcze nastepna linia.
 static void kwWaitOff() { for (unsigned long t = millis(); isOn && millis() - t < 200;) taskYIELD(); }
 
@@ -293,6 +469,9 @@ bool kwGcodeOnOff(bool on) {
   if (!kwPaused) return false;
   if (mode != MODE_GCODE) { kwPaused = false; return false; }
   if (on && !isOn) {
+    if (kwSpindleRequired() && kwSpinDir != 0 && kwProgBlock()) { kwSay(kwProgBlock()); kwNoteSpin = true; return true; }   // najpierw RESET
+    kwSpinRun.resume();
+    kwSpinCmdAt = millis();
     kwResume = true;                       // START: dalej od nastepnej linii, stan G-code (G90/G91, F, jednostki) zostaje
     kwPaused = false;
     setIsOnFromTask(true);
@@ -306,13 +485,10 @@ bool kwGcodeOnOff(bool on) {
 // ------------------------------------------------------------------ wrzeciono
 // Logika w kw_spindle.cpp, plytka KW-IO v4 w kw_io.cpp (logika) i kw_io_hw.h (SPI). Bez plytki obroty z programu sa tylko
 // zaleceniem na ekranach (posuw G95 i tak dopasowuje sie do rzeczywistych obrotow).
-#define KW_MAX_RPM 2000                // do potwierdzenia: maks. obroty serwa wrzeciona przez pasek i uchwytu K11-125
 static KwSpindle kwSpin;
 static KwSpindleOut kwSpinOut = {0, 1, false, false, false};
 static unsigned long kwG32At = 0;
 
-static volatile bool kwSpinStopped = false;   // M5 w programie: wrzeciono stoi, ale start zostaje (M3 wlacza je z powrotem)
-#include "kw_io_hw.h"
 static float kwSpinHwPot() { return kwIoOk ? kwIoGet().pot : -1; }
 static void kwSpinHwWrite(float rpm) { kwIoRpm = rpm; }
 // Przelacznik SPINDLE AUTO / MANUAL. W MANUAL pokretlo steruje serwem bezposrednio, wyjscia ELS sa odciete sprzetowo,
@@ -335,9 +511,6 @@ bool kwThreadStalled() {
   return true;
 }
 bool kwPassRedo() { bool r = kwThreadRedo; kwThreadRedo = false; return r; }
-static void kwSay(const char* t);
-static volatile bool kwNoteSpin = false;       // komunikat o wrzecionie: tekst idzie za jego stanem
-static bool kwRatioSet = false;                // TAPER: stozek wybrany w tej robocie
 bool kwRunningStart() {
   if (!kwActive || !isOn) return false;
   kwSay("Already running");
@@ -347,6 +520,11 @@ bool kwRunningStart() {
 // odjechac w kazda strone i kierunek nigdy sie nie zmienia.
 long kwStopClamp(Axis* a, long pos, long delta) {
   if (kwJogStopped || (kwActive && buttonOffPressed)) return 0;
+  long to = kwLimitStep(a, pos + delta);
+  if (to != pos + delta) {
+    if (to == pos) kwLimHit = 1 + (a == &x ? 2 : delta > 0 ? 0 : 1);
+    delta = delta > 0 ? max(0L, to - pos) : min(0L, to - pos);
+  }
   if (kwActive && isPassMode()) return delta;
   if (!kwActive) {
     if (a->leftStop != LONG_MAX && pos + delta > a->leftStop) return a->leftStop - pos;
@@ -387,12 +565,64 @@ void kwGcodeError(const String& what, const char* why) {
 }
 static bool kwSpinOff() { return kwIoOk && kwSpinRun.runDir() == 0; }
 static const char* kwSpinHint() { return kwIoGet().spin.lock ? "Spindle Lock is on: press it" : kwSpinRun.waiting() == 2 ? "Set F, then press RESET" : "Spindle off: press RESET"; }
+// PROGRAM sam wlacza, zmienia i zatrzymuje wrzeciono (SPINDLE na AUTO). Zezwolenie maszyny (RESET) musi byc: NULL = wszystko jest.
+static bool kwProgOn() { return mode == MODE_GCODE && kwLocked(); }
+static int kwProgCmd() { return kwSpinDir == 3 ? 1 : kwSpinDir == 4 ? -1 : kwSpinDir == 5 ? 0 : 2; }
+static const char* kwProgBlock() {
+  if (!kwIoOk) return NULL;
+  KwIoState io = kwIoGet();
+  if (!io.autoMode) return "Set SPINDLE to AUTO";
+  if (io.spin.lock) return "Spindle Lock is on: press it";
+  return io.spin.safe && !io.spin.stop ? NULL : "Machine is off: press RESET";
+}
+// Skrawanie czeka, az wrzeciono sie rozpedzi (do 80 % zadanych obrotow, najwyzej 6 s)
+static bool kwSpinSlow() {
+  if (!kwIoOk || kwMoveRapid || kwG32Tail || (kwSpinDir != 3 && kwSpinDir != 4) || !kwSpinAuto()) return false;
+  return millis() - kwSpinCmdAt < 6000 && getApproxRpm() < 0.8 * kwSpinOut.rpm;
+}
+// CUTOFF: tu ma stanac noz. Z = 0 dotknieto krawedzia od uchwytu (zwykle) albo od konika, a ostrze ma szerokosc.
+bool kwCutZ(long* steps) {
+  if (!kwCutoff || mode != MODE_CUT || kwCutLenDu < 0) return false;
+  *steps = duToSteps(&z, kwCutLenDu + (kwEdgeTail ? 0 : kwBladeDu)) - z.originPos;
+  return true;
+}
+// START: miesci sie w granicach i granice sa potwierdzone? Odmowa mowi, o ile brakuje, zanim cokolwiek ruszy.
+static bool kwLimitRefused() {
+  if (!isPassMode() && mode != MODE_GCODE) return false;
+  if (!kwLimHas(0) && !kwLimHas(1) && !kwLimHas(2)) return false;
+  if (!kwLimitsOk) { kwSay(kwLimHas(0) ? "Is the chuck limit still right?" : "Are the limits still right?"); return true; }
+  String t = "";
+  if (mode == MODE_GCODE) {
+    if (!kwProgWanted[0]) return false;
+    char n[32];
+    if (kwScan.any[1]) { snprintf(n, sizeof(n), "Line %d: Z", kwScan.hiLine); t = kwLimPast(n, &z, kwScan.hi); }
+    if (t == "" && kwScan.any[1]) { snprintf(n, sizeof(n), "Line %d: Z", kwScan.loLine); t = kwLimPast(n, &z, kwScan.lo); }
+    if (t == "" && kwScan.any[0]) { snprintf(n, sizeof(n), "Line %d: X", kwScan.outLine); t = kwLimPast(n, &x, kwScan.out); }
+  } else {
+    KwUiState s = kwNow();
+    int ro[4];
+    kwCycleFields(s, ro);
+    if (needZStops()) {
+      if (s.z.hasStopA) t = kwLimPast(kwFieldName(s, KW_FD_ZL), &z, s.z.stopADu);
+      if (t == "" && s.z.hasStopB) t = kwLimPast(kwFieldName(s, KW_FD_ZR), &z, s.z.stopBDu - (mode == MODE_FACE && auxForward ? SAFE_DISTANCE_DU : 0));
+    }
+    long zc;
+    if (t == "" && kwCutZ(&zc)) t = kwLimPast("The blade", &z, stepsToDu(&z, zc + z.originPos) + (kwEdgeTail ? kwBladeDu : 0));
+    if (t == "" && s.x.hasStopB) t = kwLimPast(kwFieldName(s, KW_FD_XOUT), &x, s.x.stopBDu - (ro[2] == KW_FD_XOUT && mode != MODE_FACE && (mode != MODE_CUT || kwCutoff) ? SAFE_DISTANCE_DU : 0));
+  }
+  if (t == "") return false;
+  kwSay(t.c_str());
+  return true;
+}
 // START cyklu przy stojacym wrzecionie nie ma sensu: osie czekalyby na obroty i ruszylyby same po RESET.
 bool kwConeCycle() { return kwActive && mode == MODE_CONE; }   // TAPER z naszego ekranu: przejscia miedzy wymiarami
 bool kwStartRefused() {
   if (isOn || kwPaused) return false;
   if ((isPassMode() || (kwActive && isGearboxMode())) && kwSpinOff()) { if (kwActive) { kwSay(kwSpinHint()); kwNoteSpin = true; } return true; }
   if (kwActive && isPassMode() && kwIoOk && kwSpinRun.runDir() < 0) { kwSay("Cycles cut with F, not R"); return true; }
+  if (kwActive && mode == MODE_GCODE && kwProgWanted[0] && kwScan.spindle && kwProgBlock()) { kwSay(kwProgBlock()); kwNoteSpin = true; return true; }
+  if (kwActive && kwLimitRefused()) return true;
+  if (kwActive && mode == MODE_CUT && kwCutoff && kwCutLenDu < 0) { kwSay("How long is the part? Type it"); return true; }
   if (kwActive && mode == MODE_CONE && (!kwRatioSet || coneRatio <= 0)) { kwSay("Which taper? Pick one first"); return true; }
   return false;
 }
@@ -400,15 +630,23 @@ bool kwStartRefused() {
 // gdy potrzebuje wrzeciona, a ono stoi, najpierw trzeba RESET.
 bool kwHoldStart() {
   if (!kwHold) return false;
-  if (kwSpinOff() && (mode != MODE_GCODE || kwSpindleRequired())) beepFlag = true;   // co robic, mowi ekran
+  if (mode == MODE_GCODE && kwSpindleRequired()) {
+    if (kwProgBlock() || (!kwIoOk && kwSpinOff())) beepFlag = true;   // co robic, mowi ekran
+    else { kwSpinRun.resume(); kwSpinCmdAt = millis(); kwHold = false; }
+  } else if (kwSpinOff() && mode != MODE_GCODE) beepFlag = true;
   else if (isPassMode() && kwIoOk && kwSpinRun.runDir() < 0) kwSay("Cycles cut with F, not R");
   else kwHold = false;
   return true;
 }
 static bool kwSpinHw() { return kwSpinAuto() && kwSpinHwPot() >= 0; }
 
-void kwG32Mark() { kwG32At = millis(); kwG32Tail = 1; }
-void kwSpindleM(int op) { kwSpinDir = op; if (op == 5) { kwProgRpm = 0; kwCssVc = 0; } }
+void kwG32Mark() { kwG32At = millis(); kwG32Tail = 1; if (kwActive && kwSpinDir == 0) kwSpindleM(3); }
+void kwSpindleM(int op) {
+  if (op != 5 && kwSpinDir != op) kwIoRpm = 0;   // nowe obroty policzy zaraz kwSpindleTick()
+  kwSpinDir = op;
+  kwSpinCmdAt = millis();
+  if (op == 5) { kwProgRpm = 0; kwCssVc = 0; }
+}
 
 void kwGcodeWords(const String& command) {
   if (command.charAt(0) != 'M' || getInt(command, 'M') > 1) kwCommentOld = true;
@@ -419,6 +657,7 @@ void kwGcodeWords(const String& command) {
   if (g == 97) { kwCssVc = 0; if (hasS) kwProgRpm = sv; return; }
   if (g == 50) { if (hasS) kwCapRpm = sv; return; }
   if (!hasS) return;
+  kwSpinCmdAt = millis();
   if (kwCssVc > 0) kwCssVc = sv; else kwProgRpm = sv;
 }
 
@@ -433,10 +672,11 @@ static void kwSpindleTick() {
   }
   bool prog = mode == MODE_GCODE && kwLocked();
   static bool wasProg = false;
-  if (wasProg && !prog) { if (kwSpinDir == 5) kwSpinRun.halt(); kwSpinDir = 0; kwFeedMinDu = 0; }
+  if (wasProg && !prog) { kwSpinDir = 0; kwFeedMinDu = 0; }   // wrzeciono zatrzymuje KwSpinRun
   if (!kwLocked()) kwHold = kwCycleHeld = false;
   // wrzeciono stoi, a program go potrzebuje (STOP, 0, zmiana kierunku albo wcale nie wlaczone): osie czekaja na RESET i START
-  else if (isOn && kwSpinOff() && ((prog && kwSpindleRequired()) || isPassMode())) kwHold = true;
+  else if (isOn && prog) { if (kwIoOk && kwSpindleRequired() && kwSpinDir != 0 && (kwSpinRun.tripped() || kwProgBlock())) kwHold = true; }
+  else if (isOn && kwSpinOff() && isPassMode()) kwHold = true;
   else if (isOn && kwSpinOff() && kwActive && isGearboxMode()) { setIsOnFromTask(false); kwFlush(); kwSay("Feed ended: the spindle stopped"); }
   wasProg = prog;
   if (mode == MODE_GCODE && !isOn && !kwPaused && gcodeProgramCharIndex == 0) { kwProgRpm = 0; kwCssVc = 0; kwCapRpm = 0; }
@@ -512,6 +752,12 @@ void kwSetup() {
   kwSharp = pref.getBool(KW_PREF_SHARP, true);
   kwFinishDu = pref.getLong(KW_PREF_FINISH, 1000);
   bool light = pref.getBool(KW_PREF_LIGHT, false);
+  for (int i = 0; i < 3; i++) kwLimAt[i] = pref.getLong(kwLimKeys[i], LONG_MIN);
+  kwLimitsOk = !kwLimHas(0) && !kwLimHas(1) && !kwLimHas(2);
+  kwSteps = pref.getBool(KW_PREF_STEPS, true);
+  kwBladeDu = pref.getLong(KW_PREF_BLADE, 20000);
+  kwPeckDu = pref.getLong(KW_PREF_PECK, 0);
+  kwEdgeTail = pref.getBool(KW_PREF_EDGE, false);
   pref.end();
   kwUi.begin(&kwSink, true);
   kwUi.setXDiameter(xDia);
@@ -538,7 +784,10 @@ static void kwSetActive(bool on) {
 
 // ------------------------------------------------------------------ dotyk (sendxy)
 bool kwNextionMessage(const uint8_t* buf, int len) {
+  if (len >= 5 && buf[0] == 0x66) { kwLinkSeen = millis(); return true; }     // sendme
+  if (kwActive && ((len == 4 && buf[0] == 0x88) || (len == 6 && !buf[0] && !buf[1] && !buf[2]))) { kwNeedInit = true; return true; }   // wyswietlacz wystartowal
   if (len < 9 || (buf[0] != 0x67 && buf[0] != 0x68)) return false;
+  kwLinkSeen = millis();
   KwRawTouch t = {(int16_t)((buf[1] << 8) | buf[2]), (int16_t)((buf[3] << 8) | buf[4]), buf[5] != 0};
   if (kwTouchQ) xQueueSend(kwTouchQ, &t, 0);
   return true;
@@ -598,6 +847,17 @@ void kwKeypadTick() {
     if (kwPaused) { kwPaused = false; gcodeProgramCharIndex = 0; kwFinish(); }
     if (isOn) { setIsOnFromTask(false); kwFlush(); }
   }
+  if (kwActive && isOn && isGearboxMode() && dupr != 0) {      // FEED dojechal do granicy maszyny
+    Axis* a = getPitchAxis();
+    int i = a == &z ? (dupr > 0 ? 0 : 1) : dupr < 0 ? 2 : -1;
+    if (i >= 0 && kwLimHas(i) && a->pos == kwLimAt[i] - kwFrame(a)) { setIsOnFromTask(false); kwFlush(); String t = String("At the ") + kwLimName(i); kwSay(t.c_str()); }
+  }
+  static bool blocked = false;
+  if (kwIoBlocked() && !blocked) kwPositionLost();       // naped osi bez zasilania: mogly sie przesunac
+  blocked = kwIoBlocked();
+  static unsigned long hitAt = 0;
+  static int hit = 0;
+  if (kwLimHit) { if (kwActive && (kwLimHit != hit || millis() - hitAt > 2000)) { hit = kwLimHit; String t = String("At the ") + kwLimName(kwLimHit - 1); kwSay(t.c_str()); hitAt = millis(); } kwLimHit = 0; }
   kwIoKeys();
   if (kwPaused && mode != MODE_GCODE) kwPaused = false;
   kwJobSync();
@@ -670,6 +930,7 @@ static unsigned long kwNoteAt = 0;
 static void kwSay(const char* t) { snprintf(kwNote, sizeof(kwNote), "%s", t); kwNoteAt = millis(); kwNoteSpin = false; beepFlag = true; }
 static void kwHush() { kwNote[0] = 0; }          // nastepna czynnosc operatora: komunikat o poprzedniej znika
 void kwOriginSet(int axis) {
+  kwZeroOk[axis] = true;
   for (int i = axis == 0 ? 2 : 0, n = 0; n < 2; n++, i++) {
     Axis* a = i < 2 ? &z : &x;
     bool set = i == 1 || i == 3 ? a->leftStop != LONG_MAX : a->rightStop != LONG_MIN;
@@ -726,19 +987,19 @@ static void kwClearStop(int i) {
 // osobno zewnatrz i wewnatrz. Wchodzac pierwszy raz bierze tylko naroznik startowy (Ø i Z tam, gdzie zaczyna sie material);
 // konce sa zawsze do ustawienia, wiec FACE nie rusza z koncem Z po TURN, a BORE z wymiarami walka.
 // Wymiar wpisany pamieta liczbe, wymiar z SET HERE miejsce (w krokach globalnych, zeby nowe zero go nie ruszylo).
-struct KwJob { bool used, has[4], typed[4], left, ratioSet, sharp; long at[4], dupr; int passes, pick, starts; float cone; long thick; };
-static KwJob kwJobs[26];
+struct KwJob { bool used, has[4], typed[4], left, ratioSet, sharp; long at[4], dupr; int passes, pick, starts; float cone; long thick, len; };
+static KwJob kwJobs[27];                    // 0..12 tryb, 13..25 wewnatrz, 26 CUTOFF
 static int kwJobAt = -1;
 static bool kwLastIn[13] = {};
 static bool kwTwoSides(int m) { return m == MODE_TURN || m == MODE_CONE || m == MODE_THREAD || m == MODE_CUT; }
 static bool kwInsideNow() { return mode == MODE_CUT ? dupr < 0 : kwTwoSides(mode) && !auxForward; }
-static int kwJobSlot(int m, bool inside) { return m < 0 || m > 12 ? -1 : m + (inside && kwTwoSides(m) ? 13 : 0); }
-static long kwFrame(Axis* a) { return a->posGlobal - a->motorPos; }      // stop + kwFrame = miejsce, ktorego nie ruszaja zera ani markOrigin
+static int kwJobSlot(int m, bool inside, bool cutoff) { return m < 0 || m > 12 ? -1 : cutoff && m == MODE_CUT ? 26 : m + (inside && kwTwoSides(m) ? 13 : 0); }
+static int kwJobMode(int slot) { return slot == 26 ? MODE_CUT : slot % 13; }
 static void kwJobSave() {
   if (kwJobAt < 0) return;
   KwJob& j = kwJobs[kwJobAt];
   j.used = true; j.dupr = dupr; j.passes = kwOncePasses ? kwOncePasses : turnPasses; j.pick = kwPickIdx; j.left = kwPickLeft;
-  j.starts = starts; j.cone = coneRatio; j.ratioSet = kwRatioSet; j.thick = kwThickDu; j.sharp = kwSharp;
+  j.starts = starts; j.cone = coneRatio; j.ratioSet = kwRatioSet; j.thick = kwThickDu; j.len = kwCutLenDu; j.sharp = kwSharp;
   for (int i = 0; i < 4; i++) {
     Axis* a = i < 2 ? &z : &x;
     long st = i == 1 || i == 3 ? a->leftStop : a->rightStop;
@@ -755,34 +1016,36 @@ static void kwJobStop(int i, const KwJob& j) {
 }
 // Przejdz do roboty: tryb i strona. fresh = bez jej starych wymiarow (nowy gwint z tabeli, walek pod gwint): zostaje start Z.
 static void kwApplyThread(int idx);
-static void kwGoJob(int m, bool inside, bool fresh = false) {
+static void kwGoJob(int m, bool inside, bool fresh = false, bool cutoff = false) {
   kwFlush();
-  int to = kwJobSlot(m, inside), from = kwJobAt;
+  int to = kwJobSlot(m, inside, cutoff), from = kwJobAt;
   if (to < 0 || (to == from && mode == m)) return;
   kwJobNew();
-  if (from == kwJobSlot(mode, kwInsideNow())) kwJobSave();
+  if (from == kwJobSlot(mode, kwInsideNow(), kwCutoff)) kwJobSave();
   kwJobAt = to;
-  kwLastIn[m] = to >= 13;
+  kwLastIn[m] = to >= 13 && to < 26;
   if (mode != m) { setModeFromTask(m); kwFlush(); }
   setupIndex = 0;
+  kwCutoff = to == 26;
   const KwJob& j = kwJobs[to];
   bool pass = kwPassMode(m);
   KwJob f = {};
-  if (from >= 0 && kwPassMode(from % 13) && pass) {
+  if (from >= 0 && kwPassMode(kwJobMode(from)) && pass) {
     f = kwJobs[from];
     f.has[1] = false; f.has[inside ? 2 : 3] = false;                       // konce zawsze od nowa
-    if (m == MODE_THREAD || from % 13 == MODE_THREAD || (from >= 13) != (to >= 13)) f.has[2] = f.has[3] = false;   // Ø gwintu albo drugiej strony
+    if (m == MODE_THREAD || kwJobMode(from) == MODE_THREAD || (from >= 13 && from < 26) != (to >= 13 && to < 26)) f.has[2] = f.has[3] = false;   // Ø gwintu albo drugiej strony
   }
   if (kwTwoSides(m) && m != MODE_CUT) auxForward = !inside;
   else if (!j.used) auxForward = true;
   if (j.used && !fresh) {
     for (int i = 0; i < 4; i++) kwJobStop(i, j);
-    kwThickDu = j.thick; turnPasses = j.passes; kwPickIdx = j.pick; kwPickLeft = j.left; kwRatioSet = j.ratioSet;
+    kwThickDu = j.thick; kwCutLenDu = j.len; turnPasses = j.passes; kwPickIdx = j.pick; kwPickLeft = j.left; kwRatioSet = j.ratioSet;
     setDupr(j.dupr); setConeRatio(j.cone); setStarts(j.starts);
     if (m == MODE_THREAD && j.pick >= KW_PICK_FEEDS && j.sharp != kwSharp) { kwFlush(); kwApplyThread(j.pick); }   // w miedzyczasie inna plytka
   } else {
     for (int i = 0; i < 4; i++) kwJobStop(i, f);
-    kwThickDu = -1;
+    kwThickDu = kwCutLenDu = -1;
+    if (to == 26) kwSetStopDu(3, 0);                                       // odciecie: do osi
     if (m == MODE_THREAD) kwPickIdx = -1;
     if (m == MODE_CONE) kwRatioSet = false;
     if (pass) turnPasses = m == MODE_CUT ? 5 : 3;
@@ -794,8 +1057,9 @@ static void kwGoJob(int m, bool inside, bool fresh = false) {
 // Tryb zmienil ktos inny (stary ekran, start urzadzenia)
 static void kwJobSync() {
   if (!kwActive || kwLocked() || kwNextPending()) return;
-  int at = kwJobSlot(mode, kwInsideNow());
-  if (at != kwJobAt) kwGoJob(mode, kwInsideNow());
+  if (mode != MODE_CUT) kwCutoff = false;
+  int at = kwJobSlot(mode, kwInsideNow(), kwCutoff);
+  if (at != kwJobAt) kwGoJob(mode, kwInsideNow(), false, kwCutoff);
 }
 // Tryb z listy (B_MODE_*): TURN to zawsze toczenie z zewnatrz, BORE = TURN i KW_SIDE. Reszta wraca do ostatniej strony.
 bool kwModeKey(int m) {
@@ -806,14 +1070,14 @@ bool kwModeKey(int m) {
 }
 // Druga strona ma swoja robote. Wybrany gwint i stozek przechodza na nia, z wymiarow najwyzej start Z.
 static void kwSideKey() {
-  if (kwLocked() || !kwTwoSides(mode)) { beep(); return; }
+  if (kwLocked() || !kwTwoSides(mode) || kwCutoff) { beep(); return; }
   kwFlush();
   bool inside = !kwInsideNow();
   int idx = kwPickIdx, m = mode, st = starts;
   bool left = kwPickLeft, ratioSet = kwRatioSet;
   long du = dupr;
   float cone = coneRatio;
-  const KwJob& o = kwJobs[kwJobSlot(m, inside)];
+  const KwJob& o = kwJobs[kwJobSlot(m, inside, false)];
   bool same = o.used && (m == MODE_THREAD ? o.pick == idx && o.dupr == du : m == MODE_CONE ? o.cone == cone || !ratioSet : true);
   kwGoJob(m, inside, !same);
   if (same) return;
@@ -830,7 +1094,7 @@ float kwPassLeft(int pass, int passes, long depthDu, float stock) {
   }
   if (pass >= passes) return 0;
   if (!kwActive) return mode == MODE_THREAD ? stock * stock : stock;
-  if (mode == MODE_THREAD) return pow(1.0 - (double) pass / passes, 1.25);
+  if (mode == MODE_THREAD) return powf(1.0f - pass / (float) passes, 1.25f);
   if (kwFinishDu > 0 && depthDu > 2 * kwFinishDu) return 1 - pass / (float) (passes - 1) * (1 - kwFinishDu / (float) depthDu);
   return 1 - pass / (float) passes;
 }
@@ -838,6 +1102,63 @@ float kwPassLeft(int pass, int passes, long depthDu, float stock) {
 long kwPlungeSpeed(Axis* a) {
   long v = lround(labs(dupr) * (double) max(getApproxRpm(), 60) / 60 * a->motorSteps / a->screwPitch);
   return min(a->speedManualMove, max(1L, v));
+}
+
+// TAPER z preta: tyle pierwszych przejsc to walce; po nich przejscie wzdluz stozka zdejmuje schodki, a ostatnie naddatek.
+// Glebokosci sa te same co przy przejsciach wzdluz stozka, wiec zadne nie bierze wiecej.
+int kwRoughPasses(int passes, long depthDu) {
+  if (!kwActive || !kwSteps || kwOncePasses) return 0;
+  return max(0, passes - (kwFinishDu > 0 && depthDu > 2 * kwFinishDu ? 2 : 1));
+}
+
+// ------------------------------------------------------------------ GROOVE i CUTOFF (petla ruchu, wolane z modeCut)
+// Wiercenie co kilka dziesiatych: GROOVE wyjezdza calkiem, CUTOFF cofa sie o 0,3 mm (lamanie wiora). Wraca szybko do 0,1 mm przed
+// dnem i dopiero stamtad skrawa. CUTOFF sam jedzie w Z do dlugosci czesci, a ponizej Ø 5 skrawa o polowe wolniej.
+static int kwCutPasses(long depthDu) { return kwPeckDu > 0 ? (int) min(PASSES_MAX, (depthDu + kwPeckDu - 1) / kwPeckDu) : 1; }
+void kwCutCycle(long startStop, long endStop) {
+  static long pitch = 0;
+  int dir = endStop > startStop ? 1 : -1;
+  long safe = duToSteps(&x, SAFE_DISTANCE_DU), away = startStop - (kwCutoff ? dir * safe : 0), zTo = z.pos;
+  bool goZ = kwCutZ(&zTo);
+  if (kwCutoff && (!goZ || z.movingManually)) { setIsOnFromLoop(false); return; }
+  long n = turnPasses, end = opIndex < 1 ? startStop : startStop + (endStop - startStop) * min((long) opIndex, n) / n;
+  long prev = opIndex <= 1 ? startStop : startStop + (endStop - startStop) * (opIndex - 1) / n;
+  if (opIndex > n) { kwCycleEnd(); setIsOnFromLoop(false); beep(); return; }
+  if (kwCycleHold()) {                               // PAUZA i zatrzymane wrzeciono: noz zostaje tam, gdzie jest
+    stepToFinal(&x, x.pos);
+    if (goZ) stepToFinal(&z, z.pos);
+    if (opIndex > 0 && opSubIndex == 1) opSubIndex = 0;
+    return;
+  }
+  if (opIndex == 0) {
+    x.speedMax = x.speedManualMove; z.speedMax = z.speedManualMove;
+    if (opSubIndex == 0) { if (!goZ || (dir > 0 ? x.pos <= away : x.pos >= away)) opSubIndex = 1; else stepToFinal(&x, away); }
+    else if (opSubIndex == 1) { if (!goZ || z.pos == zTo) opSubIndex = 2; else stepToFinal(&z, zTo); }
+    else { stepToFinal(&x, startStop); if (x.pos == startStop) { opIndex = 1; opSubIndex = 0; } }
+    return;
+  }
+  if (opSubIndex == 0) {                             // szybko, ale nie dalej niz 0,1 mm przed dno poprzedniego
+    long to = opIndex == 1 ? startStop : prev - dir * duToSteps(&x, 1000);
+    if (dir > 0 ? x.pos < to : x.pos > to) { x.speedMax = x.speedManualMove; stepToFinal(&x, to); return; }
+    pitch = 0;
+    opSubIndex = 1;
+  }
+  if (opSubIndex == 1) {
+    long want = kwCutoff && labs(getAxisPosDu(&x)) < 25000 ? dupr / 2 : dupr;
+    if (want == 0) want = dupr;
+    if (want != pitch) { pitch = want; spindlePosAvg = spindlePos = spindleFromPosWithModePitch(&x, x.pos, pitch); }
+    x.speedMax = LONG_MAX;
+    long to = posFromSpindleWithModePitch(&x, spindlePosAvg, true, pitch);
+    if (dir > 0 ? to > end : to < end) to = end;
+    stepToContinuous(&x, to);
+    if (x.pos == end) opSubIndex = 2;
+  }
+  if (opSubIndex == 2) {
+    long to = opIndex == n || !kwCutoff ? (opIndex == n ? away : startStop) : end - dir * duToSteps(&x, 3000);
+    x.speedMax = x.speedManualMove;
+    stepToFinal(&x, to);
+    if (x.pos == to) { opSubIndex = 0; opIndex++; }
+  }
 }
 
 static void kwApplyThread(int idx) {
@@ -934,6 +1255,15 @@ static void kwProgList(KwUiState* s) {
 static void kwStopApply() {
   KwStopCmd c;
   while (kwStopQ && xQueueReceive(kwStopQ, &c, 0) == pdTRUE) {
+    if (c.i >= 10) {
+      int i = c.i - 10;
+      if (kwLocked()) { kwReply(c.num, c.id, "mode is on"); continue; }
+      kwFlush();
+      if (c.clear) { kwLimClear(i); kwReply(c.num, c.id, NULL); }
+      else if (kwLimSet(i, c.here ? getAxisPosDu(kwLimAxis(i)) : c.du)) kwReply(c.num, c.id, NULL);
+      else kwReply(c.num, c.id, kwNote);
+      continue;
+    }
     if (c.i >= 4) {
       if (isOn) { kwReply(c.num, c.id, "mode is on"); continue; }
       Axis* a = c.i == 5 ? &z : &x;
@@ -1003,6 +1333,11 @@ static void kwFieldApply(int f, bool typed) {
   }
   if (f == KW_FD_THICK) { kwThickApply(typed ? num : -1); return; }
   if (f < KW_FD_ZR || f > KW_FD_XIN) return;
+  if (kwCutoff && f <= KW_FD_ZL) {                 // CUTOFF nie ma koncow w Z, tylko dlugosc czesci
+    long len = typed ? num : getAxisPosDu(&z) - (kwEdgeTail ? 0 : kwBladeDu);
+    if (len < 0) kwSay("The part has no length here"); else { kwJobNew(); kwCutLenDu = len; }
+    return;
+  }
   if (!typed) { kwTryStop(f - 1, getAxisPosDu(f <= 2 ? &z : &x), false); return; }
   // klawiatura nie ma minusa: Z liczone od czola w strone uchwytu, srednica po stronie noza
   kwTryStop(f - 1, f <= 2 ? num : -num / 2);
@@ -1010,7 +1345,7 @@ static void kwFieldApply(int f, bool typed) {
 
 // Jedno przejscie na gotowo: po pomiarze, jeszcze raz to samo albo 0,05 glebiej w gwincie
 static void kwOnePass(long deeperDu) {
-  if (kwLocked() || !kwDone || (deeperDu && mode != MODE_THREAD)) { beep(); return; }
+  if (kwLocked() || !kwDone || (deeperDu && mode != MODE_THREAD) || kwCutoff) { beep(); return; }
   KwUiState s = kwNow();
   int ro[4];
   kwCycleFields(s, ro);
@@ -1024,6 +1359,21 @@ static void kwOnePass(long deeperDu) {
   kwDone = 2;
   setupIndex = 0;
 }
+static void kwBladeSet(long du) { kwBladeDu = du; Preferences pref; pref.begin(PREF_NAMESPACE); pref.putLong(KW_PREF_BLADE, du); pref.end(); }
+static void kwPeckSet(long du) { kwPeckDu = du; Preferences pref; pref.begin(PREF_NAMESPACE); pref.putLong(KW_PREF_PECK, du); pref.end(); }
+static void kwRoughSet(bool steps) { if (steps != kwSteps) { kwSteps = steps; kwSavePref(KW_PREF_STEPS, steps); } }
+// Wpisana liczba CUTOFF: ostrze, dlugosc czesci, wiercenie co ile
+static void kwCutNumber(int code) {
+  if (kwLocked() || !inNumpad) { beep(); return; }
+  long du = numpadToDeciMicrons();
+  kwNumClose();
+  setupIndex = 0;
+  if (code == KW_BLADE) { if (du < 5000 || du > 60000) kwSay("The blade is 0.5 to 6 mm wide"); else kwBladeSet(du); }
+  else if (code == KW_PECK) { if (du > 0 && du < 2000) kwSay("At least 0.2 mm, or 0 for none"); else kwPeckSet(du); }
+  else if (!kwCutoff) beep();
+  else if (!kwSizeOk(0, du)) kwSay("Z is outside the lathe");
+  else { kwJobNew(); kwCutLenDu = du; }
+}
 // Zmierzona Ø. Po cyklu noz jest juz odsuniety, wiec pomiar dotyczy ostatniego skrawania: poprawia sie zero, koncowa Ø zostaje.
 static void kwMeasured() {
   if (isOn || !inNumpad) { beep(); return; }
@@ -1032,7 +1382,7 @@ static void kwMeasured() {
   setupIndex = 0;
   if (d <= 0 || d > KW_MAX_DIA_DU) { kwSay("That Ø is not possible"); return; }
   kwFlush();
-  bool cut = kwDone && (mode == MODE_TURN || mode == MODE_CUT);
+  bool cut = kwDone && (mode == MODE_TURN || (mode == MODE_CUT && !kwCutoff));
   if (!cut) {
     // po stozku, gwincie i planowaniu noz stoi odjechany w rogu startowym: ta Ø nie ma z nim nic wspolnego
     if (kwDone && x.posGlobal == kwEndXGlobal) { kwSay("Touch the Ø with the tool, then type it"); return; }
@@ -1066,7 +1416,8 @@ static void kwSetupApply() {
   int m = u.mode ? u.modeV : mode;
   bool inside = !kwTwoSides(m) ? false : m == MODE_CUT ? (u.pitch ? u.pitchDu < 0 : m == mode && kwInsideNow()) : u.aux ? !u.auxV : m == mode ? !auxForward : m != MODE_TURN && kwLastIn[m];
   bool sizes = u.stop[0] || u.stop[1] || u.stop[2] || u.stop[3];
-  if (kwJobSlot(m, inside) != kwJobAt || m != mode) kwGoJob(m, inside, sizes);   // z wymiarami: nic starego poza start Z
+  bool cutoff = u.cut >= 0 ? u.cut && m == MODE_CUT : m == mode && !u.mode && kwCutoff;
+  if (kwJobSlot(m, inside, cutoff) != kwJobAt || m != mode) kwGoJob(m, inside, sizes, cutoff);   // z wymiarami: nic starego poza start Z
   kwJobNew();
   if (u.aux && !kwTwoSides(m)) auxForward = u.auxV;
   if (u.pitch) setDupr(u.pitchDu);
@@ -1084,6 +1435,10 @@ static void kwSetupApply() {
     kwSetStopDu(i, u.stopDu[i]);
   }
   if (u.thickDu >= 0) kwThickSet(u.thickDu); else if (u.stop[1]) kwThickDu = -1;
+  if (u.lenDu >= 0) kwCutLenDu = u.lenDu;
+  if (u.bladeDu > 0) kwBladeSet(u.bladeDu);
+  if (u.peckDu >= 0) kwPeckSet(u.peckDu);
+  if (u.rough >= 0) kwRoughSet(u.rough);
   kwThickFollow();
   kwSetupPending = false;
 }
@@ -1095,6 +1450,7 @@ bool kwSkipSetup() {
   if (kwActive && mode == MODE_GCODE && setupIndex < 2) { setupIndex = 2; return true; }   // program widac na ekranie
   if (!kwActive || !isPassMode() || setupIndex != 0 || inNumpad) return false;
   if (mode == MODE_THREAD) setConeRatio(0);
+  if (mode == MODE_CUT && kwCutoff) turnPasses = kwCutPasses(stepsToDu(&x, x.leftStop - x.rightStop));
   if (mode == MODE_TURN && dupr < 0) setDupr(-dupr);          // TURN zawsze w strone uchwytu
   if (mode == MODE_CONE) { if (dupr < 0) setDupr(-dupr); if (starts != 1) setStarts(1); }   // TAPER idzie zawsze od konika do uchwytu
   setupIndex = getLastSetupIndex();
@@ -1112,6 +1468,56 @@ static void kwZis() {
 }
 
 // Program trzyma nazwe: po wgraniu albo skasowaniu innego numer sie przesuwa.
+// Jeden przebieg po programie po wyborze (i po jego zmianie): czy kreci wrzecionem, pierwsze S i zasieg X / Z do pierwszego M0
+// (dalej operator moze ustawic nowe zera). Przed kazdym ruchem i tak sprawdza kwMovePast().
+static void kwScanProgram() {
+  kwScan = KwScan();
+  size_t n = kwProgLoad(kwProgWanted), limit = min(n, (size_t) 262144);
+  bool abs = true, inch = false, perRev = false, brace = false, semi = false, paused = false, css = false;
+  int dir = 0, line = 1, g = 0;
+  float sv = 0, cap = 0, px = 0, pz = 0;
+  bool hasX = false, hasZ = false;
+  char w[16], letter = 0;
+  int wn = 0;
+  float vx = 0, vz = 0, vs = 0; bool mx = false, mz = false, ms = false; int m0 = 0;
+  auto oneWord = [&]() {
+    if (!letter) return;
+    w[wn] = 0;
+    float v = atof(w);
+    if (letter == 'G') { int o = (int) v; if (o == 0 || o == 1 || o == 32) g = o; else if (o == 20 || o == 21) inch = o == 20; else if (o == 90 || o == 91) abs = o == 90; else if (o == 94 || o == 95) perRev = o == 95; else if (o == 96 || o == 97) css = o == 96; else if (o == 50) m0 = 50; }
+    else if (letter == 'M') { int o = (int) v; if (o == 3 || o == 4 || o == 5) { dir = o; if (o == 5) sv = 0; else kwScan.spindle = true; } else if (o == 0 || o == 1) paused = true; }
+    else if (letter == 'X') { vx = v; mx = true; } else if (letter == 'Z') { vz = v; mz = true; } else if (letter == 'S') { vs = v; ms = true; }
+    letter = 0; wn = 0;
+  };
+  auto endLine = [&]() {
+    oneWord();
+    if (ms) { if (m0 == 50) cap = vs; else sv = vs; }
+    float u = inch ? 254000.0 : 10000.0;
+    if (mx) { px = abs ? vx * u : px + vx * u; hasX = hasX || abs; }
+    if (mz) { pz = abs ? vz * u : pz + vz * u; hasZ = hasZ || abs; }
+    if ((mx || mz) && g != 0 && dir != 5 && (perRev || sv > 0 || g == 32)) kwScan.spindle = true;
+    if (!kwScan.rpm && kwScan.spindle && sv > 0) {
+      float rpm = css ? (hasX && px != 0 ? sv * 1000.0 / (3.14159 * 2 * fabs(px) / 10000.0) : 0) : sv;
+      if (css && cap > 0 && (rpm == 0 || rpm > cap)) rpm = cap;
+      kwScan.rpm = (int) min(rpm, (float) KW_MAX_RPM);
+    }
+    if (!paused) {
+      if (mz && hasZ) { long v = lround(pz); if (!kwScan.any[1] || v > kwScan.hi) { kwScan.hi = v; kwScan.hiLine = line; } if (!kwScan.any[1] || v < kwScan.lo) { kwScan.lo = v; kwScan.loLine = line; } kwScan.any[1] = true; }
+      if (mx && hasX) { long v = lround(px); if (!kwScan.any[0] || v < kwScan.out) { kwScan.out = v; kwScan.outLine = line; } kwScan.any[0] = true; }
+    }
+    mx = mz = ms = false; m0 = 0; semi = brace = false; line++;
+  };
+  for (size_t i = 0; i < limit; i++) {
+    char c = kwProgCharAt(i);
+    if (c == '\n') { endLine(); continue; }
+    if (semi || c == '\r') continue;
+    if (brace) { if (c == ')') brace = false; continue; }
+    if (c == '(') { oneWord(); brace = true; }
+    else if (c == ';') { oneWord(); semi = true; }
+    else if (c >= 'A' && c <= 'Z') { oneWord(); letter = c; wn = 0; }
+    else if (letter && ((c >= '0' && c <= '9') || c == '-' || c == '.') && wn < 15) w[wn++] = c;
+  }
+}
 static void kwChooseProgram(const String& name) {
   if (mode != MODE_GCODE) kwGoJob(MODE_GCODE, false);
   setupIndex = 0;
@@ -1121,13 +1527,14 @@ static void kwChooseProgram(const String& name) {
   gcodeProgramIndex = idx;
   snprintf(kwProgWanted, sizeof(kwProgWanted), "%s", name.c_str());
   kwErrText[0] = 0; kwEnd = KW_END_NONE;
+  kwScanProgram();
 }
 static void kwProgCheck() {
   static uint32_t gen = 0;
   if (mode != MODE_GCODE || kwLocked() || !kwProgWanted[0] || gen == kwProgGen) return;
   gen = kwProgGen;
   int idx = kwFindProgram(kwProgWanted);
-  if (idx >= 0) { gcodeProgramIndex = idx; return; }
+  if (idx >= 0) { gcodeProgramIndex = idx; kwScanProgram(); return; }   // mogl byc wgrany od nowa
   kwProgWanted[0] = 0; setupIndex = 0;
   kwSay("The program was deleted: choose again");
 }
@@ -1150,6 +1557,7 @@ static bool kwKeyTaken(int c) {
   if (c == B_LEFT || c == B_RIGHT || c == B_UP || c == B_DOWN) { beep(); return true; }   // osie rusza tylko joystick
   if (kwPaused && !isOn && ((c >= B_0 && c <= B_9) || c == B_BACKSPACE || c == B_X || c == B_Z || c == B_DIAMETER)) return c == B_DIAMETER ? (kwMeasured(), true) : false;   // zera w pauzie M0
   if (kwLocked()) { beep(); return true; }
+  if (c == B_X_ENA || c == B_Z_ENA) { kwZeroOk[c == B_X_ENA ? 0 : 1] = false; kwLimitsOk = kwLimitsOk && !kwLimHas(0) && !kwLimHas(1) && !kwLimHas(2); }   // silnik puszczony: os mozna przesunac reka
   if (c == B_DIAMETER) { kwMeasured(); return true; }
   int i = c == B_STOPR ? 0 : c == B_STOPL ? 1 : c == B_STOPD ? 2 : c == B_STOPU ? 3 : -1;
   if (i >= 0) {
@@ -1207,6 +1615,16 @@ bool kwReadAction(int* code, bool* press) {
         setupIndex = 0;
         { Preferences pref; pref.begin(PREF_NAMESPACE); pref.putLong(KW_PREF_FINISH, kwFinishDu); pref.end(); }
         continue;
+      case KW_LIM_CHUCK: case KW_LIM_TAIL: case KW_LIM_XOUT:
+        if (kwLocked()) { beep(); continue; }
+        { int i = a.code - KW_LIM_CHUCK; kwFlush(); kwLimSet(i, getAxisPosDu(kwLimAxis(i))); }
+        continue;
+      case KW_LIM_CLEAR: case KW_LIM_CLEAR + 1: case KW_LIM_CLEAR + 2: if (kwLocked()) { beep(); continue; } kwLimClear(a.code - KW_LIM_CLEAR); continue;
+      case KW_LIM_OK: kwLimitsOk = true; continue;
+      case KW_TAPER_STEPS: if (kwLocked()) { beep(); continue; } kwRoughSet(!kwSteps); setupIndex = 0; continue;
+      case KW_CUTOFF: if (kwLocked()) { beep(); continue; } kwGoJob(MODE_CUT, false, false, true); continue;
+      case KW_BLADE: case KW_PARTLEN: case KW_PECK: kwCutNumber(a.code); continue;
+      case KW_EDGE: if (kwLocked()) { beep(); continue; } kwEdgeTail = !kwEdgeTail; setupIndex = 0; kwSavePref(KW_PREF_EDGE, kwEdgeTail); continue;
       case KW_SELECT_PROG: if (kwLocked()) { beep(); continue; } kwChooseProgram(kwSelectName); continue;
     }
     if (a.code >= KW_FIELD_SET && a.code < KW_FIELD_SET + 10) { kwFieldApply(a.code - KW_FIELD_SET, true); continue; }
@@ -1226,7 +1644,7 @@ bool kwReadAction(int* code, bool* press) {
       if (n / 8 == kwProgNamesPage && kwProgNames[n % 8].length()) kwChooseProgram(kwProgNames[n % 8]); else beep();
       continue;
     }
-    if (a.code >= KW_TAPER_HALF && a.code < KW_TAPER + KW_TAPER_COUNT) { kwTaperApply(a.code); continue; }
+    if (a.code >= KW_TAPER_HALF && a.code < KW_TAPER + KW_TAPER_COUNT) { if (a.code <= KW_TAPER_RATIO || a.code >= KW_TAPER) kwTaperApply(a.code); continue; }
     if (a.code >= KW_PICK && a.code < KW_PICK + 200) { int n = a.code - KW_PICK; kwPick(n % 100, n >= 100); continue; }
     if (a.code < 1 || a.code > 255) continue;
     if (kwActive && a.press && kwKeyTaken(a.code)) continue;
@@ -1263,8 +1681,9 @@ bool kwNumOn() {
   inNumpad = true;                           // processNumpad() juz ja zamknal
   if (f == KW_MEASURED - KW_FIELD_SET) kwMeasured();
   else if (f == KW_ZIS - KW_FIELD_SET) kwZis();
-  else if (f >= KW_TAPER_HALF - KW_FIELD_SET) kwTaperApply(KW_FIELD_SET + f);
-  else if (f) kwFieldApply(f, true);
+  else if (f >= KW_BLADE - KW_FIELD_SET && f <= KW_PECK - KW_FIELD_SET) kwCutNumber(KW_FIELD_SET + f);
+  else if (f >= KW_TAPER_HALF - KW_FIELD_SET && f <= KW_TAPER_RATIO - KW_FIELD_SET) kwTaperApply(KW_FIELD_SET + f);
+  else if (f > 0 && f <= KW_FD_THICK) kwFieldApply(f, true);
   else kwSay("What is this number? Tap it");
   return true;
 }
@@ -1353,7 +1772,7 @@ static String kwBuildPrompt(long numpadResult, bool spindleStopped, int pitchDir
       int now = getApproxRpm();
       if (kwHold && kwHoldLater()) { r = "Pause after this pass"; *kind = KW_P_ASK; }
       else if (kwMotionHold()) {
-        r = kwHold && kwSpindleRequired() && kwSpinOff() ? kwSpinHint() : kwHold ? "Paused" : "Waiting for the spindle";
+        r = kwHold && kwSpindleRequired() && kwProgBlock() ? kwProgBlock() : kwHold && kwSpinRun.tripped() == 2 ? "F/0/R was moved. START continues" : kwHold ? "Paused" : "Waiting for the spindle";
         *kind = KW_P_ASK;
       } else if (!kwSpinHw() && kwSpinOut.fromProgram && kwSpinOut.rpm > 0 && fabs(now - kwSpinOut.rpm) > 0.15 * kwSpinOut.rpm) {
         r = "Set speed ~" + String((int) kwSpinOut.rpm) + " (now " + String(now) + ")";
@@ -1367,7 +1786,11 @@ static String kwBuildPrompt(long numpadResult, bool spindleStopped, int pitchDir
       else r = kwProgName() + " (" + String(gcodeProgramIndex + 1) + " of " + String(gcodeProgramCount) + ")";
     } else if (setupIndex == 2) {
       *ctx = KW_CTX_NONE;
-      if (kwActive && kwProgWanted[0]) { r = String("Run ") + kwProgWanted + "?"; *kind = KW_P_ASK; }   // program sam powie, czy potrzebuje wrzeciona
+      if (kwActive && kwProgWanted[0]) {
+        r = String("Run ") + kwProgWanted + "?";
+        if (kwScan.spindle) r += kwScan.rpm > 0 ? " The chuck will turn at " + String(kwScan.rpm) : String(" No speed in the program: use SPEED knob");
+        *kind = KW_P_ASK;
+      }
       else if (kwSpinOff()) { r = kwSpinHint(); *kind = KW_P_WARN; }
       else if (spindleStopped) { r = "Start the spindle"; *kind = KW_P_WARN; }
       else { r = "Start?"; *kind = KW_P_ASK; }
@@ -1413,7 +1836,7 @@ static String kwBuildPrompt(long numpadResult, bool spindleStopped, int pitchDir
       r = "Set pitch";
       *kind = KW_P_WARN;
     } else if (isOn && kwHold) {
-      r = kwSpinOff() ? kwSpinHint() : !kwCycleHeld && spindlePosSync == 0 ? "Pause after this pass" : "Paused";
+      r = kwSpinOff() ? (kwCutoff && opIndex > 0 ? "Blade in the cut. RESET, then START" : kwSpinHint()) : !kwCycleHeld && spindlePosSync == 0 ? "Pause after this pass" : "Paused";
       *kind = KW_P_ASK;
     } else if (!isOn && !missing && kwSpinOff()) {
       r = kwSpinHint();
@@ -1421,7 +1844,7 @@ static String kwBuildPrompt(long numpadResult, bool spindleStopped, int pitchDir
     } else if (isOn) {
       r = "Pass " + String(opIndex) + " of " + String(max(opIndex, long(turnPasses * starts)));
     } else if (kwDone == 1) {
-      r = mode == MODE_THREAD ? "Try it. Do not move the part" : "Done. Measure it";
+      r = mode == MODE_THREAD ? "Try it. Do not move the part" : kwCutoff ? "Done. The part is off" : "Done. Measure it";
     } else if (kwDone == 2) {
       r = kwTakeDu > 0 ? "One pass: " + printDeciMicrons(kwTakeDu, 3) + " off the Ø" : String("One pass at the same size");
     } else {
@@ -1440,8 +1863,9 @@ static String kwBuildPrompt(long numpadResult, bool spindleStopped, int pitchDir
     else if (dupr == 0) { r = "Set pitch"; *kind = KW_P_WARN; }
     else r = isOn ? "Joystick feed on" : "Feed off";
   }
-  if (kwNoteSpin && !kwSpinOff()) kwNote[0] = 0;
-  if (kwNote[0] && millis() - kwNoteAt < 5000) { r = kwNoteSpin ? kwSpinHint() : kwNote; *kind = KW_P_WARN; }
+  const char* spinText = mode == MODE_GCODE ? kwProgBlock() : kwSpinOff() ? kwSpinHint() : NULL;
+  if (kwNoteSpin && !spinText) kwNote[0] = 0;
+  if (kwNote[0] && millis() - kwNoteAt < 5000) { r = kwNoteSpin ? spinText : kwNote; *kind = KW_P_WARN; }
   if (r == "" && millis() - wifiStatusMillis < 7000) r = wifiStatus;
   if (kwKbdToPi) { *kind = KW_P_PI; if (r == "") r = "Typing on the Pi screen"; }
   return r;
@@ -1465,6 +1889,7 @@ static KwUiState kwNow() {
   memset(&s, 0, sizeof(s));
   s.mode = mode; s.duprDu = dupr; s.starts = starts; s.aux = auxForward; s.pick = kwPickIdx;
   s.coneE5 = lround(coneRatio * 100000.0); s.coneEndDu = kwThickDu;
+  s.cutoff = kwCutoff && mode == MODE_CUT; s.ratioSet = kwRatioSet;
   kwAxisView(&x, -1, &s.x);
   kwAxisView(&z, -1, &s.z);
   return s;
@@ -1557,24 +1982,22 @@ void kwUiTick() {
   size_t progLen = kwProgLength();
   s.progPm = mode == MODE_GCODE && kwLocked() && progLen > 0 ? (int) (gcodeProgramCharIndex * 1000.0 / progLen) : 0;
   s.end = kwEnd; s.nowMs = now;
+  for (int i = 0; i < 3; i++) { s.hasLim[i] = kwLimHas(i); s.limDu[i] = s.hasLim[i] ? kwLimDu(i) : 0; }
+  s.limitsOk = kwLimitsOk; s.zeroXOk = kwZeroOk[0]; s.zeroZOk = kwZeroOk[1];
+  s.taperSteps = kwSteps; s.cutoff = kwCutoff && mode == MODE_CUT; s.bladeDu = kwBladeDu; s.peckDu = kwPeckDu; s.partLenDu = kwCutLenDu; s.edgeTail = kwEdgeTail;
+  s.progNeedsSpindle = mode == MODE_GCODE && kwProgWanted[0] && kwScan.spindle; s.progRpm = s.progNeedsSpindle ? kwScan.rpm : 0;
+  s.needReset = kwIoOk && (!kwIoGet().spin.safe || kwIoGet().spin.stop);
   s.maxRpm = mode == MODE_THREAD && dupr != 0 ? (int) min(9999.0, z.speedManualMove * (double) z.screwPitch / z.motorSteps * 60 / (labs(dupr) * max(1, starts))) : 0;
 
   if (kwNeedClassic) {
     kwNeedClassic = false;
+    kwNextionSlow();
     toScreen("sendxy=0");
     toScreen("page 0");
     lcdHashLine0 = lcdHashLine1 = lcdHashLine2 = lcdHashLine3 = LCD_HASH_INITIAL;
   }
   if (kwActive) {
-    if (kwNeedInit) {
-      kwNeedInit = false;
-      toScreen("page 0");
-      toScreen("vis 255,0");
-      toScreen("sendxy=1");
-      toScreen("thsp=0");
-      kwUi.forceRedraw();
-    }
-    kwUi.render(s);
+    if (kwLinkTick(now)) kwUi.render(s);
     while (int c = kwUi.takeAction()) kwPushAction(c, true);   // jedno dotkniecie, kilka czynnosci (BORE, CHAMFER)
     kwLastState = s;
   }
@@ -1603,6 +2026,16 @@ void kwUiTick() {
            kwDone == 2 ? kwTakeDu / 10000.0 : 0.0, kwPickLeft ? "true" : "false", kwSharp ? "true" : "false", kwFinishDu / 10000.0, s.maxRpm, s.ratioSet ? "true" : "false");
   o += b;
   if (s.alarm) kwJsonStr(&o, "alarm", String(s.alarm));
+  char lim[3][16];
+  for (int i = 0; i < 3; i++) if (s.hasLim[i]) snprintf(lim[i], sizeof(lim[i]), "%.4f", s.limDu[i] / 10000.0); else snprintf(lim[i], sizeof(lim[i]), "null");
+  snprintf(b, sizeof(b), "\"lim\":{\"chuck\":%s,\"tail\":%s,\"xout\":%s,\"ok\":%s},\"zero\":{\"x\":%s,\"z\":%s},\"rough\":\"%s\",", lim[0], lim[1], lim[2], s.limitsOk ? "true" : "false",
+           s.zeroXOk ? "true" : "false", s.zeroZOk ? "true" : "false", s.taperSteps ? "steps" : "along");
+  o += b;
+  char len[16];
+  if (s.partLenDu >= 0) snprintf(len, sizeof(len), "%.4f", s.partLenDu / 10000.0); else snprintf(len, sizeof(len), "null");
+  snprintf(b, sizeof(b), "\"cutoff\":%s,\"blade\":%.3f,\"peck\":%.3f,\"len\":%s,\"edge\":\"%s\",\"prg\":{\"spindle\":%s,\"rpm\":%d},\"reset\":%s,", s.cutoff ? "true" : "false",
+           s.bladeDu / 10000.0, s.peckDu / 10000.0, len, s.edgeTail ? "tail" : "chuck", s.progNeedsSpindle ? "true" : "false", s.progRpm, s.needReset ? "true" : "false");
+  o += b;
   kwJsonStr(&o, "prompt", prompt);
   if (mode == MODE_GCODE) {
     snprintf(b, sizeof(b), "\"gc\":{\"index\":%d,\"count\":%d,\"progress\":%.3f,", gcodeProgramIndex, gcodeProgramCount,
@@ -1671,7 +2104,10 @@ struct KwJson {
   // setup
   unsigned hasSetup = 0;
   float sCone = 0, sThick = 0;
-  bool here = false;          // stopset: wymiar z pozycji noza, nie wpisany
+  bool here = false, clear = false;   // stopset, limit: z pozycji noza, nie wpisany
+  String which, rough;
+  int sCut = -1;
+  float sLen = -1, sBlade = -1, sPeck = -1;
   double sMode = 0, sPitch = 0, sStarts = 1, sPasses = 0, sPick = -1, sStop[4] = {0, 0, 0, 0};
   bool sAux = true;
 };
@@ -1723,11 +2159,15 @@ static bool kwParseJson(const char* p, const char* e, KwJson* j) {
       else if (key == "screen") j->screen = v;
       else if (key == "side") j->name = v;
       else if (key == "part") j->part = v;
+      else if (key == "which") j->which = v;
+      else if (key == "rough") { j->rough = v; j->hasSetup |= 4096; }
     } else if (*p == 't' || *p == 'f') {
       bool v = *p == 't';
       p += v ? 4 : 5;
       if (key == "press") j->press = v;
       else if (key == "here") j->here = v;
+      else if (key == "clear") j->clear = v;
+      else if (key == "cutoff") { j->sCut = v; j->hasSetup |= 4096; }
       else if (key == "aux") { j->sAux = v; j->hasSetup |= 16; }
       else if (key == "capture") { j->capture = v; j->hasCapture = true; }
     } else if (*p == 'n') {
@@ -1754,6 +2194,9 @@ static bool kwParseJson(const char* p, const char* e, KwJson* j) {
       else if (key == "xo") { j->sStop[2] = v; j->hasSetup |= 128; }
       else if (key == "xi") { j->sStop[3] = v; j->hasSetup |= 256; }
       else if (key == "cone") { j->sCone = v; j->hasSetup |= 1024; }
+      else if (key == "len") { j->sLen = v; j->hasSetup |= 4096; }
+      else if (key == "blade") { j->sBlade = v; j->hasSetup |= 4096; }
+      else if (key == "peck") { j->sPeck = v; j->hasSetup |= 4096; }
       else if (key == "thick") { j->sThick = v; j->hasSetup |= 2048; }
       else if (key == "pick") { j->sPick = v; j->hasSetup |= 512; }
     }
@@ -1947,6 +2390,7 @@ bool kwHandleWsText(uint8_t num, uint8_t* payload, size_t length) {
     else if (((j.hasSetup & 128) && fabs(j.sStop[2]) > 125) || ((j.hasSetup & 256) && fabs(j.sStop[3]) > 125)) kwReply(num, j.id, "the lathe swings 250 mm at most");
     else if (j.hasSetup & 1024 && (j.sCone <= 0 || j.sCone > 12)) kwReply(num, j.id, "taper out of range");
     else if (j.hasSetup & 2 && (j.sPitch == 0 || fabs(j.sPitch) * 10000 > DUPR_MAX)) kwReply(num, j.id, "pitch out of range");
+    else if ((j.sBlade > 0 && (j.sBlade < 0.5 || j.sBlade > 6)) || (j.sPeck > 0 && j.sPeck < 0.2) || j.sLen > 600) kwReply(num, j.id, "blade 0.5..6, peck 0 or 0.2.., len up to 600");
     else if (j.hasSetup & 4 && (j.sStarts < 1 || j.sStarts > STARTS_MAX)) kwReply(num, j.id, "starts out of range");
     else if (j.hasSetup & 8 && (j.sPasses < 1 || j.sPasses > PASSES_MAX)) kwReply(num, j.id, "passes out of range");
     else {
@@ -1960,6 +2404,8 @@ bool kwHandleWsText(uint8_t num, uint8_t* payload, size_t length) {
       u.cone = j.hasSetup & 1024; u.coneV = j.sCone; u.thickDu = j.hasSetup & 2048 ? lround(j.sThick * 10000) : -1;
       for (int i = 0; i < 4; i++) { u.stop[i] = j.hasSetup & (32 << i); u.stopDu[i] = (long) round(j.sStop[i] * 10000); }
       u.pick = j.hasSetup & 512 ? (int) j.sPick : -1;
+      u.lenDu = j.sLen >= 0 ? lround(j.sLen * 10000) : -1; u.bladeDu = j.sBlade > 0 ? lround(j.sBlade * 10000) : -1; u.peckDu = j.sPeck >= 0 ? lround(j.sPeck * 10000) : -1;
+      u.cut = j.sCut; u.rough = j.rough == "steps" ? 1 : j.rough == "along" ? 0 : -1;
       kwCycle = u;
       kwSetupPending = true;
       kwPushAction(KW_SETUP, true);
@@ -1983,6 +2429,17 @@ bool kwHandleWsText(uint8_t num, uint8_t* payload, size_t length) {
       if (kwStopQ && xQueueSend(kwStopQ, &c, 0) == pdTRUE) kwPushAction(KW_STOPSET, true);   // odpowiada watek klawiatury
       else kwReply(num, j.id, "busy, try again");
     }
+  } else if (j.t == "limit") {
+    int i = j.which == "chuck" ? 0 : j.which == "tail" ? 1 : j.which == "xout" ? 2 : -1;
+    if (i < 0 || (!j.here && !j.clear && !j.hasPos)) kwReply(num, j.id, "limit: which chuck|tail|xout, here, pos or clear");
+    else if (kwLocked()) kwReply(num, j.id, "mode is on");
+    else {
+      KwStopCmd c = {num, j.id, (int8_t) (10 + i), j.clear, j.here, (long) lround(j.pos * 10000)};
+      if (kwStopQ && xQueueSend(kwStopQ, &c, 0) == pdTRUE) kwPushAction(KW_STOPSET, true); else kwReply(num, j.id, "busy, try again");
+    }
+  } else if (j.t == "limitok") {
+    kwPushAction(KW_LIM_OK, true);
+    kwReply(num, j.id, NULL);
   } else if (j.t == "kbd") {
     if (j.capture && isOn) kwReply(num, j.id, "mode is on");
     else { kwKbdToPi = j.capture; kwKbdLast = millis(); kwReply(num, j.id, NULL); }

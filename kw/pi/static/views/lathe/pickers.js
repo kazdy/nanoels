@@ -1,11 +1,11 @@
 // Choices as big tiles: feed, thread, taper, passes, last pass, material, tool and tailstock. One tap and it is set.
 import { h, numpad, sheet, toast } from '../../ui.js';
-import { FEEDS, METRIC, INCH, TAPERS, MODE, rootDia, boreDia, threadPasses, ratioOf } from '../../threads.js';
+import { FEEDS, METRIC, INCH, TAPERS, MODE, rootDia, boreDia, tipDia, threadPasses, ratioOf } from '../../threads.js';
 import { cutting } from '../../cutting.js';
 import { toolIcon, isTail, isLive, TAIL_KINDS, TAIL_NAMES } from '../../tooldraw.js';
 import { short, halfAngle, outside, depthOf, stopOf, roles, dia, prepDia } from './model.js';
 
-export const threadSetup = (p, { left = false, aux = true } = {}) => ({ mode: MODE.THREAD, pitch: left ? -p.pitch : p.pitch, starts: 1, passes: threadPasses(p), aux, pick: p.i, xo: -p.dia / 2, xi: -(aux ? rootDia(p) : boreDia(p)) / 2 });
+export const threadSetup = (p, { left = false, aux = true, sharp = false } = {}) => ({ mode: MODE.THREAD, pitch: left ? -p.pitch : p.pitch, starts: 1, passes: threadPasses(p), aux, pick: p.i, xo: -(aux ? p.dia : tipDia(p, sharp)) / 2, xi: -(aux ? rootDia(p, sharp) : boreDia(p)) / 2 });
 // before the thread: the bar turned to size, or the hole bored; the thread is remembered
 export const prepSetup = (p, aux) => ({ mode: MODE.TURN, pitch: 0.1, starts: 1, passes: 3, aux, pick: p.i, [aux ? 'xi' : 'xo']: -prepDia(p, aux) / 2 });
 
@@ -30,7 +30,7 @@ export function pickFeed(L) {
 
 export function pickThread(L, tab = null) {
   const { app } = L, st = L.st, now = st.mode === MODE.THREAD; let left = now && (st.left ?? st.pitch < 0), aux = now ? outside(st) : true; tab = tab || (st.pick >= 28 ? 'inch' : 'metric');
-  const box = h('div'), use = (p, done) => { done(); app.els.setup(threadSetup(p, { left, aux })).then(() => toast(`${p.label}: pitch, both Ø and the passes are set`, 'ok')).catch(L.err); };
+  const box = h('div'), use = (p, done) => { done(); app.els.setup(threadSetup(p, { left, aux, sharp: !!st.sharp })).then(() => toast(`${p.label}: pitch, both Ø and the passes are set`, 'ok')).catch(L.err); };
   const seg = (items, get, set) => h('div.seg', {}, items.map(([k, l]) => h('button' + (get() === k ? '.on' : ''), { onclick: () => { set(k); paint(); } }, l)));
   let close = null;
   const paint = () => {
@@ -42,10 +42,18 @@ export function pickThread(L, tab = null) {
   sheet({ title: 'Which thread?', width: 1080, body: (done) => { close = done; paint(); return box; } });
 }
 
+// from a full bar (stairs first) or already roughed (all passes along the taper)
+const BAR = 'M6 8H114V52H70L6 34Z', LINES = { steps: '<path d="M114 58H86M114 52H70M114 46H50M114 40H30" />', along: '<path d="M114 58L78 58M114 58M114 52L20 26" /><path d="M114 46L20 20M114 40L20 14"/>' };
+export const roughPic = (kind) => `<svg viewBox="0 0 120 80"><path d="M8 6H112V38L8 64Z" fill="#7FB2E5"/><path d="${kind === 'steps' ? 'M112 38V64H8Z' : 'M112 38V50L8 76V64Z'}" fill="rgba(127,178,229,.35)"/><g stroke="#FFD35C" stroke-width="2.4" fill="none">${kind === 'steps' ? '<path d="M114 58H36M114 51H64M114 44H92"/><path d="M114 38L8 64" stroke-width="3.4"/>' : '<path d="M114 46L8 72"/><path d="M114 42L8 68"/><path d="M114 38L8 64" stroke-width="3.4"/>'}</g></svg>`;
+export function pickRough(L) {
+  const st = L.st, use = (v, done) => { done(); L.app.els.setup({ mode: MODE.TAPER, rough: v, aux: outside(st) }).catch(L.err); }, c = (k, b, s) => h('button.choice' + (st.rough === k ? '.on' : ''), { onclick: () => use(k, L.closeRough), html: `${roughPic(k)}<b>${b}</b><span>${s}</span>` });
+  L.closeRough = sheet({ title: 'What do you start from?', width: 860, body: () => h('div.g2', {}, c('steps', 'From a bar', 'straight steps first, then along the taper'), c('along', 'Already roughed', 'every pass runs along the taper')) }); void BAR; void LINES;
+}
+
 export function pickTaper(L) {
-  const { app } = L, st = L.st, use = (cone, done) => { done(); app.els.setup({ mode: MODE.TAPER, cone, aux: outside(st) }).catch(L.err); };
+  const { app } = L, st = L.st; let out = outside(st); const use = (cone, done) => { done(); app.els.setup({ mode: MODE.TAPER, cone, aux: out }).catch(L.err); }, side = h('div.seg', {}), sides = () => side.replaceChildren(...[[true, 'Outside'], [false, 'Inside']].map(([k, l]) => h('button' + (out === k ? '.on' : ''), { onclick: () => { out = k; sides(); } }, l))); sides();
   const type = (title, unit, f, hint, done) => async () => { const v = await numpad({ title, unit, hint, check: (q) => (f(q) > 0 && f(q) <= 12 ? null : 'This angle is not possible') }); if (v > 0) use(f(v), done); };
-  sheet({ title: 'Which taper?', width: 980, body: (done) => h('div', {}, h('div.ptiles.c4', {}, TAPERS.map((t) => tile(t.label, t.sub, () => use(t.ratio, done), st.ratioSet !== false && Math.abs(t.ratio - st.cone) < 2e-5 ? '.on' : '', `${halfAngle(t.ratio).toFixed(3)}° on the slide`))),
+  sheet({ title: 'Which taper?', width: 980, body: (done) => h('div', {}, h('div.row', { style: { marginBottom: '10px' } }, side, h('div.dim', {}, 'outside on a shaft, inside in a hole')), h('div.ptiles.c4', {}, TAPERS.map((t) => tile(t.label, t.sub, () => use(t.ratio, done), st.ratioSet !== false && Math.abs(t.ratio - st.cone) < 2e-5 ? '.on' : '', `${halfAngle(t.ratio).toFixed(3)}° on the slide`))),
     h('div.g3', { style: { marginTop: '12px' } }, h('button.big', { onclick: type('Half angle', '°', ratioOf.half, 'what a compound slide would be set to', done) }, 'TYPE HALF ANGLE'), h('button.big', { onclick: type('Full angle', '°', ratioOf.full, 'both sides together', done) }, 'TYPE FULL ANGLE'), h('button.big', { onclick: type('1 : N', '', ratioOf.n, 'the Ø changes 1 mm on N mm of length', done) }, 'TYPE 1 : N'))) });
 }
 
@@ -76,12 +84,12 @@ export function pickMaterial(L) {
 const card = (t, on, sub, fn, live) => { const cv = h('canvas'); requestAnimationFrame(() => toolIcon(cv, t, { live })); return h('button.tcard' + (on ? '.on' : ''), { 'data-tool': t.id || 'empty', onclick: fn }, cv, h('b', {}, t.name), h('span', {}, sub)); };
 export function pickTool(L) {
   const { app } = L, post = app.tools.filter((t) => !isTail(t)), cur = app.active.tool;
-  sheet({ title: 'Which tool is in the holder?', width: 1120, cls: 'tools', body: (done) => h('div.tcards.scroll', {}, post.map((t) => card(t, t.id === cur, t.id === cur ? 'in the holder' : app.offsetKnown(t) ? 'known: X and Z follow it' : 'not touched off yet', () => { done(); app.setActive({ tool: t.id }); }, isLive(t) ? t.live || 'radial' : null)),
+  sheet({ title: 'Which tool is in the holder?', width: 1150, cls: 'tools', body: (done) => h('div.tcards.scroll', {}, post.map((t) => card(t, t.id === cur, t.id === cur ? 'in the holder' : app.offsetKnown(t) ? 'known: X and Z follow it' : 'not touched off yet', () => { done(); app.setActive({ tool: t.id }); }, isLive(t) ? t.live || 'radial' : null)),
     card({ kind: 'empty', name: 'No tool chosen' }, !cur, 'X and Z are not tied to a tool', () => { done(); app.setActive({ tool: null }); })) });
 }
 export function pickTail(L) {
   const { app } = L, tail = app.tools.filter(isTail), cur = app.active.tail;
-  sheet({ title: 'What is in the tailstock?', width: 1120, cls: 'tools', body: (done) => h('div', {}, h('div.tcards.scroll', {}, card({ kind: 'empty', name: 'Empty' }, !cur, 'nothing in the way', () => { done(); app.setActive({ tail: null }); }), tail.map((t) => card(t, t.id === cur, [t.d ? `Ø${short(Number(t.d))}` : '', t.out ? `${short(Number(t.out))} mm out` : ''].filter(Boolean).join(', ') || TAIL_NAMES[t.kind], () => { done(); app.setActive({ tail: t.id }); }))),
+  sheet({ title: 'What is in the tailstock?', width: 1150, cls: 'tools', body: (done) => h('div', {}, h('div.tcards.scroll', {}, card({ kind: 'empty', name: 'Empty' }, !cur, 'nothing in the way', () => { done(); app.setActive({ tail: null }); }), tail.map((t) => card(t, t.id === cur, [t.d ? `Ø${short(Number(t.d))}` : '', t.out ? `${short(Number(t.out))} mm out` : ''].filter(Boolean).join(', ') || TAIL_NAMES[t.kind], () => { done(); app.setActive({ tail: t.id }); }))),
     tail.length ? null : h('div.row', { style: { marginTop: '10px' } }, h('div.dim.grow', {}, 'There are no tailstock tools in the list yet'), h('button.big', { onclick: () => { done(); app.go('tools'); } }, 'ADD THEM IN TOOLS'))) });
 }
 export { TAIL_KINDS };

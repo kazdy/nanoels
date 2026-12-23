@@ -1,0 +1,90 @@
+[
+ {
+  "url": "/index.html?demo=1",
+  "wait": 1600
+ },
+ {
+  "js": "window.bad=[]; window.W=(ms)=>new Promise(r=>setTimeout(r,ms)); window.X=()=>document.querySelectorAll('#layer .overlay').forEach(e=>e.remove()); window.audit=(where)=>{const inScroll=(e)=>{for(let p=e.parentElement;p;p=p.parentElement){const c=getComputedStyle(p);if(/(auto|scroll)/.test(c.overflowY+c.overflowX))return p;}return null;};for(const e of document.querySelectorAll('.view.on *, #layer *')){if(!e.offsetParent&&e.tagName!=='svg')continue;if(e.closest('svg')&&e.tagName!=='svg')continue;const r=e.getBoundingClientRect();if(!r.width||!r.height)continue;const own=[...e.childNodes].some(n=>n.nodeType===3&&n.textContent.trim());const name=`${e.tagName.toLowerCase()}.${typeof e.className==='string'?e.className:''} \\\"${(e.textContent||'').trim().slice(0,36)}\\\"`;if(!inScroll(e)&&(r.right>1281||r.bottom>721||r.left<95||r.top<67))bad.push(`${where}: outside ${name} r=${Math.round(r.right)} b=${Math.round(r.bottom)}`);const cs=getComputedStyle(e);if(own&&e.scrollWidth>e.clientWidth+1&&cs.textOverflow!=='ellipsis'&&cs.display!=='inline')bad.push(`${where}: text cut ${name} ${e.scrollWidth}>${e.clientWidth}`);if(own&&parseFloat(cs.fontSize)<17)bad.push(`${where}: small text ${cs.fontSize} ${name}`);if(own&&/\\bnull\\b|undefined|NaN/.test(e.textContent))bad.push(`${where}: ${name}`);if(e.tagName==='BUTTON'){if(r.height<47.5||r.width<44)bad.push(`${where}: small button ${Math.round(r.width)}x${Math.round(r.height)} ${name}`);const s=inScroll(e);for(let p=e.parentElement;p&&!p.classList.contains('view')&&p.id!=='layer';p=p.parentElement){const c=getComputedStyle(p),q=p.getBoundingClientRect();if(/(auto|scroll)/.test(c.overflowX+c.overflowY))break;if(r.right>q.right+1.5||r.bottom>q.bottom+1.5){bad.push(`${where}: sticks out ${name} of ${p.className} ${Math.round(r.right-q.right)} ${Math.round(r.bottom-q.bottom)}`);break;}}void s;}}window.bad=[...new Set(bad)];};"
+ },
+ {
+  "js": "const t=await import('/templates.js'); const T=t.TEMPLATES[0]; kwApp.setProgram(t.fromTemplate(T)); await W(120); const n=document.querySelectorAll('.p-op').length; for(let i=0;i<n;i++){document.querySelectorAll('.p-op')[i].click(); await W(30); audit(`${T.id} op ${i+1}`); const m=[...document.querySelectorAll('.p-more')].pop(); if(m){m.click(); await W(20); audit(`${T.id} op ${i+1} more`);}}"
+ },
+ {
+  "js": "const t=await import('/templates.js'); const T=t.TEMPLATES[0]; kwApp.go('part','check'); await W(200); for(const h of ['4jaw','faceplate','centers','3jaw']){kwApp.views.part.C.change({hold:h}); await W(30); audit(`check ${T.id} ${h}`);} kwApp.go('part','send'); await W(150); audit(`send ${T.id}`);"
+ },
+ {
+  "js": "const t=await import('/templates.js'); const T=t.TEMPLATES[1]; kwApp.setProgram(t.fromTemplate(T)); await W(120); const n=document.querySelectorAll('.p-op').length; for(let i=0;i<n;i++){document.querySelectorAll('.p-op')[i].click(); await W(30); audit(`${T.id} op ${i+1}`); const m=[...document.querySelectorAll('.p-more')].pop(); if(m){m.click(); await W(20); audit(`${T.id} op ${i+1} more`);}}"
+ },
+ {
+  "js": "const t=await import('/templates.js'); const T=t.TEMPLATES[1]; kwApp.go('part','check'); await W(200); for(const h of ['4jaw','faceplate','centers','3jaw']){kwApp.views.part.C.change({hold:h}); await W(30); audit(`check ${T.id} ${h}`);} kwApp.go('part','send'); await W(150); audit(`send ${T.id}`);"
+ },
+ {
+  "js": "const t=await import('/templates.js'); const T=t.TEMPLATES[2]; kwApp.setProgram(t.fromTemplate(T)); await W(120); const n=document.querySelectorAll('.p-op').length; for(let i=0;i<n;i++){document.querySelectorAll('.p-op')[i].click(); await W(30); audit(`${T.id} op ${i+1}`); const m=[...document.querySelectorAll('.p-more')].pop(); if(m){m.click(); await W(20); audit(`${T.id} op ${i+1} more`);}}"
+ },
+ {
+  "js": "const t=await import('/templates.js'); const T=t.TEMPLATES[2]; kwApp.go('part','check'); await W(200); for(const h of ['4jaw','faceplate','centers','3jaw']){kwApp.views.part.C.change({hold:h}); await W(30); audit(`check ${T.id} ${h}`);} kwApp.go('part','send'); await W(150); audit(`send ${T.id}`);"
+ },
+ {
+  "js": "const t=await import('/templates.js'); const T=t.TEMPLATES[3]; kwApp.setProgram(t.fromTemplate(T)); await W(120); const n=document.querySelectorAll('.p-op').length; for(let i=0;i<n;i++){document.querySelectorAll('.p-op')[i].click(); await W(30); audit(`${T.id} op ${i+1}`); const m=[...document.querySelectorAll('.p-more')].pop(); if(m){m.click(); await W(20); audit(`${T.id} op ${i+1} more`);}}"
+ },
+ {
+  "js": "const t=await import('/templates.js'); const T=t.TEMPLATES[3]; kwApp.go('part','check'); await W(200); for(const h of ['4jaw','faceplate','centers','3jaw']){kwApp.views.part.C.change({hold:h}); await W(30); audit(`check ${T.id} ${h}`);} kwApp.go('part','send'); await W(150); audit(`send ${T.id}`);"
+ },
+ {
+  "js": "const t=await import('/templates.js'); const T=t.TEMPLATES[4]; kwApp.setProgram(t.fromTemplate(T)); await W(120); const n=document.querySelectorAll('.p-op').length; for(let i=0;i<n;i++){document.querySelectorAll('.p-op')[i].click(); await W(30); audit(`${T.id} op ${i+1}`); const m=[...document.querySelectorAll('.p-more')].pop(); if(m){m.click(); await W(20); audit(`${T.id} op ${i+1} more`);}}"
+ },
+ {
+  "js": "const t=await import('/templates.js'); const T=t.TEMPLATES[4]; kwApp.go('part','check'); await W(200); for(const h of ['4jaw','faceplate','centers','3jaw']){kwApp.views.part.C.change({hold:h}); await W(30); audit(`check ${T.id} ${h}`);} kwApp.go('part','send'); await W(150); audit(`send ${T.id}`);"
+ },
+ {
+  "js": "const t=await import('/templates.js'); const T=t.TEMPLATES[5]; kwApp.setProgram(t.fromTemplate(T)); await W(120); const n=document.querySelectorAll('.p-op').length; for(let i=0;i<n;i++){document.querySelectorAll('.p-op')[i].click(); await W(30); audit(`${T.id} op ${i+1}`); const m=[...document.querySelectorAll('.p-more')].pop(); if(m){m.click(); await W(20); audit(`${T.id} op ${i+1} more`);}}"
+ },
+ {
+  "js": "const t=await import('/templates.js'); const T=t.TEMPLATES[5]; kwApp.go('part','check'); await W(200); for(const h of ['4jaw','faceplate','centers','3jaw']){kwApp.views.part.C.change({hold:h}); await W(30); audit(`check ${T.id} ${h}`);} kwApp.go('part','send'); await W(150); audit(`send ${T.id}`);"
+ },
+ {
+  "js": "const t=await import('/templates.js'); const T=t.TEMPLATES[6]; kwApp.setProgram(t.fromTemplate(T)); await W(120); const n=document.querySelectorAll('.p-op').length; for(let i=0;i<n;i++){document.querySelectorAll('.p-op')[i].click(); await W(30); audit(`${T.id} op ${i+1}`); const m=[...document.querySelectorAll('.p-more')].pop(); if(m){m.click(); await W(20); audit(`${T.id} op ${i+1} more`);}}"
+ },
+ {
+  "js": "const t=await import('/templates.js'); const T=t.TEMPLATES[6]; kwApp.go('part','check'); await W(200); for(const h of ['4jaw','faceplate','centers','3jaw']){kwApp.views.part.C.change({hold:h}); await W(30); audit(`check ${T.id} ${h}`);} kwApp.go('part','send'); await W(150); audit(`send ${T.id}`);"
+ },
+ {
+  "js": "const t=await import('/templates.js'); const T=t.TEMPLATES[7]; kwApp.setProgram(t.fromTemplate(T)); await W(120); const n=document.querySelectorAll('.p-op').length; for(let i=0;i<n;i++){document.querySelectorAll('.p-op')[i].click(); await W(30); audit(`${T.id} op ${i+1}`); const m=[...document.querySelectorAll('.p-more')].pop(); if(m){m.click(); await W(20); audit(`${T.id} op ${i+1} more`);}}"
+ },
+ {
+  "js": "const t=await import('/templates.js'); const T=t.TEMPLATES[7]; kwApp.go('part','check'); await W(200); for(const h of ['4jaw','faceplate','centers','3jaw']){kwApp.views.part.C.change({hold:h}); await W(30); audit(`check ${T.id} ${h}`);} kwApp.go('part','send'); await W(150); audit(`send ${T.id}`);"
+ },
+ {
+  "js": "const t=await import('/templates.js'); const T=t.TEMPLATES[8]; kwApp.setProgram(t.fromTemplate(T)); await W(120); const n=document.querySelectorAll('.p-op').length; for(let i=0;i<n;i++){document.querySelectorAll('.p-op')[i].click(); await W(30); audit(`${T.id} op ${i+1}`); const m=[...document.querySelectorAll('.p-more')].pop(); if(m){m.click(); await W(20); audit(`${T.id} op ${i+1} more`);}}"
+ },
+ {
+  "js": "const t=await import('/templates.js'); const T=t.TEMPLATES[8]; kwApp.go('part','check'); await W(200); for(const h of ['4jaw','faceplate','centers','3jaw']){kwApp.views.part.C.change({hold:h}); await W(30); audit(`check ${T.id} ${h}`);} kwApp.go('part','send'); await W(150); audit(`send ${T.id}`);"
+ },
+ {
+  "js": "const t=await import('/templates.js'); const T=t.TEMPLATES[9]; kwApp.setProgram(t.fromTemplate(T)); await W(120); const n=document.querySelectorAll('.p-op').length; for(let i=0;i<n;i++){document.querySelectorAll('.p-op')[i].click(); await W(30); audit(`${T.id} op ${i+1}`); const m=[...document.querySelectorAll('.p-more')].pop(); if(m){m.click(); await W(20); audit(`${T.id} op ${i+1} more`);}}"
+ },
+ {
+  "js": "const t=await import('/templates.js'); const T=t.TEMPLATES[9]; kwApp.go('part','check'); await W(200); for(const h of ['4jaw','faceplate','centers','3jaw']){kwApp.views.part.C.change({hold:h}); await W(30); audit(`check ${T.id} ${h}`);} kwApp.go('part','send'); await W(150); audit(`send ${T.id}`);"
+ },
+ {
+  "js": "const t=await import('/templates.js'); const T=t.TEMPLATES[10]; kwApp.setProgram(t.fromTemplate(T)); await W(120); const n=document.querySelectorAll('.p-op').length; for(let i=0;i<n;i++){document.querySelectorAll('.p-op')[i].click(); await W(30); audit(`${T.id} op ${i+1}`); const m=[...document.querySelectorAll('.p-more')].pop(); if(m){m.click(); await W(20); audit(`${T.id} op ${i+1} more`);}}"
+ },
+ {
+  "js": "const t=await import('/templates.js'); const T=t.TEMPLATES[10]; kwApp.go('part','check'); await W(200); for(const h of ['4jaw','faceplate','centers','3jaw']){kwApp.views.part.C.change({hold:h}); await W(30); audit(`check ${T.id} ${h}`);} kwApp.go('part','send'); await W(150); audit(`send ${T.id}`);"
+ },
+ {
+  "js": "const t=await import('/templates.js'); const T=t.TEMPLATES[11]; kwApp.setProgram(t.fromTemplate(T)); await W(120); const n=document.querySelectorAll('.p-op').length; for(let i=0;i<n;i++){document.querySelectorAll('.p-op')[i].click(); await W(30); audit(`${T.id} op ${i+1}`); const m=[...document.querySelectorAll('.p-more')].pop(); if(m){m.click(); await W(20); audit(`${T.id} op ${i+1} more`);}}"
+ },
+ {
+  "js": "const t=await import('/templates.js'); const T=t.TEMPLATES[11]; kwApp.go('part','check'); await W(200); for(const h of ['4jaw','faceplate','centers','3jaw']){kwApp.views.part.C.change({hold:h}); await W(30); audit(`check ${T.id} ${h}`);} kwApp.go('part','send'); await W(150); audit(`send ${T.id}`);"
+ },
+ {
+  "js": "for(const v of ['mine','ready','usb','lathe']){kwApp.go('library',v); await W(500); audit('library '+v);} for(const v of ['lathe','hold','conn','screen','ai','limits']){kwApp.go('settings',v); await W(300); audit('settings '+v);} for(const T of kwApp.tools){ if(T.slot==='tail'){await kwApp.setActive({tail:T.id}); kwApp.go('tools','tail');} else {await kwApp.setActive({tool:T.id}); kwApp.go('tools','post');} await W(60); audit('tools '+T.id); [...document.querySelectorAll('.view.on button')].find(b=>b.textContent==='EDIT').click(); await W(40); audit('edit '+T.id); X(); }"
+ },
+ {
+  "js": "const t=await import('/templates.js'); kwApp.setProgram(t.fromTemplate(t.TEMPLATES[0])); await W(100); const open=async(q,n)=>{ document.querySelectorAll(q)[n||0].click(); await W(150); audit('dialog '+q+n); X(); }; await open('.p-add',0); await open('.p-head',0); await open('.p-head',1); await open('.p-dots',0); document.querySelectorAll('.p-op')[1].click(); await W(50); for(let i=0;i<5;i++) await open('.p-right .p-field',i); await open('.p-right .p-tool',0); await open('.p-title button',0); document.querySelectorAll('.p-op')[3].click(); await W(50); await open('.p-right .p-field',0); kwApp.go('tools','post'); await W(100); await open('.t-tool.add',0); kwApp.go('tools','tail'); await W(100); await open('.t-tool.low.add',0);"
+ },
+ {
+  "js": "if(bad.length) throw new Error(`${bad.length} layout problems\\n`+bad.slice(0,60).join('\\n')); return 'part, library, tools, settings: layout OK';"
+ }
+]

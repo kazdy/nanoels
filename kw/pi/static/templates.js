@@ -32,7 +32,7 @@ export const TEMPLATES = [
       { op: 'face', tool: 'T1', p: { depth: 1 } },
       { op: 'centredrill', tool: 'T20', p: {} },
       { op: 'support', tool: 'T28', p: {} },
-      { op: 'contour', tool: 'T1', p: {}, points: [{ d: 28, z: 0, c: 0.8 }, { d: 28, z: 40, r: 1 }, { d: 30, z: 40, c: 0.3 }, { d: 34, z: 100 }, { d: 34, z: 145 }, { d: 35, z: 145 }] },
+      { op: 'contour', tool: 'T1', p: {}, points: [{ d: 28, z: 0, c: 0.8 }, { d: 28, z: 40, r: 0.6 }, { d: 30, z: 40, c: 0.3 }, { d: 34, z: 100 }, { d: 34, z: 145 }, { d: 35, z: 145 }] },
     ] }),
   },
   {
@@ -53,7 +53,7 @@ export const TEMPLATES = [
     make: () => ({ stock: { d: 12, len: 40 }, ops: [
       { op: 'face', tool: 'T1', p: { depth: 0.5 } },
       { op: 'contour', tool: 'T2', p: {}, points: [{ d: 10, z: 0, c: 0.5 }, { d: 10, z: 30 }, { d: 12, z: 30 }] },
-      { op: 'cutoff', tool: 'T3', p: { d: 12, z: 32 } },
+      { op: 'cutoff', tool: 'T3', p: { d: 12, z: 30 } },
     ] }),
   },
   {
@@ -62,7 +62,7 @@ export const TEMPLATES = [
     make: () => ({ stock: { d: 20, len: 30 }, ops: [
       { op: 'face', tool: 'T1', p: { depth: 0.5 } },
       { op: 'contour', tool: 'T2', p: {}, points: [{ d: 14, z: 0, r: 1 }, { d: 14, z: 6 }, { d: 18, z: 6, c: 0.5 }, { d: 18, z: 16 }, { d: 20, z: 16 }] },
-      { op: 'cutoff', tool: 'T3', p: { d: 20, z: 18 } },
+      { op: 'cutoff', tool: 'T3', p: { d: 20, z: 16 } },
     ] }),
   },
   {
@@ -74,7 +74,7 @@ export const TEMPLATES = [
       { op: 'undercut', tool: 'T3', p: { d: 6, p: 1, z: 20 } },
       { op: 'thread', tool: 'T4', p: { d: 6, p: 1 } },
       { op: 'flats', tool: 'T8', p: { d: 11, af: 10, n: 6, z0: 20, z1: 25 } },
-      { op: 'cutoff', tool: 'T3', p: { d: 11, z: 27 } },
+      { op: 'cutoff', tool: 'T3', p: { d: 11, z: 25 } },
     ] }),
     needs: 'a 6 mm end mill in the live tool (ER11 takes up to 7 mm)',
   },
@@ -114,7 +114,7 @@ export const TEMPLATES = [
     make: () => ({ stock: { d: 32, len: 40 }, ops: [
       { op: 'face', tool: 'T1', p: { depth: 0.5 } },
       { op: 'contour', tool: 'T2', p: {}, points: [{ d: 20, z: 0, r: 3 }, { d: 20, z: 12 }, { d: 26, z: 12, r: 1 }, { d: 26, z: 22 }, { d: 30, z: 22, r: 1 }, { d: 30, z: 30 }, { d: 32, z: 30 }] },
-      { op: 'cutoff', tool: 'T3', p: { d: 32, z: 32 } },
+      { op: 'cutoff', tool: 'T3', p: { d: 32, z: 30 } },
     ] }),
   },
   {

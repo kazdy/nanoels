@@ -12,6 +12,8 @@ import { chamferPanel } from './lathe/chamfer.js';
 import { pointsPanel } from './lathe/points.js';
 import { programPanel } from './lathe/program.js';
 import { stepsPanel } from './lathe/steps.js';
+import { cutoffPanel } from './lathe/cutoff.js';
+import { zerosPanel, zerosButton, askLimits } from './lathe/zeros.js';
 import { pauseCard, alarmCard } from './lathe/cards.js';
 import { prepSetup } from './lathe/pickers.js';
 
@@ -31,14 +33,15 @@ export function mount(el, app) {
     return { root: h('div.ax', { 'data-axis': k }, lab, val, h('div.axk', {}, b1, b2)), lab, m, top, n, bar, val, b1, b2 };
   };
   const ax = { x: axis('x'), z: axis('z') };
-  const dro = h('div.ldro', {}, ax.x.root, ax.z.root);
+  const zb = zerosButton(L), dro = h('div.ldro', {}, ax.x.root, ax.z.root, zb);
   const tabs = h('div.ltabs', {}, TABS.map(([k, l]) => h('button', { 'data-t': k, onclick: () => openTab(k) }, l)));
   const strip = h('div.lstrip', {}, h('b', {}, ''), h('div.segs'));
   const cv = h('canvas'), tools2 = h('div.stagebtns'), stage = h('div.stage', {}, cv, tools2), side = h('div.side');
   const body = h('div.lbody', {}, stage, side), over = h('div.lover');
   const root = h('div.lathe', {}, dro, tabs, strip, body, over);
   el.append(root);
-  L.view = new PartView(cv, { onDim: (id) => (id === 'steps' ? null : L.panel && L.panel.onDim ? L.panel.onDim(id) : L.typeSize(id)) });
+  L.view = new PartView(cv, { onDim: (id) => (id === 'steps' ? null : L.panel && L.panel.onDim ? L.panel.onDim(id) : L.typeSize(id)),
+    onMark: (i, to, how) => L.panel && L.panel.onMark && L.panel.onMark(i, to, how), onTap: (q) => L.panel && L.panel.onTap && L.panel.onTap(q) });
   L.stageBtns = tools2;
 
   function toggleInc(k) { if (!L.st) return; L.mode[k] = L.mode[k] === 'abs' ? 'inc' : 'abs'; if (L.mode[k] === 'inc') L.inc[k] = L.st[k].pos; numbers(); }
@@ -72,29 +75,40 @@ export function mount(el, app) {
         A.top.firstChild.textContent = hit ? 'on target' : `to go to ${k === 'x' ? `Ø${num(L.go.x)}` : `Z ${num(L.go.z)}`}`; A.top.lastChild.textContent = `now ${k === 'x' ? 'Ø' : 'Z '}${num(abs)}`;
       } else { A.top.firstChild.textContent = inc ? 'from here' : ''; A.top.lastChild.textContent = inc ? `now ${k === 'x' ? 'Ø' : 'Z '}${num(abs)}` : st[k].ena === false ? 'axis is off' : ''; A.bar.style.width = '0%'; }
       A.root.classList.toggle('go', !!has && !hit); A.root.classList.toggle('hit', hit); A.root.classList.toggle('top', has || inc || st[k].ena === false);
-      const t = num(v); if (A.n.textContent !== t) A.n.textContent = t; A.n.classList.toggle('long', t.length > 7);
+      const t = num(v); if (A.n.textContent !== t) A.n.textContent = t; A.n.classList.toggle('long', t.length === 7); A.n.classList.toggle('xlong', t.length > 7);
     }
   }
+
+  // ---------------------------------------------------------------- zeros and limits
+  L.zeros = (v) => { L.zerosOpen = v; body.classList.toggle('zeros', !!v); requestAnimationFrame(() => L.view.resize()); L.repaint(); draw(); };
 
   // ---------------------------------------------------------------- jobs
   async function openTab(t) {
     const st = L.st; if (!st || st.on || st.paused) return; if (L.steps && t !== L.tab) { if (t !== 'points') L.endSteps(); }
-    const was = L.tab; L.tab = t; L.chamfer = t === 'chamfer'; L.quick = t === 'points' ? L.quick : false; L.repaint();
+    if (L.zerosOpen) L.zeros(false);
+    const was = L.tab, cham = L.chamfer; L.tab = t; L.chamfer = t === 'chamfer'; L.quick = t === 'points' ? L.quick : false; L.repaint();
     try {
       if (t === 'points') return;
       const m = TAB_MODE[t];
       if (t === 'turn' || t === 'bore') { const aux = t === 'turn'; if (st.mode !== m || outside(st) !== aux) await enterSide(m, aux); }
       else if (t === 'feed') { if (![MODE.FEED, MODE.XFEED].includes(st.mode)) await app.els.tap(B.MODE_GEARS); }
+      else if (t === 'cutoff') { if (!st.cutoff || st.mode !== m) await app.els.code(380); }
+      else if (t === 'groove') { if (st.cutoff || st.mode !== m) await app.els.tap(B.MODE_CUT); }
+      else if (t === 'chamfer') { if (!cham) { if (st.mode !== m) { await app.els.tap(B.MODE_CONE); await L.until((s) => s.mode === m, 700); } L.taperKept = taperSizes(L.st); await wipe(); P.chamfer.fresh(); } }
+      else if (t === 'taper' && st.mode === m) { if (cham) { await wipe(); if (L.taperKept) await app.els.setup(L.taperKept); L.taperKept = null; } }
       else if (st.mode !== m) await app.els.tap({ [MODE.FACE]: B.MODE_FACE, [MODE.CUT]: B.MODE_CUT, [MODE.THREAD]: B.MODE_THREAD, [MODE.TAPER]: B.MODE_CONE, [MODE.PROGRAM]: B.MODE_GCODE }[m]);
     } catch (e) { L.tab = was; L.err(e); L.repaint(); }
   }
+  // Chamfer borrows the taper cycle: the sizes of the taper are put aside, so START never runs the wrong one
+  const taperSizes = (st) => { const o = {}; for (const k of KEYS) if (stopOf(st, k) !== null) o[k] = stopOf(st, k); return Object.keys(o).length ? { mode: MODE.TAPER, cone: st.cone, aux: outside(st), passes: st.passes, pitch: st.pitch, ...(st.rough ? { rough: st.rough } : {}), ...o, ...(st.thick != null ? { thick: st.thick } : {}) } : null; };
+  const wipe = async () => { for (const k of KEYS) if (stopOf(L.st, k) !== null) await app.els.stopSet(SIDE[k][0], SIDE[k][1], null); await L.until((s) => KEYS.every((k) => stopOf(s, k) === null), 700); };
   // Turn and Bore are the same cycle seen from two sides: the sizes of one mean nothing to the other
   async function enterSide(m, aux) {
     const st = L.st; if (st.mode !== m) { await app.els.tap(B.MODE_TURN); await L.until((s) => s.mode === m, 700); }
-    if (outside(L.st) === aux) return; const old = KEYS.map((k) => stopOf(L.st, k)); await app.els.setup({ mode: m, aux }); await L.until((s) => outside(s) === aux, 700); await L.until(() => false, 90);
-    for (const [i, k] of KEYS.entries()) if (k !== 'zr' && old[i] !== null && stopOf(L.st, k) === old[i]) await app.els.stopSet(SIDE[k][0], SIDE[k][1], null);
+    if (outside(L.st) !== aux) { await app.els.setup({ mode: m, aux }); await L.until((s) => outside(s) === aux, 700); }      // the ELS keeps separate sizes for both
   }
   L.openTab = openTab;
+  L.openChamfer = async () => { await wipe().catch(L.err); P.chamfer.fresh(); };
   // wait for a status that shows something, or for the time to pass
   L.until = (f, ms = 600) => new Promise((resolve) => { const w = { f, done: (v) => { clearTimeout(w.t); L.waits.delete(w); resolve(v); } }; w.t = setTimeout(() => w.done(false), ms); L.waits.add(w); });
 
@@ -127,15 +141,17 @@ export function mount(el, app) {
   L.thread = (p) => app.els.setup(prepSetup(p, outside(L.st))).catch(L.err);
 
   // ---------------------------------------------------------------- what is on the screen now
-  const P = { cycle: cyclePanel(L), run: runPanel(L), feed: feedPanel(L), chamfer: chamferPanel(L), points: pointsPanel(L), program: programPanel(L), steps: stepsPanel(L) };
+  const P = { cycle: cyclePanel(L), run: runPanel(L), feed: feedPanel(L), chamfer: chamferPanel(L), points: pointsPanel(L), program: programPanel(L), steps: stepsPanel(L), cutoff: cutoffPanel(L), zeros: zerosPanel(L) };
   L.panels = P;
   const card = pauseCard(L), alarm = alarmCard(L);
   const running = (st) => st.on || st.paused;
   function choose(st) {
     if (st.mode === MODE.PROGRAM && (running(st) || L.tab === 'program')) return P.program;
     if (running(st)) return passMode(st.mode) ? P.run : P.feed;
+    if (L.zerosOpen) return P.zeros;
     if (L.steps) return P.steps; if (L.tab === 'points') return P.points;
     if (L.tab === 'chamfer') return P.chamfer; if (st.mode === MODE.FEED || st.mode === MODE.XFEED) return P.feed;
+    if (st.mode === MODE.CUT && st.cutoff) return P.cutoff;
     return passMode(st.mode) ? P.cycle : P.points;
   }
   let sig = '', overSig = '';
@@ -151,13 +167,14 @@ export function mount(el, app) {
     const os = al ? `a${al}${st.prompt}` : cardOn ? card.key(st, cardOn) : ''; if (os !== overSig) { overSig = os; clear(over); if (al) alarm.paint(over, al); else if (cardOn) card.paint(over, st, cardOn); }
     over.classList.toggle('on', !!os); over.classList.toggle('full', !!al); if (cardOn) card.live(st);
     // tabs, or how far the work is
-    const k = p.key(st), busy = running(st); tabs.style.display = busy ? 'none' : ''; strip.style.display = busy ? '' : 'none';
+    const k = p.key(st), busy = running(st); tabs.style.display = busy || L.zerosOpen ? 'none' : ''; root.classList.toggle('zopen', !!(!busy && L.zerosOpen)); zb.classList.toggle('on', !!L.zerosOpen); zb.classList.toggle('check', askLimits(st)); strip.style.display = busy ? '' : 'none';
     root.classList.toggle('busy', busy && !(st.mode === MODE.PROGRAM && st.paused));
     for (const b of tabs.children) b.classList.toggle('on', b.dataset.t === (L.steps ? 'points' : L.tab)); if (busy) progress(st, p);
     if (k !== sig) { sig = k; clear(side); L.lives = []; p.paint(side, st); }
     for (const f of L.lives || []) f(st);
   }
   L.live = (f) => { L.lives.push(f); f(L.st); return f; };
+  L.live2 = (f) => { const e = h('em'); L.live((s) => { const t = f(s); if (e.textContent !== t) e.textContent = t; }); return e; };
   function progress(st, p) {
     const s = p.strip ? p.strip(st) : passMode(st.mode) ? { text: `Pass ${Math.max(1, st.op)} of ${st.passes * (st.starts || 1)}`, n: st.passes * (st.starts || 1), i: Math.max(1, st.op) - 1, f: L.runs ? L.runs.f : 0 } : { text: 'Feeding', n: 0 };
     strip.firstChild.textContent = s.text; const box = strip.lastChild, w = s.w || Array(Math.min(60, s.n)).fill(1);
@@ -193,6 +210,8 @@ export function mount(el, app) {
   let last = null;
   function status(st) {
     L.st = st; for (const w of [...L.waits]) if (w.f(st)) w.done(true);
+    if (askLimits(st) && !L.asked && !st.on && !st.alarm && !st.estop) { L.asked = true; if (!L.zerosOpen) L.zeros(true); } else if (st.lim && st.lim.ok) L.asked = false;      // after switching on: ask once by itself
+    if (st.on && L.zerosOpen) L.zeros(false);
     follow(st); track(st);
     if (L.go) {                                                          // the other axis is being moved: guard that one
       if (st.on) { L.go = null; } else {

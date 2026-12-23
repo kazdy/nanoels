@@ -5,9 +5,7 @@ static float kwClamp(float v, float lo, float hi) { return v < lo ? lo : (v > hi
 
 void KwSpindle::reset() {
   wasProgram_ = false;
-  relative_ = false;
   anchorPot_ = 0;
-  anchorRpm_ = 0;
   lastRpm_ = 0;
   lastOverride_ = 1;
   frozenOverride_ = 1;
@@ -34,7 +32,7 @@ KwSpindleOut KwSpindle::update(const KwSpindleIn& in) {
   const bool hasS = in.progRpm > 0 || in.cssVc > 0;
 
   if (in.program) {
-    if (!wasProgram_) { anchorPot_ = pot; ovBase_ = 1; relative_ = false; baseRpm_ = lastRpm_; }   // przejecie: biezaca pozycja = 100 %
+    if (!wasProgram_) { anchorPot_ = pot; ovBase_ = 1; }   // przejecie: biezaca pozycja = 100 %
     if (wasFrozen_ && !in.threading) { anchorPot_ = pot; ovBase_ = frozenOverride_; }  // po gwincie bez skoku
     float ov = ovBase_;
     if (hasPot) {
@@ -49,7 +47,7 @@ KwSpindleOut KwSpindle::update(const KwSpindleIn& in) {
     }
     wasFrozen_ = in.threading;
     o.override = kwClamp(ov, 0.5f, 1.5f);
-    float rpm = hasS ? programBase(in) * o.override : baseRpm_ > 0 ? baseRpm_ * o.override : curve(pot, in.maxRpm);
+    float rpm = hasS ? programBase(in) * o.override : curve(pot, in.maxRpm);   // bez S pokretlo zadaje obroty wprost
     if (rpm < 0.01f * in.maxRpm) rpm = 0;
     o.rpm = kwClamp(rpm, 0, in.maxRpm);
     o.fromProgram = hasS && !in.off;
@@ -60,33 +58,38 @@ KwSpindleOut KwSpindle::update(const KwSpindleIn& in) {
     return o;
   }
 
-  if (wasProgram_) {                       // program sie skonczyl: trzymaj obroty, pokretlo wzgledne
-    wasProgram_ = false;
-    wasFrozen_ = false;
-    if (hasPot) { relative_ = true; anchorPot_ = pot; anchorRpm_ = lastRpm_; }
-  }
+  // Po programie wrzeciono stoi i rusza dopiero od RESET, wiec pokretlo od razu znaczy to, co pokazuje.
+  wasProgram_ = wasFrozen_ = false;
   lastOverride_ = 1;
   if (!hasPot) { o.rpm = 0; lastRpm_ = 0; return o; }
-
-  if (relative_) {
-    float r;
-    if (pot >= anchorPot_) r = anchorPot_ >= 0.999f ? anchorRpm_ : anchorRpm_ + (in.maxRpm - anchorRpm_) * (pot - anchorPot_) / (1 - anchorPot_);
-    else r = anchorPot_ <= 0.001f ? anchorRpm_ : anchorRpm_ * pot / anchorPot_;
-    if (pot <= 0.005f || pot >= 0.995f) relative_ = false;   // koniec zakresu: wracamy do mapowania bezwzglednego
-    o.rpm = kwClamp(r, 0, in.maxRpm);
-    o.relative = relative_;
-  } else {
-    o.rpm = curve(pot, in.maxRpm);
-  }
+  o.rpm = curve(pot, in.maxRpm);
   if (o.rpm < 0.01f * in.maxRpm) o.rpm = 0;   // martwa strefa na dole
   lastRpm_ = o.rpm;
   return o;
 }
 
 void KwSpinRun::update(const KwSpinPanel& p) {
+  bool permit = p.safe && !p.stop && !p.lock && (auto_ || !prog_);
+  permit_ = permit;
+  if (prog_ && cmd_ != 2) {                  // program rzadzi wrzecionem
+    if (!taken_) { taken_ = true; switch_ = p.dir; trip_ = 0; resume_ = false; }
+    if (resume_) { resume_ = false; trip_ = 0; switch_ = p.dir; }
+    if (cmd_ != 0 && !permit) trip_ = 1;
+    else if (p.dir != switch_ && cmd_ != 0 && !trip_) trip_ = 2;
+    switch_ = p.dir;
+    int want = trip_ || !permit ? 0 : cmd_;
+    if (want && dir_ != want && rpm_ >= 30) want = 0;          // najpierw do zera, potem w druga strone
+    run_ = want != 0;
+    if (want) dir_ = want;
+    used_ = p.reset;                         // RESET trzymany na koncu programu nie rusza wrzeciona
+    wait_ = trip_ && !permit && !p.stop && !p.lock ? 1 : 0;
+    jogBlocked_ = p.jog != 0;
+    jog_ = 0;
+    return;
+  }
+  if (taken_ && !prog_) { taken_ = false; run_ = false; trip_ = 0; used_ = p.reset; dir_ = p.dir; }   // po programie tylko RESET
   bool ok = p.safe && !p.stop && !p.lock && p.dir != 0;
-  if (!ok || p.dir != dir_ || halt_) run_ = false;
-  halt_ = false;
+  if (!ok || p.dir != dir_) run_ = false;
   dir_ = p.dir;
   // jedno nacisniecie RESET = najwyzej jeden start, w chwili, gdy plytka da zezwolenie (kilka ms po nacisnieciu)
   if (!p.reset) used_ = false;
@@ -96,7 +99,7 @@ void KwSpinRun::update(const KwSpinPanel& p) {
   }
   wait_ = p.stop || p.lock ? 0 : p.dir ? p.dir : 2;
   // JOG trzymany w chwili puszczenia STOP, RESET albo w pracy nie rusza sam: musi najpierw wrocic na 0
-  bool jogOk = p.safe && !p.stop && !p.lock && !run_;
+  bool jogOk = p.safe && !p.stop && !p.lock && !run_ && !prog_;
   if (!p.jog) jogBlocked_ = false;
   else if (!jogOk) jogBlocked_ = true;
   jog_ = jogOk && !jogBlocked_ ? p.jog : 0;

@@ -15,7 +15,7 @@ const BLOCKING = {
   G70: 'finishing cycle G70', G71: 'roughing cycle G71', G72: 'facing cycle G72', G73: 'cycle G73', G74: 'cycle G74', G75: 'cycle G75',
   G76: 'threading cycle G76', G92: 'threading cycle G92 (Fanuc)', G28: 'home return G28: delete this line, the ELS has no home', G53: 'machine coordinates G53: delete this line',
 };
-const BLOCK_TIP = 'Turn cycles off in the post processor ("Use cycles" / "Expand cycles") or make this part with a wizard operation.';
+const BLOCK_TIP = 'Switch cycles off in the CAM post processor, or make this part in Part.';
 const DROP = {
   G40: 'nose radius compensation off (not supported anyway)', G54: 'single work offset (you set zero on the ELS)', G55: 'work offset G55 ignored', G56: 'work offset G56 ignored',
   G17: 'XY plane: the lathe works in ZX', G80: 'cycle cancel', G4: 'dwell G4 removed (not in firmware)', G10: 'G10 ignored', G49: 'G49 ignored',
@@ -45,12 +45,13 @@ export function convertCam(text, opts = {}) {
 
   // After a pause the operator may have left the tool anywhere (touch off, tool change), so the first rapid is split into
   // single axes: outside X out, Z, X in; inside (boring, drilling) Z in front of the face, X, Z. Safe Ø is known at the end.
-  let lost = false, inside = false, respin = 0; const holes = [];
+  let lost = false, inside = false, respin = 0, spinning = false, everOn = false, dryCut = 0; const holes = [];
   const pauseOut = (tagText, text) => { if (tagText) out.push(`(${tagText})`); out.push(`M0 (${text})`); lost = true; };
   const toRad = (xv) => (st.xDia ? xv / 2 : xv);
   const emitMove = (k, xr, z, f, lineNo) => {
     if (respin && k !== 'G0' && !st.spun) { out.push(`G97 S${Math.round(respin)} M3`); rep.warnings.push({ line: lineNo, text: `the spindle was not started again after the tool change: S${Math.round(respin)} M3 added` }); }
-    if (k !== 'G0') respin = 0;
+    if (k !== 'G0' && respin) { spinning = everOn = true; respin = 0; }
+    if (k !== 'G0' && !spinning && !dryCut) dryCut = lineNo;
     const X = -xr, Z = -o.zSign * z;   // CAM: Z- do uchwytu; ELS: do uchwytu = zSign
     if (X > 1e-6) crossesCenter = true;
     const d = 2 * Math.abs(xr);
@@ -104,8 +105,8 @@ export function convertCam(text, opts = {}) {
 
     for (const m of ms) {
       const key = 'M' + m;
-      if (m === 3 || m === 4) { respin = 0; const s = val('S'); if (s !== undefined && !st.css) st.rpm = s; out.push(`${s !== undefined && !gs.includes(97) && !gs.includes(96) ? (st.css ? 'S' : 'G97 S') + Math.round(s) + ' ' : ''}M${m}`); if (m === 4) rep.warnings.push({ line: n, text: 'M4 (reverse): direction is set with the F/0/R switch' }); }
-      else if (m === 5) out.push('M5');
+      if (m === 3 || m === 4) { respin = 0; spinning = everOn = true; const s = val('S'); if (s !== undefined && !st.css) st.rpm = s; out.push(`${s !== undefined && !gs.includes(97) && !gs.includes(96) ? (st.css ? 'S' : 'G97 S') + Math.round(s) + ' ' : ''}M${m}`); if (m === 4) rep.warnings.push({ line: n, text: 'M4 (reverse): direction is set with the F/0/R switch' }); }
+      else if (m === 5) { spinning = false; out.push('M5'); }
       else if (m === 0 || m === 1) pauseOut('', `${(comment || 'Pause from the CAM program').replace(/[()]/g, '').slice(0, 100)}, then START`);
       else if (m === 2 || m === 30) { /* koniec dodamy */ }
       else if (m === 6) { /* T handled below */ }
@@ -118,7 +119,7 @@ export function convertCam(text, opts = {}) {
       const tn = String(Math.floor(T)).padStart(4, '0').slice(0, 2);
       if (tn !== st.tool) { st.tool = tn; {
         const name = comment ? comment.replace(/[()]/g, '').trim() : '', id = 'T' + Number(tn), lib = (o.tools || []).find((q) => q.id === id) || null, kind = guessKind(name, lib);
-        out.push('M5'); if (st.x !== null) { holes.push({ at: out.length, away: true, inside }); out.push(''); }
+        out.push('M5'); spinning = false; if (st.x !== null) { holes.push({ at: out.length, away: true, inside }); out.push(''); }
         inside = kind === 'bore' || kind === 'drill';
         pauseOut(`@pause tool id=${id}${kind ? ` kind=${kind}` : ''}${lib && lib.width ? ` w=${lib.width}` : ''} cam=1`, `Mount ${id}${name ? `: ${name.toLowerCase().slice(0, 40)}` : ''}. Touch the Ø, touch the face, then START`);
         if (st.rpm > 0 && !ms.some((m) => m === 3 || m === 4)) respin = st.rpm;
@@ -211,6 +212,9 @@ export function convertCam(text, opts = {}) {
   }
 
   // kontrole
+  if (!everOn) rep.warnings.push({ line: dryCut, code: 'spindle', text: 'The program never starts the spindle (no M3 S). Add it in the CAM setup: in PROGRAM the ELS turns the spindle only on M3' });
+  else if (dryCut) rep.warnings.push({ line: dryCut, code: 'spindle', text: 'Cuts with the spindle off: M3 is missing before this line' });
+  else if (!(st.rpm > 0) && !st.css) rep.warnings.push({ line: 0, code: 'speed', text: 'M3 without a speed S: the SPEED knob gives the speed' });
   if (crossesCenter) rep.warnings.push({ line: 0, text: 'moves past the centre (X > 0 on the ELS): check the cross slide gets there and that it is intended' });
   if (maxD > o.swingMm) rep.blocking.push({ line: 0, text: `Ø${fmt(maxD)} exceeds the swing over bed (${o.swingMm})` });
   if (maxF > o.maxFeedMmMin) rep.warnings.push({ line: 0, text: `feed up to ${Math.round(maxF)} mm/min is above the axis max (${o.maxFeedMmMin}), the ELS will limit it` });

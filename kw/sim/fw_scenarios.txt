@@ -7,6 +7,7 @@
 # Tool:   go Ø Z (moved by hand)  zero Ø Z (this place is called)      Time: wait MS  run [S] (until it stops or holds)
 #         cut PASS POS (until the tool is there: Z, in FACE and GROOVE the Ø)  zabove Z (program)  still MS  moves MS
 # expect KEY=VALUE ; KEY~part of the text ; KEY!~part ; KEY>n ; KEY<n     (=n+-tolerance)
+#         nxrestart 1|0 (heard or not)  nxbest BAUD  nxdeaf 1|0  nxslow: the display, only in "fw:" scenarios
 # keys: the status JSON (num.text, gc.prog, x.pos ...) and d z (tool: Ø, Z), xo xi zr zl (sizes, Ø and Z), dmin dmax zmin zmax and
 # path (where the tool was since START), err (last refusal sent to the Pi)
 
@@ -450,7 +451,7 @@ expect xi<0.01
 # ------------------------------------------------------------------ taper
 == taper picked from another mode stays picked
 go 30 0
-nx 366
+nx 391
 expect mode=3 ; cone=0.1 ; ratioSet=true
 nx 327
 key 20#
@@ -458,7 +459,7 @@ key 30#
 expect xi=20 ; zl=100 ; thick=30 ; prompt=Ready
 nx 98 100
 expect cone=0.1 ; ratioSet=true ; zl=100 ; thick=30
-nx 371
+nx 396
 expect zl=5
 key 25
 nx 319
@@ -469,7 +470,7 @@ ws {"t":"setup","mode":3,"zr":0,"zl":10,"xo":-15,"xi":-10}
 expect ratioSet=false
 start
 expect prompt~Which taper ; on=false ; setup=0
-nx 371
+nx 396
 start
 expect setup=3
 start
@@ -477,7 +478,7 @@ run
 expect end=done ; dmin=20
 == taper after a thread keeps its angle
 go 30 0
-nx 366 327
+nx 391 327
 key 20#
 key 25#
 nx 416
@@ -772,7 +773,7 @@ expect gc.prog=cap ; prompt=Ready
 prog axle G21 G90 G94\nG0 X-30 Z0\nM2
 expect gc.prog=cap ; gc.count=3
 start
-expect prompt=Run cap? ; on=false ; setup=2
+expect prompt=Run cap? The chuck will turn at 600 ; on=false ; setup=2 ; prg.spindle=true ; prg.rpm=600
 start
 expect on=true ; gc.prog=cap
 run
@@ -857,7 +858,7 @@ start
 start
 run
 expect on=true ; paused=true ; hold=2 ; gc.prog=tool ; prompt=KW T02 turning insert VCMT 110304: mount it, touch the Ø and the face, then set X and Z; next: finish Ø 24.000 h7 ; promptKind=1
-nx 98 77 600 416 366 340
+nx 98 77 600 416 391 340
 expect mode=9 ; measure=0 ; on=true ; gc.prog=tool ; pick=-1
 nx 327
 expect zr=null
@@ -867,6 +868,16 @@ still 300
 start
 run
 expect end=done ; d=36 ; z=2 ; on=false
+== program: a pause text that is too long is cut between letters
+prog long G0 X-20 Z0\nM0 (xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxØ, too long)\nM2
+ws {"t":"select","name":"long"}
+start
+start
+run
+expect prompt=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+start
+run
+expect end=done
 == program: touching off in the pause, the next line uses the new zero
 prog offs G21 G90 G94\nG0 X-20 Z0\nM0 (new tool)\nG0 X-22\nZ1\nG1 X-18 F600\nM2
 ws {"t":"select","name":"offs"}
@@ -1097,3 +1108,437 @@ ws {"t":"num","value":30}
 expect num.text=30.000
 nx 348
 expect d=30
+# ------------------------------------------------------------------ A1: limits of the machine
+== limit: set here, the joystick slows down and stops, away is free
+go 60 10
+nx 370
+expect lim.chuck=10 ; lim.tail=null ; lim.ok=true
+go 60 5
+joy left 3000
+expect z=10 ; prompt~At the chuck limit
+joy left 300
+expect z=10
+joy right 300
+expect z<9.8
+go 60 12
+joy left 300
+expect z=12
+joy right 200
+expect z<11.9
+nx 375
+expect lim.chuck=null
+joy left 1500
+expect z>12.5
+== limit: zeros do not move it, all three, from the Pi too
+go 60 50
+ws {"t":"limit","id":1,"which":"chuck","here":true}
+go 60 -20
+ws {"t":"limit","id":2,"which":"tail","here":true}
+go 80 -20
+ws {"t":"limit","id":3,"which":"xout","here":true}
+expect err=null ; lim.chuck=50 ; lim.tail=-20 ; lim.xout=-40
+zero 70 0
+expect lim.chuck=70 ; lim.tail=0 ; lim.xout=-35
+nx 416 98
+expect lim.chuck=70 ; lim.tail=0 ; lim.xout=-35
+joy right 400
+expect z=0 ; prompt~tailstock limit
+joy out 400
+expect d=70 ; prompt~X limit
+ws {"t":"limit","id":4,"which":"tail","pos":75}
+expect err~right of the chuck ; lim.tail=0
+ws {"t":"limit","id":5,"which":"xout","clear":true}
+expect lim.xout=null
+nx 77
+expect lim.chuck=70
+== limit: START refuses before anything moves
+go 60 37
+nx 370
+go 41 1
+ws {"t":"setup","mode":4,"pitch":0.2,"passes":3,"zr":0,"zl":40.2,"xo":-20,"xi":-15}
+start
+expect prompt~end Z is 3.2 mm behind the chuck limit ; promptKind=2 ; setup=0 ; on=false
+start
+still 300
+ws {"t":"setup","mode":4,"pitch":0.2,"passes":1,"zr":0,"zl":37,"xo":-20,"xi":-19}
+start
+expect setup=3
+start
+run
+expect end=done ; zmax=37
+== limit: tailstock and X out are checked with the retract
+go 41 -1
+nx 371
+ws {"t":"setup","mode":5,"pitch":0.3,"passes":1,"zr":-0.7,"zl":0,"xo":-20,"xi":0}
+start
+expect prompt~start Z is 0.2 mm past the tailstock limit ; setup=0
+go 40.4 5
+nx 372
+ws {"t":"setup","mode":4,"pitch":0.3,"passes":1,"zr":0,"zl":5,"xo":-20,"xi":-19}
+start
+expect prompt~start Ø is 0.3 mm past the X limit ; setup=0
+== limit: thread retract and program moves
+go 60 10
+nx 370
+go 41 0
+prog far G21 G90 G94\nG0 X-20 Z0\nG1 Z8 F900\nG1 Z12.4\nG0 X-30\nM2
+ws {"t":"select","name":"far"}
+start
+expect prompt~Line 4: Z is 2.4 mm behind the chuck limit ; setup=0
+start
+still 200
+prog late G21 G90 G94\nG0 X-20 Z0\nM0 (new tool)\nG1 Z8 F900\nG1 Z12.4\nG0 X-30\nM2
+ws {"t":"select","name":"late"}
+start
+start
+run
+expect paused=true
+start
+run
+expect end=error ; z=8 ; d=40 ; prompt~line 5: Z is 2.4 mm behind the chuck limit
+== limit: FEED ends at it
+go 40 3
+nx 370
+go 40 0
+nx 97 411
+start
+wait 2500
+expect on=false ; z=3 ; prompt~At the chuck limit
+# ------------------------------------------------------------------ A2: the program runs the spindle
+== program: turns the chuck by itself, F/0/R at 0
+redstop
+dir 0
+reset
+wait 500
+expect rpm=0 ; reset=false
+prog spin G21 G90 G95\nG97 S900 M3\nG0 X-20 Z0\nG1 Z4 F0.2\nM5\nG0 X-25\nM2
+ws {"t":"select","name":"spin"}
+go 41 -1
+start
+expect prompt=Run spin? The chuck will turn at 900 ; rpm=0
+start
+zabove 1
+expect rpm=900+-30
+run
+wait 600
+expect end=done ; rpm=0 ; d=50
+dir F
+wait 500
+expect rpm=0
+reset
+wait 600
+expect rpm>300
+== program: nothing starts by itself after it, F is still selected
+prog m2 G21 G90 G95\nG97 S900 M3\nG0 X-20 Z0\nG1 Z3 F0.2\nM2
+ws {"t":"select","name":"m2"}
+go 41 -1
+start
+start
+run
+wait 700
+expect end=done ; rpm=0
+start
+start
+zabove 1
+stop
+wait 700
+expect end=stopped ; rpm=0
+nx 98
+wait 400
+expect rpm=0 ; mode=4
+auto 0
+wait 300
+auto 1
+wait 500
+expect rpm=0
+== program: needs the permit once
+redstop
+prog need G21 G90 G95\nG97 S900 M3\nG0 X-20 Z0\nG1 Z3 F0.2\nM2
+ws {"t":"select","name":"need"}
+expect reset=true
+start
+expect prompt~Machine is off: press RESET ; setup=0
+reset
+wait 300
+start
+start
+expect on=true
+== program: MANUAL is refused
+prog need G21 G90 G95\nG97 S900 M3\nG0 X-20 Z0\nG1 Z3 F0.2\nM2
+ws {"t":"select","name":"need"}
+auto 0
+reset
+wait 300
+start
+expect prompt~Set SPINDLE to AUTO ; on=false
+== program: F/0/R moved, the spindle and the axes stop
+prog move G21 G90 G95\nG97 S900 M3\nG0 X-20 Z0\nG1 Z60 F0.2\nM2
+ws {"t":"select","name":"move"}
+go 41 -1
+start
+start
+zabove 2
+dir 0
+wait 600
+expect rpm=0 ; hold=2 ; prompt~F/0/R was moved. START continues ; on=true
+still 300
+start
+wait 600
+expect rpm=900+-40 ; hold=0
+moves 200
+pause
+wait 300
+expect rpm=900+-40 ; hold=2 ; prompt=Paused
+stop
+wait 600
+expect rpm=0
+== program: red STOP, RESET alone turns nothing
+prog red G21 G90 G95\nG97 S900 M3\nG0 X-20 Z0\nG1 Z60 F0.2\nM2
+ws {"t":"select","name":"red"}
+go 41 -1
+start
+start
+zabove 2
+redstop
+wait 500
+expect hold=2 ; prompt~press RESET ; rpm=0
+reset
+wait 500
+still 200
+expect rpm=0 ; prompt=Paused
+start
+wait 700
+expect rpm=900+-40
+moves 200
+auto 0
+wait 400
+expect hold=2 ; prompt~Set SPINDLE to AUTO
+auto 1
+reset
+wait 600
+expect rpm=0 ; hold=2
+start
+wait 600
+expect rpm=900+-40
+estop 1
+wait 700
+expect rpm=0 ; end=estop
+estop 0
+reset
+reset
+wait 500
+expect on=false
+== program: no speed in it, the knob sets it
+prog nos G21 G90 G95\nG0 X-20 Z0\nG1 Z20 F0.2\nM2
+ws {"t":"select","name":"nos"}
+expect prg.spindle=true ; prg.rpm=0
+go 41 -1
+redstop
+dir 0
+reset
+start
+expect prompt=Run nos? No speed in the program: use SPEED knob
+start
+zabove 1
+expect rpm=500+-40
+pot 1
+wait 400
+expect rpm>1000
+run
+expect end=done
+== program: M4 and a change of direction go through zero
+prog dirs G21 G90 G95\nG97 S600 M4\nG0 X-20 Z0\nG1 Z2 F0.2\nM3 S800\nG1 Z6\nM2
+ws {"t":"select","name":"dirs"}
+go 41 -1
+start
+start
+zabove 1
+expect rpm=600+-30
+zabove 4
+expect rpm=800+-30
+run
+expect end=done
+== program: M5 before the tool change, STOP and RESET in the pause
+prog chg G21 G90 G95\nG97 S600 M3\nG0 X-20 Z0\nG1 Z2 F0.2\nM5\nM0 (new tool)\nM3 S800\nG1 Z6\nM2
+ws {"t":"select","name":"chg"}
+go 41 -1
+start
+start
+run
+wait 500
+expect paused=true ; rpm=0 ; prompt=new tool
+redstop
+start
+wait 300
+expect rpm=0 ; hold=2 ; prompt~press RESET
+reset
+wait 400
+expect rpm=0
+start
+zabove 4
+expect rpm=800+-30
+run
+expect end=done
+== program: live tool without the spindle needs no RESET
+redstop
+prog live G21 G90 G94\nM5\nG0 X-20 Z0\nG1 Z2 F600\nM2
+ws {"t":"select","name":"live"}
+expect prg.spindle=false
+start
+expect prompt=Run live?
+start
+run
+expect end=done
+# ------------------------------------------------------------------ A3: taper in steps
+== taper from a bar: cylinders, then along the taper
+go 41 -2
+ws {"t":"setup","mode":3,"cone":0.5,"passes":5,"pitch":0.2,"aux":true,"rough":"steps","zr":0,"zl":20,"xo":-20,"xi":-15}
+expect rough=steps ; ratioSet=true
+start
+start
+cut 1 5
+expect d=37.55+-0.03
+cut 2 5
+expect d=35.1+-0.03
+cut 3 2
+expect d=32.65+-0.03
+cut 4 10
+expect d=35.2+-0.05
+cut 5 10
+expect d=35+-0.03
+run
+expect end=done ; zmax=20 ; dmin=30
+nx 378
+expect rough=along
+start
+start
+cut 1 3
+expect d=39.05+-0.03
+stop
+== taper in steps: PAUSE in a cylinder and on the taper
+go 41 -2
+ws {"t":"setup","mode":3,"cone":0.5,"passes":4,"pitch":0.2,"aux":true,"rough":"steps","zr":0,"zl":20,"xo":-20,"xi":-15}
+start
+start
+cut 2 3
+pause
+expect hold=2
+still 200
+start
+cut 2 5
+expect d=33.47+-0.04
+cut 4 10
+pause
+start
+cut 4 12
+expect d=36+-0.03
+run
+expect end=done
+== taper hole in steps
+go 9 -2
+ws {"t":"setup","mode":3,"cone":0.2,"passes":4,"pitch":0.2,"aux":false,"rough":"steps","zr":0,"zl":20,"xo":-8,"xi":-5}
+start
+start
+cut 1 3
+expect d=11.93+-0.04
+run
+expect end=done ; dmax=16 ; zmax=20
+# ------------------------------------------------------------------ A4: groove and cutoff
+== groove: no feeding through air
+go 41 5
+ws {"t":"setup","mode":6,"pitch":0.1,"passes":3,"xo":-20,"xi":-17}
+start
+start
+run 25
+expect end=done ; dmin=34 ; d=40
+== cutoff: own job, drives to the length, pecks, ends outside
+go 41 1
+nx 101 323
+key 30
+nx 314
+nx 380
+expect mode=6 ; cutoff=true ; xi=0 ; len=null ; blade=2 ; edge=chuck ; peck=0 ; pitch=0.04
+key 20
+nx 313
+start
+expect prompt~How long is the part
+key 46
+nx 382
+key 3
+nx 381
+key 2.5
+nx 383
+expect len=46 ; blade=3 ; peck=2.5 ; prompt=Ready
+start
+expect prompt~To Ø20 Z49
+key 0.2
+nx 316
+start
+start
+run
+expect end=done ; dmin=0 ; z=49 ; d=21 ; path~41.00/1.00 41.00/49.00 ; prompt~The part is off
+nx 384
+expect edge=tail
+start
+expect prompt~Z46
+nx 101
+expect cutoff=false ; xi=30 ; len=null
+nx 380
+expect cutoff=true ; len=46 ; xi=0 ; xo=20
+== cutoff: length from the blade, chuck limit, stopped spindle
+go 40 60
+nx 380
+nx 323 322
+expect len=58
+go 45 58
+nx 370
+start
+expect prompt~The blade is 2 mm behind the chuck limit
+nx 375
+key 0.2
+nx 316
+start
+start
+cut 1 30
+redstop
+wait 400
+expect hold=2 ; prompt~Blade in the cut ; on=true
+still 200
+stop
+joy out 300
+expect d>31
+# ------------------------------------------------------------------ "fw:" scenarios are only for the firmware
+== fw: Nextion at 921600, restarted with and without the start message
+wait 1000
+expect nxbaud=921600 ; espbaud=921600 ; draws>10
+nxrestart 1
+wait 5000
+expect nxbaud=921600 ; draws>10
+nx 98
+nxrestart 0
+wait 5000
+expect nxbaud=921600 ; espbaud=921600 ; draws>10
+nx 302
+expect nxbaud=115200 ; espbaud=115200 ; ui=classic
+nx 307
+wait 2000
+expect nxbaud=921600 ; draws>10
+nxslow
+expect nxbaud=115200
+== fw: Nextion that cannot hear the fast rate, and one that is away
+nxbest 300000
+nxrestart 0
+wait 6000
+expect nxbaud=256000 ; espbaud=256000 ; draws>10
+nxbest 120000
+nxrestart 0
+wait 8000
+expect nxbaud=115200 ; espbaud=115200 ; draws>10
+nxdeaf 1
+wait 20000
+key 7
+expect num.text=7
+nxbest 921600
+nxdeaf 0
+wait 20000
+expect nxbaud=921600 ; draws>10

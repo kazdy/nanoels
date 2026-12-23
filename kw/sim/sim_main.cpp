@@ -37,6 +37,7 @@ static void reset(int mode) {
   s.nowMs = t + 1000;
   s.mode = mode; s.duprDu = mode == 6 ? 400 : 1000; s.starts = 1; s.stepDu = 1000; s.passes = mode == 6 ? 5 : 3; s.pick = -1; s.aux = true; s.coneEndDu = -1; s.coneE5 = 10000;
   s.finishDu = 1000; s.sharp = true; s.piConnected = true; s.ip = "192.168.1.50"; s.fw = "kw-20261222"; s.numText = ""; s.numTarget = "";
+  s.limitsOk = s.zeroXOk = s.zeroZOk = true;
   toolAt(30.6, -1);
   say("");
 }
@@ -54,8 +55,8 @@ static void dump(const std::string& path) {
             k, a.active, a.enabled, a.posDu, a.hasStopA, a.hasStopB, a.stopADu, a.stopBDu, a.hasGuide, a.guideDu);
   };
   const KwUiMem& m = ui.mem();
-  fprintf(j, "{\"page\":%d,\"mem\":{\"field\":%d,\"pickTab\":%d,\"pickLeft\":%d,\"more\":%d,\"dro\":%d,\"light\":%d,\"progPage\":%d,\"msgAt\":%u,\"runAt\":%u,\"runMs\":%u,\"m0\":%d,\"lim\":%d,\"again\":%d,\"back\":%d},",
-          (int) ui.page(), m.field, m.pickTab, m.pickLeft, m.more, m.dro, m.light, m.progPage, m.msgAt, m.runAt, m.runMs, m.m0, m.lim, m.again, m.back);
+  fprintf(j, "{\"page\":%d,\"mem\":{\"field\":%d,\"pickTab\":%d,\"pickLeft\":%d,\"more\":%d,\"dro\":%d,\"light\":%d,\"progPage\":%d,\"msgAt\":%u,\"runAt\":%u,\"runMs\":%u,\"m0\":%d,\"lim\":%d,\"again\":%d,\"back\":%d,\"skip\":%d},",
+          (int) ui.page(), m.field, m.pickTab, m.pickLeft, m.more, m.dro, m.light, m.progPage, m.msgAt, m.runAt, m.runMs, m.m0, m.lim, m.again, m.back, m.skip);
   ax("x", s.x); ax("z", s.z);
   fprintf(j, "\"mode\":%d,\"on\":%d,\"sync\":%d,\"measure\":%d,\"duprDu\":%ld,\"starts\":%d,\"stepDu\":%ld,\"rpm\":%d,\"spinManual\":%d,\"spinWait\":%d,\"override\":%d,\"hold\":%d,\"coneEndDu\":%ld,\"coneE5\":%ld,\"progCount\":%d,\"progIndex\":%d,\"progPage\":%d,\"angleDeg\":%.4f,\"turns\":%.4f,",
           s.mode, s.on, s.sync, s.measure, s.duprDu, s.starts, s.stepDu, s.rpm, s.spinManual, s.spinWait, s.override, s.hold, s.coneEndDu, s.coneE5, s.progCount, s.progIndex, s.progPage, s.angleDeg, s.turns);
@@ -188,8 +189,8 @@ static void threading() {
   int n, of;
   reset(7); toolAt(11, -4); xs(30.6, 24); zs(-1, 48); say("Ready"); shot("13-thread-leftovers"); expect(kwNextStep(s, &n, &of) == KW_FD_THREAD, "THREAD is never ready without a thread");
   xs(-1, -1); zs(NO, NO); say(""); shot("13-thread-1"); tap(MX, MY); shot("61-pick-metric");
-  expect(ui.page() == KwUi::PICK && tap(300, 230) == KW_PICK + 17, "M10"); tap(MX, MY); tap(250, 40); shot("61-pick-inch"); tap(400, 40);
-  expect(tap(300, 230) == KW_PICK + 100 + 33, "left-hand thread"); tap(MX, MY); tap(400, 40); home();
+  expect(ui.page() == KwUi::PICK && tap(300, 230) == KW_PICK + 17, "M10"); tap(MX, MY); tap(200, 40); shot("61-pick-inch"); tap(330, 40);
+  expect(tap(300, 230) == KW_PICK + 100 + 33, "left-hand thread"); tap(MX, MY); tap(330, 40); expect(tap(470, 40) == 84 && ui.page() == KwUi::PICK, "thread starts: stays in the picker"); s.starts = 2; shot("61-pick-two-starts"); s.starts = 1; home();
   s.pick = 17; s.duprDu = 15000; s.passes = kwThreadPasses(kwPicks[17]); xs(10, kwThreadRootDu(kwPicks[17], true) / 10000.0); toolAt(11, -4); s.maxRpm = 1333;
   shot("13-thread-2-start"); expect(tap(MX, MY) == KW_FIELD_HERE + KW_FD_ZR, "THREAD: start Z here");
   zs(-4, NO); shot("13-thread-3-end"); zs(-4, 19); s.rpm = 500; say("Ready"); shot("13-thread-ready"); expect(tap(350, 330) == KW_PREP, "bar first");
@@ -236,7 +237,7 @@ static void cutoff() {
 }
 
 static void limits() {
-  reset(4); s.zeroXOk = false; tap(90, 40); tap(500, 40); shot("80-limits-1-bar"); expect(ui.page() == KwUi::LIMITS, "ZEROS & LIMITS from the mode list");
+  reset(4); s.zeroXOk = s.zeroZOk = false; tap(90, 40); tap(500, 40); shot("80-limits-1-bar"); expect(ui.page() == KwUi::LIMITS, "ZEROS & LIMITS from the mode list");
   tap(MX, MY); expect(ui.page() == KwUi::FIELD && ui.field(s) + KW_FIELD_SET == KW_MEASURED, "bar Ø: measured Ø"); type("30.02"); ui.render(s); expect(tap(600, 230) == KW_MEASURED && ui.page() == KwUi::LIMITS, "back to the steps"); type(""); s.zeroXOk = true; ui.render(s);
   shot("80-limits-2-face"); expect(tap(MX, MY) == 90, "Z = 0 here"); s.zeroZOk = true; toolAt(36, 52.4); shot("80-limits-3-chuck"); expect(tap(MX, MY) == KW_LIM_CHUCK, "chuck limit here");
   s.hasLim[0] = true; s.limDu[0] = 524000; s.limitsOk = true; shot("80-limits-4-tail"); expect(tap(MX, MY) == KW_LIM_TAIL, "tailstock limit here"); tap(150, 440); shot("80-limits-5-x"); expect(tap(MX, MY) == KW_LIM_XOUT, "X limit here");
@@ -245,6 +246,30 @@ static void limits() {
   xs(30.6, 24); zs(-1, 48); s.passes = 6; s.rpm = 820; say("Ready"); shot("82-limits-ask-before-start"); expect(tap(MX, MY) == KW_LIM_OK, "START waits for the answer"); s.limitsOk = true; shot("82-limits-ready");
   s.hasLim[1] = s.hasLim[2] = true; s.limDu[1] = -300000; s.limDu[2] = -800000; zs(-1, 55.6); s.note = true; say("end Z is 3.2 mm behind the chuck limit", KW_P_WARN); shot("82-limits-refused"); s.note = false;
   zs(-1, 48); s.on = true; s.op = 4; toolAt(26, 40); say("Pass 4 of 6"); shot("82-limits-running"); s.on = false;
+}
+
+// zera najpierw, wielokrotny gwint, wymiar za granica maszyny
+static void corrections() {
+  reset(4); s.zeroXOk = s.zeroZOk = false; toolAt(30.6, -1); shot("83-zero-first"); expect(tap(MX, MY) == 0 && ui.page() == KwUi::FIELD, "touch the bar: MEASURED Ø"); home();
+  type("30.6"); shot("83-zero-first-typed"); expect(ui.field(s) + KW_FIELD_SET == KW_MEASURED && tap(MX, MY) == KW_MEASURED && tap(350, MY) == 28, "typed: measured Ø, DEL"); type(""); s.zeroXOk = true; ui.render(s);
+  shot("83-z-not-set"); tap(300, 40); expect(ui.page() == KwUi::LIMITS && ui.mem().lim == 1, "Z = 0 NOT SET opens the face step"); home(); s.zeroZOk = true; shot("83-both-set"); tap(300, 40); expect(ui.page() == KwUi::MAIN, "SET UP is not a button");
+  s.zeroXOk = false; ui.render(s); s.nowMs += 1000; tap(350, MY); shot("83-zero-skipped"); expect(ui.mem().skip && tap(MX, MY) == KW_FIELD_HERE + KW_FD_START, "SKIP: SET HERE works without zeros"); s.zeroXOk = true; ui.render(s); s.zeroXOk = false; ui.render(s); expect(!ui.mem().skip, "a new zero asks again next time"); s.zeroXOk = true;
+  reset(3); s.zeroXOk = false; s.ratioSet = true; shot("83-zero-first-taper"); reset(4); s.aux = false; s.zeroXOk = false; toolAt(17.5, -2); shot("83-zero-first-bore"); reset(6); s.cutoff = true; s.bladeDu = 20000; s.partLenDu = -1; s.zeroXOk = s.zeroZOk = false; shot("83-zero-first-cutoff"); s.zeroXOk = true; ui.render(s);
+  // granice: 1 szczeki, 2 konik, 3 X
+  auto lims = [](double c, double t, double x) { s.hasLim[0] = c != NO; s.limDu[0] = c == NO ? 0 : lround(c * 10000); s.hasLim[1] = t != NO; s.limDu[1] = t == NO ? 0 : lround(t * 10000); s.hasLim[2] = x != NO; s.limDu[2] = x == NO ? 0 : -lround(x * 5000); };
+  auto change = [](int f, const char* what) { ui.render(s); s.nowMs += 1000; tap(MX, MY); expect(ui.page() == KwUi::FIELD && ui.mem().field == f, what); home(); };
+  reset(4); s.rpm = 820; s.passes = 6; say("Ready"); xs(30.6, 24); zs(-1, 55.6); lims(52.4, NO, NO); shot("84-limit-end-z"); change(KW_FD_ZL, "CHANGE END Z"); tap(350, MY); expect(ui.page() == KwUi::LIMITS && ui.mem().lim == 2, "LIMIT: change the chuck limit"); home();
+  s.note = true; say("end Z is 3.2 mm behind the chuck limit", KW_P_WARN); shot("84-limit-end-z-note"); s.note = false; say("Ready"); zs(-1, 52.4); shot("84-limit-just-fits"); expect(tap(MX, MY) == 30, "on the limit is allowed");
+  zs(-12, 48); lims(52.4, -10, NO); shot("84-limit-tail"); change(KW_FD_ZR, "CHANGE START Z"); tap(350, MY); expect(ui.mem().lim == 3, "LIMIT: change the tailstock limit"); home();
+  zs(-1, 48); xs(80, 60); lims(52.4, NO, 80.6); shot("84-limit-x-out"); change(KW_FD_XOUT, "CHANGE START Ø: 0.5 mm of clearance counts"); lims(52.4, NO, 81.2); ui.render(s); s.nowMs += 1000; expect(tap(MX, MY) == 30, "X with clearance fits");
+  s.limitsOk = false; zs(-1, 55.6); shot("84-limit-not-confirmed"); s.limitsOk = true; zs(-1, 55.6); xs(30.6, -1); lims(52.4, NO, NO); shot("84-limit-in-setup"); change(KW_FD_ZL, "past the limit already in the set up");
+  reset(4); s.aux = false; s.rpm = 900; xs(22, 17.5); zs(-2, 56); lims(52.4, NO, NO); say("Ready"); shot("84-limit-bore"); change(KW_FD_ZL, "BORE: CHANGE END Z");
+  reset(6); s.cutoff = true; s.passes = 1; s.bladeDu = 20000; s.partLenDu = 510000; xs(30, 0); s.rpm = 400; lims(52.4, NO, NO); say("Ready"); shot("84-limit-cutoff"); change(KW_FD_PARTLEN, "CUTOFF: part and blade"); s.partLenDu = 500000; ui.render(s); s.nowMs += 1000; expect(tap(MX, MY) == 30, "CUTOFF: 50 + 2 fits 52.4");
+  reset(3); s.ratioSet = true; xs(30, 20); zs(0, 100); s.coneEndDu = 300000; s.passes = 5; s.rpm = 820; lims(90, NO, NO); say("Ready"); shot("84-limit-taper"); change(KW_FD_ZL, "TAPER: CHANGE END Z");
+  reset(7); s.pick = 17; s.duprDu = 15000; s.passes = 12; xs(10, 7.827); zs(-4, 19); s.rpm = 500; lims(18, NO, NO); say("Ready"); shot("84-limit-thread"); change(KW_FD_ZL, "THREAD: CHANGE END Z");
+  // gwint dwukrotny
+  lims(NO, NO, NO); s.starts = 2; zs(-6, 19); shot("85-thread-two-starts"); s.pick = 24; s.duprDu = 12500; s.starts = 3; zs(-8, 19); shot("85-thread-three-starts-long"); s.pick = 17; s.duprDu = 15000; s.starts = 2; zs(-6, 19); s.on = true; s.op = 9; toolAt(9.2, 5); say("Pass 9 of 24"); shot("85-thread-two-starts-running");
+  reset(0); s.on = true; s.hold = 0; s.rpm = 0; shot("85-feed-spindle-stands");
 }
 
 static void programs() {
@@ -264,7 +289,7 @@ static void programs() {
   const char* m62 = "Mount T3: grooving 2 mm. Touch the Ø and the face, then START";
   const char* m127 = "Mount T4: threading 60 degrees, sharp tip. Touch the Ø and the face, move the tailstock WELL OUT OF THE WAY, then press START.";
   const char* m110 = "Mount T4: threading 60 degrees, sharp tip. Touch the Ø and the face, check the tailstock is out, then press START";
-  s.hold = 2; toolAt(60, -40); say(m62, KW_P_ASK); shot("23-m0-two-lines"); expect(tap(100, 330) == 90, "M0: Z = 0 at the face"); shot("23-m0-z-done");
+  s.hold = 2; toolAt(60, -40); say(m62, KW_P_ASK); shot("23-m0-two-lines"); s.rpm = 0; shot("23-m0-spindle-off"); expect(tap(100, 330) == 90, "M0: Z = 0 at the face"); shot("23-m0-z-done");
   tap(100, 260); shot("23-m0-measured"); expect(ui.page() == KwUi::FIELD, "M0: MEASURED Ø page"); type("24.05"); shot("23-m0-measured-typed");
   s.x.posDu = -120250; type(""); shot("23-m0-both-done"); expect(ui.page() == KwUi::MAIN && ui.mem().m0 == 7, "M0: both ticked after #");
   type("12"); shot("23-m0-what-number"); type(""); ui.render(s);
@@ -312,7 +337,7 @@ int main(int argc, char** argv) {
   if (!list_) { printf("cannot write to %s\n", dir); return 2; }
   ui.begin(&sink, true);
   s.nowMs = 1000;
-  feeds(); turning(); typing(); boring(); facing(); grooving(); threading(); tapers(); cutoff(); limits(); programs(); alarms(); rest(); chains();
+  feeds(); turning(); typing(); boring(); facing(); grooving(); threading(); tapers(); cutoff(); limits(); corrections(); programs(); alarms(); rest(); chains();
   fclose(list_);
   // gwinty: srednice z tablic
   expect(labs(kwThreadRootDu(kwPicks[17]) - 81597) < 5, "M10 root 8.160");

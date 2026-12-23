@@ -43,8 +43,8 @@ export function carriageBodies(tool, live = null) {
   let d = { a: 0, c: 0 }, cut = [], shank = [];
   if (kind === 'groove') {
     // blade reach = deepest groove before the holder meets the part (tool library field "reach", 12 if unknown)
-    cut = [{ t: 'box', a: [0, tw], c: [0, reach], h: [-3, 0] }];
-    shank = [{ t: 'box', a: [tw - 12, tw], c: [reach, 88], h: [-12, 0] }];
+    cut = [{ t: 'box', a: [-tw, 0], c: [0, reach], h: [-3, 0] }];             // the tip is the chuck-side edge of the blade
+    shank = [{ t: 'box', a: [-12, 0], c: [reach, 88], h: [-12, 0] }];
   } else if (kind === 'thread') {
     cut = [{ t: 'box', a: [-4, 4], c: [0, 9], h: [-4, 0] }];
     shank = [{ t: 'box', a: [-10, 2], c: [9, 88], h: [-12, 0] }];
@@ -199,7 +199,7 @@ export function resolveSetup(setup, machine = {}) {
 // ---------------------------------------------------------------- the run
 const fmt = (v) => { const s = (Math.round(v * 100) / 100).toFixed(2).replace(/\.?0+$/, ''); return s === '-0' ? '0' : s; };
 
-export function dryRun(gcode, setup, { machine = {}, tools = [] } = {}) {
+export function dryRun(gcode, setup, { machine = {}, tools = [], limits = null } = {}) {
   const S = resolveSetup(setup, machine);
   const moves = parseGcode(gcode);
   const known = new Map();                                     // tool as the program describes it (its tag), completed from Tools
@@ -224,13 +224,14 @@ export function dryRun(gcode, setup, { machine = {}, tools = [] } = {}) {
   if ((S.hold === '3jaw' || S.hold === '4jaw')) {
     if (gripped < Math.min(S.H.jawL * 0.6, d * 0.5)) ev('warn', 'grip', `Short grip: ${fmt(gripped)} mm of the bar in the jaws (jaws are ${S.H.jawL} mm long)`);
     if (S.gripR + S.H.jawOut > S.H.bodyD / 2 + 25) ev('warn', 'jaws', `Ø${fmt(d)} is past the normal jaw range of the ${S.H.name}: reversed jaws, and check the jaws against the cross slide`);
-    if (!S.tail && S.stickOut / d > 5) ev('warn', 'stickout', `Stick-out ${fmt(S.stickOut)} mm is ${fmt(S.stickOut / d)}× the diameter: the part will bend and chatter. Support it with the tailstock`);
-    else if (!S.tail && S.stickOut / d > 3) ev('info', 'stickout', `Stick-out ${fmt(S.stickOut / d)}× the diameter: light cuts, or use the tailstock`);
+    const held = S.tail || moves.some((m) => m.info && m.info.what === 'support');            // now or later in the program
+    if (!held && S.stickOut / d > 5) ev('warn', 'stickout', `Stick-out ${fmt(S.stickOut)} mm is ${fmt(S.stickOut / d)}× the diameter: the part will bend and chatter. Support it with the tailstock`);
+    else if (!held && S.stickOut / d > 3) ev('info', 'stickout', `Stick-out ${fmt(S.stickOut / d)}× the diameter: light cuts, or use the tailstock`);
   }
   if (S.hold === 'faceplate') ev('info', 'faceplate', `Faceplate: balance the part, ${S.H.maxRpm} rpm max for this setup`);
 
   const start = setup.start || START_POS(d, S.allow), time = timeMoves(moves, machine, start);   // the same clock as in Part and Lathe
-  let pos = start, spinSeen = false, overRpm = false, cutWithoutSpin = false, zDeep = -Infinity, text = '', tailIn = S.tail;
+  let pos = start, spinSeen = false, overRpm = false, zDeep = -Infinity, text = '', tailIn = S.tail;
   const baseStat = S.stat;
 
   for (let i = 0; i < moves.length; i++) {
@@ -257,14 +258,14 @@ export function dryRun(gcode, setup, { machine = {}, tools = [] } = {}) {
     const len = Math.hypot(x1 - x0, z1 - z0);
     const rpm = m.rpm;
     if (m.spin) spinSeen = true;
-    if (rpm > (S.H.maxRpm || 1e9) && !overRpm) { overRpm = true; ev('warn', 'rpm', `S${Math.round(rpm)} is over the ${S.H.maxRpm} rpm limit of the ${HOLD_NAMES[S.hold].toLowerCase()}`, { i: segs.length, line: m.line, t0: t }); }
-    const seg = { i: segs.length, k: m.k, line: m.line, x0, z0, x1, z1, t0: t, t1: m.t1, tool: m.tool, live: m.live, rpm, c: m.c, op: m.op, tail: tailIn, ap: applyOf(m, toolOf(m.tool) || { kind: 'turn' }) };
+    if (rpm > (S.H.maxRpm || 1e9) && !overRpm) { overRpm = true; ev('warn', 'rpm', `S${Math.round(rpm)} is over the ${S.H.maxRpm} rpm allowed for ${{ '3jaw': 'the 3-jaw chuck', '4jaw': 'the 4-jaw chuck', faceplate: 'the faceplate', centers: 'work between centres' }[S.hold]}`, { i: segs.length, line: m.line, t0: t }); }
+    const seg = { i: segs.length, k: m.k, line: m.line, x0, z0, x1, z1, t0: t, t1: m.t1, tool: m.tool, live: m.live, rpm, spin: !!m.spin, c: m.c, op: m.op, tail: tailIn, ap: applyOf(m, toolOf(m.tool) || { kind: 'turn' }) };
     segs.push(seg);
 
     // samples along the move, checked against the stock as it was before this move
     const bodies = bodiesFor(m.tool, m.live);
     const n = Math.max(1, Math.ceil(len / 0.5));
-    let hit = null, rapidIn = false, maxAp = 0, heavy = 0, sideLoad = false, pastCentre = false;
+    let hit = null, rapidIn = false, touched = false, maxAp = 0, heavy = 0, sideLoad = false, pastCentre = false;
     const kind = m.live ? 'live' : ((toolOf(m.tool) || {}).kind || 'turn');
     const tl = toolOf(m.tool) || {}, inside = kind === 'bore' || (kind === 'thread' && tl.inside);
     const cutting = m.k !== 'G0' && m.k !== 'G32' && !m.live;
@@ -274,6 +275,7 @@ export function dryRun(gcode, setup, { machine = {}, tools = [] } = {}) {
       const rTip = Math.abs(x), rPart = Math.min(stock.rAt(z - 0.06), stock.rAt(z + 0.06)), rHole = Math.max(stock.riAt(z - 0.06), stock.riAt(z + 0.06));
       if (m.k === 'G0' && !m.live && rTip < rPart - 0.05 && rTip > rHole - (rHole > 0 ? -0.05 : 1) && !inThread(stock, z, rTip)) rapidIn = { x, z };
       if (m.k !== 'G0' && !m.live) {
+        if (inside ? rTip > rHole + 0.02 && rPart > 0 : rTip < rPart - 0.02) touched = true;
         const ap = rPart <= 0 ? 0 : inside ? rTip - rHole : rPart - rTip; if (m.k === 'G1' && Math.abs(z1 - z0) >= Math.abs(x1 - x0) && ap > 0.02) { maxAp = Math.max(maxAp, ap); if (ap > lim) heavy += len / n; }
         if (inside && ap > 4 && rPart > 0) ev('crash', 'solid', `The boring bar runs into solid material at Z${fmt(z)}: the hole ends there`, seg, { key: 'solid', x, z });
         if (kind === 'groove' && Math.abs(z1 - z0) > 0.05 && ap > 0.5) sideLoad = true;
@@ -290,8 +292,10 @@ export function dryRun(gcode, setup, { machine = {}, tools = [] } = {}) {
       ev('crash', 'hit', `${hit.body} hits the ${hit.obstacle}${why}${why2}`, seg, { key: hit.body + hit.obstacle, x: hit.x, z: hit.z, body: hit.bodyId });
     }
     if (rapidIn) ev('crash', 'rapid', `Rapid (G0) into the material at Ø${fmt(2 * Math.abs(rapidIn.x))} Z${fmt(rapidIn.z)}`, seg, { x: rapidIn.x, z: rapidIn.z });
+    // the program runs the spindle: a cut without M3 S is a mistake of the program, not something the operator should fix with a knob
+    if (m.k !== 'G0' && !m.live && touched && !(m.spin && (rpm > 0))) ev('crash', 'spin', spinSeen ? 'Cuts with the spindle off (after M5): M3 is missing' : 'Cuts with the spindle off: the program never starts it with M3 S', seg, { key: 'spin' });
     if (cutting && maxAp > 0.02) {
-      if (!spinSeen && !cutWithoutSpin) { cutWithoutSpin = true; ev('warn', 'spin', 'Cutting before any M3: start the spindle before the first cut', seg); }
+
       // a finishing pass meets the shoulder wall for its last few tenths: only a real length of deep cut counts
       if (heavy > 1.2) ev('warn', 'ap', `Heavy cut: ${fmt(maxAp)} mm deep in one pass`, seg, { key: 'ap' });
       if (sideLoad) ev('warn', 'side', 'Grooving blade moving sideways in the cut: side load on the blade', seg, { key: 'side' });
@@ -302,6 +306,7 @@ export function dryRun(gcode, setup, { machine = {}, tools = [] } = {}) {
     if (!cutting || hit) stock.apply(seg.ap);
     pos = { x: x1, z: z1 };
   }
+  for (const e of checkLimits(moves, limits, { zSign: (machine.gcode && machine.gcode.zSign) || 1 })) events.push({ ...e, seg: segs.findIndex((q) => q.line === e.line), t: (segs.find((q) => q.line === e.line) || { t1: 0 }).t1 - 1e-6, count: 1, lines: [e.line] });
   if (zDeep > S.stickOut - S.allow) ev('crash', 'reach', `The program cuts to Z${fmt(zDeep)} but only ${fmt(S.stickOut - S.allow)} mm stick out past Z0`, null);
   S.stat = baseStat;
   const crashes = events.filter((e) => e.level === 'crash').length, warns = events.filter((e) => e.level === 'warn').length;
@@ -341,6 +346,22 @@ export function collide(bodies, S, stock, x, z) {
     }
   }
   return null;
+}
+
+// The limits set on the machine (status `lim`: chuck, tail, xout in the coordinates on the display, X as the machine sends
+// it: radius with sign). The firmware refuses such a program at START, so it is said here, before sending.
+export function checkLimits(moves, lim, { zSign = 1 } = {}) {
+  const out = []; if (!lim) return out;
+  const has = (v) => typeof v === 'number' && Number.isFinite(v), worst = {};
+  const see = (which, over, m, text) => { if (over > 0.0005 && (!worst[which] || over > worst[which].over + 1e-6)) worst[which] = { over, line: worst[which] ? worst[which].line : m.line, worstLine: m.line, text, x: m.x, z: m.z }; };
+  for (const m of moves) {
+    if (m.k === 'pause' || m.k === 'C' || m.x === undefined) continue;
+    if (has(lim.chuck) && m.z !== null) see('chuck', zSign * (m.z - lim.chuck), m, 'behind the chuck limit');
+    if (has(lim.tail) && m.z !== null) see('tail', zSign * (lim.tail - m.z), m, 'past the tailstock limit');
+    if (has(lim.xout) && m.x !== null) see('xout', Math.abs(m.x) - Math.abs(lim.xout), m, 'past the X limit');
+  }
+  for (const [code, q] of Object.entries(worst)) out.push({ level: 'crash', code: 'limit-' + code, key: 'limit-' + code, limit: code, over: q.over, line: q.line, x: q.x, z: q.z, text: `Goes ${q.over < 0.1 ? q.over.toFixed(3) : fmt(Math.round(q.over * 10) / 10)} mm ${q.text} at line ${q.line}` });
+  return out;
 }
 
 // tool position at time t (for playback)

@@ -5,7 +5,8 @@
 // Układ współrzędnych ELS:
 //  - X to promień ze znakiem. Po zerowaniu ze średnicy narzędzie po stronie operatora ma X = -Ø/2.
 //  - Z0 = czoło detalu. Ruch do uchwytu ma w NanoELS znak + (zSign w konfiguracji maszyny).
-//  - Z of a grooving blade is its RIGHT edge (the one towards the tailstock); the pause text says what to type.
+//  - Z of a grooving blade is its CHUCK-SIDE edge (the one that touches the face), like the CUTOFF mode of the panel:
+//    touch the face, Z = 0, for every tool the same.
 // Wymiary wejściowe w mm: średnice jako Ø, z = odległość od czoła w stronę uchwytu.
 //
 // Safe moves (T/review/reports/machinist.md 7, 8): between tools and operations X goes out first, then Z, then X in;
@@ -33,6 +34,13 @@ export function expandContour(points, inside = false) {
   const P = points.map((p) => ({ y: Number(p.d) / 2, x: Number(p.z), c: Number(p.c) || 0, r: Number(p.r) || 0 }));
   const out = [], front = P.length > 1 && (P[0].c || P[0].r);
   if (front) P.unshift({ y: inside ? P[0].y + 3 * (P[0].c || P[0].r) : 0, x: P[0].x, c: 0, r: 0 });
+  // how much of its two sides every corner takes; two corners on a short side share it instead of crossing
+  const take = P.map((p, i) => {
+    if (i === 0 || i === P.length - 1 || (!p.c && !p.r)) return 0; if (p.c) return p.c;
+    const v1 = norm(P[i - 1].x - p.x, P[i - 1].y - p.y), v2 = norm(P[i + 1].x - p.x, P[i + 1].y - p.y); return p.r / Math.tan(Math.acos(Math.max(-1, Math.min(1, v1.x * v2.x + v1.y * v2.y))) / 2);
+  });
+  const fit = take.map(() => 1);
+  for (let i = 1; i < P.length; i++) { const l = Math.hypot(P[i].x - P[i - 1].x, P[i].y - P[i - 1].y), s = take[i - 1] + take[i]; if (s > l) { const k = 0.999 * l / s; fit[i - 1] = Math.min(fit[i - 1], k); fit[i] = Math.min(fit[i], k); } }
   for (let i = front ? 1 : 0; i < P.length; i++) {
     const p = P[i];
     if (i === 0 || i === P.length - 1 || (!p.c && !p.r)) { out.push({ d: 2 * p.y, z: p.x }); continue; }
@@ -40,11 +48,11 @@ export function expandContour(points, inside = false) {
     const v1 = norm(a.x - p.x, a.y - p.y), v2 = norm(b.x - p.x, b.y - p.y);
     const l1 = Math.hypot(a.x - p.x, a.y - p.y), l2 = Math.hypot(b.x - p.x, b.y - p.y);
     if (p.c) {
-      const c = Math.min(p.c, l1 * 0.9, l2 * 0.9);
+      const c = Math.min(p.c * fit[i], l1, l2);
       out.push({ d: 2 * (p.y + v1.y * c), z: p.x + v1.x * c }, { d: 2 * (p.y + v2.y * c), z: p.x + v2.x * c });
     } else {
       const cosA = v1.x * v2.x + v1.y * v2.y, ang = Math.acos(Math.max(-1, Math.min(1, cosA)));
-      const t = Math.min(p.r / Math.tan(ang / 2), l1 * 0.9, l2 * 0.9);
+      const t = Math.min(take[i] * fit[i], l1, l2);
       const r = t * Math.tan(ang / 2);
       const t1 = { x: p.x + v1.x * t, y: p.y + v1.y * t }, t2 = { x: p.x + v2.x * t, y: p.y + v2.y * t };
       const bis = norm(v1.x + v2.x, v1.y + v2.y), dc = r / Math.sin(ang / 2);
@@ -98,14 +106,15 @@ export const angleOfStep = (s) => Math.atan2(Math.abs((s.d1 ?? s.d) - s.d) / 2, 
 
 // Path of the programmed tool point so that the round nose (radius nr) touches the contour: each piece moves by
 // nr x (normal + the corner of the tool), then neighbours are joined again. Without it a 0.5 chamfer comes out 0.27 with R0.4.
-export function noseShift(ex, nr, inside = false) {
-  if (!(nr > 0) || ex.length < 2) return ex.map((p) => ({ ...p }));
+// off: keep this distance from the contour (semi-finish cut).
+export function noseShift(ex, nr, inside = false, off = 0) {
+  if (!(nr + off > 0) || ex.length < 2) return ex.map((p) => ({ ...p }));
   const g = inside ? -1 : 1, P = ex.map((p) => ({ z: p.z, r: g * p.d / 2 })).filter((p, i, a) => !i || Math.hypot(p.z - a[i - 1].z, p.r - a[i - 1].r) > 1e-6);
   if (P.length < 2) return ex.map((p) => ({ ...p }));
   const L = [];
   for (let i = 1; i < P.length; i++) {
     const a = P[i - 1], b = P[i], l = Math.hypot(b.z - a.z, b.r - a.r), tz = (b.z - a.z) / l, tr = (b.r - a.r) / l;   // outward normal (-tr, tz)
-    const oz = nr * (1 - tr), or = nr * (tz - 1);
+    const oz = nr - (nr + off) * tr, or = (nr + off) * tz - nr;
     L.push({ z: a.z + oz, r: a.r + or, z1: b.z + oz, r1: b.r + or, tz, tr });
   }
   const out = [{ z: L[0].z, r: L[0].r }];
@@ -117,8 +126,8 @@ export function noseShift(ex, nr, inside = false) {
   }
   const e = L[L.length - 1]; out.push({ z: e.z1, r: e.r1 });
   for (let i = 1; i < out.length; i++) { out[i].z = Math.max(out[i].z, out[i - 1].z); out[i].r = Math.max(out[i].r, out[i - 1].r); }   // never back, also at tiny pieces
-  const zl = ex[ex.length - 1].z;                          // the tool never goes deeper than the contour
-  return out.map((p) => ({ d: Math.max(0, 2 * g * p.r), z: Math.min(zl, p.z) }));
+  const zl = ex[ex.length - 1].z - off;                          // the tool never goes deeper than the contour
+  return out.map((p) => ({ d: Math.max(inside ? 0 : -2 * nr, 2 * g * p.r), z: Math.min(zl, p.z) })   /* a ball end: the point of a round nose goes past the centre */);
 }
 
 // pierwsze z, w którym kontur osiąga promień y (od czoła), albo koniec konturu
@@ -152,8 +161,7 @@ function zReachIn(ex, y) {
 // sharp = 60 degree tip with R 0.05 (AG60, ground tool): 0.7578 P - 0.05 per side outside, 0.6495 P - 0.05 inside.
 export function threadEnd(d, p, { sharp = false, inside = false } = {}) {
   const k = { label: '', dia: Number(d), pitch: Number(p) };
-  if (inside) return TH.tipDia ? TH.tipDia(k, sharp) : sharp ? TH.boreDia(k) + 2 * (0.6495 * p - 0.05) : k.dia;
-  return TH.rootDia.length > 1 ? TH.rootDia(k, sharp) : sharp ? k.dia - 2 * (0.7578 * p - 0.05) : TH.rootDia(k);
+  return inside ? TH.tipDia(k, sharp) : TH.rootDia(k, sharp);
 }
 export const threadHole = (d, p) => Math.round(TH.boreDia({ label: '', dia: Number(d), pitch: Number(p) }) * 100) / 100;
 // bar for an outside thread: 0.05 P under the nominal size lies inside 6g from M3 to M24 (M16: 15.682 to 15.962, Ganter table)
@@ -175,14 +183,14 @@ export const toolWords = (t) => {
 const TAIL_WORDS = { centredrill: 'centre drill', drill: 'drill', reamer: 'reamer', tap: 'tap', endmill: 'end mill', livecentre: 'live centre', deadcentre: 'dead centre' };
 export const tailWords = (t) => (t.kind === 'livecentre' || t.kind === 'deadcentre' ? TAIL_WORDS[t.kind] : `${TAIL_WORDS[t.kind] || 'tool'} ${t.kind === 'tap' ? `M${fmt(t.d)}` : `Ø${fmt(t.d)}`}`);
 const TOUCH = {                                             // zf: Z of the face the tool can touch now
-  groove: (t, zf) => `Touch the Ø. Left edge on the face: type Z ${fmt(zf - (t.width || 2))}`,
+  groove: (t, zf) => (zf ? `Touch the Ø. Chuck side of the blade on the raw face: type Z ${fmt(zf)}` : 'Touch the Ø, touch the face with the chuck side of the blade'),
   thread: (t, zf) => `Touch the ${t.inside ? 'hole' : 'Ø'}. Tip level with the face: Z ${fmt(zf)}`,
   bore: (t, zf) => `Touch the hole, measure it. Touch the face: Z ${fmt(zf)}`,
   turn: (t, zf) => (zf ? `Touch the Ø. Touch the raw face: type Z ${fmt(zf)}` : 'Touch the Ø, touch the face'),
 };
 const tag = (what, o) => `@pause ${what} ${Object.entries(o).filter(([, v]) => v !== undefined && v !== null && v !== '').map(([k, v]) => `${k}=${typeof v === 'number' ? fmt(v) : String(v).replace(/[\s()=]+/g, '_')}`).join(' ')}`.trim();
 export const TEXT = {
-  tool: (t, zf) => `Mount ${t.id}: ${toolWords(t)}. ${(TOUCH[t.kind] || TOUCH.turn)(t, zf)}${t.kind === 'turn' && !zf ? '' : '.'}${t.kind === 'turn' && !zf ? ', then START' : ' Then START'}`,
+  tool: (t, zf) => `Mount ${t.id}: ${toolWords(t)}. ${(TOUCH[t.kind] || TOUCH.turn)(t, zf)}${(t.kind === 'turn' || t.kind === 'groove') && !zf ? ', then START' : '. Then START'}`,
   live: (t, side, rpm) => `Mount the live tool ${side === 'front' ? 'from the front' : 'from the side'}: ${toolWords(t)}${rpm ? `, ${rpm} rpm` : ''}. Tip on centre, then START`,
 };
 
@@ -250,21 +258,39 @@ function cutFor(ctx, o, kind, dia, tool, x = {}) {
 
 const FALLBACK = { doc: 0.8, f: 0.12, ff: 0.06, fg: 0.04, fd: 0.08, fm: 120, rpm: 600 };
 const minBore = (t) => Number(t && t.minD) || Math.round(((t && t.dia) || 8) * 1.15 * 10) / 10;
-const PECK_GAP = 0.6;                                        // Ø above the last bottom where feeding starts again
+const CHIP = { back: 0.3, gap: 0.1 };                        // between pecks: back 0.3 mm to break the chip, rapid to 0.1 mm above the bottom, never feed through air
 
 function contourPoints(ctx) { return (ctx.op.points || []).map((q) => ({ d: Number(q.d), z: Number(q.z), c: Number(q.c) || 0, r: Number(q.r) || 0 })); }
 
-// plunges of a blade between the walls z - w and z; positions of the right edge
-function plungeAt(z, w, tw) { const n = Math.max(0, Math.ceil((w - tw) / (tw * 0.8) - 1e-6)), a = z - w; return Array.from({ length: n + 1 }, (_, i) => r3(n ? a + (w - tw) * i / n : z - tw)); }
+// plunges of a blade between the walls z - w and z; positions of the chuck-side edge
+function plungeAt(z, w, tw) { const n = Math.max(0, Math.ceil((w - tw) / (tw * 0.8) - 1e-6)), a = z - w; return Array.from({ length: n + 1 }, (_, i) => r3(n ? a + tw + (w - tw) * i / n : z)); }
 function plunge(P, dSafe, d0, dEnd, zt, peck, f, slowBelow = -1) {
-  P.rapid(dSafe, zt);
+  if (dSafe !== null) P.rapid(dSafe, zt); else dSafe = d0 + 2;
   let d = d0; const step = peck > 0 ? 2 * peck : d0 - dEnd;
   while (d > dEnd + 1e-6) {
     const from = d; d = Math.max(dEnd, d - step); if (dEnd < d && d - dEnd < step * 0.25) d = dEnd;     // no tiny last peck
-    if (from > slowBelow && d < slowBelow) { P.cut(slowBelow, zt, f); P.cut(d, zt, f / 4); } else P.cut(d, zt, from <= slowBelow + 1e-9 ? f / 4 : f);
-    if (d > dEnd) { P.rapid(dSafe, zt); P.rapid(d + PECK_GAP, zt); }            // chips out, then straight back to just above the bottom
+    if (from > slowBelow && d < slowBelow) { P.cut(slowBelow, zt, f); P.cut(d, zt, f / 2); } else P.cut(d, zt, from <= slowBelow + 1e-9 ? f / 2 : f);
+    if (d > dEnd) { P.rapid(d + 2 * CHIP.back, zt); P.rapid(d + 2 * CHIP.gap, zt); }
   }
   P.rapid(dSafe, zt);
+}
+
+// do straight passes leave stairs worth an own cut? Small edges and radii (1 mm) do not: the finish cut takes them
+const stairs = (ex) => { let h = 0, big = 0; for (let i = 1; i < ex.length; i++) { const dr = Math.abs(ex[i].d - ex[i - 1].d) / 2, sl = dr > 1e-6 && ex[i].z - ex[i - 1].z > 1e-6; h = sl ? h + dr : 0; big = Math.max(big, h); } return big > 1; };
+// one cut along a whole outside contour (tool path N), with a straight lead-in on the line of its first piece
+function along(P, N, f, c, ctx, near, dSafe, zs) {
+  const a = N[0], b = N[1], lead = ctx.support ? 0.3 : c.clearZ, slope = b.z - a.z > 1e-6 ? (b.d - a.d) / (b.z - a.z) : 0, d1 = Math.max(near, a.d - Math.min(slope, 2.2) * (lead + a.z), 0);   // beside a centre there is no room for a long lead-in
+  const z1 = ctx.support ? -lead : zs;
+  if (P.lost || P.pos.d > d1 + 2 * c.clearX) P.to(d1, z1); else P.rapid(d1, z1);
+  P.cut(a.d, a.z, f);
+  for (let i = 1; i < N.length; i++) if (Math.abs(N[i].d - N[i - 1].d) > 1e-6 || Math.abs(N[i].z - N[i - 1].z) > 1e-6) P.cut(N[i].d, N[i].z, f);
+  P.cut(dSafe, N[N.length - 1].z, f); P.rapid(dSafe, zs);
+}
+function alongHole(P, N, f, c, dIn, zs) {
+  const a = N[0], b = N[1], slope = b.z - a.z > 1e-6 ? (a.d - b.d) / (b.z - a.z) : 0;
+  P.rapid(a.d + Math.min(slope, 2.2) * (c.clearZ + a.z), zs); P.cut(a.d, a.z, f);
+  for (let i = 1; i < N.length; i++) if (Math.abs(N[i].d - N[i - 1].d) > 1e-6 || Math.abs(N[i].z - N[i - 1].z) > 1e-6) P.cut(N[i].d, N[i].z, f);
+  P.cut(dIn, N[N.length - 1].z, f); P.rapid(dIn, zs);
 }
 
 const BUILD = {
@@ -307,20 +333,15 @@ const BUILD = {
         P.cut(2 * (y + c.clearX), Math.max(zEnd - c.clearX, 0), p.f);   // away from the shoulder at 45 degrees
         P.rapid(2 * (y + c.clearX), zs);
       }
+      if (p.allow > 0 && stairs(ex)) along(P, noseShift(ex, tool && tool.kind === 'turn' ? tool.noseR || 0 : 0, false, p.allow), p.f, c, ctx, near, dSafe, zs);   // semi-finish: takes the stairs off tapers and corners
       if (p.measure > 0 && p.allow > 0) {
         const cyl = stepsOf(pts).steps.find((s) => Math.abs(s.d1 - s.d) < 1e-6) || { d: pts[0].d };
         P.park(); P.pause(`Measure the Ø: it should be ${fmt(cyl.d + 2 * p.allow)}. Type what you measured, then START`, 'measure', { d: cyl.d + 2 * p.allow }); P.lost = true;
       }
     }
     // finish cut along the contour; the round nose is allowed for
-    const N = noseShift(ex, tool && tool.kind === 'turn' ? tool.noseR || 0 : 0), a = N[0], b = N[1];
     P.spindle(cf ? cf.rpm : FALLBACK.rpm);
-    const lead = ctx.support ? 0.3 : c.clearZ, slope = b.z - a.z > 1e-6 ? (b.d - a.d) / (b.z - a.z) : 0, d1 = Math.max(near, a.d - Math.min(slope, 2.2) * (lead + a.z), 0);   // beside a centre there is no room for a long lead-in
-    if (P.lost || P.pos.d > d1 + 2 * c.clearX) P.to(Math.max(d1, 0), ctx.support ? -lead : zs); else P.rapid(d1, ctx.support ? -lead : zs);
-    P.cut(a.d, a.z, p.ff);
-    for (let i = 1; i < N.length; i++) if (Math.abs(N[i].d - N[i - 1].d) > 1e-6 || Math.abs(N[i].z - N[i - 1].z) > 1e-6) P.cut(N[i].d, N[i].z, p.ff);
-    const l = N[N.length - 1];
-    P.cut(dSafe, l.z, p.ff); P.rapid(dSafe, zs);
+    along(P, noseShift(ex, tool && tool.kind === 'turn' ? tool.noseR || 0 : 0), p.ff, c, ctx, near, dSafe, zs);
     ctx.profile = ex;
     return null;
   },
@@ -349,15 +370,13 @@ const BUILD = {
       if (zE <= 0.05) continue;
       P.rapid(2 * y, zs); P.cut(2 * y, zE, p.f); P.cut(2 * (y - Math.min(back, 0.4)), zE, p.f); P.rapid(2 * (y - Math.min(back, 0.4)), zs);
     }
+    if (p.allow > 0 && stairs(ex)) alongHole(P, noseShift(ex, (tool && tool.noseR) || 0, true, p.allow), p.f, c, dIn, zs);
     if (p.measure > 0 && p.allow > 0) {
       P.rapid(dIn, zs); P.park(); P.pause(`Measure the hole: it should be ${fmt(pts[0].d - 2 * p.allow)}. Type what you measured, then START`, 'measure', { d: pts[0].d - 2 * p.allow, inside: 1 }); P.lost = true;
       P.toHole(dIn, zs);
     }
-    const N = noseShift(ex, (tool && tool.noseR) || 0, true), a = N[0], b = N[1], slope = b.z - a.z > 1e-6 ? (a.d - b.d) / (b.z - a.z) : 0;
     P.spindle(cf ? cf.rpm : FALLBACK.rpm);
-    P.rapid(a.d + Math.min(slope, 2.2) * (c.clearZ + a.z), zs); P.cut(a.d, a.z, p.ff);
-    for (let i = 1; i < N.length; i++) if (Math.abs(N[i].d - N[i - 1].d) > 1e-6 || Math.abs(N[i].z - N[i - 1].z) > 1e-6) P.cut(N[i].d, N[i].z, p.ff);
-    P.cut(dIn, N[N.length - 1].z, p.ff); P.rapid(dIn, zs);
+    alongHole(P, noseShift(ex, (tool && tool.noseR) || 0, true), p.ff, c, dIn, zs);
     ctx.hole = { d: Math.min(...ex.map((q) => q.d)), z: ctx.hole ? ctx.hole.z : ctx.stock.len };
     return null;
   },
@@ -410,17 +429,24 @@ const BUILD = {
     return BUILD.groove(P, Object.assign(p, { d }), c, ctx, tool);
   },
 
+  // the same numbers as the CUTOFF mode of the panel: part length from the face, blade behind it, half feed under Ø5
   cutoff(P, p, c, ctx, tool) {
-    const cd = cutFor(ctx, null, 'groove', p.d, tool);
-    auto(p, 'f', cd ? cd.f * 0.8 : FALLBACK.fg);
+    const cd = cutFor(ctx, null, 'groove', p.d, tool), tw = tool && tool.width ? tool.width : 2, ch = p.ch > 0 ? p.ch : 0;
+    auto(p, 'f', cd ? Math.min(0.04, cd.f) : FALLBACK.fg);
     if (!(p.d > 0 && p.z > 0 && p.f > 0 && p.dEnd >= 0 && p.dEnd < p.d)) return 'all sizes must be more than 0';
     if (tool && tool.reach && (p.d - p.dEnd) / 2 > tool.reach) return `the blade reaches ${fmt(tool.reach)} mm, this needs ${fmt((p.d - p.dEnd) / 2)}`;
     if (ctx.support) ctx.warn('the centre is in: take it out before the part comes off, it will jam the blade');
+    if (p.z > 3 * p.d) ctx.warn(`Ø${fmt(p.d)} is parted off ${fmt(p.z)} from the face: close to the chuck it chatters less`);
     P.mode('G95'); P.spindle(cd ? Math.min(cd.rpm, 800) : 400);
-    const dSafe = p.d + 2 * c.clearX, dEnd = ctx.hole && ctx.hole.z >= p.z ? Math.max(p.dEnd, ctx.hole.d - 0.4) : p.dEnd;
-    P.to(dSafe, p.z);                                          // right edge at the part length: the blade stands behind it
-    plunge(P, dSafe, p.d, dEnd, p.z, p.peck, p.f, 4);          // last 2 mm: a quarter of the feed (Sandvik, parting off)
-    P.rapid(P.out, p.z); P.rapid(P.out, -c.clearZ);
+    const dSafe = p.d + 2 * c.clearX, dEnd = ctx.hole && ctx.hole.z >= p.z ? Math.max(p.dEnd, ctx.hole.d - 0.4) : p.dEnd, zt = p.z + tw;
+    P.to(dSafe, zt);
+    let d0 = p.d;
+    if (ch) {                                                  // slot first, then the part side of the blade breaks the edge
+      d0 = p.d - 2 * (ch + 0.5); if (d0 <= dEnd) return 'the chamfer is too big for this part';
+      P.cut(d0, zt, p.f); P.rapid(dSafe, zt); P.rapid(p.d + 0.4, zt - ch - 0.2); P.cut(p.d - 2 * ch, zt, p.f / 2); P.rapid(d0 + 2 * CHIP.gap, zt);
+    } else P.rapid(p.d + 0.4, zt);
+    plunge(P, null, d0, dEnd, zt, p.peck, p.f, p.slow > 0 ? 5 : -1);
+    P.rapid(P.out, zt); P.rapid(P.out, -c.clearZ);
     return null;
   },
 
@@ -655,7 +681,7 @@ export function generate(program, ctxIn = {}) {
   ops.forEach((o, i) => {
     if (!OPS[o.op]) { errors.push(`${i + 1}. unknown operation ${o.op}`); return; }
     const def = OPS[o.op], tool = tools.find((t) => t.id === o.tool) || null, where = `${i + 1}. ${def.name}: `;
-    ctx.op = o; ctx.tool = tool; ctx.warn = (t, fix) => { warnings.push(where + t); if (fix) fixes.push({ op: i, text: t, ...fix }); };
+    ctx.op = o; ctx.tool = tool; ctx.warn = (t, fix) => { warnings.push(where + t); if (fix) fixes.push({ op: i, text: t, ...fix, for: i }); };
     if (def.toolKinds && tool && !def.toolKinds.includes(tool.kind)) warnings.push(`${where}tool ${tool.id} (${tool.kind}) does not fit`);
     if (!def.live && !def.tail && !tool) warnings.push(`${where}no tool chosen`);
     P.op = i;
@@ -670,7 +696,8 @@ export function generate(program, ctxIn = {}) {
     }
     P.tk = tool ? (tool.kind === 'thread' && tool.inside ? 'threadin' : tool.kind) : (def.toolKinds || ['turn'])[0]; P.tw = tool ? tool.width : undefined; P.td = tool ? tool.dia ?? tool.d : undefined;
     P.nr = tool && (tool.kind === 'turn' || tool.kind === 'bore') ? tool.noseR || 0 : 0;
-    const p = getP(o), err = BUILD[o.op](P, p, cfg, ctx, tool);
+    const p = getP(o), far = def.live ? 0 : Math.max(0, ...(def.points ? (o.points || []).map((q) => Number(q.z) || 0) : []), ...(['groove', 'undercut', 'cutoff', 'chamfer'].includes(o.op) ? [p.z + (o.op === 'cutoff' ? (tool && tool.width) || 2 : 0)] : []), o.op === 'thread' && p.len !== 'auto' ? p.len : 0);
+    const err = far > stock.len + 1e-6 ? `goes to Z ${fmt(far)}, only ${fmt(stock.len)} mm are out of the chuck` : BUILD[o.op](P, p, cfg, ctx, tool);
     if (err) errors.push(`${where}${err}`); else if (o.op === 'face') zf = 0;
     Object.defineProperty(o, '_resolved', { value: p, enumerable: false, configurable: true, writable: true });
   });
@@ -778,10 +805,10 @@ export function guidePlan(program, ctxIn = {}, { style = 'cycle' } = {}) {
     } else if (o.op === 'groove' || o.op === 'undercut' || o.op === 'cutoff') {
       const tw = tool && tool.width ? tool.width : 2, cd0 = cutFor(ctx, o, 'groove', p.d || stock.d, tool), cd = { feed: p.f > 0 ? p.f : FALLBACK.fg, rpm: cd0 ? Math.min(cd0.rpm, o.op === 'cutoff' ? 800 : 1e9) : 300 };
       const u = o.op === 'undercut' ? undercutFor(p.d, p.p) : null, safe = (p.d || stock.d) + 2 * clearX, bottom = o.op === 'cutoff' ? p.dEnd : p.dg === 'auto' ? u.dg : p.dg, w = p.w === 'auto' ? u.w : p.w;
-      const zs = o.op === 'cutoff' ? [p.z] : plungeAt(p.z, w, tw).map(r3);
+      const zs = o.op === 'cutoff' ? [p.z + tw] : plungeAt(p.z, w, tw).map(r3);
       zs.forEach((q, k, all) => {
         const g = { pass: k + 1, passes: all.length, ...cd };
-        add('move', 'Outside the part', { ...xd(safe), ...g }); add('move', `Right edge of the blade to Z ${fmt(q)}`, { ...z(q), ...g });
+        add('move', 'Outside the part', { ...xd(safe), ...g }); add('move', `Chuck side of the blade to Z ${fmt(q)}`, { ...z(q), ...g });
         add('cut', `Plunge to Ø${fmt(bottom)}`, { ...xd(bottom), ...g }); add('retract', 'Out of the groove', { ...xd(safe), ...g });
       });
     } else if (o.op === 'thread') {

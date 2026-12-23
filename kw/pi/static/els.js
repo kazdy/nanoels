@@ -101,6 +101,8 @@ export class Els {
   code(n) { return this.cmd({ t: 'act', code: n, press: true }); }   // buttons of the KW screens (342 new part, 343 one more pass, ...)
   pos(axis, pos) { return this.cmd({ t: 'pos', axis, pos }); }   // this place has this position; X: radius with sign
   setup(o) { return this.cmd({ t: 'setup', ...o }); }   // whole cycle: mode, pitch, starts, passes, aux, pick, zr, zl, xo, xi
+  limit(which, o = { here: true }) { return this.cmd({ t: 'limit', which, ...o }); }   // chuck | tail | xout: { here:true } | { pos } | { clear:true }
+  limitOk() { return this.cmd({ t: 'limitok' }); }                                    // after switching on: the limits are still right
   czero() { return this.cmd({ t: 'czero' }); }
   select(name) { return this.cmd({ t: 'select', name }); }
   progs() { return this.cmd({ t: 'progs' }); }

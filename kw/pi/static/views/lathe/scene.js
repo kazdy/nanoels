@@ -1,4 +1,5 @@
 // From the ELS status to the picture: bar, what will be cut, passes, sizes with their names, and the material that is still there.
+import { stairPasses } from '../../threads.js';
 import { MODE, passMode, stopOf, roles, names, farName, jobStep, dia, num, outside, depthOf, leftAfter, finishOf, taperInfo, pickOf } from './model.js';
 
 const DZ = 0.1;
@@ -16,7 +17,7 @@ export class CycleStock {
   cut(z, r) {
     const g = this.g, m = g.mode, i = this.idx(z); let ch = false;
     if (m === MODE.THREAD) { if (z >= g.face && Math.abs(g.xs - g.xe) > 0) { const d = Math.max(0, Math.min(1, (g.xs - r) / (g.xs - g.xe))); if (d > this.depth + 1e-3) { this.depth = d; ch = true; } } return ch; }
-    const rng = m === MODE.FACE ? [0, i] : m === MODE.CUT ? [i, this.idx(z + g.w)] : [i, i];
+    const rng = m === MODE.FACE ? [0, i] : m === MODE.CUT ? (g.left ? [this.idx(z - g.w), i] : [i, this.idx(z + g.w)]) : [i, i];
     for (let q = rng[0]; q <= rng[1]; q++) { if (this.r[q] <= 0) continue; if (g.out) { if (this.r[q] > r + 1e-4) { this.r[q] = r; ch = true; } } else if (this.b[q] < r - 1e-4 && r < this.r[q]) { this.b[q] = r; ch = true; } }
     return ch;
   }
@@ -40,10 +41,14 @@ export function geometry(st, tool) {
   const r = roles(st), v = r.map((k) => stopOf(st, k)), m = st.mode, out = outside(st); if (v[2] === null || v[3] === null || (m !== MODE.CUT && (v[0] === null || v[1] === null))) return null;
   const xs = Math.abs(v[2]), xe = Math.abs(v[3]), zs = m === MODE.CUT ? st.z.pos : v[0], ze = m === MODE.CUT ? st.z.pos : v[1], ti = m === MODE.TAPER ? taperInfo(st) : null;
   const wall = Math.max(xe * 1.35, xe + 6), big = out ? Math.max(xs, xe) : wall;
-  return { mode: m, out, xs, xe, zs, ze, D: depthOf(st) || 0, w: tool && tool.width ? Number(tool.width) : 2, R: m === MODE.THREAD && !out ? Math.max(xs, xe) * 1.35 + 3 : big, bore: out ? 0 : m === MODE.THREAD ? Math.min(xs, xe) : xs,
+  return { mode: m, out, xs, xe, zs, ze, D: depthOf(st) || 0, w: st.cutoff ? st.blade || 2 : tool && tool.width ? Number(tool.width) : 2, left: !!st.cutoff && st.edge !== 'tail', R: m === MODE.THREAD && !out ? Math.max(xs, xe) * 1.35 + 3 : big, bore: out ? 0 : m === MODE.THREAD ? Math.min(xs, xe) : xs,
     face: m === MODE.FACE ? Math.min(zs, ze) : 0, z0: Math.min(0, zs), z1: Math.max(zs, ze) + (m === MODE.CUT ? 3 : 0), taper: ti && ti.len ? (ti.d / 2 - xe) / ti.len : 0 };
 }
 export const geometryKey = (st) => JSON.stringify([st.mode, outside(st), ...['zr', 'zl', 'xo', 'xi'].map((k) => stopOf(st, k)), st.cone, st.thick]);
+
+// limits of the machine (status field lim); the jaws are drawn just behind the chuck limit
+export const limitsOf = (st) => { const L = st.lim; if (!L || L.chuck == null && L.tail == null && L.xout == null) return null; return { chuck: L.chuck ?? null, tail: L.tail ?? null, xout: L.xout ?? null, ok: L.ok !== false }; };
+export const chuckOf = (st) => (st.lim && Number.isFinite(st.lim.chuck) && st.lim.chuck > 1 ? { jawZ: st.lim.chuck + 1 } : {});
 
 const keep = {};                                              // the far end of the picture does not follow the tool step by step
 function roomFor(st, zs, ze, R) {
@@ -55,7 +60,7 @@ function roomFor(st, zs, ze, R) {
 export function cycleScene(st, { tool, tail, stock, typed = '', only = null }) {
   const m = st.mode, out = outside(st), r = roles(st), v = r.map((k) => stopOf(st, k)), nm = names(st), step = jobStep(st), xt = Math.abs(st.x.pos), zt = st.z.pos, on = !!st.on, lock = on || !!only;
   const ask = (i) => step && (step.role === i || (step.k === 'start' && v[i] === null && (i === 0 || i === 2))), xs = v[2] === null ? null : Math.abs(v[2]), xe = v[3] === null ? null : Math.abs(v[3]);
-  const s = { noTool: false, bar: null, model: null, final: null, finalIn: null, threads: null, path: null, pass: null, upto: null, finish: 0, guide: null, marks: null, lens: null, title: '', time: '', view: 'side', section: !out, points: null, chuck: {}, tint: null, dims: [] };
+  const s = { noTool: false, bar: null, model: null, final: null, finalIn: null, threads: null, path: null, pass: null, upto: null, finish: 0, guide: null, marks: null, lens: null, title: '', time: '', view: 'side', section: !out, points: null, chuck: chuckOf(st), limits: limitsOf(st), rays: null, tint: null, dims: [] };
   const g = geometry(st, tool), liveR = Math.min(xt, 125), big = Math.max(xs ?? 0, xe ?? 0, xs === null || xe === null ? liveR : 0) || 12;
   let R = out ? Math.max(xs ?? 0, xe ?? 0) || Math.max(5, Math.ceil(liveR)) : Math.max(big * 1.35, big + 6), bore = out ? 0 : xs ?? (m === MODE.THREAD ? xe : null) ?? Math.max(2, Math.min(liveR, 20));
   if (g) { R = g.R; bore = g.bore; }
@@ -80,7 +85,7 @@ export function cycleScene(st, { tool, tail, stock, typed = '', only = null }) {
     if (!st.done) s.path = paths(st, g, on);
     if (on) s.pass = Math.max(1, st.op || 1);
     if (!on && s.path) s.pass = null;
-    if ((m === MODE.TURN || m === MODE.TAPER) && g.D < 6) s.lens = { z: m === MODE.TAPER && ti ? ti.z : g.ze, r: g.xs, mm: Math.max(0.01, g.D), px: 44 };
+    if ((m === MODE.TURN || m === MODE.TAPER) && g.D < 6) s.lens = { z: m === MODE.TAPER && ti ? ti.z : g.ze, r: g.xs, mm: Math.max(0.01, g.D), px: 62 };
     if (m === MODE.THREAD && Math.abs(st.pitch) < 2) s.lens = { z: g.ze - 1.5 * Math.abs(st.pitch), r: 0.5 * (g.xs + g.xe), mm: Math.abs(g.D), px: 40 };
   }
   // sizes with their names, on the drawing
@@ -113,6 +118,7 @@ const g_w = (t) => (t && t.width ? Number(t.width) : 2), zs = (g) => g.zs, rTape
 // the passes as lines; the way of the current one back in the rapid colour
 function paths(st, g, on) {
   const P = [], n = Math.max(1, st.passes), D = Math.abs(g.D), sg = g.out ? 1 : -1, back = 0.5; if (n > 40) return null;
+  if (g.taper && st.rough === 'steps') return stairs(st, g, on, n, D);
   for (let i = 1; i <= n; i++) {
     const L = leftAfter(st, i, D), x = g.xe + (g.xs - g.xe) * L, cur = on ? i === Math.max(1, st.op) : i === 1;
     if (g.mode === MODE.FACE) { const z = g.ze + (g.zs - g.ze) * L; P.push({ x0: g.xs, z0: z, x1: g.xe, z1: z, kind: 'cut', pass: i }); if (cur) P.push({ x0: g.xe, z0: z - back, x1: g.xs, z1: z - back, kind: 'rapid', pass: i }); } else if (g.mode === MODE.CUT) { if (i === 1) P.push({ x0: g.xs + 1, z0: st.z.pos + g.w / 2, x1: g.xe, z1: st.z.pos + g.w / 2, kind: 'cut', pass: i }); } else if (g.taper) {
@@ -122,6 +128,14 @@ function paths(st, g, on) {
   if (g.mode === MODE.THREAD) P.length = 0;                    // the thread itself is the picture
   if (st.setup && !on) { const xt = Math.abs(st.x.pos), zt = st.z.pos, xo = g.out ? Math.max(xt, g.xs) : Math.min(xt, g.xs), zs0 = g.mode === MODE.CUT ? zt : g.zs; P.push({ x0: xt, z0: zt, x1: xo, z1: zt, kind: 'rapid', pass: 0 }, { x0: xo, z0: zt, x1: xo, z1: zs0, kind: 'rapid', pass: 0 }, { x0: xo, z0: zs0, x1: g.xs, z1: zs0, kind: 'rapid', pass: 0 }); }
   return P;
+}
+
+// A taper out of a full bar: straight cuts, each one ends where the taper that the next passes leave begins, then along the taper.
+export function stairs(st, g, on, n, D) {
+  const P = [], k = Math.abs(g.taper) || 1e-9, sg = g.out ? 1 : -1, ns = stairPasses(n, D, st.finish || 0), at = (i) => g.xe + (g.xs - g.xe) * leftAfter(st, i, D), end = (x, from) => Math.min(g.ze, g.zs + Math.abs(x - from) / k);
+  for (let i = 1; i <= ns; i++) { const x = at(i), z1 = end(x, at(ns + 1)); if (z1 - g.zs > 0.02) P.push({ x0: x, z0: g.zs, x1: x, z1, kind: 'cut', pass: i }); }
+  for (let i = ns + 1; i <= n; i++) { const x = at(i), z1 = end(g.xs, x); P.push({ x0: x, z0: g.zs, x1: x + sg * k * (z1 - g.zs), z1, kind: 'cut', pass: i }); }
+  void on; return P;
 }
 
 // the tool that is drawn: the chosen one if it can do this job, otherwise the usual one for it
@@ -139,7 +153,7 @@ export function toolFor(st, tool) {
 export function plainScene(st, { tool, tail, marks = null, target = null, bar = 0, limits = false, lock = false }) {
   const xt = Math.abs(st.x.pos), zt = st.z.pos, R = Math.max(5, bar / 2, ...(marks || []).map((m) => m.r || 0), bar ? 0 : Math.min(100, Math.ceil(xt / 5) * 5)), zm = Math.max(0, ...(marks || []).map((m) => m.z || 0), target && target.z ? target.z : 0);
   const room = roomFor({ ...st, mode: 99, aux: true }, 0, null, R); room.z1 = Math.max(room.z1, zm + 8);
-  const s = { noTool: false, bar: { d: 2 * R }, model: null, final: null, finalIn: null, threads: null, path: null, pass: null, upto: null, finish: 0, lens: null, section: false, points: null, tint: null, title: '', time: '', view: 'side', chuck: {}, room: { ...room, r: R }, marks, guide: target, dims: [], tool: { x: st.x.pos, z: zt, shape: tool || USUAL.turn }, tailstock: tail && tail.kind !== 'empty' ? { ...tail, z: /centre$/.test(tail.kind) ? 0 : -400 } : null };
+  const s = { noTool: false, bar: { d: 2 * R }, model: null, final: null, finalIn: null, threads: null, path: null, pass: null, upto: null, finish: 0, lens: null, section: false, points: null, tint: null, title: '', time: '', view: 'side', rays: null, chuck: chuckOf(st), limits: limitsOf(st), room: { ...room, r: R }, marks, guide: target, dims: [], tool: { x: st.x.pos, z: zt, shape: tool || USUAL.turn }, tailstock: tail && tail.kind !== 'empty' ? { ...tail, z: /centre$/.test(tail.kind) ? 0 : -400 } : null };
   if (limits) { const X = st.mode === MODE.XFEED, ks = X ? ['xo', 'xi'] : ['zl', 'zr'], nm = X ? ['start Ø', 'end Ø'] : ['end Z', 'start Z']; ks.forEach((k, i) => { const v = stopOf(st, k); s.dims.push({ id: k, type: X ? 'dia' : 'z', z: X ? room.z1 * (0.6 - 0.35 * i) : v ?? (i ? 0 : room.z1 * 0.8), r: X ? Math.abs(v ?? R * (1 - 0.6 * i)) : undefined, label: nm[i], none: 'no limit', value: v === null ? null : num(X ? dia(v) : v), state: lock ? 'read' : v === null ? 'empty' : 'set' }); }); }
   return s;
 }

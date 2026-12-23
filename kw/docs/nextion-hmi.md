@@ -69,7 +69,7 @@ Policzone z komend symulatora (10 bitów na bajt). To sam przesył; czas malowan
 | TAPER, gotowe | 147 | 4758 | 413 ms | 52 ms |
 | lista trybów | 117 | 3799 | 330 ms | 41 ms |
 | pauza programu | 47 | 1859 | 161 ms | 20 ms |
-| średnio (188 ekranów) | | 3161 | 274 ms | 34 ms |
+| średnio (213 ekranów) | | 3226 | 280 ms | 35 ms |
 | najwięcej (stożek do ostrza) | | 5546 | 481 ms | 60 ms |
 
 Cały ekran rysuje się tylko przy zmianie układu. W pracy idą same zmiany:

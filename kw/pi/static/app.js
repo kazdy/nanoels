@@ -9,6 +9,8 @@ import { TEMPLATES, fromTemplate } from './templates.js';
 import { generate, DEFAULT_MACHINE } from './gen.js';
 import { icon } from './icons.js';
 import { describe, short } from './views/lathe/model.js';
+import { programInLimits } from './views/lathe/zeros.js';
+import { parseGcode } from './stock.js';
 import * as assist from './views/assist.js';
 
 export const VIEWS = [['lathe', 'Lathe'], ['part', 'Part'], ['library', 'Library'], ['tools', 'Tools'], ['settings', 'Settings']];
@@ -123,7 +125,7 @@ export function go(id, sub) {
   const a = ALIAS[id]; if (a) { sub = sub ?? a[1]; id = a[0]; }
   if (id === 'assist') { assist.toggle(true); return; }
   if (!app.views[id]) id = 'lathe';
-  const changed = app.current !== id; app.current = id;
+  const changed = app.current !== id; app.current = id; if (changed) closeDialogs();
   for (const el of document.querySelectorAll('.view')) el.classList.toggle('on', el.dataset.v === id);
   for (const b of document.querySelectorAll('#rail button[data-v]')) b.classList.toggle('on', b.dataset.v === id || (b.dataset.v === 'assist' && assist.isOpen()));
   for (const [vid] of VIEWS) { const v = app.views[vid]; if (vid === id) v.show?.(sub); else if (changed) v.hide?.(); }
@@ -199,7 +201,7 @@ app.dryrun = (src) => {
 };
 
 // ---------------------------------------------------------------- the tool in the holder and in the tailstock, one table of offsets
-// frame = the offset the ELS coordinates stand for now. tool.offX / offZ (mm, ELS signs) are measured against the first tool.
+// frame = the offset the ELS coordinates stand for now, null = not known (a new face was touched with a tool that was never measured). tool.offX / offZ (mm, ELS signs) are measured against the first tool.
 const frame = { x: 0, z: 0, ...ls.get('kw-frame', {}) }, OFF = { x: 'offX', z: 'offZ' };
 const known = (t, k) => t && Number.isFinite(t[OFF[k]]);
 const saveActive = () => { ls.set('kw-active', app.active); ls.set('kw-frame', frame); };
@@ -207,9 +209,9 @@ app.offsetKnown = (t) => known(t, 'x') && known(t, 'z');
 app.setActive = async (o) => {
   if (o.tail !== undefined) { app.active.tail = o.tail; saveActive(); }
   if (o.tool !== undefined && o.tool !== app.active.tool) {
-    const t = app.tool(o.tool), st = app.els.st; if (st && st.on) { toast('The tool can be changed when the cycle is over', 'warn'); return false; }
+    const t = app.tool(o.tool), st = app.els.st; if (st && (st.on || st.paused) && !(st.paused && st.gc)) { toast('The tool can be changed when the cycle is over', 'warn'); return false; }
     const miss = [];
-    for (const k of ['x', 'z']) if (known(t, k)) { const d = t[OFF[k]] - frame[k]; if (Math.abs(d) > 1e-6 && st) { try { await app.els.pos(k, st[k].pos + d); } catch (e) { toast(e.message, 'err'); return false; } } frame[k] = t[OFF[k]]; } else if (t) miss.push(k === 'x' ? 'the Ø' : 'the face');
+    for (const k of ['x', 'z']) if (known(t, k) && frame[k] !== null) { const d = t[OFF[k]] - frame[k]; if (Math.abs(d) > 1e-6 && st) { try { await app.els.pos(k, st[k].pos + d); } catch (e) { toast(e.message, 'err'); return false; } } frame[k] = t[OFF[k]]; } else if (t) miss.push(k === 'x' ? 'the Ø' : 'the face');
     app.active.tool = o.tool; saveActive();
     if (t) toast(miss.length ? `${t.name} is new here: touch ${miss.join(' and ')} with it` : `${t.name}: X and Z now belong to its tip`, miss.length ? 'warn' : 'ok', 5000);
   }
@@ -219,15 +221,14 @@ app.setActive = async (o) => {
 // kind 'x': value = the measured Ø; kind 'z': value = Z here (0 = the face). scope 'all' | 'tool' answers the question about Z beforehand.
 app.touchOff = async (kind, value, { scope = null, quiet = false } = {}) => {
   const k = kind === 'z' ? 'z' : 'x', st = app.els.st, t = app.tool(app.active.tool); if (!st) return false;
-  if (st.on || st.paused && !(st.gc && st.gc.prog)) { toast('Not while the cycle is running', 'warn'); return false; }
+  if (st.on && !st.paused || st.paused && !(st.gc && st.gc.prog)) { toast('Not while the cycle is running', 'warn'); return false; }
   const was = st[k].pos, now = k === 'x' ? -Math.abs(value) / 2 : Number(value), d = now - was, others = app.tools.some((q) => q !== t && known(q, k)), old = t && t[OFF[k]], oldFrame = frame[k];
-  let own = !!t && (k === 'x' || !known(t, k));
-  if (t && k === 'z' && known(t, k) && others) {
-    if (!scope) scope = await chooseFace(t); if (!scope) return false;
-    own = scope === 'tool';
-  }
+  // X: the centre line never moves, so a correction belongs to this tool. Z: it may be a new face for all of them, so ask.
+  let own = !!t && (k === 'x' || !others), next = oldFrame;
+  if (t && k === 'z' && others && oldFrame !== null) { if (!scope) scope = await chooseFace(t, known(t, k)); if (!scope) return false; own = scope === 'tool'; }
+  if (own) next = !others ? 0 : oldFrame === null ? (known(t, k) ? old : null) : oldFrame + d; else if (t && k === 'z') next = known(t, k) ? old : others ? null : 0;
   try { await app.els.pos(k, now); } catch (e) { toast(e.message, 'err'); return false; }
-  if (own) { if (!others) frame[k] = 0; else frame[k] = oldFrame + d; t[OFF[k]] = frame[k]; app.saveTools(app.tools).catch(() => {}); }
+  frame[k] = next; if (own && next !== null) { t[OFF[k]] = next; app.saveTools(app.tools).catch(() => {}); }
   saveActive(); for (const [id] of VIEWS) app.views[id].active?.(app.active);
   if (!quiet) undoToast(k === 'x' ? `X is Ø${short(2 * Math.abs(now))} here. It was Ø${short(2 * Math.abs(was))}` : `Z is ${short(now)} here. It was ${short(was)}`, async () => {
     const s = app.els.st; try { await app.els.pos(k, s[k].pos - d); } catch (e) { toast(e.message, 'err'); return; }
@@ -236,11 +237,11 @@ app.touchOff = async (kind, value, { scope = null, quiet = false } = {}) => {
   return true;
 };
 // The ELS itself moved an origin (measured Ø after a cycle): the tool in use keeps that correction.
-app.originMoved = (k, d) => { const t = app.tool(app.active.tool); if (!known(t, k) || !Number.isFinite(d)) return; t[OFF[k]] += d; frame[k] += d; app.saveTools(app.tools).catch(() => {}); saveActive(); };
-const chooseFace = (t) => new Promise((resolve) => {
+app.originMoved = (k, d) => { const t = app.tool(app.active.tool); if (!known(t, k) || !Number.isFinite(d) || frame[k] === null) return; t[OFF[k]] += d; frame[k] += d; app.saveTools(app.tools).catch(() => {}); saveActive(); };
+const chooseFace = (t, knows) => new Promise((resolve) => {
   const o = h('div.overlay'), done = (v) => { o.remove(); resolve(v); };
   o.append(h('div.dialog.ask', { style: { width: '760px' } }, h('h2', {}, 'The face is here. For which tools?'), h('div.two', {},
-    h('button.choice.primary', { onclick: () => done('all') }, h('b', {}, 'All tools'), h('span', {}, 'new part or a new face')), h('button.choice', { onclick: () => done('tool') }, h('b', {}, 'Only this tool'), h('span', {}, `${t.name}: corrects its length`))), h('div.row.end', {}, h('button.big.ghost', { onclick: () => done(null) }, 'Cancel'))));
+    h('button.choice.primary', { onclick: () => done('all') }, h('b', {}, 'All tools'), h('span', {}, 'new part or a new face')), h('button.choice', { onclick: () => done('tool') }, h('b', {}, 'Only this tool'), h('span', {}, knows ? `${t.name}: corrects its length` : `the same face as before: ${t.name} is remembered`))), h('div.row.end', {}, h('button.big.ghost', { onclick: () => done(null) }, 'Cancel'))));
   $('#layer').append(o);
 });
 
@@ -266,6 +267,8 @@ app.sendToEls = async (name, gcode, { ask = true, select = true, program = null 
   const els = app.els;
   if (!els.connected) { toast('No link to the lathe control', 'err'); return false; }
   if (!els.idle) { toast('The lathe is working. Programs are sent when it stands still', 'warn', 4000); return false; }
+  const out = els.st && els.st.lim ? programInLimits(parseGcode(gcode), els.st.lim) : '';
+  if (out) { toast(`${out}. It is not sent`, 'err', 9000); return false; }
   const lines = gcode.split('\n').length, kb = (new TextEncoder().encode(gcode).length / 1024).toFixed(1);
   if (ask && !(await confirmBox({ title: `Send "${name}" to the lathe?`, text: `${lines} lines, ${kb} kB. The ELS keeps it in its own memory. Nothing moves until you press START on the panel.`, ok: 'SEND' }))) return false;
   const line = app.ui.line, step = (p) => line.say({ text: `Sending ${name}`, kind: 'info', ms: Infinity, progress: p }); step(0);

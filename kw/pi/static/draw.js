@@ -17,7 +17,8 @@
 //   path:[{x0,z0,x1,z1,kind:'rapid'|'cut'|'thread',pass}], pass: current one, upto: index of the current segment
 //   finish: mm of the last pass, section:true = always a section view, tint: '#rrggbb' of the material
 //   dims:[{id,type:'dia'|'z'|'len'|'angle',z|z0,z1,r,label,value,state:'set'|'ask'|'empty'|'read'}]
-//   guide:{x,z}                  target of "go to", marks:[{z,r,label,on}]
+//   guide:{x,z}                  target of "go to", marks:[{z,r,label,on}] (draggable with onMark), rays:[{r}|{z}, label] thin dashed lines
+//   limits:{chuck,tail,xout,ok}  the tool may not go behind chuck (z), beyond tail (z) or outside xout (r): red hatched zones; ok:false = not confirmed
 //   room:{z0,z1,r}               this much must be visible (z0 right, z1 left), zeroMark, scales, title, time, view:'side'|'3d'
 //   points:[{d,z,c,r}]           editable contour (drag with a finger), needs onContour
 import { drawTool, toolShape } from './tooldraw.js';
@@ -36,7 +37,7 @@ const TAG = { h: 66, pad: 14, lab: 20, val: 38, gap: 10 }, SCALE_B = 28, SCALE_R
 const nice = (mm) => { for (const s of [0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 50, 100]) if (s >= mm) return s; return 200; };
 let ids = 0; const refs = new WeakMap();
 const sig = (v) => { if (v === null || typeof v !== 'object') return String(v); if (Array.isArray(v) && v.length <= 60) return JSON.stringify(v); if (!Array.isArray(v) && !v.rAt) return JSON.stringify(v); if (!refs.has(v)) refs.set(v, ++ids); return `#${refs.get(v)}:${v.length ?? v.rev ?? v.applied ?? 0}`; };
-const STATIC = ['bar', 'final', 'finalIn', 'threads', 'chuck', 'tailstock', 'path', 'finish', 'section', 'tint', 'scales', 'zeroMark', 'room', 'lens'];
+const STATIC = ['bar', 'final', 'finalIn', 'threads', 'chuck', 'tailstock', 'path', 'finish', 'section', 'tint', 'scales', 'zeroMark', 'room', 'lens', 'rays', 'limits'];
 
 // radius of a contour [{z,r}] at z; before its first point 0 (cut away), after the last one Infinity (not touched)
 export function contourAt(P, z, out = Infinity) {
@@ -47,8 +48,8 @@ export function contourAt(P, z, out = Infinity) {
 }
 
 export class PartView {
-  constructor(canvas, { onDim = null, onContour = null } = {}) {
-    this.cv = canvas; this.ctx = canvas.getContext('2d'); this.onDim = onDim; this.onContour = onContour;
+  constructor(canvas, { onDim = null, onContour = null, onMark = null, onTap = null } = {}) {
+    this.cv = canvas; this.ctx = canvas.getContext('2d'); this.onDim = onDim; this.onContour = onContour; this.onMark = onMark; this.onTap = onTap;   // onMark(index, {z, r}, 'move'|'end'|'tap'), onTap({z, r, px, py})
     this.s = {}; this.tags = []; this.base = document.createElement('canvas'); this.k = 5; this.ox = 0; this.oy = 60; this.w = 0; this.h = 0; this.sel = null; this.drag = null;
     this.resize();
     new ResizeObserver(() => this.resize()).observe(canvas);
@@ -65,13 +66,16 @@ export class PartView {
   }
   clear() { this.s = {}; return this; }
   touch() { this.key = ''; this.ask(); }
-  ask() { if (!this.raf) this.raf = requestAnimationFrame(() => { this.raf = 0; this.draw(); }); }
+  ask() {                                                      // one drawing per frame; the timer helps when the browser holds frames back
+    if (this.raf) return; const go = () => { cancelAnimationFrame(this.raf); clearTimeout(this.slow); this.raf = 0; this.draw(); };
+    this.raf = requestAnimationFrame(go); this.slow = setTimeout(go, 90);
+  }
   resize() {
     const w = this.cv.clientWidth, h = this.cv.clientHeight, dpr = Math.max(1, Math.min(2, globalThis.devicePixelRatio || 1));
     if (w === this.w && h === this.h && dpr === this.dpr) return;
     this.w = w; this.h = h; this.dpr = dpr;
     if (w > 10 && h > 10) for (const c of [this.cv, this.base]) { c.width = Math.round(w * dpr); c.height = Math.round(h * dpr); }
-    this.touch();
+    this.key = ''; this.draw();                                  // at once: a new size has emptied the canvas
   }
   X(z) { return this.ox - z * this.k; }
   Y(r) { return this.oy + r * this.k; }
@@ -92,7 +96,7 @@ export class PartView {
     this.topBand = dia ? TAG.h + 12 : s.title ? 40 : 14; this.botBand = (s.scales === false ? 6 : SCALE_B) + (bot ? TAG.h + 26 : 6);
     this.right = s.scales === false ? 8 : SCALE_R;
     const oy = this.topBand + 16, H = this.h - oy - this.botBand, W = this.w - this.right, jawZ = s.chuck && Number.isFinite(s.chuck.jawZ) ? s.chuck.jawZ : null;
-    const chuckPx = s.chuck === null || s.chuck === undefined ? 14 : Math.min(130, W * 0.16);
+    const chuckPx = s.chuck === null || s.chuck === undefined ? 14 : Math.min(116, W * 0.15);
     const toolPx = s.noTool ? 26 : Math.min(130, H * 0.42);
     let z1 = work + (jawZ === null ? 3 : 0), broken = s.chuck && jawZ === null;
     if (jawZ !== null) { if (jawZ - work > 0.6 * (work - right) + 14) broken = true; else z1 = Math.max(work, jawZ); }
@@ -110,7 +114,8 @@ export class PartView {
     if (s.view === '3d' && this.m3 && this.m3.ok) { this.draw3d(); return; }
     const rev = s.model ? sig(s.model) : '', key = STATIC.map((f) => sig(s[f])).join('|') + `|${this.dims4()}|${this.w}x${this.h}@${this.dpr}|${P === PALS.light}|${s.pass ?? ''}`;
     if (key !== this.key || (rev !== this.rev && t0 - (this.baseAt || 0) > 70)) {
-      this.layout(); this.key = key; this.rev = rev; this.baseAt = t0; this.renderBase();
+      this.layout(); if (![this.k, this.ox, this.oy].every(Number.isFinite) || this.k <= 0) { console.error('PartView: the scene has a number that is not one', JSON.stringify({ k: this.k, ox: this.ox, bar: s.bar, room: s.room, dims: s.dims, final: s.final, threads: s.threads })); return; }
+      this.key = key; this.rev = rev; this.baseAt = t0; this.renderBase();
     } else if (rev !== this.rev) { clearTimeout(this.late); this.late = setTimeout(() => this.ask(), 80); }
     const c = this.ctx; c.setTransform(1, 0, 0, 1, 0, 0); c.drawImage(this.base, 0, 0); c.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     if (s.guide) this.drawGuide(c, s.guide);
@@ -135,7 +140,9 @@ export class PartView {
     this.material(c);
     if (s.tailstock && s.tailstock.kind && s.tailstock.kind !== 'empty') { c.save(); c.beginPath(); c.rect(0, this.oy, W, H); c.clip(); drawTool(c, { slot: 'tail', ...s.tailstock }, this.k, this.X(s.tailstock.z ?? 0), this.oy, {}); c.restore(); }
     if (s.path) this.drawPath(c, s.path);
+    if (s.rays) this.drawRays(c, s.rays, W, H);
     this.axis(c, W);
+    if (s.limits) this.zones(c, s.limits, W, H);
     this.lens(c);
     c.restore();
     if (s.scales !== false) this.scalesOn(c, W, H);
@@ -150,8 +157,9 @@ export class PartView {
     [0, 0.2, 0.48, 0.82, 1].forEach((p, i) => gr.addColorStop(p, st[i])); g.fillStyle = gr; g.fillRect(0, 0, 1, 256); this.steel = col;
     // hollow: the far wall of a bore
     const cv = mk(1, 256), g2 = cv.getContext('2d'), gh = g2.createLinearGradient(0, 0, 0, 256); gh.addColorStop(0, '#4C6E8F'); gh.addColorStop(0.55, '#34526E'); gh.addColorStop(1, '#1A2C3E'); g2.fillStyle = gh; g2.fillRect(0, 0, 1, 256); this.hollow = cv;
+    const red = this.P === PALS.light ? 'rgba(189,36,41,.75)' : 'rgba(255,92,84,.72)', amb = this.P === PALS.light ? 'rgba(178,107,0,.8)' : 'rgba(247,174,24,.65)';
     const hatch = (color, step, lw) => { const n = Math.round(step * this.dpr), q = mk(n, n), a = q.getContext('2d'); a.strokeStyle = color; a.lineWidth = lw * this.dpr; a.beginPath(); for (const o of [-n, 0, n]) { a.moveTo(o - 2, n + 2); a.lineTo(o + n + 2, -2); } a.stroke(); const p = this.bc.createPattern(q, 'repeat'); p.setTransform(new DOMMatrix().scale(1 / this.dpr)); return p; };
-    this.hatchSec = hatch(P.hatch, 13, 1.3); this.hatchCut = hatch(P.cutHatch, 9, 1.1);
+    this.hatchSec = hatch(P.hatch, 13, 1.3); this.hatchCut = hatch(P.cutHatch, 9, 1.1); this.hatchRed = hatch(red, 14, 3.4); this.hatchAmb = hatch(amb, 14, 3.4);
   }
 
   // ---------------------------------------------------------------- material, column by column at device resolution
@@ -283,6 +291,30 @@ export class PartView {
     c.fillStyle = P.bg; c.fillRect(0, 0, W, this.oy); 
     c.strokeStyle = P.axis; c.lineWidth = 1.5; c.setLineDash([22, 5, 4, 5]); c.beginPath(); c.moveTo(0, this.oy - 0.5); c.lineTo(W, this.oy - 0.5); c.stroke(); c.setLineDash([]);
   }
+  // where the tool may not go
+  zones(c, L, W, H) {
+    const ok = L.ok !== false, col = ok ? '#FF5C54' : this.P.warn, box = (x0, y0, x1, y1, ex, ey) => {
+      x0 = Math.max(0, x0); y0 = Math.max(this.oy, y0); x1 = Math.min(W, x1); y1 = Math.min(H, y1); if (x1 - x0 < 1 || y1 - y0 < 1) return;
+      c.fillStyle = ok ? 'rgba(206,40,41,.13)' : 'rgba(247,174,24,.09)'; c.fillRect(x0, y0, x1 - x0, y1 - y0); c.fillStyle = ok ? this.hatchRed : this.hatchAmb; c.fillRect(x0, y0, x1 - x0, y1 - y0);
+      c.strokeStyle = col; c.lineWidth = 3; if (!ok) c.setLineDash([10, 7]); c.beginPath(); if (ex !== null) { c.moveTo(ex, y0); c.lineTo(ex, y1); } else { c.moveTo(x0, ey); c.lineTo(x1, ey); } c.stroke(); c.setLineDash([]);
+    };
+    const under = this.Y((this.s.bar && this.s.bar.d / 2) || 0) + 1;
+    if (Number.isFinite(L.chuck) && !(this.broken && L.chuck > this.z1)) box(0, under, this.X(L.chuck), H, this.X(L.chuck), null);
+    if (Number.isFinite(L.tail)) box(this.X(L.tail), this.oy, W, H, this.X(L.tail), null);
+    if (Number.isFinite(L.xout)) box(0, this.Y(Math.abs(L.xout)), W, H, null, this.Y(Math.abs(L.xout)));
+  }
+  nearLimit(c, t) {                                             // closer than 5 mm: say how far
+    const L = this.s.limits, r = Math.abs(t.x); if (!L) return; const D = [];
+    if (Number.isFinite(L.chuck)) D.push([L.chuck - t.z, 'chuck limit']); if (Number.isFinite(L.tail)) D.push([t.z - L.tail, 'tailstock limit']); if (Number.isFinite(L.xout)) D.push([Math.abs(L.xout) - r, 'X limit']);
+    const d = D.sort((a, b) => a[0] - b[0])[0]; if (!d || d[0] > 5) return;
+    const at = d[0] <= 0.02, txt = at ? `at the ${d[1]}` : `${d[0].toFixed(1)} mm to the ${d[1]}`; c.font = `600 24px ${FONT}`; const w = c.measureText(txt).width + 28, W = this.w - this.right, x = Math.max(6, Math.min(W - w - 6, this.X(t.z) + 26)), y = Math.max(this.oy + 8, Math.min(this.h - this.botBand - 48, this.Y(r) + 62));
+    c.beginPath(); c.roundRect(x, y, w, 40, 8); c.fillStyle = at ? '#CE2829' : '#F7AE18'; c.fill(); c.fillStyle = at ? '#FFF' : '#000'; c.textAlign = 'left'; c.textBaseline = 'middle'; c.fillText(txt, x + 14, y + 21);
+  }
+  drawRays(c, rays, W, H) {
+    c.font = `600 20px ${FONT}`; c.textBaseline = 'middle'; c.strokeStyle = this.P.lab; c.lineWidth = 1.5;
+    for (const q of rays) { const v = Number.isFinite(q.z), x = v ? this.X(q.z) : 0, y = v ? 0 : this.Y(q.r); c.setLineDash([9, 7]); c.beginPath(); if (v) { c.moveTo(x, this.oy); c.lineTo(x, H); } else { c.moveTo(0, y); c.lineTo(W, y); } c.stroke(); c.setLineDash([]);
+      if (q.label) { const w = c.measureText(q.label).width + 12, lx = v ? x + 6 : W - w - 6, ly = v ? H - 30 : y + 4; c.fillStyle = 'rgba(8,12,16,.75)'; c.fillRect(lx, ly, w, 26); c.fillStyle = '#F7FBFF'; c.textAlign = 'left'; c.fillText(q.label, lx + 6, ly + 14); } }
+  }
   grid(c, W, H) {
     const s = nice(70 / this.k), d = nice(90 / this.k); c.strokeStyle = this.P.grid; c.lineWidth = 1; c.beginPath();
     for (let z = Math.ceil(this.toZ(W) / s) * s; this.X(z) > 0; z += s) { if (this.broken && z > this.z1) break; const x = Math.round(this.X(z)) + 0.5; c.moveTo(x, this.oy); c.lineTo(x, H); }
@@ -292,11 +324,11 @@ export class PartView {
     const P = this.P, s = nice(70 / this.k), n = 5, d = nice(76 / this.k); c.fillStyle = P.bg; c.fillRect(0, H, this.w, SCALE_B); c.fillRect(W, 0, this.right, this.h);
     c.strokeStyle = P.line; c.fillStyle = P.lab; c.lineWidth = 1; c.font = `500 18px ${FONT}`; c.textAlign = 'center'; c.textBaseline = 'middle';
     c.beginPath(); c.moveTo(0, H + 0.5); c.lineTo(W + 0.5, H + 0.5); c.lineTo(W + 0.5, this.oy);
-    for (let i = Math.ceil(this.toZ(W) / (s / n)); ; i++) { const z = i * s / n, x = this.X(z); if (x < 0 || (this.broken && z > this.z1)) break; c.moveTo(Math.round(x) + 0.5, H); c.lineTo(Math.round(x) + 0.5, H + (i % n ? 4 : 8)); }
-    for (let i = 0; ; i++) { const y = this.Y(i * d / n / 2); if (y > H) break; c.moveTo(W, Math.round(y) + 0.5); c.lineTo(W + (i % n ? 4 : 8), Math.round(y) + 0.5); }
+    for (let i = Math.ceil(this.toZ(W) / (s / n)), m = 0; m < 600; i++, m++) { const z = i * s / n, x = this.X(z); if (x < 0 || (this.broken && z > this.z1)) break; c.moveTo(Math.round(x) + 0.5, H); c.lineTo(Math.round(x) + 0.5, H + (i % n ? 4 : 8)); }
+    for (let i = 0; i < 600; i++) { const y = this.Y(i * d / n / 2); if (y > H) break; c.moveTo(W, Math.round(y) + 0.5); c.lineTo(W + (i % n ? 4 : 8), Math.round(y) + 0.5); }
     c.stroke();
-    for (let i = Math.ceil(this.toZ(W - 14) / s); ; i++) { const x = this.X(i * s); if (x < 16 || (this.broken && i * s > this.z1)) break; c.fillText(num(i * s), x, H + 18); }
-    c.textAlign = 'left'; for (let i = 1; ; i++) { const y = this.Y(i * d / 2); if (y > H - 26) break; c.fillText(num(i * d), W + 11, y + 1); }
+    for (let i = Math.ceil(this.toZ(W - 14) / s), m = 0; m < 200; i++, m++) { const x = this.X(i * s); if (x < 16 || (this.broken && i * s > this.z1)) break; c.fillText(num(i * s), x, H + 18); }
+    c.textAlign = 'left'; for (let i = 1; i < 200; i++) { const y = this.Y(i * d / 2); if (y > H - 26) break; c.fillText(num(i * d), W + 11, y + 1); }
     c.fillStyle = P.txt; c.font = `600 18px ${FONT}`; c.fillText('Ø', W + 14, this.oy + 1); c.fillText('Z', W + 14, H + 17);
   }
   zero(c) {
@@ -323,7 +355,7 @@ export class PartView {
   // ---------------------------------------------------------------- detail: a loupe for steps too small to see
   lens(c) {
     const L = this.s.lens; this.lensOn = null; if (!L || L === true) return;
-    const f = Math.max(2, Math.min(12, (L.px || 34) / Math.max(1e-3, L.mm * this.k))); if (L.mm * this.k > 9) return;
+    const f = Math.max(2, Math.min(12, (L.px || 34) / Math.max(1e-3, L.mm * this.k))); if (L.mm * this.k > 24) return;
     const rad = Math.min(84, (this.h - this.botBand - this.oy) * 0.36), cx = rad + 10, cy = this.h - this.botBand - rad - 4, keep = [this.k, this.ox, this.oy, this.brk], sx = this.X(L.z), sy = this.Y(L.r), oldCols = this.cols;
     c.save(); c.strokeStyle = this.P.lab; c.lineWidth = 1.2; c.beginPath(); c.arc(sx, sy, 15, 0, 7); c.moveTo(sx - 14, sy + 5); c.lineTo(cx + rad * 0.93, cy - rad * 0.36); c.stroke();
     c.beginPath(); c.arc(cx, cy, rad, 0, 7); c.clip(); c.fillStyle = this.P.bg; c.fillRect(cx - rad, cy - rad, 2 * rad, 2 * rad);
@@ -347,7 +379,7 @@ export class PartView {
       const ax = Math.max(24, Math.min(W - 24, x)), ay = Math.max(this.oy + 24, Math.min(H - 24, y)), a = Math.atan2(y - ay, x - ax);
       c.fillStyle = '#FFDB73'; c.translate(ax, ay); c.rotate(a); c.beginPath(); c.moveTo(16, 0); c.lineTo(-10, -13); c.lineTo(-10, 13); c.closePath(); c.fill();
     }
-    c.restore();
+    c.restore(); this.nearLimit(c, t);
     if (this.lensOn) { const q = this.lensOn, lx = q.ox - t.z * q.k, ly = q.oy + r * q.k; if (Math.hypot(lx - q.cx, ly - q.cy) < q.rad * 1.5) { c.save(); c.beginPath(); c.arc(q.cx, q.cy, q.rad - 1, 0, 7); c.clip(); drawTool(c, tool, Math.min(q.k, 12), lx, ly, {}); c.restore(); } }
     if (this.s.scales !== false) {                              // where the tool is, on both scales
       c.fillStyle = '#FFDB73'; if (x > 0 && x < W) { c.beginPath(); c.moveTo(x, H + 1); c.lineTo(x - 7, H + 12); c.lineTo(x + 7, H + 12); c.closePath(); c.fill(); } if (y < H) { c.beginPath(); c.moveTo(W + 1, y); c.lineTo(W + 12, y - 7); c.lineTo(W + 12, y + 7); c.closePath(); c.fill(); }
@@ -366,9 +398,9 @@ export class PartView {
     if (Number.isFinite(g.z) && Number.isFinite(g.x)) { c.lineWidth = 3; c.beginPath(); c.arc(this.X(g.z), this.Y(Math.abs(g.x)), 10, 0, 7); c.stroke(); }
   }
   drawMarks(c, marks) {
-    c.font = `600 20px ${FONT}`; c.textAlign = 'left'; c.textBaseline = 'middle';
+    c.font = `600 20px ${FONT}`; c.textAlign = 'left'; c.textBaseline = 'middle'; const used = marks.map((m) => [this.X(m.z) - 7, this.Y(m.r) - 12, 14]);
     for (const m of [...marks].sort((a, b) => !!a.on - !!b.on)) { const x = this.X(m.z), y = this.Y(m.r); if (x < 0 || x > this.w - this.right) continue; c.beginPath(); c.arc(x, y, m.on ? 10 : 5, 0, 7); c.fillStyle = m.on ? 'rgba(82,174,255,.25)' : this.P.bg; c.fill(); c.strokeStyle = m.on ? this.P.ask : this.P.rim; c.lineWidth = 2.5; c.stroke();
-      if (m.label) { const w = c.measureText(m.label).width; c.fillStyle = 'rgba(8,12,16,.72)'; c.fillRect(x + 10, y + 8, w + 8, 24); c.fillStyle = m.on ? '#9CD0FF' : '#F7FBFF'; c.fillText(m.label, x + 14, y + 21); } }
+      if (m.label) { const w = c.measureText(m.label).width + 8, spots = [[x + 9, y + 7], [x - w - 9, y + 7], [x + 9, y - 31], [x - w - 9, y - 31], [x - w / 2, y + 32], [x - w / 2, y - 56]], free = ([a, b]) => !used.some(([u, v, uw]) => a < u + uw && a + w > u && b < v + 24 && b + 24 > v) && b > this.oy; const [lx, ly] = spots.find(free) || spots[0]; used.push([lx, ly, w]); c.fillStyle = 'rgba(8,12,16,.72)'; c.fillRect(lx, ly, w, 24); c.fillStyle = m.on ? '#9CD0FF' : '#F7FBFF'; c.fillText(m.label, lx + 4, ly + 13); } }
   }
   drawTitle(c) {
     const s = this.s, P = this.P; if (!s.title && !s.time) return; if (this.topBand > 50) return;
@@ -413,10 +445,10 @@ export class PartView {
       if (d.type === 'dia') { if (yr - this.oy > 5) head(x, yr, Math.PI / 2); c.lineWidth = ask ? 3 : 1.4; const edge = this.rNow(this.toZ(x)); if (ask || Math.abs(edge - d.r) > 0.02) { c.setLineDash(ask ? [] : [5, 4]); c.beginPath(); c.moveTo(x - (ask ? 46 : 26), yr); c.lineTo(x + (ask ? 46 : 26), yr); c.stroke(); } }
       else { c.beginPath(); c.arc(x, yr, 4, 0, 7); c.fill(); }
     } else {
-      const ends = d.type === 'len' ? [d.z0, d.z1] : [d.z], yl = y - 10 - (level % 2) * 7;
+      const ends = d.type === 'len' ? [d.z0, d.z1] : [d.z], yl = y - 10 - (d.plain ? 0 : (level % 2) * 7);
       for (const z of ends) { const ex = this.X(z), top = d.r !== undefined ? this.Y(d.r) : this.Y(Math.max(0, this.rNow(z + 0.05), this.rNow(z - 0.05))); c.beginPath(); c.moveTo(ex, ask ? this.oy + 2 : Math.min(top + 5, yl)); c.lineTo(ex, yl + 5); c.stroke(); }
       const a = this.X(d.type === 'len' ? d.z0 : 0), b = this.X(d.type === 'len' ? d.z1 : d.z), dir = Math.sign(b - a) || -1;
-      if (Math.abs(b - a) > 3) { c.beginPath(); c.moveTo(a, yl); c.lineTo(b, yl); c.stroke(); if (Math.abs(b - a) > 18) { head(b, yl, dir > 0 ? 0 : Math.PI); if (d.type === 'len') head(a, yl, dir > 0 ? Math.PI : 0); else { c.beginPath(); c.arc(a, yl, 3.5, 0, 7); c.fill(); } } }
+      if (!d.plain && Math.abs(b - a) > 3) { c.beginPath(); c.moveTo(a, yl); c.lineTo(b, yl); c.stroke(); if (Math.abs(b - a) > 18) { head(b, yl, dir > 0 ? 0 : Math.PI); if (d.type === 'len') head(a, yl, dir > 0 ? Math.PI : 0); else { c.beginPath(); c.arc(a, yl, 3.5, 0, 7); c.fill(); } } }
       const m = d.type === 'len' ? (a + b) / 2 : b; c.beginPath(); c.moveTo(m, yl); c.lineTo(Math.max(t.x + 14, Math.min(t.x + t.w - 14, m)), y); c.stroke();
     }
     c.restore();
@@ -448,16 +480,22 @@ export class PartView {
   down(e) {
     const [x, y] = this.at(e), hit = this.tags.find((t) => x >= t.x - 6 && x <= t.x + t.w + 6 && y >= t.y - 6 && y <= t.y + t.h + 8);
     if (hit) { if (hit.state !== 'read' && this.onDim) this.onDim(hit.id); return; }
-    const pts = this.s.points; if (!pts || !this.onContour) return;
+    if (this.s.marks && this.onMark) {
+      let m = null, md = 30; this.s.marks.forEach((q, i) => { const d = Math.hypot(this.X(q.z) - x, this.Y(q.r) - y); if (d < md) { md = d; m = i; } });
+      if (m !== null && md > 14 && this.onTap && this.onTap({ z: this.toZ(x), r: this.toR(y), px: x, py: y })) return;      // beside a point, on a line: the line
+      if (m !== null) { this.mark = { i: m, x, y, moved: false }; this.cv.setPointerCapture(e.pointerId); return; }
+    }
+    const pts = this.s.points; if (!pts || !this.onContour) { if (this.onTap && y > this.oy && y < this.h - this.botBand) this.onTap({ z: this.toZ(x), r: this.toR(y), px: x, py: y }); return; }
     let best = null, bd = 36; pts.forEach((p, i) => { const d = Math.hypot(this.X(p.z) - x, this.Y(p.d / 2) - y); if (d < bd) { bd = d; best = i; } });
     this.sel = this.drag = best; if (best !== null) this.cv.setPointerCapture(e.pointerId); this.onContour(pts, false, best); this.ask();
   }
   move(e) {
+    if (this.mark) { const [x, y] = this.at(e), M = this.mark; if (!M.moved && Math.hypot(x - M.x, y - M.y) < 8) return; M.moved = true; const q = this.k > 11 ? 10 : 2, f = (v) => Math.round(v * q) / q; M.to = { z: Math.max(0, f(this.toZ(x))), r: Math.max(0, f(2 * this.toR(y)) / 2) }; this.onMark(M.i, M.to, 'move'); return; }
     if (this.drag === null) return; const [x, y] = this.at(e), pts = this.s.points, i = this.drag, snap = (v) => Math.round(v * 2) / 2, bar = this.s.bar || { d: 250, len: 500 };
     const a = pts[i - 1], b = pts[i + 1], z = i === 0 ? 0 : Math.min(b ? b.z : bar.len, Math.max(a ? a.z : 0, snap(this.toZ(x)))), d = Math.min(b ? b.d : bar.d, bar.d, Math.max(a ? a.d : 0, 0, snap(2 * this.toR(y))));
     pts[i] = { ...pts[i], z, d }; this.onContour(pts, true, i); this.ask();
   }
-  up() { if (this.drag !== null) { const i = this.drag; this.drag = null; this.onContour(this.s.points, false, i); this.ask(); } }
+  up() { if (this.mark) { const M = this.mark; this.mark = null; this.onMark(M.i, M.to || null, M.moved ? 'end' : 'tap'); return; } if (this.drag !== null) { const i = this.drag; this.drag = null; this.onContour(this.s.points, false, i); this.ask(); } }
 
   // ---------------------------------------------------------------- 3D: the lathe of machine3d.js over the same place
   async ensure3d() {
@@ -472,7 +510,7 @@ export class PartView {
     const s = this.s, m = this.m3, c = this.ctx, bar = s.bar || { d: 30, len: 60 }, P = this.P; c.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     const g = c.createLinearGradient(0, 0, 0, this.h); g.addColorStop(0, '#26313D'); g.addColorStop(1, P.bg); c.fillStyle = g; c.fillRect(0, 0, this.w, this.h); this.tags = []; this.topBand = 0; this.drawTitle(c);
     const allow = -(bar.z0 ?? 0), stick = (s.chuck && s.chuck.jawZ ? s.chuck.jawZ : (bar.len || 60) + 8) + allow, tail = !!(s.tailstock && /centre$/.test(s.tailstock.kind || ''));
-    const k = JSON.stringify([bar.d, bar.len, stick, allow, tail]); if (k !== this.m3key) { this.m3key = k; m.partColor = [0.5, 0.7, 0.9]; m.setSetup({ hold: '3jaw', stockD: bar.d, stockLen: stick + 20, stickOut: stick, allowance: allow, tailstock: tail }, s.machine || {}); this.m3tool = this.m3rev = null; const S = m.S; m.yaw = 0.62; m.pitch = 0.4; m.dist = Math.max(300, 3.2 * stick + 2.2 * bar.d); m.target = [(S.holdFace + S.rawFaceX) / 2, -bar.d * 0.3, 292]; }
+    const k = JSON.stringify([bar.d, bar.len, stick, allow, tail]); if (k !== this.m3key) { this.m3key = k; m.partColor = [0.5, 0.7, 0.9]; m.setSetup({ hold: '3jaw', stockD: bar.d, stockLen: stick + 20, stickOut: stick, allowance: allow, tailstock: tail }, s.machine || {}); this.m3tool = this.m3rev = null; const S = m.S; m.yaw = 0.42; m.pitch = 0.78; m.dist = Math.max(300, 3.2 * stick + 2.2 * bar.d); m.target = [(S.holdFace + S.rawFaceX) / 2, -bar.d * 0.3, 292]; }
     const t = s.tool || {}, tk = JSON.stringify([t.shape && t.shape.id, t.live]); if (tk !== this.m3tool) { this.m3tool = tk; m.setTool(t.shape, t.live || null); }
     const r = s.model ? sig(s.model) : '', now = performance.now(); if (s.model && s.model.zAt && r !== this.m3rev && now - (this.m3at || 0) > 250) { this.m3rev = r; this.m3at = now; m.setStock(s.model); }
     if (s.tool) m.setPose({ x: -Math.abs(t.x), z: t.z, angle: s.angle ?? 0 }); else m.draw();

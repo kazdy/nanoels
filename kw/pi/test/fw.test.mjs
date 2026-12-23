@@ -1,0 +1,145 @@
+// The simulator (static/h5sim.js) against the firmware: plays kw/sim/fw_scenarios.txt on H5Sim, checks every "expect" and compares
+// the state after every command with what the real firmware said (kw/sim/fw_test.cpp, built by kw/sim/fw_test.sh).
+//   node kw/pi/test/fw.test.mjs [-v] [part of a title]        the firmware side is skipped when there is no C++ compiler
+import { readFileSync, existsSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { H5Sim, B } from '../static/h5sim.js';
+
+const SIM = new URL('../../sim/', import.meta.url).pathname, args = process.argv.slice(2), verbose = args.includes('-v'), only = args.find((a) => a !== '-v') || '';
+const all = [];
+readFileSync(SIM + 'fw_scenarios.txt', 'utf8').split('\n').forEach((l, i) => { l = l.trimEnd(); if (!l || l[0] === '#') return; if (l.startsWith('== ')) all.push({ title: l.slice(3), cmds: [] }); else all.at(-1).cmds.push([i + 1, l]); });
+
+// what the firmware said
+const fw = new Map();
+{
+  const b = spawnSync('sh', [SIM + 'fw_test.sh'], { env: { ...process.env, FW_BUILD_ONLY: '1' }, encoding: 'utf8' });
+  if (b.status === 0 && existsSync(SIM + 'out/fw_test')) {
+    const r = spawnSync(SIM + 'out/fw_test', [SIM + 'fw_scenarios.txt', '--trace', ...(only ? ['-k', only] : [])], { encoding: 'utf8', maxBuffer: 1 << 28 });
+    for (const l of r.stdout.split('\n')) if (l[0] === '{') { const o = JSON.parse(l); fw.set(`${o.sc}|${o.line}`, o); } else if (l) console.log('firmware:', l);
+  } else console.log('no firmware to compare with (c++ is missing or the build failed)');
+}
+
+let bad = 0, checks = 0, compared = 0;
+const JOY = { in: B.UP, out: B.DOWN, left: B.LEFT, right: B.RIGHT };
+
+async function play(sc) {
+  const s = new H5Sim({ manual: true }), out = []; s.trace = [];
+  let line = 0, fails = 0, loose = false;
+  const fail = (t) => { fails++; if (fails <= 4 || verbose) console.log(`FAIL ${sc.title}, line ${line}: ${t}`); };
+  let status = null; s.onMessage((t) => { const m = JSON.parse(t); if (m.t !== 'st') out.push(m); });
+  const step = (ms) => { let n = 0; for (let left = ms; left > 0; left -= 5) { s.step(Math.min(5, left)); n++; } status = s.st; return n; };
+  const ws = async (t) => { out.length = 0; s.send(t); await null; };
+  const dia = (v) => (v === null || v === undefined ? null : -2 * v);
+  const pathText = () => thin(s.trace.concat([[s.x, s.z]])).map(([x, z]) => `${(-2 * x + 0).toFixed(2)}/${(z + 0).toFixed(2)}`).join(' ');
+  const get = (k) => {
+    const st = status, tr = s.trace.length ? s.trace.concat([[s.x, s.z]]) : [[s.x, s.z]];
+    switch (k) {
+      case 'd': return -2 * s.x; case 'z': return s.z; case 'xo': return dia(st.x.stopB); case 'xi': return dia(st.x.stopA); case 'zr': return st.z.stopB; case 'zl': return st.z.stopA;
+      case 'dmin': return Math.min(...tr.map((p) => -2 * p[0])); case 'dmax': return Math.max(...tr.map((p) => -2 * p[0])); case 'zmin': return Math.min(...tr.map((p) => p[1])); case 'zmax': return Math.max(...tr.map((p) => p[1]));
+      case 'path': return pathText(); case 'err': { const e = out.filter((m) => m.t === 'err').at(-1); return e ? e.msg : null; }
+      default: { const v = k.split('.').reduce((o, q) => (o === null || o === undefined ? null : o[q]), st); return v === undefined ? null : v; }
+    }
+  };
+  const num = (v) => v !== '' && v !== null && typeof v !== 'boolean' && Number.isFinite(Number(v));
+  const expect = (e) => {
+    checks++;
+    let [, k, op, want] = e.match(/^([\w.]+)(=|~|!~|>|<)(.*)$/) || fail(`bad expect ${e}`), got = get(k), ok, tol = 0.0111;
+    const t = want.match(/^(.*)\+-(.*)$/); if (t && op === '=') { want = t[1]; tol = Number(t[2]); }
+    if (op === '=') ok = num(want) && num(got) ? Math.abs(want - got) <= tol + 1e-9 : String(got) === want;
+    else if (op === '~') ok = k === 'path' ? pathHas(String(got), want) : String(got).includes(want); else if (op === '!~') ok = !String(got).includes(want); else ok = num(got) && (op === '>' ? got > Number(want) : got < Number(want));
+    if (!ok) fail(`${k}${op}${want} but it is: ${got}`);
+  };
+  const until = (fn, max = 240000) => { for (let t = 0; t < max; t += 5) { if (!s.on || fn()) return true; step(5); } return false; };
+  const zero = (d, z) => { s.shiftOrigin('x', -d / 2); s.shiftOrigin('z', z); };
+  const tap = (fn, ms = 120) => { fn(); step(ms); };
+
+  async function command(l) {
+    const i = l.indexOf(' '), c = i < 0 ? l : l.slice(0, i), a = i < 0 ? '' : l.slice(i + 1).trim(), v = parseFloat(a) || 0;
+    if (c === 'expect') { a.split(' ; ').forEach((e) => e && expect(e)); return false; }
+    switch (c) {
+      case 'start': if (!s.locked) s.trace = [[s.x, s.z]]; tap(() => s.panel(B.ON)); break;
+      case 'stop': s.panel(B.OFF); step(60); s.panel(B.OFF, false); step(60); break;
+      case 'pause': tap(() => s.feedHold()); break;
+      case 'reset': tap(() => s.machineReset(), 200); break;
+      case 'redstop': tap(() => s.spindleStop()); break;
+      case 'hold': s.panel(B.OFF); s.offHeld = true; step(v); s.offHeld = false; step(60); break;
+      case 'estop': if (v) s.setEstop(true); else s.releaseEstop(); break;
+      case 'alarm': s.setAlarm(!!v); break;
+      case 'lock': tap(() => s.setSpindleLock(!s.spLock)); break;
+      case 'dir': s.setSpindleSwitch(a === 'F' ? 1 : a === 'R' ? -1 : 0); break;
+      case 'auto': s.setSpindleAuto(!!v); break;
+      case 'pot': s.setPot(v); break;
+      case 'key': for (const k of a) tap(() => s.keypad(k), 80); break;
+      case 'nx': for (const k of a.split(' ')) tap(() => s.screenAction(+k), 60); break;
+      case 'ws': await ws(a); break;
+      case 'prog': { const m = a.match(/^(\S+) (.*)$/); await ws(JSON.stringify({ t: 'prog', id: 7, name: m[1], gcode: m[2].replace(/\\n/g, '\n') })); break; }
+      case 'go': step(60); { const [d, z] = a.split(' ').map(Number); s.x = -d / 2; s.z = z; loose = false; } break;
+      case 'zero': { const [d, z] = a.split(' ').map(Number); zero(d, z); break; }
+      case 'joy': { const [w, ms, keep] = a.split(' '); s.panel(JOY[w], true); step(+ms || 100); loose = true; if (keep) return true; s.panel(JOY[w], false); step(150); break; }
+      case 'joy0': if (s.held) s.panel(s.held, false); break;
+      case 'wait': step(v); break;
+      case 'still': { const x = s.x, z = s.z; step(v); if (Math.abs(x - s.x) + Math.abs(z - s.z) > 1e-6) fail(`moves (Ø ${-2 * s.x} Z ${s.z}) but should stand`); return true; }
+      case 'moves': { const x = s.x, z = s.z; step(v); if (Math.abs(x - s.x) + Math.abs(z - s.z) < 1e-6) fail('stands but should move'); return true; }
+      case 'run': if (!until(() => s.holdState() === 2, (v || 240) * 1000)) fail('still runs'); break;
+      case 'cut': { const [op, p] = a.split(' ').map(Number); const at = () => { const q = s.run && s.run.seg; return q && q.op === op && q.kind === 'cut' && ([5, 6].includes(s.mode) ? -2 * s.x <= p : s.pitch > 0 ? s.z >= p : s.z <= p); }; if (!until(at) || !s.on) fail(`never reached pass ${op} at ${p}`); status = s.st; return true; }
+      case 'zabove': if (!until(() => s.z >= v) || !s.on) fail(`never reached Z ${v}`); status = s.st; return true;
+      default: fail(`unknown command ${l}`);
+    }
+    step(220); return true;
+  }
+  s.x = -30; s.z = 5; s.setPot(0.5); step(600); await command('zero 60 5');
+  s.zero = { x: true, z: true };
+  for (const [n, l] of sc.cmds) {
+    line = n;
+    const done = await command(l), f = fw.get(`${sc.title}|${n}`);
+    if (done && f && !/^(cut|zabove)/.test(l)) { compared++; for (const d of compare(f, status, pathText(), loose, l)) fail(`after "${l}" ${d}`); }
+  }
+  return fails;
+}
+
+// corners of a path: points further than 0.02 mm from the straight line
+function thin(p) {
+  p = p.filter((q, i) => !i || Math.hypot(q[0] - p[i - 1][0], q[1] - p[i - 1][1]) > 1e-6); if (p.length < 3) return p;
+  const keep = new Set([0, p.length - 1]), st = [[0, p.length - 1]];
+  while (st.length) {
+    const [i, j] = st.pop(), [x0, z0] = p[i], dx = -2 * (p[j][0] - x0), dz = p[j][1] - z0, L = dx * dx + dz * dz; let best = 0.021, k = 0;
+    for (let q = i + 1; q < j; q++) { const ax = -2 * (p[q][0] - x0), az = p[q][1] - z0, t = L ? Math.max(0, Math.min(1, (ax * dx + az * dz) / L)) : 0, e = Math.hypot(ax - t * dx, az - t * dz); if (e > best) { best = e; k = q; } }
+    if (k) { keep.add(k); st.push([i, k], [k, j]); }
+  }
+  return [...keep].sort((a, b) => a - b).map((i) => p[i]);
+}
+const pts = (t) => (t ? t.split(' ').map((q) => q.split('/').map(Number)) : []), close = (a, b, d) => Math.abs(a[0] - b[0]) <= d && Math.abs(a[1] - b[1]) <= d;
+const pathHas = (got, want) => { const g = pts(got), w = pts(want); return g.some((_, i) => w.every((q, k) => g[i + k] && close(g[i + k], q, 0.03))); };
+
+// every corner of one path lies on the other one: speeding up and slowing down bends the moves of the real motors a little
+function off(a, b) {
+  return Math.max(...a.map((p) => Math.min(...(b.length > 1 ? b.slice(1) : b).map((q, i) => { const o = b[i], dx = q[0] - o[0], dz = q[1] - o[1], L = dx * dx + dz * dz, t = L ? Math.max(0, Math.min(1, ((p[0] - o[0]) * dx + (p[1] - o[1]) * dz) / L)) : 0; return Math.hypot(p[0] - o[0] - t * dx, p[1] - o[1] - t * dz); }))));
+}
+
+function compare(f, st, path, loose, cmd) {
+  const o = [], a = f.st, dif = (k, x, y) => o.push(`${k}: firmware ${JSON.stringify(x)}, simulator ${JSON.stringify(y)}`), near = (x, y, t = 0.0111) => (x === null || y === null || x === undefined || y === undefined ? (x ?? null) === (y ?? null) : Math.abs(x - y) <= t);
+  for (const k of ['on', 'mode', 'measure', 'starts', 'passes', 'pick', 'aux', 'setup', 'lastSetup', 'end', 'done', 'left', 'sharp', 'ratioSet', 'hold', 'paused', 'idle', 'alarm', 'rough', 'cutoff', 'edge', 'reset', 'kbd', 'estop', 'modeName']) if ((a[k] ?? null) !== (st[k] ?? null)) dif(k, a[k], st[k]);
+  for (const k of ['pitch', 'cone']) if (!near(a[k], st[k], 0.00011)) dif(k, a[k], st[k]);
+  for (const k of ['take', 'finish', 'maxRpm', 'thick', 'blade', 'peck', 'len']) if (!near(a[k], st[k], k === 'maxRpm' ? 1 : 0.0111)) dif(k, a[k], st[k]);
+  const running = a.on && st.on && !a.hold && !st.hold;            // the clocks of the two are not in step while something moves
+  if (!running && a.promptKind !== st.promptKind) dif('promptKind', a.promptKind, st.promptKind);
+  if (!loose && !['stopped', 'estop'].includes(a.end)) for (const [n, x, y] of [['x.pos', a.x.pos, st.x.pos], ['z.pos', a.z.pos, st.z.pos]]) if (!a.on && !near(x, y)) dif(n, x, y);
+  for (const [ax, k] of [['x', 'stopA'], ['x', 'stopB'], ['z', 'stopA'], ['z', 'stopB']]) if (!near(a[ax][k], st[ax][k], loose ? 60 : 0.0111)) dif(`${ax}.${k}`, a[ax][k], st[ax][k]);
+  for (const k of ['active', 'text', 'raw']) if (a.num[k] !== st.num[k]) dif(`num.${k}`, a.num[k], st.num[k]);
+  for (const k of ['chuck', 'tail', 'xout', 'ok']) if (typeof a.lim[k] === 'boolean' ? a.lim[k] !== st.lim[k] : !near(a.lim[k], st.lim[k], 0.0111)) dif(`lim.${k}`, a.lim[k], st.lim[k]);
+  for (const k of ['x', 'z']) if (a.zero[k] !== st.zero[k]) dif(`zero.${k}`, a.zero[k], st.zero[k]);
+  for (const k of ['spindle', 'rpm']) if (a.prg[k] !== st.prg[k]) dif(`prg.${k}`, a.prg[k], st.prg[k]);
+  for (const k of ['auto', 'run', 'perm', 'wait']) if (a.sp[k] !== st.sp[k]) dif(`sp.${k}`, a.sp[k], st.sp[k]);
+  if (!!a.gc !== !!st.gc || (a.gc && (a.gc.prog !== st.gc.prog || a.gc.count !== st.gc.count))) dif('gc', a.gc, st.gc);
+  if (!!a.guide !== !!st.guide || (a.guide && !near(a.guide.target, st.guide.target))) dif('guide', a.guide, st.guide);
+  if (/^wait [6-9]/.test(cmd) && Math.abs(a.rpm - st.rpm) > 45) dif('rpm', a.rpm, st.rpm);
+  // prompt: the same words; in the middle of a run the command line or the pass may be one ahead
+  if (a.prompt !== st.prompt && !running) dif('prompt', a.prompt, st.prompt);
+  if (cmd.startsWith('run') && a.end === 'done' && st.end === 'done') { const g = pts(f.path), w = pts(path); if (Math.max(off(g, w), off(w, g)) > (a.gc ? 0.16 : 0.035)) dif('path', f.path, path); }
+  return o;
+}
+
+let n = 0;
+for (const sc of all) if (sc.title.includes(only) && !sc.title.startsWith('fw:')) { n++; if (await play(sc)) bad++; }
+console.log(`${bad ? 'SIMULATOR DIFFERS' : 'simulator = firmware'}: ${n} scenarios, ${checks} checks, ${compared} states compared, ${bad} bad`);
+process.exit(bad ? 1 : 0);

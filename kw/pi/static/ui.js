@@ -79,11 +79,11 @@ export function numpad({ title, value = '', unit = '', auto = null, chips = [], 
       offKey = els.on('key', (k) => { if (/^[0-9]$/.test(k)) press(k); else if (k === '.' || k === 'D' || k === 'dot') press('.'); else if (k === '-') press('±'); else if (k === 'bksp') press('del'); else if (k === 'enter') ok(); else if (k === 'esc') done(null); });
     }
     let txt = value === 'auto' || value === null || value === undefined ? '' : String(value);
-    let fresh = true, tick = 0;
+    let fresh = true, tick = 0, hereBtn = null;
     const empty = () => txt === '' || txt === '-' || Number.isNaN(Number(txt));
     const disp = h('div.np-value', {}), warn = h('div.np-warn', {}, ''), okBtn = h('button.big.primary.wide', { onclick: () => ok() }, here ? 'SET TYPED' : 'OK');
     const bad = () => (check && !empty() ? check(Number(txt)) : null);
-    const show = () => { disp.textContent = txt.replace('-', '−') || 'type a number'; disp.classList.toggle('none', !txt); disp.classList.toggle('old', fresh && !!txt); const b = fresh ? null : bad(); warn.textContent = b || ''; disp.classList.toggle('bad', !!b); okBtn.disabled = empty(); };
+    const show = () => { disp.textContent = txt.replace('-', '−') || 'type a number'; disp.classList.toggle('none', !txt); disp.classList.toggle('old', fresh && !!txt); const b = fresh ? null : bad(); warn.textContent = b || ''; disp.classList.toggle('bad', !!b); okBtn.disabled = empty(); if (hereBtn) { hereBtn.classList.toggle('quiet', !fresh); okBtn.classList.toggle('primary', !fresh); } };
     const done = (v) => { clearInterval(tick); clearInterval(renew); o.close(); document.removeEventListener('keydown', onKey); if (offKey) { offKey(); els.kbd(false).catch(() => {}); } resolve(v); };
     const press = (k) => {
       if (fresh && /[\d.]/.test(k)) { txt = ''; fresh = false; }
@@ -101,10 +101,10 @@ export function numpad({ title, value = '', unit = '', auto = null, chips = [], 
     };
     document.addEventListener('keydown', onKey);
     const keys = ['1', '2', '3', '4', '5', '6', '7', '8', '9', 'del', '0', int ? '' : '.'];                    // the order of the panel keypad: * is delete, D the point
-    const where = here ? h('span', {}, here.pos()) : null;
+    const where = here ? h('span', {}, here.pos()) : null; hereBtn = here ? h('button.np-here', { onclick: () => done('here') }, h('b', {}, here.label), where, h('i', {}, 'where the tool stands now')) : null;
     if (here) tick = setInterval(() => { where.textContent = here.pos(); }, 100);
     const side = here ? h('div.np-side', {},
-      h('button.np-here', { onclick: () => done('here') }, h('b', {}, here.label), where, h('i', {}, 'where the tool stands now')),
+      hereBtn,
       clearLabel ? h('button.np-clear', { onclick: () => done('clear') }, clearLabel) : null) : null;
     o.back.append(h('div.dialog.np' + (here ? '.wide' : ''), {}, side, h('div.np-main', {},
       h('div.np-head', {}, h('div', {}, h('h2', {}, title), hint ? h('div.dim.small', {}, hint) : null), h('button.ghost.x', { 'aria-label': 'Close', onclick: () => done(null) }, '✕')),

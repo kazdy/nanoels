@@ -1,5 +1,6 @@
 // Line icons (24x24 viewBox), drawn for this app.
 const P = {
+  zeros: '<circle cx="15" cy="8" r="5"/><path d="M15 3v10M10 8h10"/><path d="M4 3v18M8 15v6M4 21h16"/><path d="M4 6l3 3M4 11l3 3M4 16l3 3"/>',
   lathe: '<path d="M2 6h5v12H2z"/><path d="M7 9h9v3h4"/><path d="M7 15h13"/><path d="M13 21v-4l3-2 3 2v4"/>',
   part: '<path d="M3 18v-5h5V9h6V5h7"/><path d="M3 18h18"/><path d="M6 21v-1M12 21v-1M18 21v-1"/>',
   library: '<path d="M4 4h5v16H4zM9 4h4v16H9z"/><path d="M14.5 5.2l4-1 3.2 15-4 1z"/>',

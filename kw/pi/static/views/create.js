@@ -1,301 +1,297 @@
-// CREATE: conversational programming. Pick operations, drag the contour, see the part in 2D/3D and watch the
-// simulated cut. Feeds and speeds come from the material, the tool and this lathe's power ("auto" values).
-import { h, clear, fmt, numpad, pick, textInput, toast, confirmBox } from '../ui.js';
+// PART, step 1 SHAPE: the list of operations, a big drawing with sizes that can be tapped, a few main fields, the rest under
+// "More". The drawing shows what the chosen operation takes off (hatched), its passes and the tool where it works.
+import { h, clear, fmt, numpad as pad, sheet, toast, undoToast } from '../ui.js';
 import { icon } from '../icons.js';
-import { OPS, generate } from '../gen.js';
-import { cutting } from '../cutting.js';
-import { simulate } from '../stock.js';
-import { Section2D, tintFor } from '../viz2d.js';
-import { Part3D } from '../viz3d.js';
+import { OPS, generate, stepsOf, pointsOf, angleOfStep, threadBar, MOUNT } from '../gen.js';
+import { readProgram } from '../stock.js';
+import { PartView } from '../draw.js';
+import { toolIcon, drawTool, drawFront, liveShape } from '../tooldraw.js';
+import { METRIC, INCH } from '../threads.js';
 
-const TURNING = ['face', 'contour', 'groove', 'cutoff', 'thread'];
-const LIVE = ['drillFace', 'drillRadial', 'keyway', 'flats', 'slotFace'];
-const KIND = { face: 'rough', contour: 'rough', groove: 'groove', cutoff: 'groove', thread: 'thread', drillFace: 'drill', drillRadial: 'drill', keyway: 'mill', flats: 'mill', slotFace: 'mill' };
+// the number pad has room for one row of quick values
+export function numpad(o) { const w = (c) => 48 + 11 * String(c).length; let L = o.chips || [], room = 500 - (o.auto !== undefined && o.auto !== null ? 90 + 11 * String(o.auto).length : 0); while (L.length && L.reduce((a, c) => a + w(c), 0) > room) L = L.length > 5 ? L.filter((_, i) => i % 2 === 0) : L.slice(0, -1); return pad({ ...o, chips: L }); }
+export const slug = (t) => (t || 'part').toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '').replace(/ł/g, 'l').replace(/[^\w-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40).padEnd(2, '0');
+export const clean = (p) => JSON.parse(JSON.stringify(p, (k, v) => (k === '_resolved' ? undefined : v)));
+// a name people use: 'C45', 'S235JR mild steel', 'Stainless 304'
+export const matName = (m) => { if (!m) return 'choose'; const s = m.name.replace(/\s*\(.*/, ''); return /^1\.\d+/.test(s) ? `Stainless ${(m.aliases || []).join(' ').match(/\b3\d\d\w?\b/)?.[0] || s}` : s; };
+export const n3 = (v) => (v === null || v === undefined || Number.isNaN(Number(v)) ? '' : Number(v).toFixed(3));
+// append without the word "null" for things that are not there
+export const put = (el, ...kids) => { el.append(...kids.flat(9).filter((k) => k !== null && k !== undefined && k !== false)); return el; };
+const ICONS = {   // operations that icons.js does not have
+  bore: '<path d="M3 4h18v4H9v8h12v4H3z"/><path d="M12 12h9"/><path d="M12 10v4"/>', chamfer: '<path d="M3 6h10l5 5v9H3z"/><path d="M15 5l5 5"/>', undercut: '<path d="M3 5h5v10h6v-4l1.5-2L17 11l1.500-2L20 11"/><path d="M3 20h18"/>',
+  centredrill: '<path d="M3 5v14h7V5z"/><path d="M21 9h-6l-4 2.500 0 1 4 2.500h6z"/>', drill: '<path d="M3 5v14h6V5z"/><path d="M21 9H10l-2 3 2 3h11"/><path d="M12 9l3 6M16 9l3 6"/>', ream: '<path d="M3 5v14h6V5z"/><path d="M21 9H9v6h12M9 11h12M9 13h12"/>', tap: '<path d="M3 5v14h6V5z"/><path d="M21 10h-3l-1.500-2-1.500 2-1.500-2-1.500 2-1.500-2-1.500 2v4l1.500 2 1.500-2 1.500 2 1.500-2 1.500 2 1.500-2h3"/>', support: '<path d="M2 7h9v10H2z"/><path d="M11 12l6-4h5v8h-5z"/>',
+};
+export function opIcon(k) { if (!ICONS[k]) return icon(k); const s = document.createElement('span'); s.innerHTML = `<svg viewBox="0 0 24 24">${ICONS[k]}</svg>`; return s.firstChild; }
+const GROUPS = [['Turning', ['face', 'contour', 'bore', 'chamfer', 'groove', 'undercut', 'thread', 'cutoff']], ['Tailstock, by hand', ['centredrill', 'drill', 'ream', 'tap', 'support']]];
+const LIVE = [['holes', 'Holes', ['drillFace', 'drillRadial']], ['slot', 'Slot or keyway', ['slotFace', 'keyway']], ['flats', 'Flats, hexagon', ['flats']]];
+const HINT = { face: 'clean the face', contour: 'outside steps, tapers', bore: 'inside steps, tapers', chamfer: 'break one edge', groove: 'any width', undercut: 'room for a thread', thread: 'M, UN, G', cutoff: 'cut the part off', centredrill: 'before a drill', drill: 'depth, chips', ream: 'exact hole', tap: 'spindle off', support: 'hold a long part' };
 
-export function newProgram(materialId = 'c45') {
+export function newProgram(materialId = 'c45', tools = []) {
+  const t = (k) => (tools.find((q) => q.kind === k && q.slot !== 'tail') || {}).id || (k === 'turn' ? 'T1' : '');
   return { name: 'new-part', title: 'New part', material: materialId, stock: { d: 30, len: 60 }, kind: 'wizard',
-    ops: [{ op: 'face', tool: 'T1', p: { depth: 1 } },
-      { op: 'contour', tool: 'T1', p: {}, points: [{ d: 16, z: 0, c: 1 }, { d: 16, z: 18 }, { d: 24, z: 18, c: 0.5 }, { d: 24, z: 40 }, { d: 30, z: 40 }] }] };
+    ops: [{ op: 'face', tool: t('turn'), p: { depth: 1 } }, { op: 'contour', tool: t('turn'), p: {}, points: [{ d: 24, z: 0, c: 1 }, { d: 24, z: 40 }, { d: 30, z: 40 }] }] };
 }
+export const toolCanvas = (tool, w, hh, opts = {}) => { const cv = h('canvas', { style: { width: `${w}px`, height: `${hh}px` } }); requestAnimationFrame(() => { try { toolIcon(cv, tool, opts); } catch (e) { console.warn(e); } }); return cv; };
 
-export function mount(el, app) {
-  let prog = app.program || newProgram();
-  let sel = 0, result = null, model = null, mode = '2d', simAt = null, playing = null, timer = null;
+// Picture of a live tool on this lathe: chuck and bar, the cutter in its position. For the two tiles and for the sentence.
+export function mountPicture(pos, tool, w = 260, hh = 130) {
+  const cv = h('canvas', { style: { width: `${w}px`, height: `${hh}px` } });
+  requestAnimationFrame(() => {
+    const dpr = Math.max(1, devicePixelRatio || 1); cv.width = w * dpr; cv.height = hh * dpr; const c = cv.getContext('2d'); c.scale(dpr, dpr);
+    const ax = 22, r = 34, face = w * 0.42, g = c.createLinearGradient(0, ax, 0, ax + r); g.addColorStop(0, '#CBE5FB'); g.addColorStop(0.4, '#7FB2E5'); g.addColorStop(1, '#2C4C6B');
+    const m = c.createLinearGradient(0, ax, 0, ax + 80); m.addColorStop(0, '#A4AFBB'); m.addColorStop(1, '#2A3038');
+    c.fillStyle = m; c.fillRect(0, ax, w * 0.13, hh); c.fillStyle = '#8C97A3'; c.fillRect(w * 0.13, ax + r, w * 0.07, 22); c.fillStyle = g; c.fillRect(w * 0.13, ax, face - w * 0.13, r);
+    c.strokeStyle = '#8FA3B8'; c.setLineDash([12, 4, 3, 4]); c.beginPath(); c.moveTo(0, ax); c.lineTo(w, ax); c.stroke(); c.setLineDash([]);
+    drawTool(c, { ...tool, slot: 'post' }, 2, pos === 'axial' ? face + 6 : face - 34, pos === 'axial' ? ax + r * 0.5 : ax + r + 6, { live: pos });
+    c.strokeStyle = c.fillStyle = '#3FC172'; c.lineWidth = 4; const [x, y, dx, dy] = pos === 'axial' ? [face + 42, ax + r * 0.5 + 44, -1, 0] : [face + 16, ax + r + 50, 0, -1];
+    c.beginPath(); c.moveTo(x, y); c.lineTo(x + dx * 22, y + dy * 22); c.stroke(); c.beginPath(); c.moveTo(x + dx * 36, y + dy * 36); c.lineTo(x + dx * 20 + dy * 9, y + dy * 20 + dx * 9); c.lineTo(x + dx * 20 - dy * 9, y + dy * 20 - dx * 9); c.fill();
+  });
+  return cv;
+}
+void liveShape;
 
-  // header
-  const nameBtn = h('button.big.ghost', { style: { fontSize: '22px', fontWeight: 650, padding: '0 8px' }, onclick: async () => { const t = await textInput({ title: 'Part name', value: prog.title }); if (t) { prog.title = t; prog.name = slug(t); changed(); } } }, '');
-  const matBtn = h('button', { onclick: async () => { const v = await pick({ title: 'Material', value: prog.material, items: app.materials.map((m) => ({ value: m.id, label: m.name, sub: m.notes })) }); if (v) { prog.material = v; changed(); } } }, '');
-  const stockD = h('button.mono', { onclick: async () => { const v = await numpad({ title: 'Stock diameter', unit: 'mm', value: prog.stock.d, chips: [10, 12, 16, 20, 25, 30, 40, 50, 60, 80] }); if (v > 0) { prog.stock.d = v; changed(); } } }, '');
-  const stockL = h('button.mono', { onclick: async () => { const v = await numpad({ title: 'Stock length (out of the chuck)', unit: 'mm', value: prog.stock.len, chips: [20, 30, 40, 50, 60, 80, 100] }); if (v > 0) { prog.stock.len = v; changed(); } } }, '');
-  const header = h('div.row', { style: { marginBottom: '10px' } }, nameBtn, h('div.sp'),
-    h('span.label', {}, 'Material'), matBtn, h('span.label', {}, 'Stock Ø'), stockD, h('span.label', {}, 'length'), stockL,
-    h('button', { onclick: async () => { if (await confirmBox({ title: 'Start a new part?', text: 'The current one stays only if you saved it.', ok: 'New part' })) { prog = newProgram(prog.material); sel = 0; changed(); } } }, 'New'));
+export function mount(el, app, part) {
+  let sel = 0, step = 0, more = false, view = 'cut', result = null, rd = null, snaps = [], ask = null;
+  const prog = () => part.prog;
 
-  // left: operations
-  const opsList = h('div.col.scroll', { style: { flex: 1, minHeight: 0, gap: '8px' } });
-  const left = h('div.ops', {}, h('div.label', {}, 'Operations (in order)'), opsList, h('button.big.primary', { onclick: () => showPalette() }, '+ Add operation'));
+  const list = h('div.p-ops.scroll'), addBtn = h('button.big.p-add', { onclick: palette }, '+ ADD');
+  const left = h('div.p-left', {}, list, addBtn);
+  const cv = h('canvas'), pv = new PartView(cv, { onDim: (id) => edit(id) });
+  const views = h('div.p-seg', {}, ...[['cut', 'This cut'], ['done', 'Finished'], ['3d', '3D']].map(([k, l]) => h('button', { 'data-k': k, onclick: () => { view = k; draw(); } }, l)));
+  const front = h('canvas.p-front'), frontBox = h('div.p-frontbox', {}, front, h('span', {}, 'from the tailstock'));
+  const strip = h('div.p-strip.scroll'), stage = h('div.p-stage', {}, h('div.p-two', {}, frontBox, h('div.p-draw', {}, cv)), strip);
+  part.views = views;
+  const right = h('div.p-right.scroll');
+  el.append(h('div.p-shape', {}, left, stage, right));
 
-  // centre: stage
-  const cv2 = h('canvas'), cv3 = h('canvas', { style: { display: 'none' } });
-  const sec = new Section2D(cv2, { editable: true, onChange: (pts, dragging) => { const o = prog.ops[sel]; if (o && o.op === 'contour') { o.points = pts.map((p) => ({ ...p })); if (!dragging) changed(); else regen(true); } } });
-  sec.onSelect = (i) => { pointSel = i; renderParams(); };
-  let pointSel = null;
-  const p3 = new Part3D(cv3);
-  const playBtn = h('button.sm', { onclick: () => play() }, icon('play', 20));
-  const scrub = h('input.scrub', { type: 'range', min: 0, max: 1000, value: 1000, oninput: (e) => { stopPlay(); simAt = Math.round(e.target.value / 1000 * (result ? result.moves.length : 0)); drawSim(); } });
-  const simHud = h('div.row', { style: { flex: 1, display: 'none' } }, playBtn, scrub);
-  const seg = h('div.seg', {}, ...[['2d', 'Section'], ['3d', '3D'], ['sim', 'Simulate']].map(([m, l]) => h('button' + (m === mode ? '.on' : ''), { 'data-m': m, onclick: () => setMode(m) }, l)));
-  const hint = h('div.small.dim', { style: { background: 'rgba(13,17,23,.75)', padding: '6px 10px', borderRadius: '8px' } }, '');
-  const canvasBox = h('div.canvas', {}, cv2, cv3, h('div.hud', {}, seg, simHud, h('div.sp'), hint));
-  const msgs = h('div.msgs.scroll', { style: { maxHeight: '86px' } });
-  const stats = h('div.row', {});
-  const bottom = h('div.bottombar', {}, stats, h('div.sp'),
-    h('button.big', { onclick: save }, 'Save'),
-    h('button.big', { onclick: () => { app.guide(prog); } }, 'Guide'),
-    h('button.big', { onclick: () => app.dryrun(prog) }, 'Dry run'),
-    h('button.big.go', { onclick: send, title: 'Send to the ELS' }, 'Send'));
-  const stage = h('div.stage', {}, msgs, canvasBox, bottom);
-
-  // right: parameters
-  const params = h('div.params.scroll', { style: { minHeight: 0 } });
-  const right = h('div', { style: { display: 'flex', flexDirection: 'column', gap: '8px', minHeight: 0 } }, params);
-
-  el.append(header, h('div.create', { style: { height: 'calc(100% - 74px)' } }, left, stage, right));
-
-  // palette overlay inside the stage
-  function showPalette() {
-    const back = h('div.overlay');
-    const tile = (k) => h('button' + (LIVE.includes(k) ? '.live' : ''), { onclick: () => { back.remove(); addOp(k); } }, icon(k), OPS[k].name);
-    back.append(h('div.dialog', { style: { width: '940px' } },
-      h('div.np-head', {}, h('h2', {}, 'Add operation'), h('button.ghost', { onclick: () => back.remove() }, '✕')),
-      h('div.label', {}, 'Turning'), h('div.palette', {}, TURNING.map(tile)),
-      h('div.label', {}, 'Live tool + C axis indexing'), h('div.palette', {}, LIVE.map(tile)),
-      h('div.small.dim', {}, app.machine.cAxis && app.machine.cAxis.mode === 'manual' ? 'C axis is set to manual: the program pauses at every index so you can turn and lock the chuck.' : 'C axis: the spindle servo indexes in position mode (Spindle Lock). The live spindle speed is set by hand.')));
-    document.getElementById('layer').append(back);
+  // ---------------------------------------------------------------- compute
+  function regen() {
+    result = generate(prog(), { ...app.ctx() }); part.result = result;
+    rd = null; snaps = [];
+    try {
+      rd = readProgram(result.gcode, { tools: app.tools, machine: app.machine });
+      const m = rd.fresh(), snap = () => { const q = Object.create(Object.getPrototypeOf(m)); Object.assign(q, m); q.r = m.r.slice(); q.ri = m.ri.slice(); for (const k of ['threads', 'faceHoles', 'radialHoles', 'keyways', 'faceSlots', 'holes']) q[k] = m[k].map((x) => ({ ...x })); return q; };
+      let cur = -1; const before = {}, after = {};
+      for (const a of rd.apply) { const i = a.src; if (i !== cur) { if (cur >= 0) after[cur] = snap(); before[i] = snap(); cur = i; } m.apply(a.m); }
+      if (cur >= 0) after[cur] = snap();
+      let last = rd.fresh();
+      prog().ops.forEach((o, i) => { snaps[i] = { before: before[i] || last, after: after[i] || before[i] || last }; last = snaps[i].after; if (o.op === 'flats' && result.flats) snaps[i].after.flats = result.flats; snaps[i].after.finish(); });
+    } catch (e) { console.warn('shape', e); }
   }
+  const errOf = (i) => result && (result.errors.find((e) => e.startsWith(`${i + 1}.`)) || null), warnOf = (i) => (result ? result.warnings.filter((e) => e.startsWith(`${i + 1}.`)) : []);
+  const bare = (t) => t.replace(/^\d+\.\s*[^:]+:\s*/, '').replace(/^./, (c) => c.toUpperCase());
 
-  function addOp(k) {
-    const d = prog.stock.d, L = prog.stock.len, kinds = OPS[k].toolKinds || [];
-    const tool = app.tools.find((t) => kinds.includes(t.kind));
-    const p = {};
-    if (k === 'groove') Object.assign(p, { d: maxD(), dg: maxD() - 3, z: Math.round(L / 2), w: 3 });
-    if (k === 'cutoff') Object.assign(p, { d, z: Math.max(5, L - 5) });
-    if (k === 'thread') { const td = firstD(); Object.assign(p, { d: td, p: metricPitch(td), len: Math.round(Math.min(20, L / 3)) }); }
-    if (k === 'drillFace') Object.assign(p, { pcd: Math.round(d * 0.6), n: 4, depth: 6 });
-    if (k === 'drillRadial') Object.assign(p, { d: maxD(), z: Math.round(L / 2), n: 1, depth: 0 });
-    if (k === 'keyway') Object.assign(p, { d: maxD(), z0: Math.round(L * 0.3), z1: Math.round(L * 0.6), t: 2 });
-    if (k === 'flats') Object.assign(p, { d: firstD(), af: Math.floor(firstD() * 0.87), n: 6, z0: 0, z1: Math.round(L / 4) });
-    if (k === 'slotFace') Object.assign(p, { d: firstD(), depth: 2 });
-    const o = { op: k, tool: tool ? tool.id : '', p };
-    if (k === 'contour') o.points = [{ d: d * 0.6, z: 0 }, { d: d * 0.6, z: L * 0.4 }, { d, z: L * 0.4 }];
-    const at = k === 'face' ? 0 : k === 'cutoff' ? prog.ops.length : prog.ops.filter((x) => x.op !== 'cutoff').length;
-    prog.ops.splice(at, 0, o); sel = at; changed();
+  // ---------------------------------------------------------------- list of operations
+  function summary(o) {
+    const p = { ...(o._resolved || {}), ...Object.fromEntries(Object.entries(o.p || {}).filter(([, v]) => v !== 'auto' && v !== '')) }, t = app.tool(o.tool);
+    if (o.op === 'contour' || o.op === 'bore') { const S = stepsOf(o.points || []).steps; return S.length === 1 ? `Ø${fmt(S[0].d)} to Z ${fmt(S[0].z)}` : `${S.length} steps, to Z ${fmt(S.length ? S[S.length - 1].z : 0)}`; }
+    return { face: () => `${fmt(p.depth)} mm off`, thread: () => `${threadName(p)} to Z ${fmt(p.len === 'auto' ? undefined : p.len)}`, groove: () => `Ø${fmt(p.dg)}, ${fmt(p.w)} wide`, undercut: () => `Ø${fmt(p.dg)}, ${fmt(p.w)} wide`, cutoff: () => `${fmt(p.z)} long`, chamfer: () => `${fmt(p.c)} × ${fmt(p.a)}°`,
+      centredrill: () => `${fmt(p.z)} deep`, drill: () => `Ø${fmt(t && t.d)}, ${fmt(p.z)} deep`, ream: () => `Ø${fmt(t && t.d)}, ${fmt(p.z)} deep`, tap: () => `M${fmt(t && t.d)}, ${fmt(p.z)} deep`, support: () => (t ? t.name : 'choose the centre'),
+      drillFace: () => `${p.n} × Ø${fmt(t && t.dia)}, front`, drillRadial: () => `${p.n} × Ø${fmt(t && t.dia)}, side`, keyway: () => `${fmt(t && t.dia)} wide, side`, slotFace: () => `${fmt(t && t.dia)} wide, front`, flats: () => `${p.n} flats, ${fmt(p.af)} across` }[o.op]();
   }
-  const contourOp = () => prog.ops.find((o) => o.op === 'contour');
-  const firstD = () => { const c = contourOp(); return c && c.points.length ? c.points[0].d : prog.stock.d; };
-  const maxD = () => { const c = contourOp(); return c ? Math.max(...c.points.map((p) => p.d)) : prog.stock.d; };
-  const metricPitch = (d) => [[3, 0.5], [4, 0.7], [5, 0.8], [6, 1], [8, 1.25], [10, 1.5], [12, 1.75], [16, 2], [20, 2.5], [24, 3], [30, 3.5]].reduce((a, [dd, p]) => (d >= dd ? p : a), 0.5);
-
-  // ------------------------------------------------------------ rendering
-  function renderHeader() {
-    nameBtn.textContent = prog.title || prog.name;
-    const m = app.material(prog.material);
-    matBtn.textContent = m ? m.name : 'choose…';
-    stockD.textContent = `Ø ${fmt(prog.stock.d)}`; stockL.textContent = `${fmt(prog.stock.len)} mm`;
-  }
-
-  function renderOps() {
-    clear(opsList);
-    prog.ops.forEach((o, i) => {
-      const t = app.tool(o.tool), def = OPS[o.op];
-      const err = result && result.errors.find((e) => e.startsWith(`${i + 1}.`));
-      opsList.append(h('div.op' + (i === sel ? '.on' : '') + (def.live ? '.live' : ''), { onclick: () => { sel = i; pointSel = null; renderOps(); renderParams(); drawScene(); } },
-        h('div.ic', {}, icon(o.op)),
-        h('div', { style: { minWidth: 0 } }, h('div.nm', {}, `${i + 1}. ${def.name}`), h('div.sm', {}, err ? h('span.bad', {}, err.replace(/^\d+\.\s*[^:]+:\s*/, '')) : summary(o, t)))));
+  function renderList() {
+    clear(list);
+    prog().ops.forEach((o, i) => {
+      const e = errOf(i), w = warnOf(i), b = h('button.p-op' + (i === sel ? '.on' : '') + (e ? '.bad' : w.length ? '.warn' : ''), { onclick: () => { sel = i; step = 0; more = false; paint(); } }, opIcon(o.op), h('span', {}, h('b', {}, OPS[o.op].name), h('i', {}, e ? bare(e) : summary(o))));
+      list.append(b); if (i === sel) requestAnimationFrame(() => b.scrollIntoView({ block: 'nearest' }));
     });
-    if (!prog.ops.length) opsList.append(h('div.empty', {}, 'Add the first operation'));
+    if (!prog().ops.length) list.append(h('div.empty', {}, 'Add the first cut'));
   }
 
-  function summary(o, t) {
-    const p = o._resolved || o.p || {};
-    const tool = t ? `${t.id} ${t.name}` : 'no tool';
-    if (o.op === 'contour') return `${(o.points || []).length} points · ${tool}`;
-    if (o.op === 'thread') return `M${fmt(p.d)}×${fmt(p.p)} L${fmt(p.len)} · ${tool}`;
-    if (o.op === 'groove') return `Ø${fmt(p.dg)} w${fmt(p.w)} at Z${fmt(p.z)}`;
-    if (o.op === 'drillFace') return `${p.n}× on Ø${fmt(p.pcd)} depth ${fmt(p.depth)}`;
-    if (o.op === 'flats') return `${p.n} flats AF ${fmt(p.af)} · Z${fmt(p.z0)}–${fmt(p.z1)}`;
-    return tool;
+  // ---------------------------------------------------------------- drawing
+  const threadName = (p) => { const k = [...METRIC, ...INCH].find((q) => Math.abs(q.dia - p.d) < 1e-3 && Math.abs(q.pitch - p.p) < 2e-3); return k ? k.label : `M${fmt(p.d)}×${fmt(p.p)}`; };
+  function dims(o) {
+    const D = [], p = { ...(o.p || {}), ...(o._resolved || {}) }, bar = prog().stock.d, dia = (id, z, d, label, x = {}) => D.push({ id, type: 'dia', z, r: d / 2, label, value: n3(d), state: ask === id ? 'ask' : 'set', ...x }), zz = (id, z, label, x = {}) => D.push({ id, type: 'z', z, label, value: n3(z), state: ask === id ? 'ask' : 'set', ...x });
+    const len = (id, z0, z1, label, v) => D.push({ id, type: 'len', z0, z1, label, value: n3(v), state: ask === id ? 'ask' : 'set' });
+    if (o.op === 'contour' || o.op === 'bore') {
+      const S = stepsOf(o.points || []).steps, a = Math.max(0, Math.min(step - 2, S.length - 4)), near = S.map((s, i) => [s, i]).slice(a, a + 4);
+      for (const [s, i] of near) { const tap = Math.abs(s.d1 - s.d) > 1e-6; dia(`s${i}.d`, tap ? s.z0 + 0.2 * (s.z - s.z0) : (s.z0 + s.z) / 2, s.d, tap ? (o.op === 'bore' ? 'big end Ø' : 'small end Ø') : 'end Ø', { r: s.d / 2 }); if (tap && i === step) dia(`s${i}.d1`, s.z0 + 0.9 * (s.z - s.z0), s.d1, o.op === 'bore' ? 'small end Ø' : 'big end Ø'); zz(`s${i}.z`, s.z, 'end Z', { r: s.d1 / 2 }); }
+    } else if (o.op === 'face') { if (p.di > 0) dia('di', 0, p.di, 'end Ø'); len('depth', -p.depth, 0, 'take off', p.depth); }
+    else if (o.op === 'groove' || o.op === 'undercut') { dia('dg', p.z - p.w / 2, p.dg, 'bottom Ø'); zz('z', p.z, o.op === 'undercut' ? 'shoulder, Z' : 'end Z'); len('w', p.z - p.w, p.z, 'width', p.w); }
+    else if (o.op === 'cutoff') { zz('z', p.z, 'part length'); if (p.dEnd > 0) dia('dEnd', p.z, p.dEnd, 'end Ø'); }
+    else if (o.op === 'thread') { dia('d', p.len * 0.5, p.d, 'thread Ø', { r: p.d / 2 }); zz('len', p.len, 'end Z'); }
+    else if (o.op === 'chamfer') { dia('d', p.z + p.c, p.d, 'Ø at the edge'); len('c', p.z, p.z + p.c, 'size', p.c); }
+    else if (OPS[o.op].tail && o.op !== 'support') { const t = app.tool(o.tool); if (t) dia('tool', p.z * 0.5, t.d, o.op === 'tap' ? 'tap M' : 'tool Ø', { state: 'read' }); zz('z', p.z, 'depth'); }
+    else if (o.op === 'drillFace') { if (p.pcd > 0) dia('pcd', p.depth * 0.5, p.pcd, 'circle Ø'); zz('depth', p.depth, 'depth'); }
+    else if (o.op === 'drillRadial') zz('z', p.z, 'Z of the holes');
+    else if (o.op === 'keyway') { zz('z0', p.z0, 'start Z'); zz('z1', p.z1, 'end Z'); dia('t', (p.z0 + p.z1) / 2, p.d - 2 * p.t, 'bottom Ø', { value: n3(p.d - 2 * p.t) }); }
+    else if (o.op === 'flats') { dia('af', (p.z0 + p.z1) / 2, p.af, 'across the flats'); zz('z1', p.z1, 'end Z'); }
+    else if (o.op === 'slotFace') zz('depth', p.depth, 'depth');
+    return D.filter((d) => [d.z, d.z0, d.z1, d.r].every((v) => v === undefined || Number.isFinite(v))).map((d) => (bar && d.z !== undefined ? d : d));
   }
-
-  function renderParams() {
-    clear(params);
-    const o = prog.ops[sel];
-    if (!o) { params.append(h('div.empty', {}, 'Select an operation')); return; }
-    const def = OPS[o.op], kinds = def.toolKinds || [];
-    const t = app.tool(o.tool);
-    params.append(h('div.row', {}, h('h3', {}, def.name), h('div.sp'),
-      h('button.sm', { disabled: sel === 0, onclick: () => { [prog.ops[sel - 1], prog.ops[sel]] = [prog.ops[sel], prog.ops[sel - 1]]; sel--; changed(); } }, '▲'),
-      h('button.sm', { disabled: sel >= prog.ops.length - 1, onclick: () => { [prog.ops[sel + 1], prog.ops[sel]] = [prog.ops[sel], prog.ops[sel + 1]]; sel++; changed(); } }, '▼'),
-      h('button.sm.danger', { onclick: () => { prog.ops.splice(sel, 1); sel = Math.max(0, sel - 1); changed(); } }, 'Delete')));
-    if (def.live) params.append(h('div.tag.live', {}, `live tool · ${def.live === 'axial' ? 'AXIAL (along Z, on the face)' : 'RADIAL (along X, on the OD)'}`));
-    params.append(h('div.param', {}, h('div.k', {}, 'Tool'), h('button', { style: { fontFamily: 'var(--sans)', fontSize: '15px', minWidth: '170px' }, onclick: async () => {
-      const v = await pick({ title: 'Tool', value: o.tool, items: app.tools.filter((x) => !kinds.length || kinds.includes(x.kind)).map((x) => ({ value: x.id, label: `${x.id}  ${x.name}`, sub: [x.insert, x.holder, x.dia ? `Ø${x.dia}` : '', x.width ? `w ${x.width}` : ''].filter(Boolean).join(' · ') })) });
-      if (v) { o.tool = v; changed(); }
-    } }, t ? `${t.id} ${t.name}` : 'choose…')));
-    // cutting data
-    const cd = cutFor(o, t);
-    if (cd && !cd.error) {
-      const avail = app.machine.spindle.powerKw * app.machine.spindle.efficiency * 0.75;
-      params.append(h('div.card.tight', {}, h('div.label', {}, `Cutting data · ${app.material(prog.material)?.name || 'no material'}`),
-        h('div.cutcard', { style: { marginTop: '6px' } },
-          h('div', {}, h('b', {}, cd.rpm), h('span', {}, 'rpm')), h('div', {}, h('b', {}, cd.vc), h('span', {}, 'vc m/min')),
-          h('div', {}, h('b', {}, cd.kind === 'mill' ? cd.feedMmMin : fmt(cd.f)), h('span', {}, cd.kind === 'mill' ? 'feed mm/min' : 'feed mm/rev'))),
-        cd.ap ? h('div.row.small', { style: { marginTop: '6px' } }, h('span.dim', {}, `depth ${fmt(cd.ap, 2)} mm`), h('div.sp'), h('span.dim', {}, `${fmt(cd.powerKw, 2)} / ${fmt(avail, 2)} kW`)) : null,
-        cd.ap ? h('div.power', {}, h('i', { style: { width: `${Math.min(100, cd.powerKw / avail * 100)}%` } })) : null,
-        cd.notes.length ? h('div.small.warn', { style: { marginTop: '6px' } }, cd.notes.join(' · ')) : null));
-    }
-    // contour points
-    if (o.op === 'contour') {
-      params.append(h('div.label', {}, 'Contour points (drag them in the picture)'));
-      (o.points || []).forEach((pt, i) => params.append(h('div.param.pt' + (i === pointSel ? '.on' : ''), { style: i === pointSel ? { borderColor: 'var(--blue)' } : {} },
-        h('div.k', {}, `${i + 1}`),
-        ptBtn(o, i, 'd', 'Ø'), ptBtn(o, i, 'z', 'Z'), ptBtn(o, i, 'c', 'C', true), ptBtn(o, i, 'r', 'R', true),
-        h('button.sm.danger', { disabled: o.points.length <= 2, onclick: () => { o.points.splice(i, 1); changed(); } }, '✕'))));
-      params.append(h('div.row', {}, h('button', { onclick: () => { const last = o.points[o.points.length - 1]; o.points.push({ d: Math.min(prog.stock.d, last.d), z: Math.min(prog.stock.len, last.z + 10) }); changed(); } }, '+ Point'),
-        h('button', { onclick: () => { const last = o.points[o.points.length - 1]; o.points.push({ d: Math.min(prog.stock.d, last.d + 6), z: last.z }); changed(); } }, '+ Shoulder')));
-    }
-    // parameters
-    params.append(h('div.label', {}, 'Parameters'));
-    for (const [key, label, unit, defv] of def.params) {
-      const raw = o.p ? o.p[key] : undefined;
-      const res = o._resolved ? o._resolved[key] : defv;
-      const isAuto = raw === undefined || raw === 'auto' || raw === '';
-      const canAuto = defv === 'auto';
-      params.append(h('div.param', {}, h('div.k', {}, label, unit ? h('span.faint', {}, `  ${unit}`) : null),
-        h('button' + (isAuto && canAuto ? '.auto' : ''), { onclick: async () => {
-          const v = await numpad({ title: label, unit, value: isAuto ? '' : raw, auto: canAuto ? fmt(res) : null, allowNeg: key === 'a0', int: ['n', 'spring', 'finishOnly', 'cross'].includes(key) });
-          if (v === null) return;
-          o.p = o.p || {};
-          if (v === 'auto') delete o.p[key]; else o.p[key] = v;
-          changed();
-        } }, isAuto && canAuto ? `auto ${fmt(res)}` : fmt(isAuto ? res : raw))));
-    }
-    params.append(h('div.small.dim', { style: { padding: '6px 2px' } }, def.help));
-  }
-
-  function ptBtn(o, i, key, label, optional) {
-    const v = o.points[i][key];
-    return h('button.sm.mono', { style: { minWidth: optional ? '54px' : '76px', fontSize: '15px' }, onclick: async () => {
-      const r = await numpad({ title: `Point ${i + 1}: ${label === 'C' ? 'chamfer' : label === 'R' ? 'radius' : label}`, unit: 'mm', value: v ?? '', chips: optional ? [0, 0.3, 0.5, 1, 2] : [] });
-      if (r === null || r === 'auto') return;
-      if (optional) { delete o.points[i].c; delete o.points[i].r; if (r > 0) o.points[i][key] = r; } else o.points[i][key] = r;
-      if (i === 0 && key === 'z') o.points[0].z = 0;
-      changed();
-    } }, v !== undefined ? `${label}${fmt(v)}` : (optional ? label : '—'));
-  }
-
-  function cutFor(o, t) {
-    const m = app.material(prog.material); if (!m) return null;
-    const kind = KIND[o.op];
-    const p = o._resolved || {};
-    const dia = kind === 'drill' || kind === 'mill' ? (t && t.dia) || 4 : (p.d || maxD() || prog.stock.d);
-    return cutting({ material: m, toolMat: t ? t.material : 'carbide', kind, dia, machine: app.machine, toolDia: t && t.dia, flutes: (t && t.flutes) || 2 });
-  }
-
-  function renderMsgs() {
-    clear(msgs);
-    if (!result) return;
-    for (const e of result.errors) msgs.append(h('div.e', {}, e));
-    for (const w of result.warnings) msgs.append(h('div.w', {}, w));
-    clear(stats);
-    stats.append(h('div.stat', {}, h('b', {}, `${fmt(result.stats.timeMin, 1)} min`), h('span', {}, 'cycle')),
-      h('div.stat', {}, h('b', {}, result.stats.lines), h('span', {}, 'lines')),
-      h('div.stat', {}, h('b', {}, result.gcode.split('\n').filter((l) => l.startsWith('M0')).length), h('span', {}, 'pauses')));
-  }
-
-  function drawScene() {
-    const o = prog.ops[sel];
-    const pts = o && o.op === 'contour' ? o.points : null;
-    const faceOp = prog.ops.find((x) => x.op === 'face');
-    sec.editable = mode === '2d' && !!pts;
-    sec.set({ pad: 76, stock: prog.stock, model: mode === 'sim' ? simModel() : model, tint: tintFor(prog.material), moves: result ? result.moves : null,
-      upto: mode === 'sim' ? simAt : undefined, showPath: mode !== '3d', points: pts, faceStock: faceOp ? Number(faceOp.p && faceOp.p.depth) || 1 : 0,
-      tool: mode === 'sim' && result ? toolAt(simAt) : null });
-    hint.textContent = mode === '2d' ? (pts ? 'Drag the blue points · tap one to edit it exactly' : 'Section view · select the contour to edit it') : mode === '3d' ? (p3.failed ? '3D needs WebGL (on the Pi it is on): use Section' : 'Drag to turn the part') : '';
-  }
-
-  let simCache = { at: -1, m: null };
-  function simModel() {
-    if (!result) return null;
-    if (simAt === null || simAt >= result.moves.length) return model;
-    if (simCache.at !== simAt) simCache = { at: simAt, m: simulate(result, prog, simAt) };
-    return simCache.m;
-  }
-  function toolAt(i) {
-    if (!result) return null;
-    for (let k = Math.min(i ?? result.moves.length, result.moves.length) - 1; k >= 0; k--) { const m = result.moves[k]; if (m.d !== undefined) return { d: m.d, z: m.z, live: m.live, td: m.td }; }
+  // where the tool stands in the picture, and which way it feeds
+  function toolPose(o) {
+    const p = { ...(o.p || {}), ...(o._resolved || {}) }, t = app.tool(o.tool), R = prog().stock.d / 2; if (!t || OPS[o.op].tail) return null;
+    const at = (x, z, feed, live) => ({ x, z, shape: t, feed, live });
+    if (o.op === 'contour' || o.op === 'bore') { const s = stepsOf(o.points || []).steps[Math.min(step, stepsOf(o.points || []).steps.length - 1)]; return s ? at((s.d + (s.d1 - s.d) * 0.5) / 2, s.z0 + (s.z - s.z0) * 0.5, [1, (s.d1 - s.d) / 2 / Math.max(1, s.z - s.z0)]) : null; }
+    if (o.op === 'face') return at(R * 0.62, 0, [0, -1]);
+    if (o.op === 'groove' || o.op === 'undercut') return at(p.dg / 2, p.z - (t.width || 2), [0, -1]);
+    if (o.op === 'cutoff') return at(R, p.z, [0, -1]);
+    if (o.op === 'thread') return at(p.d / 2 - 0.4, p.len * 0.45, [1, 0]);
+    if (o.op === 'chamfer') return at(p.d / 2 - p.c / 2, p.z + p.c / 2, [1, 1]);
+    if (o.op === 'drillFace') return at(p.pcd / 2, 0, [1, 0], 'axial'); if (o.op === 'slotFace') return at(R + 3, p.depth, [0, -1], 'axial');
+    if (o.op === 'drillRadial') return at(p.d / 2, p.z, [0, -1], 'radial'); if (o.op === 'keyway') return at(p.d / 2 - p.t, (p.z0 + p.z1) / 2, [1, 0], 'radial'); if (o.op === 'flats') return at(p.af / 2, (p.z0 + p.z1) / 2, [1, 0], 'radial');
     return null;
   }
-  function drawSim() { drawScene(); if (mode === 'sim') { const m = simModel(); if (m) p3.build(m, tintFor(prog.material)); } }
-
-  function setMode(m) {
-    mode = m; stopPlay();
-    for (const b of seg.children) b.classList.toggle('on', b.dataset.m === m);
-    cv2.style.display = m === '3d' ? 'none' : ''; cv3.style.display = m === '3d' ? '' : 'none';
-    simHud.style.display = m === 'sim' ? 'flex' : 'none';
-    if (m === 'sim') { simAt = 0; scrub.value = 0; }
-    if (m === '3d' && model) { requestAnimationFrame(() => p3.build(model, tintFor(prog.material))); }
-    requestAnimationFrame(() => { sec.resize(); drawScene(); });
+  function draw() {
+    for (const b of views.children) b.classList.toggle('on', b.dataset.k === view);
+    const o = prog().ops[sel], q = snaps[sel], st = prog().stock, face = result ? result.stock.face : 0; frontBox.hidden = true;
+    if (!rd || !snaps.length) { pv.clear().set({ bar: { d: st.d, len: st.len, z0: 0 }, chuck: { jawZ: st.len + 3 }, view: 'side', dims: [], zeroMark: true, room: { z0: -2, z1: st.len, r: st.d / 2 } }); return; }
+    const fin = snaps[snaps.length - 1].after, thr = (m) => m.threads.map((t) => ({ z0: Math.max(0, Math.min(t.zStart, t.zEnd)), z1: Math.max(t.zStart, t.zEnd), d: t.dMajor, root: t.dMinor, pitch: t.pitch, inside: !!t.inside }));
+    const base = { bar: { d: st.d, len: st.len, bore: st.bore || 0, z0: -face }, chuck: { jawZ: st.len + 3 }, room: { z0: -face - 2, z1: st.len, r: st.d / 2 }, zeroMark: true, machine: app.machine, path: null, pass: null, finish: 0, final: null, finalIn: null, tool: null, tailstock: null, threads: [], dims: [], section: false, showCut: true, limits: part.limits() };
+    const sup = prog().ops.slice(0, sel + 1).reverse().find((x) => x.op === 'support'), tail = sup ? app.tool(sup.tool) : null;
+    if (view !== 'cut' || !o) { pv.set({ ...base, view: view === '3d' ? '3d' : 'side', model: fin, threads: thr(fin), noTool: true, tailstock: null }); return; }
+    const p = { ...(o.p || {}), ...(o._resolved || {}) }, def = OPS[o.op], inside = o.op === 'bore' || def.tail || p.inside > 0, live = def.live, changed = !errOf(sel);
+    const mine = changed ? rd.path.filter((s) => s.src === sel) : [];
+    const show = mine.filter((s) => Math.abs(s.x0) < st.d / 2 + 6 && Math.abs(s.x1) < st.d / 2 + 6 && s.z0 > -8 && s.z1 > -8);
+    const tl = app.tool(o.tool), t = toolPose(o);
+    pv.set({ ...base, view: 'side', noTool: false, model: live ? q.after : q.before, final: !live && !inside && changed ? q.after.outline('r') : null, finalIn: inside && !live && changed ? q.after.outline('ri').filter((s) => s.r > 0) : null, section: inside && !live,
+      threads: o.op === 'thread' ? thr(q.after) : thr(q.before), path: live || def.tail ? null : new Set(show.map((s) => s.pass)).size > 9 ? show.filter((s) => s.kind !== 'rapid') : show, finish: (o.op === 'contour' || o.op === 'bore') && changed ? p.allow || 0 : 0, tool: t, tailstock: def.tail && tl ? { ...tl, z: o.op === 'support' ? 0 : o.op === 'drill' ? p.z + 0.3 * tl.d : p.z } : tail ? { ...tail, z: 0 } : null, dims: dims(o), title: '' });
+    if (live) { frontBox.hidden = false; requestAnimationFrame(() => drawFrontView(o, p, tl, live)); }
+  }
+  function drawFrontView(o, p, tl, live) {
+    const w = front.clientWidth, hh = front.clientHeight, dpr = Math.max(1, devicePixelRatio || 1); if (!w) return; front.width = w * dpr; front.height = hh * dpr; const c = front.getContext('2d'); c.scale(dpr, dpr); c.fillStyle = '#101418'; c.fillRect(0, 0, w, hh);
+    const d = p.d || prog().stock.d, type = { drillFace: 'hole', drillRadial: 'cross', keyway: 'keyway', flats: 'flat', slotFace: 'slot' }[o.op], n = o.op === 'slotFace' ? (p.cross ? 2 : 1) : p.n || 1, F = [];
+    for (let i = 0; i < n; i++) F.push({ type, angle: (p.a0 || 0) + i * (o.op === 'slotFace' ? 90 : 360 / n), pcd: p.pcd, dia: tl && tl.dia, af: p.af, width: tl && tl.dia, depth: o.op === 'keyway' ? p.t : p.depth > 0 ? p.depth : undefined });
+    drawFront(c, { x: live === 'radial' ? w * 0.6 : w * 0.5, y: hh * 0.54, r: Math.min(w * 0.26, hh * 0.3), d, c: p.a0 || 0, features: F, active: 0, cutter: { d: tl && tl.dia, pos: live, pcd: p.pcd, tool: tl } });
   }
 
-  function play() {
-    if (playing) { stopPlay(); return; }
-    if (!result) return;
-    if (simAt === null || simAt >= result.moves.length) simAt = 0;
-    playBtn.replaceChildren(icon('pause', 20));
-    const n = result.moves.length, per = Math.max(1, Math.ceil(n / 400));
-    playing = setInterval(() => {
-      simAt = Math.min(n, simAt + per); scrub.value = Math.round(simAt / n * 1000); drawScene();
-      if (simAt >= n) stopPlay();
-    }, 30);
+  // ---------------------------------------------------------------- editing
+  const set = (o, k, v) => { o.p = o.p || {}; if (v === 'auto') delete o.p[k]; else o.p[k] = v; };
+  async function edit(id) {
+    const o = prog().ops[sel]; if (!o) return; const m = id.match(/^s(\d+)\.(d1|d|z)$/); ask = id; draw();
+    if (m) { step = Number(m[1]); renderSide(); draw(); const S = stepsOf(o.points), s = S.steps[step]; await stepSize(o, S, s, m[2]); } else if (id === 't') await param(o, 't'); else await param(o, id);
+    ask = null; draw();
   }
-  function stopPlay() { if (playing) { clearInterval(playing); playing = null; playBtn.replaceChildren(icon('play', 20)); } }
-
-  function regen(light) {
-    const ctx = { machine: app.machine, materials: app.materials, tools: app.tools };
-    result = generate(prog, ctx);
-    model = result.errors.length && !result.moves.length ? null : simulate(result, prog);
-    if (!light) { renderOps(); renderParams(); renderMsgs(); if (mode === '3d' && model) p3.build(model, tintFor(prog.material)); }
-    drawScene();
+  async function stepSize(o, S, s, k) {
+    const ins = o.op === 'bore', i = S.steps.indexOf(s), a = S.steps[i - 1], b = S.steps[i + 1], bar = prog().stock.d, tap = Math.abs(s.d1 - s.d) > 1e-6;
+    const lo = k === 'z' ? s.z0 : ins ? (b ? b.d : 0) : a ? a.d1 : 0, hi = k === 'z' ? (b ? b.z : prog().stock.len) : ins ? (a ? a.d1 : bar) : b ? b.d : bar;
+    const v = await numpad({ title: k === 'z' ? `Step ${i + 1}: end Z` : k === 'd1' ? `Step ${i + 1}: ${ins ? 'small' : 'big'} end Ø` : `Step ${i + 1}: ${tap ? `${ins ? 'big' : 'small'} end Ø` : 'end Ø'}`, unit: 'mm', value: fmt(k === 'z' ? s.z : s[k]), hint: k === 'z' ? 'from the face' : '',
+      check: (q) => (k === 'z' ? (q <= lo ? `more than Z ${fmt(lo)}` : q >= hi && b ? `less than Z ${fmt(hi)}, the next step ends there` : q > prog().stock.len ? `only ${fmt(prog().stock.len)} mm are out of the chuck` : null) : q > hi + 1e-6 ? `Ø${fmt(hi)} at most` : q < lo - 1e-6 ? `Ø${fmt(lo)} at least: Ø ${ins ? 'can only get smaller' : 'can only grow'} towards the chuck` : null) });
+    if (v === null) return;
+    if (k === 'z') { if (b) b.z0 = v; s.z = v; } else if (k === 'd1') s.d1 = v; else { if (!tap) s.d1 = v; s.d = v; }
+    o.points = pointsOf(S); changed();
+  }
+  const CHIPS = { depth: [0.2, 0.5, 1, 2], c: [0.3, 0.5, 1, 1.5, 2], a: [30, 45, 60], peck: [0, 0.5, 1, 2, 5], ch: [0, 0.2, 0.5, 1], n: [1, 2, 3, 4, 6, 8], w: [2, 3, 4, 5], spring: [0, 1, 2], dEnd: [0, 1], allow: [0, 0.1, 0.2, 0.3] };
+  async function param(o, key) {
+    const def = OPS[o.op].params.find((q) => q[0] === key); if (!def) return; const [, label, unit, dv] = def, raw = o.p ? o.p[key] : undefined, res = o._resolved ? o._resolved[key] : dv, isAuto = raw === undefined || raw === 'auto' || raw === '';
+    if (key === 'len' && o.op !== 'thread') return;
+    if ((key === 'd' || key === 'p') && (o.op === 'thread' || o.op === 'undercut')) return pickThread(o);
+    const v = await numpad({ title: label, unit: unit === 'yes' ? '' : unit, value: isAuto && dv === 'auto' ? '' : fmt(isAuto ? res : raw), auto: dv === 'auto' ? fmt(res) : null, chips: CHIPS[key] || [], allowNeg: key === 'a0', int: ['n', 'spring', 'passes', 'rpm'].includes(key) });
+    if (v === null) return; set(o, key, v); changed();
+  }
+  function pickThread(o) {
+    return new Promise((done) => {
+      const p = o._resolved || o.p || {}; let tab = 'metric';
+      const box = h('div.p-col'), use = (k) => { o.p = { ...(o.p || {}), d: k.dia, p: k.pitch }; close(); fitBar(o); changed(); done(); };
+      const tiles = () => box.replaceChildren(h('div.p-seg.wide', {}, [['metric', 'Metric'], ['inch', 'Inch and G']].map(([k, l]) => h('button' + (k === tab ? '.on' : ''), { onclick: () => { tab = k; tiles(); } }, l))),
+        h('div.p-tiles.c5', {}, (tab === 'metric' ? METRIC : INCH).map((k) => h('button' + (Math.abs(k.dia - p.d) < 1e-3 && Math.abs(k.pitch - p.p) < 2e-3 ? '.on' : ''), { onclick: () => use(k) }, h('b', {}, k.label), h('span', {}, `pitch ${fmt(k.pitch)}`)))),
+        h('button.big', { onclick: async () => { const d = await numpad({ title: 'Thread Ø', unit: 'mm', value: fmt(p.d) }); if (!(d > 0)) return; const q = await numpad({ title: 'Pitch', unit: 'mm', value: fmt(p.p), chips: [0.5, 0.75, 1, 1.25, 1.5, 2, 3] }); if (q > 0) use({ dia: d, pitch: q }); } }, 'OTHER SIZE'));
+      const close = sheet({ title: 'Which thread?', width: 1040, body: () => { tiles(); return box; }, onClose: done });
+    });
+  }
+  // a new thread on a step that is close: turn the step to the right size at the same time
+  function fitBar(o) {
+    if (o.op !== 'thread' || (o.p && o.p.inside)) return; const c = prog().ops.find((x) => x.op === 'contour'); if (!c) return; const S = stepsOf(c.points), s = S.steps.find((q) => Math.abs(q.d - o.p.d) < 0.6 && Math.abs(q.d - q.d1) < 1e-6), want = threadBar(o.p.d, o.p.p);
+    if (s && Math.abs(s.d - want) > 1e-3) { const was = clean(c.points); s.d = s.d1 = want; c.points = pointsOf(S); undoToast(`The step is now Ø${fmt(want)}, right for the thread`, () => { c.points = was; changed(); }); }
   }
 
-  function changed() {
-    app.program = prog; app.programChanged();
-    renderHeader();
-    clearTimeout(timer);
-    regen(false);
+  // ---------------------------------------------------------------- right side
+  const field = (label, value, fn, cls = '') => h('button.p-field' + cls, { onclick: fn }, h('span', {}, label), h('b', {}, value));
+  function renderSide() {
+    clear(right); clear(strip); strip.hidden = true; const o = prog().ops[sel]; if (!o) { put(right, h('div.empty', {}, 'Choose an operation, or add one')); return; }
+    const def = OPS[o.op], p = { ...(o.p || {}), ...(o._resolved || {}) }, tl = app.tool(o.tool), e = errOf(sel), w = warnOf(sel);
+    put(right, h('div.p-title', {}, h('h2', {}, def.name, o.op === 'contour' || o.op === 'bore' ? h('i', {}, `step ${step + 1} of ${stepsOf(o.points || []).steps.length}`) : null), h('button.x.ghost', { 'aria-label': 'More actions', onclick: menu }, '⋯')));
+    if (e) put(right, h('div.p-msg.bad', {}, bare(e)));
+    for (const [n, t] of w.entries()) { const f = result.fixes.find((q) => (q.for ?? q.op) === sel && t.endsWith(q.text)); put(right, h('div.p-msg', {}, h('span', {}, bare(t)), f && (f.key || f.to) ? h('button.sm', { onclick: () => fix(o, f) }, 'FIX IT') : null));  void n; }
+    if (tl || (def.toolKinds || []).length) put(right, h('button.p-tool', { onclick: () => pickTool(o) }, tl ? toolCanvas(tl, 64, 56, { live: def.live }) : h('span.p-none', {}, '?'), h('span', {}, h('i', {}, 'tool'), h('b', {}, tl ? tl.name : 'choose a tool'))));
+    // orientation of the live tool: chosen or shown with pictures
+    if (def.live) {
+      const pos = def.live, both = def.other;
+      put(right, both ? h('div.p-mounts', {}, ['axial', 'radial'].map((q) => h('button' + (q === pos ? '.on' : ''), { onclick: () => { if (q !== pos) turnLive(o, def.other); } }, mountPicture(q, tl || { kind: 'mill', dia: 6 }, 146, 104), h('b', {}, MOUNT[q].title)))) : h('div.p-mount1', {}, mountPicture(pos, tl || { kind: 'mill', dia: 6 }, 300, 118), h('b', {}, `${MOUNT[pos].title} only`)), h('div.p-say', {}, MOUNT[pos].text));
+      if (app.machine.liveTool && !app.machine.liveTool.present) put(right, h('div.p-msg', {}, h('span', {}, 'Live tool: not fitted'), h('button.sm', { onclick: () => app.go('settings') }, 'SETTINGS')));
+    }
+    if (o.op === 'contour' || o.op === 'bore') {
+      const S = stepsOf(o.points || []); step = Math.max(0, Math.min(step, S.steps.length - 1)); const s = S.steps[step]; strip.hidden = false;
+      S.steps.forEach((q, i) => strip.append(h('button.p-step' + (i === step ? '.on' : ''), { onclick: () => { step = i; renderSide(); draw(); } }, h('i', {}, String(i + 1)), h('b', {}, Math.abs(q.d1 - q.d) > 1e-6 ? `Ø${fmt(q.d)} to ${fmt(q.d1)}` : `Ø${fmt(q.d)}`), h('span', {}, `Z ${fmt(q.z)}`))));
+      strip.append(h('button.p-step.add', { onclick: () => addStep(o) }, '+ STEP'));
+      if (s) {
+        const tap = Math.abs(s.d1 - s.d) > 1e-6, ins = o.op === 'bore', go = (k) => stepSize(o, stepsOf(o.points), stepsOf(o.points).steps[step], k), upd = (f) => { const Q = stepsOf(o.points); f(Q.steps[step]); o.points = pointsOf(Q); changed(); };
+        put(right, field(tap ? (ins ? 'big end Ø' : 'small end Ø') : 'end Ø', n3(s.d), () => go('d')), tap ? field(ins ? 'small end Ø' : 'big end Ø', n3(s.d1), () => go('d1')) : null, field('end Z', n3(s.z), () => go('z')),
+          field('edge', s.edge ? (s.edge.c ? `chamfer ${fmt(s.edge.c)}` : `radius ${fmt(s.edge.r)}`) : 'sharp', () => pickEdge(s, upd)), step < S.steps.length - 1 || S.last > s.d1 + 1e-6 ? field('corner radius', s.corner ? fmt(s.corner) : 'none', async () => { const v = await numpad({ title: 'Radius in the corner', unit: 'mm', value: fmt(s.corner || 0), chips: [0, 0.4, 0.8, 1, 2, 3] }); if (v !== null) upd((q) => { q.corner = v; }); }) : null,
+          field('taper', tap ? `${fmt(angleOfStep(s), 2)}°` : 'none', () => pickAngle(s, upd, ins)));
+      }
+    } else for (const k of def.main || []) if (def.params.some((q) => q[0] === k)) put(right, paramField(o, k, p));
+    if (result && result.stats && !def.tail && !e) { const cd = speeds(o); if (cd) put(right, h('div.p-cut', {}, cd)); }
+    if ((o.op === 'contour' || o.op === 'bore') && more) { const S = stepsOf(o.points || []), ins = o.op === 'bore'; put(right, S.steps.length > 1 ? h('button.p-more.danger', { onclick: () => { const was = clean(o.points), Q = stepsOf(o.points); Q.steps.splice(step, 1); Q.steps.forEach((x, i) => { x.z0 = i ? Q.steps[i - 1].z : 0; }); if (Q.last < Q.steps[Q.steps.length - 1].d1 && !ins) Q.last = Q.steps[Q.steps.length - 1].d1; o.points = pointsOf(Q); changed(); undoToast('Step deleted', () => { o.points = was; changed(); }); } }, 'DELETE STEP') : null); }
+    const rest = def.params.filter(([k]) => !(def.main || []).includes(k) && !(o.op === 'thread' && k === 'p'));
+    if (!rest.length && !(def.main || []).length) put(right, h('div.p-help', {}, def.help));
+    if (rest.length) { put(right, h('button.p-more', { onclick: () => { more = !more; renderSide(); } }, more ? 'LESS' : 'MORE')); if (more) { for (const [k] of rest) put(right, paramField(o, k, p)); put(right, h('div.p-help', {}, def.help)); } }
+  }
+  function paramField(o, k, p) {
+    const [, label, unit, dv] = OPS[o.op].params.find((q) => q[0] === k), raw = o.p ? o.p[k] : undefined, isAuto = dv === 'auto' && (raw === undefined || raw === 'auto' || raw === ''), v = p[k];
+    if (k === 'd' && (o.op === 'thread' || o.op === 'undercut')) return field('thread', threadName(p), () => pickThread(o)); if (k === 'p') return null;
+    if (unit === 'yes') return h('button.p-field.sw' + (v > 0 ? '.yes' : ''), { onclick: () => { set(o, k, v > 0 ? 0 : 1); changed(); } }, h('span', {}, label), h('b', {}, v > 0 ? 'Yes' : 'No'));
+    const cnt = ['n', 'spring', 'passes', 'rpm'].includes(k) || unit === '°'; return field(`${label.replace(/^./, (c) => c.toLowerCase())}${unit && unit !== 'mm' ? `, ${unit}` : ''}`, `${isAuto && v !== 0 ? 'auto ' : ''}${v === 0 && ['peck', 'ch', 'spring'].includes(k) ? 'no' : v === 'auto' || v === undefined ? '' : cnt || unit === 'mm/rev' ? fmt(v) : n3(v)}`, () => param(o, k), isAuto ? '.auto' : '');
+  }
+  function speeds(o) {
+    const op = rd && rd.opOf(sel); if (!op) return null; const S = rd.path.slice(op.from, op.to).filter((s) => s.kind !== 'rapid' && s.rpm > 0); if (!S.length) return null; const a = S[0], n = new Set(S.map((s) => s.pass)).size;
+    return `${Math.round(a.rpm)} rpm · ${o.op === 'thread' ? `pitch ${fmt(a.f)}` : `feed ${a.f < 5 ? a.f.toFixed(a.f < 0.1 ? 3 : 2) : Math.round(a.f)}`} · ${n} ${n === 1 ? 'pass' : 'passes'}`;
+  }
+  function fix(o, f) { if (f.key) set(o, f.key, f.value); else { const c = prog().ops[f.op ?? sel]; const src = c.op === 'contour' ? c : prog().ops.find((x) => x.op === 'contour'), S = stepsOf(src.points), s = S.steps.find((q) => Math.abs(q.d - f.from) < 1e-6); if (s) { s.d = s.d1 = f.to; src.points = pointsOf(S); } } changed(); }
+  function pickEdge(s, upd) {
+    const use = (v) => { close(); upd((q) => { q.edge = v; }); }, close = sheet({ title: 'The edge at the tailstock side', width: 860, body: () => h('div.p-col', {}, h('div.p-tiles.c5', {}, h('button' + (!s.edge ? '.on' : ''), { onclick: () => use(null) }, h('b', {}, 'Sharp')), [0.3, 0.5, 1, 1.5].map((c) => h('button' + (s.edge && s.edge.c === c ? '.on' : ''), { onclick: () => use({ c }) }, h('b', {}, `${c} × 45°`), h('span', {}, 'chamfer')))), h('div.p-tiles.c5', {}, [0.5, 1, 2, 3, 5].map((r) => h('button' + (s.edge && s.edge.r === r ? '.on' : ''), { onclick: () => use({ r }) }, h('b', {}, `R ${r}`), h('span', {}, 'radius')))),
+      h('div.row', {}, h('button.big', { onclick: async () => { const v = await numpad({ title: 'Chamfer 45°', unit: 'mm' }); if (v > 0) use({ c: v }); } }, 'TYPE CHAMFER'), h('button.big', { onclick: async () => { const v = await numpad({ title: 'Radius', unit: 'mm' }); if (v > 0) use({ r: v }); } }, 'TYPE RADIUS'))) });
+  }
+  function pickAngle(s, upd, ins) {
+    const L = s.z - s.z0, g = ins ? -1 : 1, byAngle = (a) => s.d + g * 2 * L * Math.tan(a * Math.PI / 180), use = (d1) => { close(); if (d1 < 0 || d1 > prog().stock.d) { toast(`That gives Ø${fmt(d1)}: it does not fit into the bar`, 'warn'); return; } upd((q) => { q.d1 = Math.round(d1 * 1000) / 1000; }); };
+    const close = sheet({ title: `Taper of this step, ${fmt(L)} long`, sub: `It begins with Ø${fmt(s.d)} at the tailstock side`, width: 860, body: () => h('div.p-col', {}, h('div.p-tiles.c5', {}, h('button' + (Math.abs(s.d1 - s.d) < 1e-6 ? '.on' : ''), { onclick: () => use(s.d) }, h('b', {}, 'None'), h('span', {}, 'cylinder')), [['Morse 2', s.d + g * L / 20.02], ['1 : 10', s.d + g * L / 10], ['5°', byAngle(5)], ['30°', byAngle(30)]].map(([l, d1]) => h('button', { onclick: () => use(d1) }, h('b', {}, l), h('span', {}, d1 > 0 ? `to Ø${fmt(d1, 2)}` : 'too steep')))),
+      h('div.row', {}, h('button.big', { onclick: async () => { const v = await numpad({ title: 'Angle to the axis', unit: '°', value: fmt(angleOfStep(s), 3), check: (q) => (q >= 89 ? 'less than 89°' : null) }); if (v !== null) use(byAngle(v)); } }, 'TYPE THE ANGLE'), h('button.big', { onclick: async () => { const v = await numpad({ title: ins ? 'Small end Ø' : 'Big end Ø', unit: 'mm', value: fmt(s.d1) }); if (v > 0) use(v); } }, ins ? 'TYPE SMALL END Ø' : 'TYPE BIG END Ø'))) });
+  }
+  async function pickTool(o) {
+    const kinds = OPS[o.op].toolKinds || [], tail = !!OPS[o.op].tail, L = app.tools.filter((t) => kinds.includes(t.kind) && (tail ? t.slot === 'tail' : t.slot !== 'tail') && (o.op !== 'thread' || !!t.inside === (((o._resolved || o.p || {}).inside || 0) > 0)));
+    const close = sheet({ title: `Tool for ${OPS[o.op].name}`, width: 980, body: () => h('div.p-col', {}, h('div.p-tools.scroll', {}, L.map((t) => h('button' + (t.id === o.tool ? '.on' : ''), { onclick: () => { close(); o.tool = t.id; changed(); } }, toolCanvas(t, 92, 84, { live: OPS[o.op].live }), h('span', {}, h('b', {}, t.name), h('i', {}, [t.insert && t.insert !== '-' ? t.insert : '', t.material === 'hss' ? 'HSS' : t.material === 'carbide' ? 'carbide' : ''].filter(Boolean).join(' · ')))))), L.length ? null : h('div.empty', {}, 'No tool of this kind yet.'), h('div.row.end', {}, h('button.big', { onclick: () => { close(); app.go('tools'); } }, 'OPEN TOOLS'))) });
+  }
+  function menu() {
+    const o = prog().ops[sel], go = (f) => () => { close(); f(); }, mv = (d) => { const a = prog().ops, j = sel + d; if (j < 0 || j >= a.length) return; [a[sel], a[j]] = [a[j], a[sel]]; sel = j; changed(); };
+    const close = sheet({ title: OPS[o.op].name, width: 520, body: () => h('div.p-col', {}, h('button.big', { disabled: sel === 0, onclick: go(() => mv(-1)) }, '↑ EARLIER'), h('button.big', { disabled: sel === prog().ops.length - 1, onclick: go(() => mv(1)) }, '↓ LATER'), h('button.big', { onclick: go(() => { prog().ops.splice(sel + 1, 0, clean(o)); sel++; changed(); }) }, 'COPY'),
+      h('button.big.danger', { style: { marginTop: '28px' }, onclick: go(() => { const at = sel, was = prog().ops.splice(sel, 1)[0]; sel = Math.max(0, sel - 1); changed(); undoToast(`${OPS[was.op].name} deleted`, () => { prog().ops.splice(at, 0, was); sel = at; changed(); }); }) }, 'DELETE')) });
   }
 
-  async function save() {
-    const name = prog.name && /^[A-Za-z0-9_-]{2,40}$/.test(prog.name) ? prog.name : slug(prog.title || 'part');
-    try { await app.api.saveProgram(name, clean(prog)); prog.name = name; toast(`Saved as ${name}`, 'ok'); } catch (e) { toast(e.message, 'err'); }
+  // ---------------------------------------------------------------- adding
+  const contourOp = () => prog().ops.find((o) => o.op === 'contour'), maxD = () => { const c = contourOp(); return c ? Math.max(...c.points.map((q) => Number(q.d))) : prog().stock.d; }, firstD = () => { const c = contourOp(); return c && c.points.length ? Number(c.points[0].d) : prog().stock.d; };
+  function palette() {
+    const fitted = app.machine.liveTool && app.machine.liveTool.present, tile = (k) => h('button.p-new', { onclick: () => { close(); addOp(k); } }, opIcon(k), h('b', {}, OPS[k].name), h('span', {}, HINT[k] || ''));
+    const close = sheet({ title: 'What next?', width: 1080, cls: 'p-pal', body: () => h('div.p-col.scroll', {}, GROUPS.map(([t, L]) => [h('div.label', {}, t), h('div.p-tiles.c5', {}, L.map(tile))]), h('div.label', {}, 'Live tool'),
+      h('div.p-tiles.c4', {}, LIVE.map(([k, l, ops]) => h('button.p-new.live' + (fitted ? '' : '.off'), { onclick: () => { close(); if (ops.length === 1) addOp(ops[0]); else askSide(l, ops); } }, icon(ops[0]), h('b', {}, l), h('span', {}, ops.length > 1 ? 'from the front or the side' : 'from the side'))), fitted ? null : h('button.p-new.note', { onclick: () => { close(); app.go('settings'); } }, h('b', {}, 'Live tool: not fitted'), h('span', {}, 'switch it on in Settings')))) });
+  }
+  function askSide(title, ops) {
+    const close = sheet({ title: `${title}: where does the cutter work?`, width: 860, body: () => h('div.p-sides', {}, [['axial', ops[0]], ['radial', ops[1]]].map(([pos, k]) => h('button', { onclick: () => { close(); addOp(k); } }, mountPicture(pos, app.tools.find((t) => (OPS[k].toolKinds || []).includes(t.kind) && t.slot !== 'tail') || { kind: 'mill', dia: 6 }, 380, 190), h('b', {}, MOUNT[pos].title), h('span', {}, pos === 'axial' ? 'cutter along Z, into the face' : 'cutter along X, into the outside')))) });
+  }
+  function turnLive(o, k) { const was = clean(o), keep = o.tool; const t = app.tool(keep); defaults(o, k); if (!t || !OPS[k].toolKinds.includes(t.kind)) o.tool = toolFor(k); changed(); undoToast(`Now ${MOUNT[OPS[k].live].title.toLowerCase()}`, () => { Object.assign(o, was); changed(); }); }
+  const toolFor = (k, inside) => { const kinds = OPS[k].toolKinds || [], tail = !!OPS[k].tail, last = prog().ops.map((q) => app.tool(q.tool)).filter((t) => t && kinds.includes(t.kind) && !tail && !!t.inside === !!inside).pop(); for (const q of kinds) { const t = last || app.tools.find((x) => x.kind === q && (tail ? x.slot === 'tail' : x.slot !== 'tail') && !!x.inside === !!inside && x.id !== (app.active || {}).none); if (t) return t.id; } return ''; };
+  function defaults(o, k) {
+    const d = prog().stock.d, L = prog().stock.len, p = {}, r = Math.round, near = (v) => METRIC.filter((q) => q.i < 22).reduce((a, b) => (Math.abs(b.dia - v) < Math.abs(a.dia - v) ? b : a));
+    if (k === 'groove') Object.assign(p, { d: maxD(), dg: maxD() - 4, z: r(L / 3), w: 3 }); if (k === 'cutoff') { const c = contourOp(), z = c ? Number(c.points[c.points.length - 1].z) : L - 10; Object.assign(p, { d, z: Math.max(3, Math.min(z, L - 6)) }); }
+    if (k === 'thread' || k === 'undercut') { const u = prog().ops.find((x) => x.op === (k === 'thread' ? 'undercut' : 'thread')), q = u ? { dia: u.p.d, pitch: u.p.p } : near(firstD()); Object.assign(p, { d: q.dia, p: q.pitch }); const c = contourOp(), s = c && stepsOf(c.points).steps.find((x) => Math.abs(x.d - q.dia) < 0.6); if (k === 'undercut') p.z = s ? s.z : r(L / 3); }
+    if (k === 'chamfer') Object.assign(p, { d: firstD(), z: 0, c: 1 }); if (k === 'drill') p.z = Math.min(25, L - 5); if (k === 'ream' || k === 'tap') { const q = prog().ops.filter((x) => x.op === 'drill').pop(); p.z = q ? Math.max(3, Number((q.p || {}).z || 25) - 5) : 15; }
+    if (k === 'drillFace') Object.assign(p, { pcd: r(firstD() * 0.6), n: 4, depth: 6 }); if (k === 'drillRadial') Object.assign(p, { d: maxD(), z: r(L / 3), n: 1, depth: 0 }); if (k === 'keyway') Object.assign(p, { d: firstD(), z0: 6, z1: r(L * 0.5), t: 3 });
+    if (k === 'flats') Object.assign(p, { d: firstD(), af: Math.floor(firstD() * 0.87), n: 6, z0: 0, z1: r(L / 5) }); if (k === 'slotFace') Object.assign(p, { d: firstD(), depth: 2 });
+    o.op = k; o.p = p; delete o._resolved;
+  }
+  function addOp(k) {
+    const o = {}; defaults(o, k); o.tool = toolFor(k);
+    if (k === 'contour') { const c = contourOp(), d = prog().stock.d, L = prog().stock.len; o.points = c ? [{ d: Number(c.points[0].d) - 2, z: 0 }, { d: Number(c.points[0].d) - 2, z: 10 }, { d: Number(c.points[0].d), z: 10 }] : [{ d: d - 4, z: 0, c: 0.5 }, { d: d - 4, z: Math.round(L * 0.6) }, { d, z: Math.round(L * 0.6) }]; }
+    if (k === 'bore') { const q = prog().ops.filter((x) => x.op === 'drill').pop(), t = q && app.tool(q.tool), d = t ? t.d + 4 : 20; o.points = [{ d, z: 0, c: 0.5 }, { d, z: 12 }]; if (!q && !prog().stock.bore) toast('A bore needs a hole first: add Centre drill and Drill before it', 'warn', 5000); }
+    const a = prog().ops, end = a.findIndex((x) => x.op === 'cutoff'), at = k === 'face' ? 0 : k === 'cutoff' || end < 0 ? a.length : end; a.splice(at, 0, o); sel = at; step = 0; more = false;
+    if (k === 'thread') { fitBar(o); } changed();
+  }
+  function addStep(o) {
+    const S = stepsOf(o.points), l = S.steps[S.steps.length - 1], ins = o.op === 'bore', L = prog().stock.len, z = Math.min(L, l ? l.z + 10 : 20); if (l && z <= l.z + 0.5) { toast(`The bar is only ${fmt(L)} mm out of the chuck`, 'warn'); return; }
+    const d = l ? (ins ? Math.max(1, l.d1 - 2) : Math.min(prog().stock.d, l.d1 + 4)) : 20; S.steps.push({ d, d1: d, z0: l ? l.z : 0, z, edge: null, corner: 0 }); if (!ins) S.last = Math.max(S.last, d, prog().stock.d); else S.last = d; o.points = pointsOf(S); step = S.steps.length - 1; changed();
   }
 
-  async function send() {
-    if (!result || result.errors.length) { toast('Fix the errors first', 'err'); return; }
-    const name = prog.name && /^[A-Za-z0-9_-]{2,40}$/.test(prog.name) ? prog.name : slug(prog.title || 'part');
-    await app.sendToEls(name, result.gcode);
-  }
-
-  renderHeader(); regen(false);
-  return {
-    load(p) { prog = p; sel = 0; pointSel = null; renderHeader(); regen(false); },
-    get result() { return result; },
-    get program() { return prog; },
-    show() { requestAnimationFrame(() => { sec.resize(); drawScene(); if (mode === '3d' && model) p3.build(model, tintFor(prog.material)); }); },
-    setMode,
-  };
+  function paint() { renderList(); renderSide(); draw(); }
+  function changed() { part.changed(); }
+  return { regen, paint, load() { sel = 0; step = 0; more = false; }, select(i) { sel = Math.max(0, Math.min(i, prog().ops.length - 1)); step = 0; }, get sel() { return sel; }, set view(v) { view = v; }, resize() { pv.resize(); draw(); }, get read() { return rd; }, finished: () => (snaps.length ? snaps[snaps.length - 1].after : null) };
 }
-
-export const slug = (t) => (t || 'part').toLowerCase().normalize('NFKD').replace(/[^\w-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40).padEnd(2, '0');
-export const clean = (p) => JSON.parse(JSON.stringify(p, (k, v) => (k === '_resolved' ? undefined : v)));

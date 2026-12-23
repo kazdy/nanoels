@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { TEMPLATES, fromTemplate } from '../static/templates.js';
 import { generate, DEFAULT_MACHINE } from '../static/gen.js';
-import { dryRun, defaultSetup, parseGcode, carriageBodies, prepareBodies, resolveSetup } from '../static/dryrun.js';
+import { dryRun, defaultSetup, parseGcode, checkLimits, carriageBodies, prepareBodies, resolveSetup } from '../static/dryrun.js';
 
 const dir = new URL('../static/data/', import.meta.url);
 const machine = { ...DEFAULT_MACHINE, ...JSON.parse(readFileSync(new URL('machine-default.json', dir))) };
@@ -74,6 +74,15 @@ r = two('G21 G90 G95\n(@pause support id=T28 kind=livecentre)\nM0 (Put the centr
 // 9. the live tool has a body: from the side it must not reach into a big shoulder, from the front not into the bar
 r = two('G21 G90 G94\n(@pause live pos=axial side=front id=T6 kind=mill d=4)\nM0 (Mount the live tool from the front)\nG0 X-10 Z-2\nG1 X-10 Z25 F100\nG0 X-10 Z-2\n'); assert.ok(crashes(r).some((e) => /Live spindle hits the part/.test(e.text)), 'live spindle into the face: ' + JSON.stringify(r.events));
 r = two('G21 G90 G94\n(@pause live pos=radial side=side id=T8 kind=mill d=6)\nM0 (Mount the live tool from the side)\nG0 X-22 Z45\nG1 X-17 Z45 F100\nG0 X-22 Z45\n'); assert.ok(crashes(r).some((e) => /jaws|chuck/.test(e.text)), 'live spindle beside the jaws');
+
+// 10. A1: limits set on the machine, in the coordinates of its display
+const okG = 'G21 G90 G95\nG97 S500 M3\nG0 X-21 Z-2\nG0 X-19\nG1 X-19 Z40 F0.1\nG0 X-21\nG0 Z-2\nM5\n';
+r = dryRun(okG, { hold: '3jaw', stockD: 40, stockLen: 90, stickOut: 50, allowance: 0 }, { machine, tools, limits: { chuck: 36.8, tail: -60, xout: -70, ok: true } });
+assert.deepEqual(crashes(r).map((e) => e.text), ['Goes 3.2 mm behind the chuck limit at line 5']);
+assert.deepEqual(checkLimits(parseGcode(okG), { chuck: 45, tail: null, xout: null }), []); assert.match(checkLimits(parseGcode(okG), { chuck: 45, tail: 0, xout: -20 }).map((e) => e.text).join('|'), /2 mm past the tailstock limit at line 3\|Goes 1 mm past the X limit at line 3/);
+// 11. A2: the program must run the spindle
+r = two('G21 G90 G95\nG0 X-21 Z-2\nG0 X-19\nG1 X-19 Z10 F0.1\n'); assert.ok(crashes(r).some((e) => /never starts it with M3 S/.test(e.text)));
+r = two('G21 G90 G95\nG97 S500 M3\nG0 X-21 Z-2\nG0 X-19\nG1 X-19 Z10 F0.1\nM5\nG0 X-21\nG0 Z-2\nG0 X-18.5\nG1 X-18.5 Z10 F0.1\n'); assert.ok(crashes(r).some((e) => /spindle off \(after M5\)/.test(e.text)));
 
 // parser and bodies
 const mv = parseGcode('G20 G90\nG0 X-0.5 Z0.1\nM0 (KW T3 Grooving: mount)\nG1 X-0.4 F0.004\n');

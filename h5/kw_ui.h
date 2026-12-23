@@ -162,6 +162,7 @@ struct KwUiMem {
   int lim;              // strona ZEROS & LIMITS: krok 0..4
   bool again;           // granice: operator chce je ustawic od nowa, nie pytaj
   bool back;            // po Measured Ø wroc do ZEROS & LIMITS
+  bool skip;            // X bez zera: operator pominal pytanie (do nastepnego ustawienia zera)
 };
 
 class KwUi {
@@ -189,12 +190,13 @@ class KwUi {
 
   KwUiSink* sink_ = 0;
   bool rounded_ = true, full_ = true;
-  KwUiMem m_ = {0, 1, false, false, false, false, 0, 0, 0, 0, 0, 0, false, false};
+  KwUiMem m_ = {0, 1, false, false, false, false, 0, 0, 0, 0, 0, 0, false, false, false};
   bool lastNumActive_ = false, lastOn_ = false, lastAux_ = true, lastChamfer_ = false;
   int lastMode_ = 0, modeSeen_ = 0, lastNumLen_ = 0;
   int lastLim_ = 0;
   uint32_t lastSizes_ = 0, bodySig_ = 0, actSig_ = 0, msgHash_ = 0, now_ = 0, startAt_ = 0;
   bool startShown_ = false;
+  int limWhich_ = 0;                     // ktora granice przekracza wymiar
   bool wantBore_ = false, wantChamfer_ = false;     // czekaja na zmiane trybu
   Page page_ = MAIN, drawnPage_ = MAIN;
   uint32_t cache_[MAX_SLOTS];
@@ -211,6 +213,7 @@ class KwUi {
   void ring(int x, int y, int w, int h, uint16_t c, uint16_t in);
   bool dirty(int slot, uint32_t h);
   uint16_t pressable(int slot, uint16_t bg) const;
+  bool askZero(const KwUiState& s) const;
   void hit(int x, int y, int w, int h, int code, int slot);
   void put(int x, int y, int w, int h, int font, uint16_t fg, uint16_t bg, int align, const char* t, int sta = 1);
   void message(int x, int y, int w, int h, uint16_t fg, uint16_t bg, int align, const char* t, int f1, int f2);

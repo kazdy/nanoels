@@ -19,7 +19,7 @@ enum {
 // Akcje wewnetrzne interfejsu (zmiana ekranu), nie wychodza do firmware.
 enum {
   U_MAIN = 1001, U_MODES, U_SETTINGS, U_AXIS_X, U_AXIS_Z, U_PICK, U_TAB_METRIC, U_TAB_INCH, U_PICK_HAND, U_DRO, U_TAPER, U_PROGS,
-  U_PROG_PREV, U_PROG_NEXT, U_MORE, U_BORE, U_CHAMFER, U_CHAMFER45, U_LIMITS, U_LIM_AGAIN, U_LIM_STEP /* + krok 0..4 */, U_FIELD = 1100,   // U_FIELD + KwField
+  U_PROG_PREV, U_PROG_NEXT, U_MORE, U_BORE, U_CHAMFER, U_CHAMFER45, U_SKIP, U_ZERO_Z, U_LIMITS, U_LIM_AGAIN, U_LIM_STEP /* + krok 0..4 */, U_FIELD = 1100,   // U_FIELD + KwField
 };
 
 // ---------------------------------------------------------------- kolory i czcionki (raport visual.md)
@@ -200,11 +200,16 @@ int kwNextStep(const KwUiState& s, int* n, int* of) {
 
 static bool canMeasure(const KwUiState& s) { return !s.on && s.done == 1 && (s.mode == 4 || (s.mode == 6 && !s.cutoff)); }
 
+// X nie ma zera od wlaczenia (albo silnik byl puszczony): najpierw dotkniecie preta. SKIP pomija, bo SET HERE dziala i bez zera.
+bool KwUi::askZero(const KwUiState& s) const {
+  return !s.zeroXOk && !m_.skip && kwPassMode(s.mode) && !s.on && !s.done && !s.alarm && !s.kbdToPi && !s.x.hasGuide && !s.z.hasGuide;
+}
+
 int KwUi::field(const KwUiState& s) const {
   if (page_ == FIELD) return m_.field == KW_FD_MEAS ? KW_MEASURED - KW_FIELD_SET : m_.field == KW_FD_ZIS ? KW_ZIS - KW_FIELD_SET : m_.field;
   if (page_ == TAPER) return KW_TAPER_HALF - KW_FIELD_SET;   // # = pol kata
   if (page_ != MAIN) return 0;
-  if (canMeasure(s)) return KW_MEASURED - KW_FIELD_SET;      // po cyklu wpisana liczba to zmierzona Ø
+  if (canMeasure(s) || askZero(s)) return KW_MEASURED - KW_FIELD_SET;      // po cyklu i na poczatku wpisana liczba to zmierzona Ø
   int n, of, f = kwNextStep(s, &n, &of);
   return (f >= 1 && f <= 4) || f == KW_FD_THICK || f >= KW_FD_BLADE ? f : 0;
 }
@@ -511,8 +516,10 @@ KwTouch KwUi::touch(int x, int y, bool press) {
       case U_DRO: m_.dro = !m_.dro; full_ = true; return r;
       case U_PICK_HAND: m_.pickLeft = !m_.pickLeft; full_ = true; return r;
       case KW_THEME: m_.light = !m_.light; full_ = true; r.code = KW_THEME; return r;
+      case U_SKIP: m_.skip = true; return r;
+      case U_ZERO_Z: m_.back = false; m_.lim = 1; go(LIMITS); return r;
       case U_LIMITS: m_.back = false; m_.lim = 0; go(LIMITS); return r;
-      case U_LIM_AGAIN: m_.back = false; m_.again = true; m_.lim = 2; go(LIMITS); full_ = true; return r;
+      case U_LIM_AGAIN: m_.back = false; m_.again = true; m_.lim = 2 + limWhich_; go(LIMITS); full_ = true; return r;
       case U_LIM_STEP: case U_LIM_STEP + 1: case U_LIM_STEP + 2: case U_LIM_STEP + 3: case U_LIM_STEP + 4: m_.lim = h.code - U_LIM_STEP; return r;
       case U_CHAMFER45: r.code = KW_TAPER + KW_TAPER_COUNT - 1; return r;
       case U_BORE: wantBore_ = true; go(MAIN);
@@ -566,6 +573,7 @@ static bool finishing(const KwUiState& s, const Job& j) { return (s.mode == 3 ||
 // ile glebokosci zostaje po przejsciu, jak kwPassLeft() w adapterze
 static double passLeft(const KwUiState& s, const Job& j, int pass) {
   int n = passCount(s);
+  if (s.mode == 7 && s.starts > 1) { pass = idiv(pass + s.starts - 1, s.starts); n = s.passes; }      // wszystkie zwoje na te sama glebokosc
   if (pass <= 0) return 1;
   if (pass >= n) return 0;
   if (s.mode == 7) return pow(1.0 - (double) pass / n, 1.25);
@@ -578,9 +586,11 @@ static int stepCount(const KwUiState& s, const Job& j) {
   int n = s.passes - (finishing(s, j) ? 2 : 1);
   return n < 0 ? 0 : n;
 }
+// droga Z na obrot: gwint wielokrotny idzie szybciej
+static long leadDu(const KwUiState& s) { return labs(s.duprDu) * (s.mode == 7 && s.starts > 1 ? s.starts : 1); }
 // czas skrawania w sekundach od przejscia op, w ktorym zostalo jeszcze togo; -1 = nie wiadomo
 static long cutTime(const KwUiState& s, const Job& j, int op, long togo) {
-  double v = labs(s.duprDu) * (double) abs(s.rpm) / 60;
+  double v = leadDu(s) * (double) abs(s.rpm) / 60;
   if (v < 1 || !j.all) return -1;
   int n = passCount(s);
   double way = togo + (double) (n - op) * j.len;
@@ -619,6 +629,32 @@ static bool isM0(const KwUiState& s, bool was) {
 static bool offNow(const KwUiState& s) { return s.mode == 9 ? s.needReset : s.spinWait != 0; }     // program sam kreci wrzecionem, brakuje mu tylko zezwolenia
 static bool askLimits(const KwUiState& s) { return !s.limitsOk && (s.hasLim[0] || s.hasLim[1] || s.hasLim[2]); }
 static bool insideNow(const KwUiState& s) { return s.mode == 6 ? s.duprDu < 0 : (s.mode == 3 || s.mode == 4 || s.mode == 7) && !s.aux; }
+
+// Wymiar za granica maszyny: te same reguly co kwLimitRefused() w adapterze, zanim ktokolwiek nacisnie START. f = 0: miesci sie.
+struct Over { int f; long du; int which; };
+static bool past(const KwUiState& s, bool isZ, long du) { return isZ ? (s.hasLim[0] && du > s.limDu[0] + 60) || (s.hasLim[1] && du < s.limDu[1] - 60) : s.hasLim[2] && du < s.limDu[2] - 60; }
+static Over overAt(const KwUiState& s, int f, bool isZ, long du) {
+  Over o = {f, 0, 2};
+  if (isZ) o.which = s.hasLim[0] && du > s.limDu[0] + 60 ? 0 : 1;
+  o.du = labs(du - s.limDu[o.which]);
+  return o;
+}
+static Over overLimit(const KwUiState& s) {
+  Over no = {0, 0, 0};
+  if (!kwPassMode(s.mode) || !s.limitsOk || s.on) return no;
+  const long safe = 5000;                      // odjazd od materialu miedzy przejsciami, 0,5 mm
+  bool co = s.mode == 6 && s.cutoff;
+  Job j = job(s);
+  if (s.mode != 6) {
+    if (s.z.hasStopA && past(s, true, s.z.stopADu)) return overAt(s, KW_FD_ZL, true, s.z.stopADu);
+    long b = s.z.stopBDu - (s.mode == 5 && s.aux ? safe : 0);
+    if (s.z.hasStopB && past(s, true, b)) return overAt(s, KW_FD_ZR, true, b);
+  }
+  if (co && s.partLenDu > 0 && s.bladeDu > 0 && past(s, true, s.partLenDu + s.bladeDu)) return overAt(s, KW_FD_PARTLEN, true, s.partLenDu + s.bladeDu);
+  long x = s.x.stopBDu - (j.ro[2] == KW_FD_XOUT && s.mode != 5 && (s.mode != 6 || co) ? safe : 0);
+  if (s.x.hasStopB && past(s, false, x)) return overAt(s, KW_FD_XOUT, false, x);
+  return no;
+}
 
 // stozek: dlugosc od start Z do srednicy d; -1 = nie wiadomo albo Ø po zlej stronie
 static double taperLen(const KwUiState& s, double d) {
@@ -680,11 +716,14 @@ void KwUi::render(const KwUiState& s) {
   int lim = s.zeroXOk | s.zeroZOk << 1 | s.hasLim[0] << 2 | s.hasLim[1] << 3 | s.hasLim[2] << 4;
   if (page_ == LIMITS && (lim & ~lastLim_ & (1 << m_.lim))) while (m_.lim < 4 && (lim & (1 << m_.lim))) m_.lim++;
   if (s.limitsOk) m_.again = false;
+  if (s.zeroXOk) m_.skip = false;
+  Over ov = overLimit(s);
+  limWhich_ = ov.f ? ov.which : 0;
   lastLim_ = lim;
   lastNumActive_ = s.numActive; lastNumLen_ = s.numText ? strlen(s.numText) : 0; lastSizes_ = sz; lastOn_ = s.on;
 
   // inny uklad glownego ekranu = rysuj wszystko; poza tym tylko pola, ktore sie zmienily
-  uint32_t body = page_ == MAIN ? 1u + s.mode * 16u + s.on * 2u + (s.alarm != 0) * 512u + m0 * 1024u + (m_.dro || s.x.hasGuide || s.z.hasGuide) * 2048u + (!s.on ? s.done : 0) * 4096u + (s.mode == 6 && s.cutoff) * 65536u + insideNow(s) * 32768u : 0;
+  uint32_t body = page_ == MAIN ? 1u + s.mode * 16u + s.on * 2u + (s.alarm != 0) * 512u + m0 * 1024u + askZero(s) * 131072u + (m_.dro || s.x.hasGuide || s.z.hasGuide) * 2048u + (!s.on ? s.done : 0) * 4096u + (s.mode == 6 && s.cutoff) * 65536u + insideNow(s) * 32768u : 0;
   if (body != bodySig_) { bodySig_ = body; full_ = true; }
   if (page_ != drawnPage_) full_ = true;
   if (full_) { fill(0, 0, W, H, P->bg); actSig_ = 0; skX_ = -1; }
@@ -710,7 +749,7 @@ void KwUi::render(const KwUiState& s) {
 // gora: tryb | stan | obroty | DRO | MENU. Lewa kolumna: szkic (albo DRO), pod nim posuw / przejscia / reszta. Prawa: wymiary.
 // Dol: co teraz, przycisk pomocniczy i JEDEN glowny przycisk, zawsze w prawym rogu. Wypelnione tlo = mozna dotknac, sama kreska = tylko do
 // czytania, niebieska ramka = o to pyta ekran.
-enum { ST_SET, ST_ASK, ST_TYPED, ST_READ, ST_LIVE, ST_CHOSEN };
+enum { ST_SET, ST_ASK, ST_TYPED, ST_READ, ST_LIVE, ST_CHOSEN, ST_WARN };
 static const int BY = 72, RX = 416, RW = 376, CY = 296, CH = 76, AY = 380, AH = 92;
 
 void KwUi::drawMain(const KwUiState& s) {
@@ -748,9 +787,13 @@ void KwUi::drawTopBar(const KwUiState& s) {
   Job j = job(s);
   bool ready = !s.on && (j.pm ? j.all && !j.step : s.mode != 9 || (s.gcodeName && s.gcodeName[0])), check = !s.on && s.setupIndex > 0;
   const bool man = s.mode == 9 && s.spinManual && s.progNeedsSpindle, warn = !s.on && ready && s.done != 1 && (offNow(s) || man || askLimits(s));
-  const char* st = s.on ? (s.hold == 2 ? "PAUSED" : s.hold == 1 ? "PAUSING" : "RUNNING") : s.done == 1 ? "DONE" : !ready ? "SET UP" : offNow(s) ? (s.mode == 9 ? "PRESS RESET" : "SPINDLE OFF") : man ? "SET TO AUTO" : askLimits(s) ? "CHECK LIMITS" : check ? "CONFIRM" : "READY";
-  uint16_t c = s.on ? (s.hold ? P->warn : P->go) : warn || (ready && s.done != 1 && check) ? P->warn : ready ? P->go : P->bg;
-  bool rim = !s.on && ready && c == P->go, off = warn;
+  const bool lim = overLimit(s).f != 0 && !s.done, zero = askZero(s);
+  // Z bez zera nie zatrzymuje pracy: napis zamiast SET UP / READY, dotkniecie otwiera ZEROS & LIMITS
+  const bool noZ = !s.zeroZOk && !s.on && !s.done && j.pm && (s.mode != 6 || s.cutoff) && !zero && !lim && !(ready && (warn || check));
+  const char* st = s.on ? (s.hold == 2 ? "PAUSED" : s.hold == 1 ? "PAUSING" : "RUNNING") : s.done == 1 ? "DONE" : lim ? "LIMIT" : noZ ? "Z = 0 NOT SET" : !ready ? "SET UP" : offNow(s) ? (s.mode == 9 ? "PRESS RESET" : "SPINDLE OFF") : man ? "SET TO AUTO" : askLimits(s) ? "CHECK LIMITS" : check ? "CONFIRM" : "READY";
+  uint16_t c = s.on ? (s.hold ? P->warn : P->go) : warn || lim || noZ || (ready && s.done != 1 && check) ? P->warn : ready ? P->go : P->bg;
+  bool rim = !s.on && ready && c == P->go, off = warn || lim || noZ;
+  if (noZ) hit(184, M, 224, 56, U_ZERO_Z, 3);
   snprintf(d, sizeof(d), "%s|%u|%d", st, c, rim);
   if (dirty(3, fnv(d))) {
     if (rim) ring(184, M, 224, 56, c, P->bg); else if (off) ring(184, M, 224, 56, c, P->bg); else if (c == P->bg) fill(184, M, 224, 56, c); else box(184, M, 224, 56, c);
@@ -795,32 +838,32 @@ void KwUi::drawDro(const KwUiState& s) {
 // wiersz wymiaru: etykieta z lewej, liczba z prawej
 void KwUi::row(int slot, int i, const char* label, const char* v, int st, int code) {
   const int y = BY + i * 77, h = 69;
-  bool ask = st == ST_ASK || st == ST_TYPED;
+  bool ask = st == ST_ASK || st == ST_TYPED, bad = st == ST_WARN;       // bad: za granica maszyny
   if (code) hit(RX, y, RW, h, code, slot);
   uint16_t bg = pressable(slot, ask ? P->askbg : code ? P->touch : P->bg);
   char d[120];
-  snprintf(d, sizeof(d), "%d|%d|%u|%s", i, ask, bg, label);
+  snprintf(d, sizeof(d), "%d|%d|%u|%s", i, ask + 2 * bad, bg, label);
   int lw = kwTextW(KW_F_M, label);
   if (dirty(slot, fnv(d))) {
-    if (ask) ring(RX, y, RW, h, P->ask, bg);
+    if (ask || bad) ring(RX, y, RW, h, bad ? P->warn : P->ask, bg);
     else if (code) box(RX, y, RW, h, bg);
     else { fill(RX, y, RW, h, bg); fill(RX, y + h + 3, RW, 1, P->line); }
     put(RX + 16, y + 10, lw + 2, h - 20, KW_F_M, ask ? P->txt : P->lab, bg, 0, label);
     cache_[slot + 1] = 0;
   }
   snprintf(d, sizeof(d), "%d|%s", st, v);
-  if (dirty(slot + 1, fnv(d))) value(RX + 28 + lw, y, RW - 44 - lw, 68, KW_F_XL, ask ? P->ask : v[0] ? P->txt : P->unset, bg, st == ST_SET || st == ST_READ, v, ask ? 4 : 0);
+  if (dirty(slot + 1, fnv(d))) value(RX + 28 + lw, y, RW - 44 - lw, 68, KW_F_XL, ask ? P->ask : bad ? P->warn : v[0] ? P->txt : P->unset, bg, st == ST_SET || st == ST_READ, v, ask || bad ? 4 : 0);
 }
 
 // kafelek: mala nazwa u gory, wartosc pod nia
 void KwUi::cell(int slot, int x, int y, int w, int h, const char* label, const char* v, int font, int st, int code) {
-  bool ask = st == ST_ASK || st == ST_TYPED, chosen = st == ST_CHOSEN;
+  bool ask = st == ST_ASK || st == ST_TYPED, chosen = st == ST_CHOSEN, bad = st == ST_WARN;
   if (code) hit(x, y, w, h, code, slot);
   uint16_t bg = pressable(slot, ask ? P->askbg : chosen ? P->txt : code ? P->touch : P->bg);
   char d[160];
-  snprintf(d, sizeof(d), "%d,%d,%d,%d|%d|%u|%s", x, y, w, h, ask, bg, label);
+  snprintf(d, sizeof(d), "%d,%d,%d,%d|%d|%u|%s", x, y, w, h, ask + 2 * bad, bg, label);
   if (dirty(slot, fnv(d))) {
-    if (ask) ring(x, y, w, h, P->ask, bg);
+    if (ask || bad) ring(x, y, w, h, bad ? P->warn : P->ask, bg);
     else if (code || chosen) box(x, y, w, h, bg);
     else { fill(x, y, w, h, bg); fill(x, y + h - 1, w, 1, P->line); }
     put(x + 8, y + 3, w - 12, 26, KW_F_S, ask ? P->txt : chosen ? P->bg : P->lab, bg, 0, label);
@@ -828,7 +871,7 @@ void KwUi::cell(int slot, int x, int y, int w, int h, const char* label, const c
   }
   snprintf(d, sizeof(d), "%d|%d|%s", st, font, v);
   const int vh = 46;
-  if (dirty(slot + 1, fnv(d))) value(x + 5, y + h - vh - (h > 80 ? 6 : 1), w - 14, vh, font, ask ? P->ask : chosen ? P->bg : v[0] ? P->txt : P->unset, bg, (st == ST_SET || st == ST_READ) && font >= KW_F_L, v, ask ? 4 : 0);
+  if (dirty(slot + 1, fnv(d))) value(x + 5, y + h - vh - (h > 80 ? 6 : 1), w - 14, vh, font, ask ? P->ask : bad ? P->warn : chosen ? P->bg : v[0] ? P->txt : P->unset, bg, (st == ST_SET || st == ST_READ) && font >= KW_F_L, v, ask || bad ? 4 : 0);
 }
 
 // pole wymiaru w wierszu i albo (TAPER) w kafelku i
@@ -837,8 +880,10 @@ void KwUi::sizeField(const KwUiState& s, int slot, int i, int f) {
   bool isX = f == KW_FD_XOUT || f == KW_FD_XIN || f == KW_FD_THICK;
   Stop p = f <= 4 ? stopOf(s, f) : Stop{false, 0};
   long du = p.du;
-  bool has = p.has, corner = j.step == KW_FD_START && !has && (f == j.ro[0] || f == j.ro[2]);
-  bool ask = !s.alarm && !s.kbdToPi && (f == j.step || corner);
+  bool has = p.has, zero = askZero(s), corner = !zero && j.step == KW_FD_START && !has && (f == j.ro[0] || f == j.ro[2]);
+  bool ask = !s.alarm && !s.kbdToPi && !zero && (f == j.step || corner);
+  Over ov = overLimit(s);
+  if (ov.f) ask = false;
   char v[32] = "";
   if (f >= KW_FD_BLADE) { du = f == KW_FD_BLADE ? s.bladeDu : f == KW_FD_PARTLEN ? s.partLenDu : s.peckDu; has = du > 0; isX = false; }
   if (has) num(v, sizeof(v), isX ? 2 * labs(du) : du, s.measure);
@@ -846,7 +891,7 @@ void KwUi::sizeField(const KwUiState& s, int slot, int i, int f) {
     Cone c = coneOf(s, j);
     if (c.ok) num(v, sizeof(v), lround(c.d), s.measure);
   }
-  int st = ask && !corner && s.numActive ? ST_TYPED : ask ? ST_ASK : ST_SET, code = s.on || s.alarm || !(isX ? s.x : s.z).active ? 0 : U_FIELD + f;
+  int st = ov.f == f && !s.done ? ST_WARN : ask && !corner && s.numActive ? ST_TYPED : ask ? ST_ASK : ST_SET, code = s.on || s.alarm || !(isX ? s.x : s.z).active ? 0 : U_FIELD + f;
   if (st == ST_TYPED) snprintf(v, sizeof(v), "%s", s.numText);
   if (!has && !j.pm && !v[0]) snprintf(v, sizeof(v), "no limit");
   if (s.mode == 3 && !s.on) cell(slot, RX + (i & 1) * 192, BY + (i >> 1) * 103, 184, 95, kwFieldName(s, f), v, KW_F_L, st, code);
@@ -904,7 +949,9 @@ void KwUi::drawRows(const KwUiState& s) {
     return;
   }
   if (s.mode == 3) {            // dwie kolumny: Ø z lewej, Z z prawej; dlugosc wynika z reszty
-    sizeField(s, 10, 0, j.ro[2]); sizeField(s, 12, 1, j.ro[0]);
+    if (askZero(s)) cell(10, RX, BY, 184, 95, "measured Ø", s.numActive ? s.numText : "", KW_F_L, s.numActive ? ST_TYPED : ST_ASK, U_FIELD + KW_FD_MEAS);
+    else sizeField(s, 10, 0, j.ro[2]);
+    sizeField(s, 12, 1, j.ro[0]);
     sizeField(s, 14, 2, j.ro[3]); sizeField(s, 16, 3, KW_FD_THICK);
     Cone c = coneOf(s, j);
     v[0] = 0;
@@ -913,7 +960,7 @@ void KwUi::drawRows(const KwUiState& s) {
     sizeField(s, 20, 5, j.ro[1]);
     return;
   }
-  if (canMeasure(s)) row(10, 0, "measured Ø", s.numActive ? s.numText : "", s.numActive ? ST_TYPED : ST_ASK, U_FIELD + KW_FD_MEAS);
+  if (canMeasure(s) || askZero(s)) row(10, 0, "measured Ø", s.numActive ? s.numText : "", s.numActive ? ST_TYPED : ST_ASK, U_FIELD + KW_FD_MEAS);
   else sizeField(s, 10, 0, j.ro[2]);
   if (s.mode == 6 && s.cutoff) { sizeField(s, 12, 1, KW_FD_BLADE); sizeField(s, 14, 2, KW_FD_PARTLEN); sizeField(s, 16, 3, j.ro[3]); return; }
   sizeField(s, 12, 1, j.ro[3]);
@@ -941,6 +988,9 @@ static void passText(const KwUiState& s, const Job& j, char* b, int n, int w = 0
 }
 static long passDepth(const KwUiState& s, const Job& j) { return finishing(s, j) ? idiv(j.depth - s.finishDu, s.passes - 1) : idiv(j.depth, s.passes > 0 ? s.passes : 1); }
 
+// "M10 x2": gwint dwukrotny
+static void threadText(const KwUiState& s, const char* label, char* b, int n) { if (s.starts > 1 && label[0]) snprintf(b, n, "%s x%d", label, s.starts); else snprintf(b, n, "%s", label); }
+
 void KwUi::drawCells(const KwUiState& s) {
   Job j = job(s);
   char p[24], v[48], l[48];
@@ -949,7 +999,8 @@ void KwUi::drawCells(const KwUiState& s) {
   const char* fl = s.measure == 0 ? "feed, mm/rev" : "feed, inch/rev";
   if (s.on) {
     if (thr) {                  // skoku gwintu nie zmienia sie w pracy
-      cell(24, 8, CY, 196, CH, "thread", threadPicked(s) ? kwPicks[s.pick].label : "", KW_F_L, ST_LIVE, 0);
+      threadText(s, threadPicked(s) ? kwPicks[s.pick].label : p, v, sizeof(v));
+      cell(24, 8, CY, 196, CH, "thread", v, KW_F_L, ST_LIVE, 0);
       cell(26, 212, CY, 196, CH, s.measure ? "pitch, inch" : "pitch, mm", p, KW_F_L, ST_LIVE, 0);
       return;
     }
@@ -975,7 +1026,8 @@ void KwUi::drawCells(const KwUiState& s) {
     if (s.measure == 0) short1(p);                    // skok jak w tabeli: 1.5, nie 1.50
     bool any = tab || labs(s.duprDu) >= 2500;
     snprintf(l, sizeof(l), tab ? "pitch %s" : any ? "pitch" : "thread", p);
-    snprintf(v, sizeof(v), "%s", tab ? kwPicks[s.pick].label : any ? p : "");
+    threadText(s, tab ? kwPicks[s.pick].label : any ? p : "", v, sizeof(v));
+    if (s.starts > 1 && kwTextW(KW_F_S, v) > 108) { snprintf(v, sizeof(v), "%s", kwPicks[s.pick].label); snprintf(l, sizeof(l), "%d starts", s.starts); }
     cell(24, 8, CY, 124, CH, l, v, KW_F_M, j.step == KW_FD_THREAD ? ST_ASK : ST_LIVE, feed);
     snprintf(v, sizeof(v), "%d", s.passes);
     cell(26, 140, CY, 76, CH, "passes", v, KW_F_M, ST_LIVE, pass);
@@ -1149,6 +1201,7 @@ void KwUi::drawAction(const KwUiState& s) {
   char small[64] = "", big[96] = "", ml[64] = "", ms[64] = "", mb[64] = "", a[32], b[32], nm[24];
   const char* prompt = s.prompt ? s.prompt : "";
   int step = s.kbdToPi || s.alarm || s.on ? 0 : j.step;
+  Over over = overLimit(s);
   uint16_t fg = P->txt, mc = P->act, mf = P->on;
   int code = 0, sideCode = 0, n = 0, of = 0;
   const char *sl = "", *ss = "";
@@ -1191,7 +1244,7 @@ void KwUi::drawAction(const KwUiState& s) {
       if (s.note || s.hold || s.promptKind == KW_P_WARN || (prog && s.promptKind == KW_P_ASK)) fg = P->warn;
     }
     snprintf(ml, sizeof(ml), "%s", pm || prog ? "STOP CYCLE" : "STOP FEED");
-    snprintf(ms, sizeof(ms), "%s", s.rpm ? "the spindle keeps turning" : prog ? "ends the program" : "ends the cycle");
+    snprintf(ms, sizeof(ms), "%s", s.rpm ? "the spindle keeps turning" : prog ? "ends the program" : pm ? "ends the cycle" : "ends the feed");
     mc = P->stop; code = K_OFF;
   } else if (canMeasure(s)) {
     snprintf(small, sizeof(small), "%d %s cut", s.passes, s.passes == 1 ? "pass" : "passes");
@@ -1211,6 +1264,26 @@ void KwUi::drawAction(const KwUiState& s) {
     if (s.note) fg = P->warn;
     if (s.mode == 7) { snprintf(ml, sizeof(ml), "ONE MORE PASS"); snprintf(ms, sizeof(ms), "same depth"); code = KW_SPRING; }
     else { snprintf(ml, sizeof(ml), "NEW PART"); snprintf(ms, sizeof(ms), "all passes again"); code = KW_NEWPART; }
+  } else if (askZero(s)) {        // najpierw zero X, inaczej wpisane Ø nic nie znacza
+    snprintf(small, sizeof(small), "X is not set yet");
+    snprintf(big, sizeof(big), "%s", typed ? "Is this right?" : s.note ? prompt : insideNow(s) ? "Touch the hole" : "Touch the bar");
+    if (s.note && !typed) fg = P->warn;
+    snprintf(ml, sizeof(ml), typed ? "MEASURED Ø = %s" : "MEASURED Ø", typed ? s.numText : "");
+    snprintf(ms, sizeof(ms), "%s", typed ? "or # on the keypad" : "type what you measure");
+    code = typed ? KW_MEASURED : U_FIELD + KW_FD_MEAS;
+    lay = SIDE; sl = typed ? "DEL" : "SKIP"; sideCode = typed ? (int) K_BACKSPACE : (int) U_SKIP;
+  } else if (over.f && !typed) {  // wymiar za granica maszyny: nie ma START, jest poprawka
+    static const char* where[3] = {"behind the chuck limit", "past the tailstock limit", "past the X limit"};
+    snprintf(nm, sizeof(nm), "%s", kwFieldName(s, over.f));
+    snprintf(big, sizeof(big), "%s is %s", nm, where[over.which]);
+    if (s.note) snprintf(big, sizeof(big), "%s", prompt);
+    fg = P->warn;
+    upper(nm);
+    snprintf(ml, sizeof(ml), "CHANGE %s", nm);
+    kwFmtLen(a, sizeof(a), idiv(over.du + 999, 1000) * 1000, s.measure, 1);
+    snprintf(ms, sizeof(ms), "%s %s %s", a, s.measure ? "inch" : "mm", where[over.which]);
+    code = U_FIELD + over.f;
+    lay = SIDE; sl = "LIMIT"; ss = "change"; sideCode = U_LIM_AGAIN;
   } else if (step) {
     bool isX = step == KW_FD_XOUT || step == KW_FD_XIN;
     n = j.n; of = j.of;
@@ -1224,7 +1297,7 @@ void KwUi::drawAction(const KwUiState& s) {
     else if (step == KW_FD_BLADE) { go = "How wide is the blade?"; tip = "measure it"; }
     else if (s.mode == 6 && s.cutoff) { bool d1 = step == j.ro[2]; go = d1 ? "Which bar Ø?" : "Cut to which Ø?"; tip = d1 ? "or drive to it" : "0 = the centre, tube: hole Ø"; }
     else if (step == j.ro[0]) {
-      kwFmtLen(a, sizeof(a), 2 * labs(s.duprDu), s.measure, 1);      // rozbieg: Z musi nadazyc, zanim noz dotknie
+      kwFmtLen(a, sizeof(a), 2 * leadDu(s), s.measure, 1);      // rozbieg: Z musi nadazyc, zanim noz dotknie
       snprintf(b, sizeof(b), "%s or more", a);
       go = s.duprDu < 0 ? "Drive to the chuck end" : "Drive off the face"; tip = s.duprDu < 0 ? "a left thread starts there" : b;
     } else if (step == j.ro[1]) go = s.mode == 5 ? "How far in Z?" : "Drive to the end";
@@ -1320,16 +1393,16 @@ void KwUi::drawAction(const KwUiState& s) {
           if (plain) { about(big, sizeof(big), cutTime(s, j, 1, j.len)); if (!big[0]) snprintf(big, sizeof(big), "Ready"); }
         }
         else {
-          if (s.mode == 7) { kwFmtLen(a, sizeof(a), lround(j.depth * (1 - passLeft(s, j, 1))), s.measure, 2); snprintf(small, sizeof(small), "%d passes, first %s deep", s.passes, a); }
+          if (s.mode == 7) { kwFmtLen(a, sizeof(a), lround(j.depth * (1 - passLeft(s, j, 1))), s.measure, 2); snprintf(small, sizeof(small), "%d passes, first %s deep", s.passes, a); if (s.starts > 1) snprintf(small, sizeof(small), "%d passes x %d starts", s.passes, s.starts); }
           else snprintf(small, sizeof(small), "%d %s, %s %s deep", s.passes, s.passes == 1 ? "pass" : "passes", a, s.measure ? "inch" : "mm");
-          bool shortRun = s.mode == 7 && s.duprDu > 0 && j.v[0] <= 0 && j.v[0] > -2 * s.duprDu;
+          bool shortRun = s.mode == 7 && s.duprDu > 0 && j.v[0] <= 0 && j.v[0] > -2 * leadDu(s);
           Cone cone = coneOf(s, j);
           bool early = s.mode == 3 && cone.early;
           if (plain) {
             about(big, sizeof(big), cutTime(s, j, 0, 0));
             if (!big[0]) snprintf(big, sizeof(big), "Ready");
             if (s.mode != 7 && s.mode != 6 && each > deep) { snprintf(big, sizeof(big), "Deep cut: more passes?"); fg = P->warn; }
-            else if (shortRun) { kwFmtLen(a, sizeof(a), 2 * labs(s.duprDu), s.measure, 1); snprintf(small, sizeof(small), "start Z is too close"); snprintf(big, sizeof(big), "%s off the face", a); fg = P->warn; }
+            else if (shortRun) { kwFmtLen(a, sizeof(a), 2 * leadDu(s), s.measure, 1); snprintf(small, sizeof(small), "start Z is too close"); snprintf(big, sizeof(big), "%s off the face", a); fg = P->warn; }
             else if (early) { num(a, sizeof(a), j.v[0] + lround(cone.len), s.measure); snprintf(small, sizeof(small), "%s at Z %s", s.aux ? "reaches the bar" : "reaches the hole", a); }
           }
         }
@@ -1631,7 +1704,7 @@ void KwUi::drawSketch(const KwUiState& s) {
   if (!j.pm) { k.op = s.duprDu >= 0 ? 1 : -1; k.n = 0; }
 
   // noz: przy pytaniu w miejscu, o ktore chodzi, w pracy tam, gdzie jest
-  int st = s.alarm || s.kbdToPi ? 0 : j.step, startX = k.xR < FACE ? k.xR : FACE + 14;
+  int st = s.alarm || s.kbdToPi || overLimit(s).f ? 0 : j.step, startX = k.xR < FACE ? k.xR : FACE + 14;
   k.tx = s.mode == 6 ? k.xL : s.mode == 7 ? FACE + 16 : startX;
   k.ty = k.in ? k.yS - 2 : k.yS + 2;
   if (s.mode == 5) k.ty = k.yS + 2;
@@ -1659,6 +1732,11 @@ void KwUi::drawSketch(const KwUiState& s) {
         k.ty = k.in ? (y < k.yS ? k.yS : y) : (y > k.yS ? k.yS : y);
       }
     }
+  } else if (askZero(s)) {         // noz dotyka preta albo otworu
+    k.ask = 102;
+    snprintf(k.lab, sizeof(k.lab), "measured Ø");
+    if (s.mode == 6) k.tx = k.xL; else k.tx = k.in ? 250 : 276;
+    k.ty = k.in ? k.yS : k.yS + 1;
   } else if (k.done) { k.qPrev = 0; k.fin = 0; }
   else if (st) {
     snprintf(k.lab, sizeof(k.lab), "%s", st == KW_FD_START ? "start corner" : st == KW_FD_THREAD ? "thread" : st == KW_FD_RATIO ? "taper" : kwFieldName(s, st));
@@ -1753,10 +1831,14 @@ void KwUi::drawPick(const KwUiState& s) {
   bool thr = s.mode == 7;
   int tab = thr ? (m_.pickTab == 2 ? 2 : 1) : 0;
   if (thr) {
-    for (int i = 1; i < 3; i++) button(50 + i, M + (i - 1) * 158, M, 150, 72, tab == i ? P->txt : P->touch, tab == i ? P->bg : P->txt, KW_F_M, i == 1 ? "METRIC" : "INCH, G", "", i == 1 ? U_TAB_METRIC : U_TAB_INCH);
-    button(53, M + 2 * 158, M, 150, 72, P->touch, m_.pickLeft ? P->warn : P->txt, KW_F_M, m_.pickLeft ? "LEFT" : "RIGHT", "hand", U_PICK_HAND);
-    button(54, M + 3 * 158, M, 150, 72, P->touch, P->txt, KW_F_M, "TYPE", "the pitch", U_FIELD + KW_FD_FEED);
-    button(55, 642, M, 150, 72, P->touch, P->txt, KW_F_M, "BACK", "", U_MAIN);
+    const int w = 124, d = 132;
+    for (int i = 1; i < 3; i++) button(50 + i, M + (i - 1) * d, M, w, 72, tab == i ? P->txt : P->touch, tab == i ? P->bg : P->txt, KW_F_M, i == 1 ? "METRIC" : "INCH, G", "", i == 1 ? U_TAB_METRIC : U_TAB_INCH);
+    button(53, M + 2 * d, M, w, 72, m_.pickLeft ? P->txt : P->touch, m_.pickLeft ? P->bg : P->txt, KW_F_M, m_.pickLeft ? "LEFT" : "RIGHT", "hand", U_PICK_HAND);
+    char st[16];
+    snprintf(st, sizeof(st), s.starts > 1 ? "%d starts" : "1 start", s.starts);
+    button(49, M + 3 * d, M, w, 72, s.starts > 1 ? P->txt : P->touch, s.starts > 1 ? P->bg : P->txt, KW_F_M, st, "1 to 4", K_MULTISTART);
+    button(54, M + 4 * d, M, w, 72, P->touch, P->txt, KW_F_M, "TYPE", "the pitch", U_FIELD + KW_FD_FEED);
+    button(55, M + 5 * d, M, w, 72, P->touch, P->txt, KW_F_M, "BACK", "", U_MAIN);
   } else header("Which feed?", 600, 0);
   int from = tab == 0 ? 0 : tab == 1 ? KW_PICK_FEEDS : KW_PICK_FEEDS + KW_PICK_METRIC, cnt = tab == 0 ? KW_PICK_FEEDS : KW_PICK_METRIC;
   for (int i = 0; i < cnt; i++) {

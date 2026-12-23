@@ -1,70 +1,70 @@
-// MACHINE: lathe properties, connection, assistant and optional local AI, and the list of known limits.
-import { h, clear, fmt, numpad, textInput, pick, toast, confirmBox } from '../ui.js';
+// SETTINGS: numbers of this lathe, holding, connection, screens, assistant, and the list of known limits.
+import { h, clear, fmt, textInput, pick, toast, confirmBox } from '../ui.js';
+import { HOLD_DEFAULTS, HOLD_NAMES } from '../dryrun.js';
+import { useCss } from './part.js';
+import { numpad } from './create.js';
 
 export const LIMITS = [
-  ['Two linear axes, X and Z', 'plus C when the spindle servo runs in position mode. No Y axis: flats and slots are cut with the end of the mill, so the mill must be wider than the flat.'],
-  ['No canned cycles on the ELS', 'G71/G76 and similar are expanded by the app (wizard) or must be turned off in the CAM post.'],
-  ['No tool nose radius compensation', 'the CAM must output the compensated path ("computer" compensation).'],
-  ['Straight threads only', 'G32 along Z, radial infeed. No tapered threads in programs (the TAPER mode on the panel stays available).'],
-  ['No undercuts inside one contour', 'diameters may not shrink toward the chuck: undercuts are Groove operations.'],
-  ['No tool changer', 'each tool change is a pause with a prompt; touch off and zero unless the library has offsets.'],
-  ['No internal turning in the wizard yet', 'drilling on centre with the tailstock and boring are done by hand with DRO guidance, or from CAM.'],
-  ['Spindle speed', 'the SPEED pot always works. A program\'s S word is an override (pot 50-150 %). Without the KW-IO DAC the speed is only shown as a recommendation.'],
-  ['Live tool speed', 'set by hand on the live spindle; the program pauses and tells you the speed.'],
-  ['Programs on the ELS', 'sent only while the ELS is stopped; the ELS runs them from its own memory. START exists only on the machine.'],
-  ['Dry run is a model', 'simplified lathe, Multifix and setup (3-jaw, 4-jaw, faceplate, centres). It catches the usual crashes, not every one: run the first part slowly.'],
-  ['Light 1 kW lathe', 'the wizard caps the depth of cut by spindle power; start at the lower end and listen to the cut.'],
+  ['Two axes, X and Z', 'plus the angle C when the spindle servo indexes. There is no Y axis: flats are cut with the end of the mill, so the mill must be wider than the flat.'],
+  ['No canned cycles', 'G71, G76 and similar are not understood. Part writes every cut out; in CAM switch the cycles off.'],
+  ['Nose radius', 'Part allows for the round nose of the insert in Turn, Bore and Chamfer. A CAM program must already contain it ("computer" compensation).'],
+  ['Threads', 'straight threads along Z, with straight infeed. Tapered threads only with TAPER on the panel.'],
+  ['Turn and Bore', 'the Ø can only grow (outside) or shrink (inside) towards the chuck. Anything lower is a Groove.'],
+  ['No tool changer', 'at every tool change the program stops the spindle, drives away and says what to mount and touch.'],
+  ['Tailstock', 'drills, reamers and taps are fed by hand. The program stops and says the depth and the speed.'],
+  ['Undercut sizes', 'follow the pitch from an assumed table. Compare with DIN 76 when a drawing asks for it.'],
+  ['Spindle speed', 'a program turns the spindle on and off by itself. The SPEED knob changes speed and feed together, 50 to 150 %.'],
+  ['Live tool', 'its speed is set by hand on the live tool. The program says how to mount it and how fast.'],
+  ['Programs', 'are sent only while the lathe stands still and run from its own memory. START exists only on the panel.'],
+  ['Check is a model', 'a simplified lathe, tool post and clamping. It finds the usual crashes, not every one: run the first part slowly.'],
+  ['A light 1 kW lathe', 'depth of cut is held down by the power and the torque of the spindle. Listen to the cut.'],
 ];
 
 export function mount(el, app) {
-  const left = h('div.col.scroll', { style: { minHeight: 0 } });
-  const right = h('div.col.scroll', { style: { minHeight: 0 } });
-  el.append(h('div.grid2', {}, left, right));
-  let local = null, poll = null;
+  useCss();
+  const TABS = [['lathe', 'Lathe'], ['hold', 'Holding'], ['conn', 'Connection'], ['screen', 'Screens'], ['ai', 'Assistant'], ['limits', 'Known limits']];
+  let tab = 'lathe', local = null, poll = null;
+  const nav = h('div.s-nav', {}, TABS.map(([k, l]) => h('button', { 'data-k': k, onclick: () => open(k) }, l))), body = h('div.s-body.scroll');
+  el.append(h('div.s-page', {}, nav, body));
 
-  const num = (obj, key, label, unit, int) => h('div.param', {}, h('div.k', {}, label), h('button', { onclick: async () => {
-    const v = await numpad({ title: label, unit, value: obj[key], int });
-    if (typeof v === 'number') { obj[key] = v; await app.saveMachine(app.machine); render(); }
-  } }, `${fmt(obj[key])}${unit ? ' ' + unit : ''}`));
+  const save = async () => { try { await app.saveMachine(app.machine); } catch (e) { toast(e.message, 'err'); } };
+  const num = (obj, key, label, unit, { int = false, hint = '', chips = [], dflt } = {}) => h('button.p-field', { onclick: async () => { const v = await numpad({ title: label.replace(/^./, (c) => c.toUpperCase()), unit, value: obj[key] ?? dflt ?? '', int, hint, chips, check: (q) => (q > 0 ? null : 'more than 0') }); if (v !== null) { obj[key] = v; await save(); open(tab); } } }, h('span', {}, label), h('b', {}, fmt(obj[key] ?? dflt), unit ? h('small', {}, ` ${unit}`) : null));
+  const sw = (label, sub, on, fn) => h('button.p-field.sw' + (on ? '.yes' : ''), { onclick: fn }, h('span', {}, label, sub ? h('small', {}, sub) : null), h('b', {}, on ? 'Yes' : 'No'));
+  const card = (t, ...k) => h('div.s-card', {}, h('h3', {}, t), ...k.filter(Boolean));
 
-  async function render() {
-    const m = app.machine;
-    clear(left);
-    left.append(h('div.card', {}, h('h2', {}, m.name || 'Lathe'), h('div.small.dim', {}, `swing ${m.swingMm} mm · between centres ${m.betweenCentersMm} mm · ${typeof m.toolpost === 'object' ? m.toolpost.name : m.toolpost}`),
-      h('div.label', { style: { marginTop: '10px' } }, 'Spindle'),
-      num(m.spindle, 'maxRpm', 'Max speed', 'rpm', true), num(m.spindle, 'minRpm', 'Min speed', 'rpm', true), num(m.spindle, 'powerKw', 'Power', 'kW'),
-      num(m.chuck, 'maxRpm', `Chuck limit (${m.chuck.name})`, 'rpm', true),
-      h('div.label', {}, 'Axes'), num(m.axes.x, 'maxFeedMmMin', 'X max feed', 'mm/min', true), num(m.axes.z, 'maxFeedMmMin', 'Z max feed', 'mm/min', true),
-      h('div.label', {}, 'C axis and live tool'),
-      h('div.param', {}, h('div.k', {}, 'C axis'), h('button', { onclick: async () => {
-        const v = await pick({ title: 'C axis', value: m.cAxis.mode, items: [{ value: 'axis', label: 'Spindle servo indexes (position mode)', sub: 'program moves C by itself' }, { value: 'manual', label: 'Manual', sub: 'program pauses: turn the chuck to the shown angle and lock it' }] });
-        if (v) { m.cAxis.mode = v; await app.saveMachine(m); render(); }
-      } }, m.cAxis.mode === 'axis' ? 'servo' : 'manual')),
-      h('div.param', {}, h('div.k', {}, 'Live tool spindle'), h('button', { onclick: async () => { m.liveTool.present = !m.liveTool.present; await app.saveMachine(m); render(); } }, m.liveTool.present ? 'fitted' : 'not fitted')),
-      num(m.liveTool, 'maxRpm', 'Live tool max speed', 'rpm', true)));
-    left.append(h('div.card', {}, h('h3', {}, 'Known limits'), h('div.small.dim', {}, 'This is an electronic leadscrew with CNC helpers, not a full CNC. These are by design:'),
-      h('ul.limits', {}, LIMITS.map(([b, t]) => h('li', {}, h('b', {}, b), ': ', t)))));
-
-    clear(right);
-    const st = await app.api.agentStatus().catch(() => ({ available: false, reason: 'server not reachable' }));
-    right.append(h('div.card', {}, h('h3', {}, 'Connection'),
-      h('div.param', {}, h('div.k', {}, 'ELS address'), h('button', { style: { fontFamily: 'var(--mono)', fontSize: '14px' }, onclick: async () => {
-        const v = await textInput({ title: 'H5 WebSocket address (or "demo")', value: app.config.h5 || 'ws://nanoels.local:81' });
-        if (v) { app.config = await app.api.saveConfig({ h5: v }); app.reconnect(); render(); }
-      } }, app.config.h5 || '—')),
-      h('div.small.dim', {}, 'The ELS talks to the Pi over the local cable or Wi-Fi only. It never needs the internet, and the lathe works without the Pi.'),
-      h('div.param', {}, h('div.k', {}, 'Nextion look'), h('div.row', {}, h('button.sm', { onclick: () => app.els.screen('kw') }, 'New'), h('button.sm', { onclick: () => app.els.screen('classic') }, 'Classic')))));
-    right.append(h('div.card', {}, h('h3', {}, 'Claude assistant (online)'),
-      h('div.row', {}, h('span.tag' + (st.available ? '.ok' : '.warn'), {}, st.available ? `ready · ${st.auth}` : 'not set up'), h('span.small.dim', {}, st.reason || st.model || '')),
-      h('div.small.dim', { style: { marginTop: '6px' } }, 'Sign in once on the Pi with ant auth login --no-browser (a Claude Console account, separate from claude.ai), or save an API key here. Usage is billed to that Console account.'),
-      h('div.row', { style: { marginTop: '6px' } }, h('button.sm', { onclick: async () => { const k = await textInput({ title: 'Anthropic API key (stored on the Pi only)', placeholder: 'sk-ant-…' }); if (k) { await app.api.saveConfig({ anthropicApiKey: k }); toast('Key saved on the Pi', 'ok'); render(); } } }, 'Set API key'),
-        app.config.anthropicApiKeySet ? h('button.sm.danger', { onclick: async () => { await app.api.saveConfig({ anthropicApiKey: '' }); render(); } }, 'Remove key') : null)));
-    right.append(localCard());
+  function open(k) { tab = k; clearInterval(poll); for (const b of nav.children) b.classList.toggle('on', b.dataset.k === k); clear(body); ({ lathe, hold, conn, screen, ai, limits })[k](); }
+  function lathe() {
+    const m = app.machine; m.toolChange = m.toolChange || { clearD: 80, z: 60 }; m.spindle.torqueNm = m.spindle.torqueNm || Math.round(m.spindle.powerKw * 95500 / m.spindle.maxRpm) / 10;
+    body.append(card('Spindle', h('div.s-grid', {}, num(m.spindle, 'maxRpm', 'highest speed', 'rpm', { int: true }), num(m.spindle, 'minRpm', 'lowest speed', 'rpm', { int: true }), num(m.spindle, 'powerKw', 'power', 'kW'), num(m.spindle, 'torqueNm', 'torque at the chuck', 'Nm', { hint: 'a servo has the same torque at every speed: it limits big diameters' }), num(m.chuck, 'maxRpm', 'chuck limit', 'rpm', { int: true, hint: m.chuck.name }))),
+      card('Carriage', h('div.s-grid', {}, num(m.axes.x, 'maxFeedMmMin', 'fastest X', 'mm/min', { int: true }), num(m.axes.z, 'maxFeedMmMin', 'fastest Z', 'mm/min', { int: true }), num(m, 'swingMm', 'swing over the bed, Ø', 'mm'))),
+      card('Where the tool goes for a tool change', h('div.s-grid', {}, num(m.toolChange, 'clearD', 'X: bar Ø plus', 'mm', { chips: [40, 60, 80, 100] }), num(m.toolChange, 'z', 'Z: in front of the face', 'mm', { chips: [30, 60, 100] }))),
+      card('Live tool', h('div.s-grid', {}, sw('live tool is fitted', '', m.liveTool.present, async () => { m.liveTool.present = !m.liveTool.present; await save(); open('lathe'); }), num(m.liveTool, 'maxRpm', 'its highest speed', 'rpm', { int: true }), sw('the spindle servo turns to an angle', m.cAxis.mode === 'axis' ? '' : 'the program stops and you turn the chuck', m.cAxis.mode === 'axis', async () => { m.cAxis.mode = m.cAxis.mode === 'axis' ? 'manual' : 'axis'; await save(); open('lathe'); }))));
   }
+  function hold() {
+    const m = app.machine; m.workholding = m.workholding || {}; m.tailstock = m.tailstock || {}; const lab = { bodyD: 'body Ø', bodyL: 'body length', jawL: 'jaws stand out', jawOut: 'jaw height', maxRpm: 'highest speed', plateD: 'plate Ø', plateT: 'plate thickness', clampH: 'clamp height', clampReach: 'clamps reach out', dogL: 'dog width', dogOut: 'dog sticks out', centreOut: 'centre sticks out' };
+    body.append(h('div.p-help', {}, 'Check uses these sizes to find collisions. Measure yours once.'));
+    for (const [k, name] of Object.entries(HOLD_NAMES)) { m.workholding[k] = { ...HOLD_DEFAULTS[k], ...(m.workholding[k] || {}) }; const H = m.workholding[k]; body.append(card(name, h('div.s-grid', {}, Object.keys(lab).filter((q) => typeof H[q] === 'number').map((q) => num(H, q, lab[q], q === 'maxRpm' ? 'rpm' : 'mm', { int: q === 'maxRpm' }))))); }
+    const T = m.tailstock; body.append(card('Tailstock', h('div.s-grid', {}, num(T, 'quillOut', 'quill out', 'mm', { dflt: 75 }), num(T, 'quillD', 'quill Ø', 'mm', { dflt: 32 }))));
+  }
+  function conn() {
+    body.append(card('Lathe control (ELS)', h('div.s-grid.one', {}, h('button.p-field', { onclick: async () => { const v = await textInput({ title: 'Address of the lathe control, or demo', value: app.config.h5 || 'ws://nanoels.local:81' }); if (v) { app.config = await app.api.saveConfig({ h5: v }); app.reconnect(); open('conn'); } } }, h('span', {}, 'address'), h('b', {}, app.config.h5 || '—'))),
+      h('div.s-state' + (app.els.connected ? '.ok' : '.bad'), {}, app.els.demo ? 'Demo: a simulated lathe' : app.els.connected ? 'Connected' : 'No link'), h('div.p-help', {}, 'The two talk over the cable or Wi-Fi of the workshop, never over the internet. The lathe works without this screen.')));
+  }
+  function screen() {
+    body.append(card('This screen', h('div.s-two', {}, [['dark', 'Dark', 'for the workshop'], ['light', 'Light', 'for bright daylight']].map(([k, l, s]) => h('button.s-theme.' + k + (app.theme === k ? '.on' : ''), { onclick: () => { app.setTheme(k); open('screen'); } }, h('i'), h('b', {}, l), h('span', {}, s))))),
+      card('Screen on the panel', h('div.s-grid', {}, h('button.big', { onclick: () => app.els.screen('kw').then(() => toast('New screens on the panel', 'ok')).catch((e) => toast(e.message, 'err')) }, 'NEW SCREENS'), h('button.big.ghost', { onclick: () => app.els.screen('classic').then(() => toast('Old NanoELS screens on the panel', 'ok')).catch((e) => toast(e.message, 'err')) }, 'OLD NANOELS SCREENS'))));
+  }
+  function ai() {
+    const box = h('div.s-card', {}, h('h3', {}, 'Claude (needs internet)'), h('div.p-help', {}, 'Reading…')); body.append(box);
+    app.api.agentStatus().catch(() => ({ available: false, reason: 'the server does not answer' })).then((st) => { clear(box).append(h('h3', {}, 'Claude (needs internet)'), h('div.s-state' + (st.available ? '.ok' : ''), {}, st.available ? 'Ready' : 'Not set up'), h('div.p-help', {}, st.available ? `${st.model || ''} ${st.auth ? `· ${st.auth}` : ''}` : st.reason || ''), h('div.p-help', {}, 'It only plans and explains. It cannot move the lathe. Use is billed to the Anthropic Console account of the key.'),
+      h('div.row', {}, h('button.big', { onclick: async () => { const k = await textInput({ title: 'Anthropic API key, stored on this computer only', placeholder: 'sk-ant-…' }); if (k) { app.config = await app.api.saveConfig({ anthropicApiKey: k }); toast('Key saved', 'ok'); open('ai'); } } }, app.config.anthropicApiKeySet ? 'CHANGE THE KEY' : 'SET THE KEY'), app.config.anthropicApiKeySet ? h('button.big.danger', { style: { marginLeft: '30px' }, onclick: async () => { if (await confirmBox({ title: 'Remove the key?', ok: 'REMOVE', danger: true })) { app.config = await app.api.saveConfig({ anthropicApiKey: '' }); open('ai'); } } }, 'REMOVE IT') : '')); });
+    body.append(localCard());
+  }
+  function limits() { body.append(h('div.p-help', {}, 'This is an electronic lead screw with helpers, not a full CNC. These are not faults:'), h('div.s-limits', {}, LIMITS.map(([b, t]) => h('div', {}, h('b', {}, b), h('span', {}, t.replace(/^./, (c) => c.toUpperCase())))))); }
 
   function localCard() {
-    const card = h('div.card', {}, h('h3', {}, 'Local AI on this Pi (offline, optional)'), h('div.small.dim', {}, 'A small language model, speech to text and a voice. Nothing is downloaded until you press Download, and nothing runs until you switch it on. Runs at low priority with CPU and memory limits, pauses when the Pi is hot.'));
-    const body = h('div.col', { style: { marginTop: '8px' } });
+    const card = h('div.s-card', {}, h('h3', {}, 'Offline assistant (optional)'), h('div.p-help', {}, 'A small language model, speech to text and a voice on this computer. Nothing is downloaded until you press Download, nothing runs until you switch it on.'));
+    const body = h('div.s-list');
     card.append(body);
     const paint = () => {
       clear(body);
@@ -74,12 +74,12 @@ export function mount(el, app) {
       const comp = (key, label, what) => {
         const inst = local.installed[key], on = local.enabled[key];
         const job = local.job && local.job.component === key && !local.job.done ? local.job : null;
-        const row = h('div.param', {}, h('div.k', {}, h('b', {}, label), h('br'), h('span.small', {}, inst ? `${inst}` : what)),
+        const row = h('div.s-row', {}, h('div.k', {}, h('b', {}, label), h('br'), h('span.small', {}, inst ? `${inst}` : what)),
           h('div.row', { style: { gap: '6px' } },
-            job ? h('button.sm', { onclick: () => app.api.localPost('cancel', {}) }, 'Cancel')
-              : inst ? [h('button.sm' + (on ? '.on' : ''), { onclick: async () => { local = await app.api.localPost('enable', { component: key, on: !on }); paint(); } }, on ? 'On' : 'Off'),
-                h('button.sm.danger', { onclick: async () => { if (await confirmBox({ title: `Remove ${label}?`, text: 'Frees the space on the SD card.', ok: 'Remove', danger: true })) { local = await app.api.localPost('remove', { component: key }); paint(); } } }, '✕')]
-                : h('button.sm.primary', { onclick: () => download(key, label) }, 'Download')));
+            job ? h('button', { onclick: () => app.api.localPost('cancel', {}) }, 'Cancel')
+              : inst ? [h('button' + (on ? '.on' : ''), { onclick: async () => { local = await app.api.localPost('enable', { component: key, on: !on }); paint(); } }, on ? 'On' : 'Off'),
+                h('button.danger', { onclick: async () => { if (await confirmBox({ title: `Remove ${label}?`, text: 'Frees the space on the SD card.', ok: 'Remove', danger: true })) { local = await app.api.localPost('remove', { component: key }); paint(); } } }, '✕')]
+                : h('button.primary', { onclick: () => download(key, label) }, 'Download')));
         body.append(row);
         if (job) body.append(h('div', {}, h('div.progress', {}, h('i', { style: { width: `${Math.round(job.progress * 100)}%` } })), h('div.tiny.dim', {}, job.log)));
         if (local.job && local.job.component === key && local.job.done && local.job.error) body.append(h('div.tiny.bad', {}, local.job.error));
@@ -87,7 +87,7 @@ export function mount(el, app) {
       comp('llm', 'Language model', 'answers short questions offline (speeds, tools)');
       comp('stt', 'Speech to text', 'talk to the assistant: hold the mic button');
       comp('tts', 'Voice', 'the assistant reads answers aloud');
-      body.append(h('div.param', {}, h('div.k', {}, 'Pause local AI while the ELS runs a program'), h('button.sm' + (local.onlyIdle ? '.on' : ''), { onclick: async () => { local = await app.api.localPost('enable', { component: 'llm', on: local.enabled.llm, onlyIdle: !local.onlyIdle }).catch((e) => { toast(e.message, 'err'); return local; }); paint(); } }, local.onlyIdle ? 'Yes' : 'No')));
+      body.append(h('div.s-row', {}, h('div.k', {}, 'Pause local AI while the ELS runs a program'), h('button' + (local.onlyIdle ? '.on' : ''), { onclick: async () => { local = await app.api.localPost('enable', { component: 'llm', on: local.enabled.llm, onlyIdle: !local.onlyIdle }).catch((e) => { toast(e.message, 'err'); return local; }); paint(); } }, local.onlyIdle ? 'Yes' : 'No')));
       body.append(h('div.tiny.dim', {}, 'Raspberry Pi 5 with 8 GB: 3B models fit next to the app. 4 GB: 1–1.5B only. Needs the active cooler.'));
     };
     const download = async (key, label) => {
@@ -102,5 +102,6 @@ export function mount(el, app) {
     return card;
   }
 
-  return { show: render, hide() { clearInterval(poll); } };
+  return { show(sub) { open(sub && TABS.some(([k]) => k === sub) ? sub : tab); }, hide() { clearInterval(poll); }, conn() { if (app.current === 'settings' && tab === 'conn') open('conn'); } };
 }
+void pick;

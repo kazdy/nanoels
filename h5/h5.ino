@@ -5522,6 +5522,7 @@ bool startNextionTftUpload(long fileSize, long currentBaud) {
     return false;
   }
 
+  kwNextionSlow(); // KW fork: ekran KW rysuje szybciej
   tftUploadActive = true;
   tftUploadFailed = false;
   tftUploadHttpStatus = 200;
@@ -6261,6 +6262,8 @@ bool isGearboxManualMove(Axis* a) {
 
 long getPassModeZStart() {
   if (mode == MODE_TURN || mode == MODE_THREAD || kwConeCycle()) return dupr > 0 ? z.rightStop : z.leftStop;
+  long kwz;
+  if (kwCutZ(&kwz)) return kwz; // KW fork: CUTOFF sam jedzie w Z
   if (mode == MODE_SLOT) return z.rightStop;
   if (mode == MODE_FACE) return auxForward ? z.rightStop : z.leftStop;
   if (mode == MODE_ELLIPSE) return dupr > 0 ? z.leftStop : z.rightStop;
@@ -7302,6 +7305,7 @@ long spindleFromPos(Axis* a, long p) {
 
 bool stepTo(Axis* a, long newPos, bool continuous) {
   if (xSemaphoreTake(a->mutex, 10) == pdTRUE) {
+    newPos = kwLimitStep(a, newPos); // KW fork: granice maszyny (szczeki, konik), dla kazdego ruchu
     a->continuous = continuous;
     if (newPos == a->pos) {
       a->pendingPos = 0;
@@ -7458,7 +7462,7 @@ void taskMoveZ(void *param) {
         // Don't left-right move out of stops.
         delta = kwStopClamp(&z, posCopy, delta); // KW fork
         delta = kwGuideClamp(&z, posCopy, delta); // KW fork: zatrzymanie na celu prowadzenia
-        z.speedMax = getManualMoveSpeedMax(&z, pulseMove);
+        z.speedMax = kwJogSpeed(&z, deltaSign, getManualMoveSpeedMax(&z, pulseMove)); // KW fork: zwalnia przed granica
         stepToContinuous(&z, posCopy + delta);
         waitForManualMoveStep(&z, pulseMove);
         if (pulseMove && delta != 0) {
@@ -7534,7 +7538,7 @@ void taskMoveX(void *param) {
         long posCopy = getManualMoveTargetPos(&x, deltaSign);
         delta = kwStopClamp(&x, posCopy, delta); // KW fork
         delta = kwGuideClamp(&x, posCopy, delta); // KW fork: zatrzymanie na celu prowadzenia
-        x.speedMax = getManualMoveSpeedMax(&x, pulseMove);
+        x.speedMax = kwJogSpeed(&x, deltaSign, getManualMoveSpeedMax(&x, pulseMove)); // KW fork
         stepToContinuous(&x, posCopy + delta);
         waitForManualMoveStep(&x, pulseMove);
         if (pulseMove && delta != 0) {
@@ -7714,6 +7718,7 @@ void G00_01(const String& command) {
   long xEnd = command.indexOf(x.name) >= 0 ? mmOrInchToAbsolutePos(&x, getFloat(command, x.name)) : xStart;
   long zEnd = command.indexOf(z.name) >= 0 ? mmOrInchToAbsolutePos(&z, getFloat(command, z.name)) : zStart;
   long yEnd = command.indexOf(y.name) >= 0 ? mmOrInchToAbsolutePos(&y, getFloat(command, y.name)) : yStart;
+  if (kwMovePast(xEnd, zEnd)) return; // KW fork: cel za granica maszyny
   long xDiff = xEnd - xStart;
   long zDiff = zEnd - zStart;
   long yDiff = yEnd - yStart;
@@ -7812,6 +7817,7 @@ bool G32(const String& command) {
   long xEnd = command.indexOf(x.name) >= 0 ? mmOrInchToAbsolutePos(&x, getFloat(command, x.name)) : xStart;
   long zEnd = command.indexOf(z.name) >= 0 ? mmOrInchToAbsolutePos(&z, getFloat(command, z.name)) : zStart;
   long yEnd = command.indexOf(y.name) >= 0 ? mmOrInchToAbsolutePos(&y, getFloat(command, y.name)) : yStart;
+  if (kwMovePast(xEnd, zEnd)) return false; // KW fork
   long xDiff = xEnd - xStart;
   long zDiff = zEnd - zStart;
   long yDiff = yEnd - yStart;
@@ -8317,6 +8323,7 @@ void reset() {
   showAngle = false;
   setConeRatio(1);
   auxForward = true;
+  kwPositionLost(); // KW fork
 }
 
 long normalizePitch(long pitch) {
@@ -9338,14 +9345,23 @@ void modeTurn(Axis* main, Axis* aux) {
     long auxPos = auxEndStop - (auxEndStop - auxStartStop) * fraction;
     // KW fork: X stozka liczone od poczatku przejscia (mainStartStop), wiec PAUZA i zmiana posuwu w polowie stozka nie cofaja noza w material.
     float coneEffectRatio = cone ? -coneRatio / 2 / main->motorSteps * aux->motorSteps / aux->screwPitch * main->screwPitch * (auxForward ? 1 : -1) : 0;
+    // KW fork: TAPER z preta: najpierw walce, kazdy do miejsca, w ktorym gotowy stozek (z naddatkiem) ma te srednice
+    int stairs = cone && mode == MODE_CONE ? kwRoughPasses(turnPasses, depthDu) : 0;
+    bool stair = pass <= stairs;
+    long passEnd = mainEndStop;
+    if (stair) {
+      long semi = auxEndStop - (auxEndStop - auxStartStop) * kwPassLeft(stairs + 1, turnPasses, depthDu, 0);
+      long at = mainStartStop + lround((auxPos - semi) / coneEffectRatio);
+      passEnd = opDuprSign > 0 ? min(mainEndStop, at) : max(mainEndStop, at);
+    }
     // Bringing X to starting position.
     if (opSubIndex == 0) {
       if (kwCycleHold()) { stepToFinal(aux, aux->pos); return; } // KW fork: PAUZA
-      if (cone) auxPos = min(aux->leftStop, max(aux->rightStop, auxPos + lround((main->pos - mainStartStop) * coneEffectRatio)));
+      if (cone && !stair) auxPos = min(aux->leftStop, max(aux->rightStop, auxPos + lround((main->pos - mainStartStop) * coneEffectRatio)));
       // KW fork: szybko tylko do glebokosci poprzedniego przejscia, dalej posuwem (stozek i toczenie od srodka preta wjezdzaja w pelny material)
       if (mode != MODE_THREAD && kwUiActive()) {
         long prev = auxEndStop - (auxEndStop - auxStartStop) * kwPassLeft(pass - 1, turnPasses, depthDu, 1);
-        if (cone) prev = min(aux->leftStop, max(aux->rightStop, prev + lround((main->pos - mainStartStop) * coneEffectRatio)));
+        if (cone && !stair) prev = min(aux->leftStop, max(aux->rightStop, prev + lround((main->pos - mainStartStop) * coneEffectRatio)));
         bool above = auxSafeDistance > 0 ? aux->pos > prev : aux->pos < prev;
         aux->speedMax = above ? aux->speedManualMove : kwPlungeSpeed(aux);
         if (above) { stepToFinal(aux, prev); return; }
@@ -9376,8 +9392,9 @@ void modeTurn(Axis* main, Axis* aux) {
       if (mode == MODE_THREAD && kwThreadStalled()) { opSubIndex = 3; return; } // KW fork: wrzeciono stanelo w zwoju
       // In case we were pushed to the next opIndex before finishing the current one.
       long mainTargetPos = posFromSpindle(main, spindlePosAvg, true);
+      if (opDuprSign > 0 ? mainTargetPos > passEnd : mainTargetPos < passEnd) mainTargetPos = passEnd; // KW fork
       long auxTargetPos = auxPos;
-      if (cone) {
+      if (cone && !stair) {
         auxTargetPos = auxPos + lround((mainTargetPos - mainStartStop) * coneEffectRatio);
       }
 
@@ -9387,7 +9404,7 @@ void modeTurn(Axis* main, Axis* aux) {
       stepToContinuous(main, mainTargetPos);
       stepToContinuous(aux, auxTargetPos);
       if (mode == MODE_THREAD && kwThreadLeaving()) opSubIndex = 3; // KW fork: STOP, wyjazd z rowka
-      if (main->pos == mainEndStop || (cone && aux->pos == (opDuprSign > 0 ? auxStartStop : auxEndStop))) {
+      if (main->pos == passEnd || (cone && !stair && aux->pos == (opDuprSign > 0 ? auxStartStop : auxEndStop))) {
         opSubIndex = 3;
       }
     }
@@ -9490,9 +9507,9 @@ void modeCut() {
 
   long startStop = opDuprSign > 0 ? x.rightStop : x.leftStop;
   long endStop = opDuprSign > 0 ? x.leftStop : x.rightStop;
+  if (kwUiActive()) { kwCutCycle(startStop, endStop); return; } // KW fork: bez posuwu przez powietrze, CUTOFF
 
   if (opIndex == 0) {
-    if (kwCycleHold()) { stepToFinal(&x, x.pos); return; } // KW fork
     // Move to back limit.
     x.speedMax = x.speedManualMove;
     long xPos = startStop;
@@ -9504,7 +9521,6 @@ void modeCut() {
   } else if (opIndex <= turnPasses) {
     // Set spindlePos and x.pos in sync.
     if (opSubIndex == 0) {
-      if (kwCycleHold()) return; // KW fork: PAUZA, noz wycofany
       spindlePosAvg = spindlePos = spindleFromPos(&x, x.pos);
       opSubIndex = 1;
     }
@@ -9512,10 +9528,6 @@ void modeCut() {
     if (opSubIndex == 1) {
       x.speedMax = LONG_MAX;
       long endPos = endStop - (endStop - startStop) / turnPasses * (turnPasses - opIndex);
-      if (kwCycleHold()) { // KW fork: PAUZA w miejscu
-        opSubIndex = 0;
-        return;
-      }
       long xPos = posFromSpindle(&x, spindlePosAvg, true);
       if (dupr > 0 && xPos > endPos) xPos = endPos;
       else if (dupr < 0 && xPos < endPos) xPos = endPos;
@@ -9526,7 +9538,6 @@ void modeCut() {
     }
     // Returning to start.
     if (opSubIndex == 2) {
-      if (kwCycleHold()) { stepToFinal(&x, x.pos); return; } // KW fork
       x.speedMax = x.speedManualMove;
       stepToFinal(&x, startStop);
       if (x.pos == startStop) {

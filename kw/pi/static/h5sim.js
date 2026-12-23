@@ -1,9 +1,9 @@
-// In-browser H5 simulator: protocol v2 (kw/docs/interfejs.md) without a lathe.
-// Used by the app's demo mode and by the interactive mockup. It imitates the firmware closely enough to try the UI:
-// jogging with stops and guide targets, zeroing, modes, number entry, programs in "flash", running a program with M0
-// pauses (START comes from the simulated machine panel only), the spindle pot with program override, and the C axis.
+// In-browser H5 simulator: protocol v2 (kw/docs/interfejs.md) without a lathe. Used by the demo mode and by the interactive mockup.
+// It has to behave like the firmware (h5/kw_glue.h + h5.ino): kw/pi/test/fw.test.mjs plays kw/sim/fw_scenarios.txt on both and
+// compares every state, prompt and the path of the tool. Change the firmware first, then this file, then run that test.
+// Extra here: the C axis (Y words), the live tool and a time factor for programs.
 
-import { PICKS, rootDia, boreDia, threadPasses, cycleFields, passMode, TAPERS, ratioOf, checkSize, OTHER, pairOk, prepDia, MAX_DIA, taperEnd, taperLen } from './threads.js';
+import { PICKS, rootDia, boreDia, tipDia, threadPasses, cycleFields, passMode, TAPERS, ratioOf, checkSize, OTHER, pairOk, prepDia, MAX_DIA, passLeft, stairPasses } from './threads.js';
 
 export const B = {
   LEFT: 21, RIGHT: 22, UP: 23, DOWN: 24, MINUS: 60, PLUS: 95, ON: 30, OFF: 27, STOPL: 65, STOPR: 68, STOPU: 87, STOPD: 83,
@@ -13,72 +13,110 @@ export const B = {
 };
 export const MODE_BY_CODE = { 97: 0, 109: 1, 103: 2, 100: 3, 98: 4, 99: 5, 101: 6, 102: 7, 104: 8, 105: 9, 106: 10, 108: 11, 110: 12 };
 export const MODE_NAMES = ['FEED', 'FEED X', 'ASYNC', 'TAPER', 'TURN', 'FACE', 'GROOVE', 'THREAD', 'ELLIPSE', 'PROGRAM', 'Y AXIS', 'JOYSTICK', 'SLOT'];
-const PASS_MODES = [3, 4, 5, 6, 7, 8, 12];
 const LAST_SETUP = { 3: 3, 4: 3, 5: 3, 6: 3, 7: 4, 8: 3, 9: 2, 12: 3 };
-const STEPS = [0.001, 0.01, 0.1, 1.0];
-const JOG_MM_S = 6, RAPID_MM_S = 25, C_DEG_S = 180, MAX_RPM = 2000;
+const TWO_SIDES = [3, 4, 6, 7];
+const JOG_MM_S = 4, RAPID_MM_S = 32, C_DEG_S = 180, MAX_RPM = 2000, SAFE = 0.5, STEP = 0.005;   // STEP: one motor step
 const NAME_RE = /^[A-Za-z0-9_-]{2,40}$/;
+const F = ['', 'zr', 'zl', 'xo', 'xi'], KEYS = ['zr', 'zl', 'xo', 'xi'], LIM = ['chuck', 'tail', 'xout'], LIM_NAME = ['chuck limit', 'tailstock limit', 'X limit'];
+const r2 = (v) => Math.round(v * 100) / 100, r3 = (v) => Math.round(v * 1000) / 1000, r4 = (v) => Math.round(v * 10000) / 10000;
+const same = (a, b) => Math.abs(a - b) < 1e-9;
+const byteLen = (s) => new TextEncoder().encode(s).length;
+export const MAX_PAUSE_BYTES = 127;              // KW_PAUSE_MAX in the firmware, without the ending 0
+const cutBytes = (s, n) => { let out = '', k = 0; for (const c of s) { k += byteLen(c); if (k > n) break; out += c; } return out; };
 
 export class H5Sim {
   constructor(opts = {}) {
-    this.speed = opts.speed || 1;          // simulation time factor for programs
+    this.speed = opts.speed || 1;                // time factor for programs and cycles
     this.listeners = new Set();
-    this.x = -15; this.z = 2; this.c = 0; this.cZero = 0; this.angle = 0; this.turns = 0;
-    this.on = false; this.mode = 4; this.measure = 0; this.pitch = 0.1; this.starts = 1; this.stepI = 2;
-    this.stops = { x: [null, null], z: [null, null] }; this.ena = { x: true, z: true };
-    this.held = null; this.guide = null; this.guideHit = 0;
-    this.pick = -1; this.cone = 0.1; this.thick = null; this.num = null; this.setup = 0; this.passes = 3; this.op = 0; this.aux = true;
-    this.kbd = 'els'; this.ui = 'kw'; this.estop = 0; this.seq = 0;
-    this.progs = new Map(opts.programs || []); this.progIndex = 0; this.upload = null;
-    this.run = null; this.paused = false; this.pausing = false; this.pauseMsg = '';
-    // spindle: pot 0..1, F/0/R switch, program override anchored at takeover
-    this.pot = 0.45; this.spinSwitch = 1; this.sp = { prog: null, css: 0, cap: 0, off: false, frozenUntil: 0 };
-    this.kn = { was: false, rel: false, anchor: 0, base: 1, rpm0: 0, last: 0, lastOv: 1, frozen: false };   // KwSpindle in the firmware
-    this.spAuto = true; this.spRun = true; this.perm = true; this.power = true;   // SPINDLE AUTO / MANUAL switch, ELS alive
+    this.clock = 0; this.clockAt = performance.now();
+    this.x = -15; this.z = 2; this.org = { x: 0, z: 0 };      // org: shown + org = place in the machine, no zero moves it
+    this.c = 0; this.cZero = 0; this.angle = 0; this.turns = 0;
+    this.on = false; this.m0 = false; this.hold = false; this.held2 = false; this.mode = 4; this.measure = 0; this.pitch = 0.1; this.starts = 1;
+    this.stops = { x: [null, null], z: [null, null] }; this.typed = { zr: true, zl: true, xo: true, xi: true }; this.ena = { x: true, z: true };
+    this.held = null; this.jogStopped = false; this.guide = null; this.guideHit = 0; this.moveTo = null;
+    this.pick = -1; this.pickLeft = false; this.sharp = true; this.finish = 0.1; this.cone = 1; this.ratioSet = false; this.rough = true; this.thick = null; this.num = null;
+    this.setup = 0; this.passes = 3; this.once = 0; this.take = 0; this.done = 0; this.end = ''; this.errText = ''; this.op = 0; this.aux = true;
+    this.cutoff = false; this.blade = 2; this.peck = 0; this.len = null; this.edgeTail = false;
+    this.lim = [null, null, null]; this.limitsOk = true; this.zero = { x: false, z: false };
+    this.kbd = 'els'; this.kbdAt = 0; this.ui = 'kw'; this.seq = 0; this.note = null;
+    this.jobs = new Map(); this.jobAt = 4; this.lastIn = {};
+    this.progs = new Map(opts.programs || []); this.wanted = ''; this.scan = null; this.upload = null;
+    this.run = null; this.trace = null;
+    // panel: SPEED 0..1, F/0/R, the Pilz with its relays
+    this.pot = 0.45; this.spinSwitch = 1; this.spAuto = true; this.spLock = false; this.spJog = 0; this.power = true;
+    this.pilz = true; this.estopDown = false; this.alarmed = false; this.perm = true; this.handRun = true; this.trip = 0; this.taken = false; this.spDir = 1;
+    this.sp = { dir: 0, rpm: 0, css: 0, cap: 0, frozenUntil: -1e9, cmdAt: 0 };
+    this.kn = { was: false, anchor: 0, base: 1, last: 0, lastOv: 1, frozen: false };   // KwSpindle in the firmware
     this.rpm = 0; this.live = false;
-    this.lastStatus = ''; this.t = performance.now();
-    this.timer = setInterval(() => this.tick(), 20);
+    this.lastStatus = '';
+    if (!opts.manual) this.timer = setInterval(() => { const t = performance.now(), dt = Math.min(100, t - this.clockAt); this.clockAt = t; this.step(dt); }, 20);
   }
 
   close() { clearInterval(this.timer); }
   onMessage(fn) { this.listeners.add(fn); return () => this.listeners.delete(fn); }
   emit(obj) { const s = JSON.stringify(obj); queueMicrotask(() => { for (const fn of this.listeners) fn(s); }); }
+  // simulated time: the timer calls it, a test calls it itself (opts.manual)
+  step(ms) { for (let left = ms; left > 1e-9; left -= 20) this.tick(Math.min(20, left)); }
 
-  // ---------------------------------------------------------------- machine panel (physical buttons, mockup only)
-  panel(code, press = true) {
-    if (code === B.ON) { if (press) this.start(); return; }
-    this.action(code, press);
-  }
-  // panel keypad 4x4: digits, * delete, # confirm, A step, B reverse, C measured diameter, D units.
-  // While the Pi has captured the keypad (kbd = pi) digits, * and # go to the Pi screen instead.
+  // names the app and the mockup read
+  get locked() { return this.on || this.m0; }
+  get inside() { return this.mode === 6 ? this.pitch < 0 : TWO_SIDES.includes(this.mode) && !this.aux; }
+  get estop() { return this.pilz && !this.alarmed ? 0 : 1; }
+  get paused() { return this.m0 || this.holdState() === 2; }
+  get pausing() { return this.holdState() === 1; }
+  get pauseMsg() { return this.m0 ? this.m0Msg || 'M0' : this.hold ? (this.spinOff() || this.trip ? 'Spindle stopped' : 'Feed hold') : ''; }
+  get spRun() { return this.runDir() !== 0; }
+
+  // ---------------------------------------------------------------- operator panel
+  panel(code, press = true) { if (code >= 48 && code <= 57 && !press) return; this.action(code, press); }
+  // panel keypad 4x4: digits, * delete, # confirm, B reverse (FEED), C measured Ø, D point. While the Pi has captured it (kbd = pi) all of it goes to the Pi.
   keypad(k) {
-    if (this.kbd === 'pi' && /^[0-9*#]$/.test(k)) { this.emit({ t: 'key', k: k === '*' ? 'bksp' : k === '#' ? 'enter' : k }); return; }
-    if (k === '#') { if (this.num) this.start(); return; }        // # only confirms a typed number, it never starts anything
-    const map = { '*': B.BACKSPACE, A: B.STEP, B: B.REVERSE, C: B.DIAMETER, D: B.MEASURE };
-    if (/^[0-9]$/.test(k)) this.panel(48 + +k); else if (map[k]) this.panel(map[k]);
+    if (!this.power) return;
+    if (this.kbd === 'pi' && !this.on) { this.kbdAt = this.clock; const t = k === '*' ? 'bksp' : k === '#' ? 'enter' : k === 'D' || k === '.' ? '.' : /^\d$/.test(k) ? k : null; if (t) this.emit({ t: 'key', k: t }); return; }
+    if (this.on) return;                                          // while it runs the keypad changes nothing
+    if (k === 'A') return;
+    if (k === 'B') { if ([0, 1].includes(this.mode) && !this.num) this.action(B.REVERSE, true); return; }
+    if (k === 'D' || k === '.') return this.screenAction(341);
+    if (k === 'C') { if (this.num) this.screenAction(348); else this.say('Type the measured Ø, then C'); return; }
+    if (k === '*') { if (this.num) this.action(B.BACKSPACE, true); return; }
+    if (k === '#') { if (this.num) this.action(B.ON, true); return; }        // # only confirms a typed number, it never starts anything
+    if (/^\d$/.test(k)) this.action(48 + +k, true);
   }
-  // PAUSE stops the feed at once and START goes on from there. Only a thread finishes its pass first and waits retracted.
-  feedHold() { if (!this.run || this.paused) return; if (this.run.cycle && this.mode === 7) this.pausing = true; else { this.paused = true; this.pauseMsg = this.run.cycle ? `in pass ${this.op}` : 'Feed hold'; } }
-  spinHint() { return this.spinSwitch ? 'Spindle off: press RESET' : 'Set F or R, then RESET'; }
-  // RESET / STOP next to SPEED are the "hard" pair (relays on the KW-IO board, +24 V from the Pilz): STOP takes the permit
-  // away, RESET gives it back and runs the spindle the way F/0/R points. After an E-stop the first RESET only arms the Pilz.
-  // START / PAUSE / STOP of the cycle never touch the spindle. SPINDLE AUTO / MANUAL: same rules, MANUAL works without the ELS.
-  setSpindleAuto(on) { if (this.spAuto !== on) { this.spAuto = on; this.spRun = this.perm = false; } }
-  spindleStop() { this.spRun = this.perm = this.spJog = 0; }
+  // PAUSE holds at once, only a thread finishes its pass first and waits outside. FEED just ends.
+  feedHold() {
+    if (!this.power || !this.on) return;
+    if (this.mode === 9 || (passMode(this.mode) && this.mode < 8)) this.hold = true;
+    else if ([0, 1].includes(this.mode)) { this.finishRun('stopped'); this.say('Feed stopped. START feeds again'); }
+  }
+  // RESET / STOP next to SPEED: the hard pair (relays). STOP takes the permit away, RESET gives it back and, when no program runs the
+  // spindle, runs it the way F/0/R points. After an E-stop the first RESET only arms the Pilz. The cycle buttons never do that.
+  setSpindleAuto(on) { if (this.spAuto !== on) { this.spAuto = on; this.perm = this.handRun = false; this.spJog = 0; } }
+  spindleStop() { this.perm = this.handRun = false; this.spJog = 0; }
   machineReset() {
-    if (this.estop) { this.setEstop(false); return; }
+    this.estopDown = false;
+    if (this.alarmed || !this.pilz) { this.alarmed = false; this.pilz = true; this.perm = false; this.lastStatus = ''; return; }
     this.perm = this.spAuto || this.spinSwitch !== 0;
-    if (this.perm && this.spinSwitch && !this.spJog && !(this.spAuto && this.spLock) && (this.power || !this.spAuto)) this.spRun = true;
+    if (this.taken || !this.perm || !this.spinSwitch || this.spJog || (this.spAuto && this.spLock) || !(this.power || !this.spAuto)) return;
+    this.handRun = true; this.spDir = this.spinSwitch;
   }
-  // waiting for RESET (like KwSpinRun in the firmware): 1 / -1 direction picked, 2 F/0/R is at 0
-  spinWaiting() { return this.spRun || this.estop || (this.spAuto && (this.spLock || !this.power)) ? 0 : this.spinSwitch || 2; }
-  // the ELS dies / comes back: no motion, no screens, no spindle outputs; MANUAL keeps turning
-  setPower(on) { this.power = on; if (!on && this.spAuto) this.spRun = false; if (!on) { this.stopAll(); this.guide = null; this.num = null; } this.lastStatus = ''; }
-  setSpindleJog(v) { this.spJog = this.perm && !this.spRun && !this.estop ? Math.sign(v) : 0; }   // own spring-return switch: 1 F, -1 R, 0
-  setSpindleLock(on) { this.spLock = on; if (on) this.spRun = false; }
+  setPower(on) {                                 // the ELS dies / comes back; MANUAL keeps turning
+    this.power = on;
+    if (!on) { if (this.spAuto) this.handRun = false; this.stopAll(); this.guide = null; this.num = null; this.kbd = 'els'; } else { this.zero = { x: false, z: false }; this.limitsOk = this.lim.every((l) => l === null); }
+    this.lastStatus = '';
+  }
+  setSpindleJog(v) { this.spJog = this.permit() && !this.spRun && !this.taken ? Math.sign(v) : 0; }   // own spring-return switch: 1 F, -1 R, 0
+  setSpindleLock(on) { if (on && (this.spRun || !this.permitRelay() || !this.spAuto)) return; this.spLock = on; }
   setPot(v) { this.pot = Math.max(0, Math.min(1, v)); }
-  setSpindleSwitch(v) { if (this.spinSwitch !== v) { this.spinSwitch = v; this.spRun = false; if (!this.spAuto) this.perm = false; } }
-  setEstop(on) { this.estop = on ? 1 : 0; this.spRun = this.perm = this.spJog = 0; if (on) this.stopAll(); }
+  setSpindleSwitch(v) {
+    if (this.spinSwitch === v) return;
+    this.spinSwitch = v;
+    if (this.taken) { if (this.sp.dir && this.sp.dir !== 5 && !this.trip) this.trip = 2; } else this.handRun = false;
+    if (!this.spAuto && !v) this.perm = false;
+  }
+  setEstop(on) { if (on) { this.estopDown = true; this.pilz = this.perm = this.handRun = false; this.spJog = 0; this.blocked(); } else { this.estopDown = false; this.pilz = true; } this.lastStatus = ''; }
+  releaseEstop() { this.estopDown = false; }     // let go of the button: the Pilz still waits for RESET
+  setAlarm(on) { this.alarmed = on; if (on) this.blocked(); }
+  blocked() { this.spLock = false; if (this.locked) this.finishRun('estop'); this.zero = { x: false, z: false }; this.limitsOk = this.lim.every((l) => l === null); this.held = null; }
 
   // ---------------------------------------------------------------- protocol
   send(text) {
@@ -86,79 +124,117 @@ export class H5Sim {
     try { j = JSON.parse(text); } catch { return; }
     if (!this.power) return;
     const ok = () => j.id !== undefined && this.emit({ t: 'ok', id: j.id });
-    const err = (msg) => this.emit({ t: 'err', id: j.id, msg });
+    const err = (msg) => { this.emit({ t: 'err', id: j.id, msg }); };
+    const busy = 'mode is on';
     switch (j.t) {
       case 'hello': this.lastStatus = ''; this.emit({ t: 'hello', v: 2, fw: 'kw-sim' }); return;
       case 'ping': return;
-      case 'act':
-        if (j.code === B.ON) return err('start only on the machine');
-        this.action(j.code, j.press !== false); return ok();
+      case 'act': {
+        const c = j.code;
+        if (!(c >= 1) || (c > 255 && c !== 301 && c !== 304 && (c < 310 || c >= 600))) return err('unknown action code');
+        if (c === B.ON) return err('start only on the machine');
+        if (c >= B.LEFT && c <= B.DOWN) return err('the axes move only on the machine');
+        this.panel(c, j.press !== false); return ok();
+      }
       case 'stop': this.action(B.OFF, true); return ok();
-      case 'num':
-        if (this.on) return err('mode is on');
-        { const v = j.raw !== undefined ? j.raw / 1000 : Math.abs(j.value); this.num = { text: String(Math.round(v * 1000) / 1000) }; this.numSync(); }
-        return ok();
+      case 'num': {
+        const k = this.measure ? 4 : 3, raw = Math.round(j.raw !== undefined ? j.raw : Math.abs(j.value) * 10 ** k);
+        if (this.on) return err(busy);
+        if (!(raw > 0 && raw <= 9999999)) return err('number out of range');
+        this.hush(); this.num = { d: String(raw), f: k }; this.numSync(); return ok();
+      }
       case 'prog': return this.prog(j, ok, err);
       case 'progs': {
-        const list = [...this.progs].map(([name, g]) => ({ name, size: new TextEncoder().encode(g).length }));
-        const used = list.reduce((a, p) => a + p.size, 0);
-        return this.emit({ t: 'progs', id: j.id, free: 7_000_000 - used, list });
+        const list = this.names().map((name) => ({ name, size: byteLen(this.progs.get(name)) }));
+        return this.emit({ t: 'progs', id: j.id, free: 7_000_000 - list.reduce((a, p) => a + p.size, 0), list });
       }
       case 'progdel':
         if (!this.idle()) return err('ELS is busy');
-        return this.progs.delete(j.name) ? ok() : err('no such program');
+        if (!this.progs.delete(j.name)) return err('no such program');
+        this.progsChanged(); return ok();
       case 'czero': this.cZero = this.angle; return ok();
-      case 'select': {
-        if (this.on) return err('mode is on');
-        const names = [...this.progs.keys()].sort();
-        const i = names.indexOf(j.name);
-        if (i < 0) return err('no such program');
-        this.mode = 9; this.progIndex = i; this.setup = 1; return ok();
-      }
+      case 'select':
+        if (this.locked) return err(busy);
+        if (!NAME_RE.test(j.name || '')) return err('bad name');
+        if (!this.progs.has(j.name)) return err('no such program');
+        this.hush(); this.choose(j.name); return ok();
       case 'guide':
         if (!j.axis) { this.guide = null; return ok(); }
-        if (this.on) return err('mode is on');
-        if (j.axis === 'x') {
-          const target = j.dia !== undefined ? (this.x <= 0 ? -1 : 1) * Math.abs(j.dia) / 2 : j.pos;
-          this.guide = { axis: 'x', target };
-        } else this.guide = { axis: 'z', target: j.pos };
+        if (this.locked) return err(busy);
+        if (j.axis === 'x' && (j.dia !== undefined || j.pos !== undefined)) this.guide = { axis: 'x', target: j.dia !== undefined ? (this.x <= 0 ? -1 : 1) * Math.abs(j.dia) / 2 : j.pos };
+        else if (j.axis === 'z' && j.pos !== undefined) this.guide = { axis: 'z', target: j.pos };
+        else return err('guide: axis x (dia|pos) or z (pos)');
         this.guideHit = 0; return ok();
-      case 'pos':                                                    // this place has this position (X: radius with sign)
-        if (this.on || this.num) return err(this.on ? 'mode is on' : 'busy, try again');
+      case 'pos':                                                    // this place has this position (X: radius with sign); also in an M0 pause
         if (!['x', 'z'].includes(j.axis) || typeof j.pos !== 'number') return err('pos: axis x|z and pos');
-        this.shiftOrigin(j.axis, j.pos); return ok();
+        if (this.on || this.num) return err(this.on ? busy : 'busy, try again');
+        this.hush(); this.setup = 0; this.shiftOrigin(j.axis, j.pos); return ok();
       case 'stopset': {
-        if (this.on) return err('mode is on');
-        const s = this.stops[j.axis]; if (!s) return err('stopset: axis x|z, side a|b');
-        { const k = j.axis === 'z' ? (j.side === 'a' ? 'zl' : 'zr') : j.side === 'a' ? 'xi' : 'xo'; if (j.pos === undefined || j.pos === null) { if (k === 'zl') this.thick = null; this.setStop(k, null); } else { const e = this.tryStop(k, j.pos); if (e) return err(e); } return ok(); }
+        if (!['x', 'z'].includes(j.axis) || !['a', 'b'].includes(j.side)) return err('stopset: axis x|z, side a|b');
+        if (this.locked) return err(busy);
+        const k = j.axis === 'z' ? (j.side === 'a' ? 'zl' : 'zr') : j.side === 'a' ? 'xi' : 'xo';
+        this.hush(); this.setup = 0;
+        if (j.pos === undefined || j.pos === null) { if (k === 'zl') this.thick = null; this.clearStop(k); return ok(); }
+        const e = this.tryStop(k, j.pos, !j.here); return e ? err(e) : ok();
       }
-      case 'setup': {
-        if (this.on || this.num) return err(this.on ? 'mode is on' : 'busy, try again');
-        if (j.zr !== undefined && j.zl !== undefined && j.zl <= j.zr) return err('end Z must be larger than start Z');
-        if (j.xo !== undefined && j.xi !== undefined && Math.abs(j.xo) <= Math.abs(j.xi)) return err('the outer diameter must be larger than the inner one');
-        if (Math.abs(j.xo || 0) > MAX_DIA / 2 || Math.abs(j.xi || 0) > MAX_DIA / 2) return err(`the lathe swings ${MAX_DIA} mm at most`);
-        this.setup = 0; this.guide = null;
-        if (j.mode !== undefined) this.mode = j.mode;
-        if (j.pitch !== undefined) this.pitch = j.pitch;
-        if (j.aux !== undefined) this.aux = j.aux;
-        if (j.cone !== undefined) { if (!(j.cone > 0 && j.cone <= 12)) return err('taper out of range'); this.cone = j.cone; }
-        if (j.passes !== undefined) this.passes = j.passes;
-        this.starts = j.starts || 1; this.pick = j.pick ?? -1;
-        for (const k of ['zr', 'zl', 'xo', 'xi']) if (j[k] !== undefined) { const o = OTHER[k]; if (j[o] === undefined && this.getStop(o) !== null && !pairOk(k, j[k], this.getStop(o))) this.setStop(o, null); this.setStop(k, j[k]); }
-        if (typeof j.thick === 'number') { const e = this.tryThick(j.thick); if (e) return err(e); } else if (j.zl !== undefined) this.thick = null;
-        return ok();
+      case 'limit': {
+        const i = LIM.indexOf(j.which);
+        if (i < 0 || (!j.here && !j.clear && typeof j.pos !== 'number')) return err('limit: which chuck|tail|xout, here, pos or clear');
+        if (this.locked) return err(busy);
+        this.hush();
+        if (j.clear) { this.limClear(i); return ok(); }
+        const e = this.limSet(i, j.here ? this[i === 2 ? 'x' : 'z'] : j.pos); return e ? err(e) : ok();
       }
-      case 'kbd': this.kbd = j.capture ? 'pi' : 'els'; return ok();
+      case 'limitok': this.hush(); this.limitsOk = true; return ok();
+      case 'setup': return this.setupCmd(j, ok, err);
+      case 'kbd': if (j.capture && this.on) return err(busy); this.kbd = j.capture ? 'pi' : 'els'; this.kbdAt = this.clock; return ok();
       case 'ui': this.ui = j.screen === 'classic' ? 'classic' : 'kw'; return ok();
       default: return err('unknown command');
     }
   }
 
+  setupCmd(j, ok, err) {
+    const has = (k) => typeof j[k] === 'number';
+    if (this.locked || this.num) return err(this.locked ? 'mode is on' : 'busy, try again');
+    if (has('mode') && (j.mode < 0 || j.mode > 12)) return err('mode 0..12');
+    if (has('zr') && has('zl') && j.zl <= j.zr) return err('end Z must be larger than start Z');
+    if ((has('xo') && j.xo > 0) || (has('xi') && j.xi > 2)) return err('X is negative on the operator side');
+    if (has('xo') && has('xi') && j.xo >= j.xi) return err('the outer diameter must be larger than the inner one');
+    if (Math.abs(j.xo || 0) > MAX_DIA / 2 || Math.abs(j.xi || 0) > MAX_DIA / 2) return err('the lathe swings 250 mm at most');
+    if (has('cone') && !(j.cone > 0 && j.cone <= 12)) return err('taper out of range');
+    if (has('pitch') && (j.pitch === 0 || Math.abs(j.pitch) > 25.4)) return err('pitch out of range');
+    if ((j.blade > 0 && (j.blade < 0.5 || j.blade > 6)) || (j.peck > 0 && j.peck < 0.2) || j.len > 600) return err('blade 0.5..6, peck 0 or 0.2.., len up to 600');
+    if (has('starts') && (j.starts < 1 || j.starts > 124)) return err('starts out of range');
+    if (has('passes') && (j.passes < 1 || j.passes > 999)) return err('passes out of range');
+    this.hush(); this.setup = 0; this.guide = null;
+    const m = has('mode') ? j.mode : this.mode, sameMode = m === this.mode, aux = typeof j.aux === 'boolean' ? j.aux : null;
+    const inside = !TWO_SIDES.includes(m) ? false : m === 6 ? (has('pitch') ? j.pitch < 0 : sameMode && this.inside) : aux !== null ? !aux : sameMode ? !this.aux : m !== 4 && !!this.lastIn[m];
+    const sizes = KEYS.some(has), cutoff = typeof j.cutoff === 'boolean' ? j.cutoff && m === 6 : sameMode && !has('mode') && this.cutoff;
+    if (this.slot(m, inside, cutoff) !== this.jobAt || !sameMode) this.goJob(m, inside, sizes, cutoff);
+    this.jobNew();
+    if (aux !== null && !TWO_SIDES.includes(m)) this.aux = aux;
+    if (has('pitch')) this.pitch = j.pitch;
+    if (has('starts') || has('mode') || has('pitch')) this.starts = j.starts || 1;
+    if (has('cone')) { this.cone = j.cone; this.ratioSet = true; }
+    if (has('passes')) this.passes = j.passes;
+    const pick = j.pick ?? -1;
+    if (pick >= 0 || has('mode') || has('pitch')) this.pick = pick;
+    if (pick >= 12 && has('pitch')) this.pickLeft = j.pitch < 0;
+    for (const k of KEYS) if (has(k)) { const o = this.getStop(OTHER[k]); if (!has(OTHER[k]) && o !== null && !pairOk(k, j[k], o)) this.clearStop(OTHER[k]); this.setStop(k, j[k]); }
+    if (has('thick')) this.thick = j.thick; else if (has('zl')) this.thick = null;
+    if (j.len >= 0) this.len = j.len;
+    if (j.blade > 0) this.blade = j.blade;
+    if (j.peck >= 0) this.peck = j.peck;
+    if (j.rough === 'steps' || j.rough === 'along') this.rough = j.rough === 'steps';
+    this.thickFollow();
+    return ok();
+  }
+
   prog(j, ok, err) {
-    if (this.on) { this.upload = null; return err('ELS is busy: upload only while the machine is stopped'); }
+    if (!this.idle()) { this.upload = null; return err('ELS is busy: upload only while the machine is stopped'); }
     if (!j.part || j.part === 'begin') {
       if (!NAME_RE.test(j.name || '')) return err('name: 2-40 chars a-z 0-9 - _');
-      const size = j.part ? j.size : new TextEncoder().encode(j.gcode || '').length;
+      const size = j.part ? j.size : byteLen(j.gcode || '');
       if (size < 2) return err('program too short');
       this.upload = { name: j.name, size, text: '' };
       if (j.part === 'begin') return ok();
@@ -167,310 +243,595 @@ export class H5Sim {
     if (!this.upload) return err('no upload in progress');
     if (j.gcode) this.upload.text += j.gcode;
     if (j.part === 'end') {
-      const got = new TextEncoder().encode(this.upload.text).length;
-      if (got !== this.upload.size) { this.upload = null; return err('incomplete program'); }
-      this.progs.set(this.upload.name, this.upload.text); this.upload = null; return ok();
+      const u = this.upload; this.upload = null;
+      if (byteLen(u.text) !== u.size) return err('incomplete program');
+      this.progs.set(u.name, u.text); this.progsChanged(); return ok();
     }
     return ok();
   }
 
-  idle() { return !this.on && !this.paused; }   // same rule as kwIdle() in the firmware
+  idle() { return !this.locked && !(this.held && !this.jogStopped && !this.offHeld) && !this.moveTo; }   // same rule as kwIdle() in the firmware
+  names() { return [...this.progs.keys()].sort((a, b) => (a < b ? -1 : 1)); }
+  get progIndex() { return Math.max(0, this.names().indexOf(this.wanted)); }
+  set progIndex(i) { const n = this.names()[i]; if (n) { this.wanted = n; this.scan = scanProgram(this.progs.get(n)); } }
+  choose(name) {
+    if (this.mode !== 9) this.goJob(9, false);
+    this.setup = 0;
+    if (!this.progs.has(name)) return this.say('The program is not on the ELS');
+    this.wanted = name; this.errText = ''; this.end = ''; this.scan = scanProgram(this.progs.get(name));
+  }
+  progsChanged() { this.progsNew = true; }
+  progCheck() {
+    if (!this.progsNew || this.mode !== 9 || this.locked || !this.wanted) return;
+    this.progsNew = false;
+    if (this.progs.has(this.wanted)) { this.scan = scanProgram(this.progs.get(this.wanted)); return; }
+    this.wanted = ''; this.setup = 0; this.say('The program was deleted: choose again');
+  }
 
+  // ---------------------------------------------------------------- actions 1..255 (keys, Nextion, Pi)
   action(code, press) {
     if (!this.power) return;
-    if (MODE_BY_CODE[code] !== undefined) { if (press && !this.on) { this.mode = MODE_BY_CODE[code]; this.setup = 0; } return; }
-    if ([B.LEFT, B.RIGHT, B.UP, B.DOWN].includes(code)) {
-      if (press) {
-        this.held = code; this.guideHit = 0;
-        if (this.num && !this.on) { this.jogBy(code, this.num.value); this.num = null; this.held = null; }
-      } else if (this.held === code) this.held = null;
+    if (code >= 256) { if (press) this.screenAction(code); return; }
+    if (code >= B.LEFT && code <= B.DOWN) {                      // here the arrows are the joystick
+      if (press) { this.held = code; this.guideHit = 0; } else if (this.held === code) { this.held = null; this.jogStopped = false; this.mark(); }
       return;
     }
-    if (!press) return;
-    if (code >= 48 && code <= 57) {      // digit from the keypad: typed number in mm (3 decimals), like the firmware
-      if (this.on) return;
-      const t = this.num ? this.num.text : '';
-      if (/\.\d{3}$/.test(t) || t.replace('.', '').length >= 7) return;
-      this.num = { text: (t === '0' ? '' : t) + (code - 48) }; this.numSync();
+    if (!press) { if (code === B.OFF) this.offHeld = false; return; }
+    this.hush();
+    const gear = [0, 1].includes(this.mode), locked = this.locked;
+    if (code === B.OFF) { this.offHeld = false; this.stop(); return; }
+    if (code === B.ON) { this.start(); return; }
+    if (MODE_BY_CODE[code] !== undefined) { if (!locked) { const m = MODE_BY_CODE[code]; this.goJob(m, m !== 4 && !!this.lastIn[m]); } return; }
+    if (code === B.REVERSE) {
+      if (gear && !this.m0) this.pitch = -this.pitch;
+      else if (!locked && this.mode === 6) this.sideKey();
+      else if (!locked && (this.mode === 5 || this.mode === 7)) { this.setup = 0; this.jobNew(); this.pitch = -this.pitch; if (this.mode === 7) this.pickLeft = this.pitch < 0; }
       return;
     }
-    if (code === 301) { this.num = null; return; }                 // KW_NUM_CANCEL
-    if (code === 304) { this.guide = null; return; }               // KW_GUIDE_CLEAR
-    if (code >= 310) { this.screenAction(code); return; }
-    if (code === B.MEASURE && this.num) { this.screenAction(341); return; }   // D while typing = decimal point
-    const pos = { x: this.x, z: this.z };
+    if (code === B.PLUS || code === B.MINUS) { if (!this.m0 && !(this.on && [7, 9].includes(this.mode)) && this.mode !== 7) this.pitchStep(code === B.PLUS); return; }
+    const digit = code >= 48 && code <= 57;
+    if (locked && !(this.m0 && (digit || [B.BACKSPACE, B.X, B.Z, B.DIAMETER].includes(code)))) return;   // zeros may be set in an M0 pause
+    if (digit) {
+      const n = this.num || { d: '', f: -1 };
+      if (n.d.length >= 7 || (n.f >= 0 && n.f >= (this.measure ? 4 : 3))) return;
+      this.num = { d: n.d + (code - 48), f: n.f >= 0 ? n.f + 1 : -1 }; this.numSync(); return;
+    }
+    const st = { [B.STOPR]: 'zr', [B.STOPL]: 'zl', [B.STOPD]: 'xo', [B.STOPU]: 'xi' }[code];
+    if (st) { this.setup = 0; if (this.getStop(st) !== null) this.clearStop(st); else this.tryStop(st, this[st[0]], false); return; }
     switch (code) {
-      case B.OFF: this.stopAll(); break;
-      case B.X: this.shiftOrigin('x', this.num ? -this.num.value : 0); this.num = null; break;
-      case B.Z: this.shiftOrigin('z', this.num ? -this.num.value : 0); this.num = null; break;
-      case B.DIAMETER: if (this.num) { this.shiftOrigin('x', -this.num.value / 2); this.num = null; } break;
-      case B.STEP: this.stepI = (this.stepI + 1) % STEPS.length; break;
-      case B.MEASURE: this.measure = (this.measure + 1) % 3; break;
-      case B.REVERSE: this.pitch = -this.pitch; break;
+      case B.BACKSPACE: if (this.num) { let { d, f } = this.num; if (f === 0) f = -1; else { if (f > 0) f--; d = d.slice(0, -1); } this.num = d || f >= 0 ? { d, f } : null; if (this.num) this.numSync(); } break;
+      case B.X: this.num = null; this.shiftOrigin('x', 0); break;
+      case B.Z: this.num = null; this.shiftOrigin('z', 0); break;
+      case B.DIAMETER: this.measured(); break;
+      case B.MEASURE: this.measure = this.measure ? 0 : 1; break;
       case B.MULTISTART: this.starts = this.starts >= 8 ? 1 : this.starts + 1; break;
-      case B.PLUS: case B.MINUS: {
-        const d = code === B.PLUS ? 1 : -1;
-        if (PASS_MODES.includes(this.mode) && this.setup === 1) this.passes = Math.max(1, this.passes + d);
-        else if (this.mode === 9 && this.setup === 1) this.progIndex = Math.max(0, Math.min(this.progs.size - 1, this.progIndex + d));
-        else this.pitch = Math.round((this.pitch + d * 0.01) * 1000) / 1000;
-        break;
-      }
-      case B.STOPL: this.toggleStop('z', 0, pos.z); break;
-      case B.STOPR: this.toggleStop('z', 1, pos.z); break;
-      case B.STOPU: this.toggleStop('x', 0, pos.x); break;
-      case B.STOPD: this.toggleStop('x', 1, pos.x); break;
-      case B.X_ENA: this.ena.x = !this.ena.x; break;
-      case B.Z_ENA: this.ena.z = !this.ena.z; break;
-      case B.BACKSPACE: if (this.num) { const t = this.num.text.slice(0, -1); if (t) { this.num = { text: t }; this.numSync(); } else this.num = null; } break;
+      case B.X_ENA: case B.Z_ENA: { const a = code === B.X_ENA ? 'x' : 'z'; this.ena[a] = !this.ena[a]; this.zero[a] = false; if (this.lim.some((l) => l !== null)) this.limitsOk = false; break; }
       default: break;
     }
-    if (this.num && [B.PLUS, B.MINUS].includes(code)) this.num = null;
   }
 
-  numSync() { const v = parseFloat(this.num.text) || 0; this.num.value = v; this.num.raw = Number(this.num.text.replace('.', '')) || 0; }
+  // typed number: digits and how many of them are behind the point (-1 = no point), like numpadDigits[] and kwNumFrac
+  numSync() {
+    const n = this.num, raw = Number(n.d || 0), v = raw / 10 ** Math.max(0, n.f);
+    n.raw = raw; n.n = v; n.value = r4(this.measure ? v * 25.4 : v);
+    n.text = n.f < 0 ? String(raw) : n.f === 0 ? `${raw}.` : v.toFixed(n.f);
+  }
+  takeNum() { const n = this.num; this.num = null; return n; }
+  hush() { this.note = null; }
+  say(t, spin = false) { this.note = { text: t, until: this.clock + 5000, spin }; return t; }
 
-  say(t) { this.note = { text: t, until: performance.now() + 5000 }; }
-  // a size typed or taken from the tool position, with the checks of kwTryStop()
-  // TAPER: the Ø of the far end was given, so end Z follows from the angle, start Z and the other Ø (kwThickFollow in kw_glue.h)
+  pitchStep(plus) {
+    const a = Math.abs(this.pitch), list = PICKS.slice(0, 12).map((p) => p.pitch), next = plus ? Math.min(...list.filter((p) => p > a + 1e-9)) : Math.max(...list.filter((p) => p < a - 1e-9));
+    if (Number.isFinite(next)) { this.pitch = this.pitch < 0 ? -next : next; this.setup = 0; }
+  }
+
+  // ---------------------------------------------------------------- jobs: every mode and side remembers its own sizes (kwGoJob)
+  slot(m, inside, cutoff) { return cutoff && m === 6 ? 26 : m + (inside && TWO_SIDES.includes(m) ? 13 : 0); }
+  jobNew() { if (this.once) { this.passes = this.once; this.once = 0; } this.done = 0; this.take = 0; }
+  jobSave() {
+    const o = { pitch: this.pitch, passes: this.once || this.passes, pick: this.pick, left: this.pickLeft, starts: this.starts, cone: this.cone, ratioSet: this.ratioSet, thick: this.thick, len: this.len, sharp: this.sharp, at: {}, typed: { ...this.typed } };
+    for (const k of KEYS) { const v = this.getStop(k); o.at[k] = v === null ? null : this.typed[k] ? v : v + this.org[k[0]]; }   // typed = the number, SET HERE = the place
+    this.jobs.set(this.jobAt, o);
+  }
+  jobStop(k, o) { const v = o ? o.at[k] : null; if (v === null || v === undefined) this.clearStop(k); else this.setStop(k, o.typed[k] ? v : r4(v - this.org[k[0]]), o.typed[k]); }
+  goJob(m, inside, fresh = false, cutoff = false) {
+    const to = this.slot(m, inside, cutoff), from = this.jobAt;
+    if (to === from && this.mode === m) return;
+    this.jobNew();
+    if (from === this.slot(this.mode, this.inside, this.cutoff)) this.jobSave();
+    this.jobAt = to; this.lastIn[m] = to >= 13 && to < 26; this.mode = m; this.setup = 0; this.cutoff = to === 26;
+    const j = this.jobs.get(to), was = this.jobs.get(from), wm = from === 26 ? 6 : from % 13, pass = passMode(m);
+    let f = null;
+    if (was && passMode(wm) && pass) {
+      f = { at: { ...was.at }, typed: was.typed }; f.at.zl = null; f.at[inside ? 'xo' : 'xi'] = null;
+      if (m === 7 || wm === 7 || (from >= 13 && from < 26) !== (to >= 13 && to < 26)) f.at.xo = f.at.xi = null;
+    }
+    if (TWO_SIDES.includes(m) && m !== 6) this.aux = !inside; else if (!j) this.aux = true;
+    if (j && !fresh) {
+      for (const k of KEYS) this.jobStop(k, j);
+      Object.assign(this, { thick: j.thick, len: j.len, passes: j.passes, pick: j.pick, pickLeft: j.left, ratioSet: j.ratioSet, pitch: j.pitch, cone: j.cone, starts: j.starts });
+      if (m === 7 && j.pick >= 12 && j.sharp !== this.sharp) this.applyThread(j.pick);
+    } else {
+      for (const k of KEYS) this.jobStop(k, f);
+      this.thick = this.len = null;
+      if (to === 26) this.setStop('xi', 0);
+      if (m === 7) this.pick = -1;
+      if (m === 3) this.ratioSet = false;
+      if (pass) this.passes = m === 6 ? 5 : 3;
+      this.pitch = m === 6 ? (inside ? -0.04 : 0.04) : 0.1; this.starts = 1;
+    }
+  }
+  sideKey() {
+    if (this.locked || !TWO_SIDES.includes(this.mode) || this.cutoff) return;
+    const inside = !this.inside, m = this.mode, { pick, pickLeft, ratioSet, pitch, cone, starts } = this, o = this.jobs.get(this.slot(m, inside, false));
+    const keep = !!o && (m === 7 ? o.pick === pick && same(o.pitch, pitch) : m === 3 ? same(o.cone, cone) || !ratioSet : true);
+    this.goJob(m, inside, !keep);
+    if (keep) return;
+    if (m === 7) { Object.assign(this, { pick, pickLeft, pitch, starts }); if (pick >= 12) this.applyThread(pick); }
+    if (m === 3) Object.assign(this, { ratioSet, cone });
+  }
+
+  // ---------------------------------------------------------------- sizes. Stops by name: zr / zl / xo / xi
+  setStop(k, v, typed = true) { this.typed[k] = typed; this.stops[k[0]][k === 'zl' || k === 'xi' ? 0 : 1] = v === null ? null : quant(v); }
+  getStop(k) { return this.stops[k[0]][k === 'zl' || k === 'xi' ? 0 : 1]; }
+  clearStop(k) { this.jobNew(); this.setStop(k, null); }
+  roles() { return cycleFields(this.mode, this.pitch, this.aux); }
+  tryStop(k, v, typed = true) {
+    const N = fieldNames(this.mode, this.pitch, this.aux, this.cutoff), c = checkSize(k, v, (q) => this.getStop(q), this.mode, this.pitch, this.aux, (q) => N[q]);
+    if (c && c.error) return this.say(c.error);
+    if (c && c.clear) this.clearStop(c.clear);
+    if (k === 'zl') this.thick = null;
+    this.jobNew(); this.setStop(k, v, typed); return null;
+  }
+  // TAPER: the Ø of the far end was given, so end Z follows from the angle, start Z and the other Ø (kwThickFollow)
   thickFollow() {
-    if (this.thick === null || this.on) return;
+    if (this.thick === null || this.locked) return;
     if (this.mode !== 3) { this.thick = null; return; }
-    const [zs, , , xe] = cycleFields(3, 1, this.aux).map((k) => this.getStop(k)); if (zs === null || xe === null) return;
-    const len = taperLen(2 * Math.abs(xe), this.thick, this.cone, this.aux);
-    if (!len || zs + len > 600) { this.thick = null; this.setStop('zl', null); this.say(len ? 'The taper is longer than the lathe' : this.aux ? 'thick end Ø: more than thin end Ø' : 'narrow end Ø: less than wide end Ø'); } else this.setStop('zl', r4(zs + len));
+    const zs = this.getStop('zr'), xe = this.getStop(this.aux ? 'xi' : 'xo');
+    if (zs === null || xe === null || !(this.cone > 0)) return;
+    const thin = 2 * Math.abs(xe), key = [zs, thin, this.cone, this.aux, this.thick].join();
+    if (key === this.thickKey) return;
+    this.thickKey = key;
+    const len = (this.thick - thin) * (this.aux ? 1 : -1) / this.cone, keep = this.thick;
+    if (len <= 0 || zs + len > 600) { this.thick = null; this.clearStop('zl'); this.say(len > 0 ? 'The taper is longer than the lathe' : this.aux ? 'big end Ø: more than small end Ø' : 'small end Ø: less than big end Ø'); } else { this.jobNew(); this.setStop('zl', zs + len); this.thick = keep; }
   }
   tryThick(d) {
-    const [zs, , xs, xe] = cycleFields(3, 1, this.aux).map((k) => this.getStop(k)), a = this.aux, thin = 2 * Math.abs(xe), bar = 2 * Math.abs(xs);
-    const no = (t) => { this.say(t); return t; };
-    if (zs === null || xe === null) return no(a ? 'Set the thin end Ø first' : 'Set the wide end Ø first');
-    if (d === null) { if (xs === null) return no('Set the Ø first'); d = bar; }
-    if (a ? d <= thin : d >= thin) return no(a ? 'thick end Ø: more than thin end Ø' : 'narrow end Ø: less than wide end Ø');
-    if (xs !== null && (a ? d > bar : d < bar)) return no(a ? 'thick end Ø: more than the bar has' : 'narrow end Ø: the hole is larger');
-    this.thick = d; this.thickFollow(); return null;
+    const a = this.aux, zs = this.getStop('zr'), xs = this.getStop(a ? 'xo' : 'xi'), xe = this.getStop(a ? 'xi' : 'xo'), thin = 2 * Math.abs(xe), bar = 2 * Math.abs(xs);
+    if (zs === null || xe === null) return this.say(zs === null ? 'Set start Z first' : a ? 'Set the small end Ø first' : 'Set the big end Ø first');
+    if (d === null) { if (xs === null) return this.say(a ? 'Set the bar Ø first' : 'Set the hole Ø first'); d = bar; }
+    if (a ? d <= thin : d >= thin) return this.say(a ? 'big end Ø: more than small end Ø' : 'small end Ø: less than big end Ø');
+    if (xs !== null && (a ? d > bar : d < bar)) return this.say(a ? 'big end Ø: more than the bar has' : 'small end Ø: the hole is larger');
+    this.thick = d; this.thickKey = ''; this.thickFollow(); return null;
   }
-
-  tryStop(k, v) {
-    if (k === 'zl') this.thick = null;
-    const N = passMode(this.mode) ? FIELD_NAMES(this.mode, this.pitch, this.aux) : { zr: 'start Z', zl: 'end Z', xo: 'start Ø', xi: 'end Ø' };
-    const c = checkSize(k, v, (q) => this.getStop(q), this.mode, this.pitch, this.aux, (q) => N[q]);
-    if (c && c.error) { this.say(c.error); return c.error; }
-    if (c && c.clear) this.setStop(c.clear, null);
-    this.setStop(k, v); return null;
-  }
-
-  // stops by name: zr / zl / xo / xi
-  setStop(k, v) { this.stops[k[0]][k === 'zl' || k === 'xi' ? 0 : 1] = v; }
-  getStop(k) { return this.stops[k[0]][k === 'zl' || k === 'xi' ? 0 : 1]; }
-
-  // actions of the KW Nextion screens (codes from h5/kw_ui.h), same meaning as in kw_glue.h
-  screenAction(code) {
-    if (!this.power) return;
-    const F = ['', 'zr', 'zl', 'xo', 'xi'];
-    if (code === 341) { if (this.on) return; if (!this.num) this.num = { text: '0.' }; else if (!this.num.text.includes('.')) this.num.text += '.'; this.numSync(); return; }
-    if (code >= 400 && code < 600) { this.applyPick((code - 400) % 100, code >= 500); return; }
-    if (this.on) return;
-    this.setup = 0;
-    if (code >= 600) { this.mode = 9; this.progIndex = Math.min(code - 600, this.progs.size - 1); this.setup = 0; return; }
-    if (code === 347) { if (this.num) { const v = this.num.value; this.num = null; this.shiftOrigin('z', v); } return; }
-    if (code === 346) {                                              // before the thread: the bar or the hole on size
-      const p = PICKS[this.pick]; if (!p || !p.dia) return;
-      this.mode = 4; this.pitch = 0.1; this.starts = 1; this.passes = 3; this.setStop(this.aux ? 'xo' : 'xi', null); this.setStop(this.aux ? 'xi' : 'xo', -prepDia(p, this.aux) / 2); return;
-    }
-    if (code >= 350) {                                               // TAPER: typed half angle / full angle / 1 : n, or a ready one
-      const v = this.num ? this.num.value : 0; this.num = null;
-      const q = code >= 360 ? TAPERS[code - 360].ratio : !(v > 0) ? 0 : code === 350 ? ratioOf.half(v) : code === 351 ? ratioOf.full(v) : ratioOf.n(v);
-      if (q > 0 && q <= 12) { this.cone = q; this.mode = 3; }
-      return;
-    }
-    if (code === 340) { this.aux = !this.aux; if (this.mode === 7 && this.pick >= 0) this.threadSizes(PICKS[this.pick]); return; }
-    if (code >= 330) { if (code === 339) code = 332; if (code === 330 || code === 332) this.thick = null; for (const k of F.slice(1)) if (code === 330 || k === F[code - 330]) this.setStop(k, null); return; }
-    const f = code % 10, typed = code < 320, n = this.num;
-    if (typed) this.num = null;
-    if (typed && !n) return;
-    if (f === 5) { if (n && n.value >= 1) this.passes = Math.min(999, Math.round(n.value)); return; }
-    if (f === 6) { if (n && n.value > 0 && n.value <= 25.4) { this.pitch = n.value * (this.pitch < 0 ? -1 : 1); if (this.mode === 7) this.pick = -1; } return; }
-    if (f === 7) { const r = cycleFields(this.mode, this.pitch, this.aux); this.tryStop(r[0], this.z); this.tryStop(r[2], this.x); return; }
-    if (f === 9) { this.tryThick(typed ? n.value : null); return; }
-    const k = F[f]; if (!k) return;
-    this.tryStop(k, typed ? (k[0] === 'z' ? n.value : -n.value / 2) : this[k[0]]);
+  applyThread(i) {
+    const p = PICKS[i]; this.jobNew();
+    this.setStop('xo', -(this.aux ? p.dia : tipDia(p, this.sharp)) / 2); this.setStop('xi', -(this.aux ? rootDia(p, this.sharp) : boreDia(p)) / 2);
+    this.passes = threadPasses(p); this.pick = i;
   }
   applyPick(i, left) {
     const p = PICKS[i]; if (!p) return;
-    if (!p.dia) { if (this.on && this.mode === 7) return; if (this.mode === 7) this.mode = 4; this.pitch = p.pitch * (this.pitch < 0 ? -1 : 1); return; }
-    if (this.on) return;
-    this.mode = 7; this.pitch = left ? -p.pitch : p.pitch; this.starts = 1; this.setup = 0; this.pick = i; this.threadSizes(p);
+    if (!p.dia) { if (this.m0 || (this.on && [7, 9].includes(this.mode))) return; if (this.mode === 7) this.goJob(4, false); this.pitch = this.pitch < 0 ? -p.pitch : p.pitch; return; }
+    if (this.locked) return;
+    if (this.mode !== 7) this.goJob(7, !!this.lastIn[7], true);
+    this.pickLeft = left; this.pitch = left ? -p.pitch : p.pitch; this.starts = 1; this.setup = 0; this.applyThread(i);
   }
-  threadSizes(p) { this.setStop('xo', -p.dia / 2); this.setStop('xi', -(this.aux ? rootDia(p) : boreDia(p)) / 2); this.passes = threadPasses(p); }
 
-  // the pass cycles (TURN, FACE, CUT, THREAD) as moves between the stops, like modeTurn() / modeCut()
-  cycleGcode() {
-    const [zs, ze, xs, xe] = cycleFields(this.mode, this.pitch, this.aux).map((k) => this.getStop(k));
-    const f = Math.abs(this.pitch), n = this.passes, out = ['G95 G90'], sgn = Math.sign(xe - xs) || 1, safe = 0.5;
-    if (this.mode === 6) {
-      out.push(`G0 X${xs}`);
-      for (let i = 1; i <= n; i++) out.push(`(PASS ${i})`, `G1 X${xs + (xe - xs) * i / n} F${f}`, `G0 X${xs}`);
-    } else if (this.mode === 5) {
-      const dz = Math.sign(ze - zs) || 1;
-      out.push(`G0 X${xs}`, `G0 Z${zs}`);
-      for (let i = 1; i <= n; i++) { const z = zs + (ze - zs) * i / n; out.push(`(PASS ${i})`, `G0 Z${z}`, `G1 X${xe} F${f}`, `G0 Z${z - dz * safe}`, `G0 X${xs}`); }
-    } else if (this.mode === 3) {
-      out.push(`G0 X${xs}`, `G0 Z${zs}`);
-      for (let i = 1; i <= n; i++) {
-        const x = xe - (xe - xs) * (1 - i / n), e = taperEnd(zs, ze, xs, x, this.cone, this.aux);
-        out.push(`(PASS ${i})`, `G0 X${x}`, `G1 X${e.x} Z${e.z} F${f}`, `G0 X${xs - sgn * safe}`, `G0 Z${zs}`);
-      }
-    } else {
-      out.push(`G0 X${xs}`, `G0 Z${zs}`);
-      for (let i = 1; i <= n; i++) {
-        const k = 1 - i / n, x = xe - (xe - xs) * (this.mode === 7 ? k * k : k);
-        out.push(`(PASS ${i})`, `G0 X${x}`, `${this.mode === 7 ? 'G32' : 'G1'} Z${ze} F${f}`, `G0 X${(this.mode === 7 ? xs : x) - sgn * safe}`, `G0 Z${zs}`);
-      }
+  // ---------------------------------------------------------------- codes of the KW screens (h5/kw_ui.h)
+  screenAction(code) {
+    if (!this.power) return;
+    if (code < 256) return this.action(code, true);
+    if (code !== 397) this.hush();
+    if (code === 301) { this.num = null; return; }
+    if (code === 304) { this.guide = null; return; }
+    if (code === 341) { if (this.on) return; const n = this.num; this.num = !n ? { d: '', f: 0 } : n.f < 0 ? { d: n.d, f: 0 } : n; this.numSync(); return; }
+    if (code === 347) { if (!this.on && this.num) { this.setup = 0; this.shiftOrigin('z', this.takeNum().value); } return; }
+    if (code === 348) return void this.measured();
+    if (code === 379) { this.limitsOk = true; return; }
+    if (code >= 400 && code < 600) return void this.applyPick((code - 400) % 100, code >= 500);
+    if (this.locked) return;
+    if (code >= 600) { const n = this.names()[code - 600]; if (n) this.choose(n); return; }
+    if (code >= 385 && code < 397) return void this.taper(TAPERS[code - 385].ratio);
+    if (code >= 350 && code <= 352) { const v = this.num ? this.num.n : 0; this.num = null; return void this.taper(!(v > 0) ? 0 : code === 350 ? (v <= 80 ? ratioOf.half(v) : 0) : code === 351 ? (v <= 160 ? ratioOf.full(v) : 0) : ratioOf.n(v)); }
+    if (code >= 370 && code <= 372) return void this.limSet(code - 370, this[code === 372 ? 'x' : 'z']);
+    if (code >= 375 && code <= 377) return void this.limClear(code - 375);
+    if (code >= 381 && code <= 383) return void this.cutNumber(code);
+    if (code >= 310 && code < 340) return void this.fieldAction(Math.floor(code / 10) - 31, code % 10);
+    if (code !== 380 && code !== 340 && code !== 346) this.setup = 0;
+    if (code === 340) this.sideKey();
+    else if (code === 342) this.jobNew();
+    else if (code === 343) this.onePass(0);
+    else if (code === 344) this.onePass(0.05);
+    else if (code === 345) { this.sharp = !this.sharp; if (this.mode === 7 && this.pick >= 12) this.applyThread(this.pick); }
+    else if (code === 346) this.prep();
+    else if (code === 349) this.finish = { 0: 0.05, 0.05: 0.1, 0.1: 0.2, 0.2: 0 }[this.finish] ?? 0.1;
+    else if (code === 378) this.rough = !this.rough;
+    else if (code === 380) this.goJob(6, false, false, true);
+    else if (code === 384) this.edgeTail = !this.edgeTail;
+  }
+  fieldAction(kind, f) {                          // 0 = typed number, 1 = here, 2 = clear
+    if (kind === 2) { if (f === 9) f = 2; if (f === 0 || f === 2) this.thick = null; this.setup = 0; for (const k of KEYS) if (f === 0 || k === F[f]) this.clearStop(k); return; }
+    const typed = kind === 0, n = typed ? this.takeNum() : null;
+    if (typed && !n) return;
+    this.setup = 0;
+    if (f === 5) { const v = typed ? Math.round(n.n) : 0; if (v > 0) { this.jobNew(); this.passes = Math.min(999, v); } return; }
+    if (f === 6) {
+      if (typed && this.mode !== 7 && n.value > 1) return void this.say('Too much: feed is up to 1 mm per rev');
+      if (typed && n.value > 0 && n.value <= 25.4) { this.pitch = this.pitch < 0 ? -n.value : n.value; if (this.mode === 7) this.pick = -1; }
+      return;
     }
-    return out.join('\n');
+    if (f === 7 && !typed) { const r = this.roles(); if (!this.tryStop(r[2], this.x, false)) this.tryStop(r[0], this.z, false); return; }
+    if (f === 9) return void this.tryThick(typed ? n.value : null);
+    if (f < 1 || f > 4) return;
+    if (this.cutoff && f <= 2) { const len = typed ? n.value : r4(this.z - (this.edgeTail ? 0 : this.blade)); if (len < 0) this.say('The part has no length here'); else { this.jobNew(); this.len = len; } return; }
+    this.tryStop(F[f], typed ? (f <= 2 ? n.value : -n.value / 2) : this[F[f][0]], typed);
   }
-
-  toggleStop(ax, i, p) { const s = this.stops[ax]; s[i] = s[i] === null ? (this.num ? p + (i === 0 ? 1 : -1) * this.num.value : p) : null; this.num = null; }
-
+  cutNumber(code) {
+    const n = this.takeNum(); if (!n) return;
+    this.setup = 0; const v = n.value;
+    if (code === 381) { if (v < 0.5 || v > 6) this.say('The blade is 0.5 to 6 mm wide'); else this.blade = v; } else if (code === 383) { if (v > 0 && v < 0.2) this.say('At least 0.2 mm, or 0 for none'); else this.peck = v; } else if (this.cutoff) { if (v > 600) this.say('Z is outside the lathe'); else { this.jobNew(); this.len = v; } }
+  }
+  taper(q) { this.num = null; this.setup = 0; if (!(q > 0 && q <= 12)) return; if (this.mode !== 3) this.goJob(3, !!this.lastIn[3]); this.jobNew(); this.cone = q; this.ratioSet = true; }
+  prep() {                                         // before the thread: the bar or the hole on size
+    const i = this.pick, p = PICKS[i]; if (!p || !p.dia) return;
+    const ext = [4, 7].includes(this.mode) ? this.aux : true, left = this.pickLeft;
+    if (this.mode === 4) this.jobAt = -1;
+    this.goJob(4, !ext, true); this.setStop(ext ? 'xi' : 'xo', -prepDia(p, ext) / 2); this.pick = i; this.pickLeft = left;
+  }
+  onePass(deeper) {
+    if (!this.done || (deeper && this.mode !== 7) || this.cutoff) return;
+    if (deeper) { const k = this.roles()[3]; this.setStop(k, this.getStop(k) + (k === 'xi' ? deeper : -deeper)); }
+    if (!this.once) this.once = this.passes;
+    this.passes = 1; this.take = 2 * deeper; this.done = 2; this.setup = 0;
+  }
+  measured() {
+    if (this.on || !this.num) return;
+    const d = this.takeNum().value; this.setup = 0;
+    if (!(d > 0 && d <= MAX_DIA)) return void this.say('That Ø is not possible');
+    if (!(this.done && (this.mode === 4 || (this.mode === 6 && !this.cutoff)))) {
+      if (this.done && same(this.x + this.org.x, this.endX)) return void this.say('Touch the Ø with the tool, then type it');
+      this.shiftOrigin('x', -d / 2); return;
+    }
+    const k = this.roles()[3], out = k === 'xi', fin = 2 * Math.abs(this.getStop(k)), left = (d - fin) * (out ? 1 : -1);
+    if (Math.abs(d - fin) > 2) return void this.say('More than 2 mm off: measure again');
+    this.typed.xo = this.typed.xi = true;          // the sizes keep their numbers, only the place of X changes
+    this.shiftOrigin('x', quant(this.x + (fin - d) / 2));
+    if (left > 0.005) { this.onePass(0); this.take = r4(left); } else { this.jobNew(); this.done = 1; this.say(left < -0.005 ? 'Too much came off: Ø is under size' : 'On size'); }
+  }
+  // a new zero: typed sizes keep their number, sizes set with SET HERE, the guide target and the limits keep their place
   shiftOrigin(ax, newPos) {
-    // zeroing moves the displayed origin: stops and guide keep their physical place
-    const d = this[ax] - newPos;
-    this[ax] = newPos;
-    for (let i = 0; i < 2; i++) if (this.stops[ax][i] !== null) this.stops[ax][i] -= d;
+    const d = quant(this[ax] - newPos);
+    this[ax] = r4(this[ax] - d); this.org[ax] = r4(this.org[ax] + d); this.zero[ax] = true;
+    for (const k of KEYS) if (k[0] === ax && this.getStop(k) !== null && !this.typed[k]) this.setStop(k, this.getStop(k) - d, false);
     if (this.guide && this.guide.axis === ax) this.guide.target -= d;
   }
 
-  jogBy(code, dist) {
-    const ax = code === B.LEFT || code === B.RIGHT ? 'z' : 'x';
-    const sign = code === B.LEFT || code === B.UP ? 1 : -1;
-    this.moveTo = { [ax]: this[ax] + sign * dist };
+  // ---------------------------------------------------------------- limits of the machine: 0 chuck Z, 1 tailstock Z, 2 X out
+  limShown(i) { return this.lim[i] === null ? null : r4(this.lim[i] - this.org[i === 2 ? 'x' : 'z']); }
+  limSet(i, v) {
+    const at = quant(v) + this.org[i === 2 ? 'x' : 'z'];
+    if (i < 2 && this.lim[1 - i] !== null && (i === 0 ? at <= this.lim[1] : at >= this.lim[0])) return this.say(i === 0 ? 'The chuck limit must be left of the tailstock limit' : 'The tailstock limit must be right of the chuck limit');
+    this.lim[i] = at; if (this.lim.every((l, k) => k === i || l === null)) this.limitsOk = true; this.setup = 0; return null;
+  }
+  limClear(i) { this.lim[i] = null; if (this.lim.every((l) => l === null)) this.limitsOk = true; this.setup = 0; }
+  // every motion goes through this: nothing passes a limit, away from it is free
+  limStep(ax, from, to) {
+    const hi = ax === 'z' ? this.limShown(0) : null, lo = this.limShown(ax === 'z' ? 1 : 2);
+    if (hi !== null && to > hi && to > from) return Math.max(hi, from);
+    if (lo !== null && to < lo && to < from) return Math.min(lo, from);
+    return to;
+  }
+  limPast(what, ax, v) {
+    const say = (d, t) => `${what} is ${this.len1(d)} ${t}`, c = this.limShown(0), t = this.limShown(1), x = this.limShown(2);
+    if (ax === 'z' && c !== null && v > c + 0.006) return say(v - c, 'behind the chuck limit');
+    if (ax === 'z' && t !== null && v < t - 0.006) return say(t - v, 'past the tailstock limit');
+    if (ax === 'x' && x !== null && v < x - 0.006) return say(x - v, 'past the X limit');
+    return '';
+  }
+  len1(d) { const v = Math.round((d + 0.0499) * 10) / 10; return `${trim(this.measure ? v / 25.4 : v, 1)} ${this.measure ? 'in' : 'mm'}`; }
+  cutZ() { return this.cutoff && this.mode === 6 && this.len !== null ? quant(this.len + (this.edgeTail ? 0 : this.blade)) : null; }
+  limitRefused() {
+    if ((!passMode(this.mode) && this.mode !== 9) || this.lim.every((l) => l === null)) return false;
+    if (!this.limitsOk) { this.say(this.lim[0] !== null ? 'Is the chuck limit still right?' : 'Are the limits still right?'); return true; }
+    let t = '';
+    if (this.mode === 9) {
+      const s = this.scan; if (!this.wanted || !s) return false;
+      t = (s.hi && this.limPast(`Line ${s.hi.line}: Z`, 'z', s.hi.v)) || (s.lo && this.limPast(`Line ${s.lo.line}: Z`, 'z', s.lo.v)) || (s.out && this.limPast(`Line ${s.out.line}: X`, 'x', s.out.v)) || '';
+    } else {
+      const N = fieldNames(this.mode, this.pitch, this.aux, this.cutoff), g = (k) => this.getStop(k), r = this.roles();
+      if (this.mode !== 6) t = (g('zl') !== null && this.limPast(N.zl, 'z', g('zl'))) || (g('zr') !== null && this.limPast(N.zr, 'z', g('zr') - (this.mode === 5 && this.aux ? SAFE : 0))) || '';
+      if (!t && this.cutZ() !== null) t = this.limPast('The blade', 'z', this.cutZ() + (this.edgeTail ? this.blade : 0));
+      if (!t && g('xo') !== null) t = this.limPast(N.xo, 'x', g('xo') - (r[2] === 'xo' && this.mode !== 5 && (this.mode !== 6 || this.cutoff) ? SAFE : 0));
+    }
+    if (t) this.say(t);
+    return !!t;
   }
 
-  // START from the machine panel
+  // ---------------------------------------------------------------- START and STOP (buttonOnOffPress)
+  spinOff() { return !this.runDir(); }
+  spinHint() { return this.spLock ? 'Spindle Lock is on: press it' : this.spinWaiting() === 2 ? 'Set F, then press RESET' : 'Spindle off: press RESET'; }
+  progBlock() { return !this.spAuto ? 'Set SPINDLE to AUTO' : this.spLock ? 'Spindle Lock is on: press it' : this.permitRelay() ? '' : 'Machine is off: press RESET'; }
+  required() { return this.sp.dir !== 5 && !this.live && (this.sp.dir !== 0 || !!(this.run && this.run.perRev) || this.sp.rpm > 0 || this.sp.css > 0); }
   start() {
     if (!this.power) return;
+    if (this.num) return void this.numOn();
+    const pass = passMode(this.mode), gear = [0, 1].includes(this.mode), no = (t, spin) => void this.say(t, spin);
     if (this.estop) return;
-    if (this.run && this.pausing) { this.pausing = false; return; }
-    if (this.run && this.paused) { if ((this.run.cycle || this.needsSpindle()) && !this.spRun) return; this.paused = false; this.pauseMsg = ''; return; }
+    if (!this.locked) {
+      if ((pass || gear) && this.spinOff()) return no(this.spinHint(), true);
+      if (pass && this.runDir() < 0) return no('Cycles cut with F, not R');
+      if (this.mode === 9 && this.wanted && this.scan.spindle && this.progBlock()) return no(this.progBlock(), true);
+      if (this.limitRefused()) return;
+      if (this.cutoff && this.len === null) return no('How long is the part? Type it');
+      if (this.mode === 3 && !(this.ratioSet && this.cone > 0)) return no('Which taper? Pick one first');
+    }
+    if (this.hold) {
+      if (this.mode === 9 && this.required()) { if (!this.progBlock()) { this.trip = 0; this.sp.cmdAt = this.clock; this.hold = false; } } else if (this.spinOff() && this.mode !== 9) { /* the screen says what to do */ } else if (pass && this.runDir() < 0) no('Cycles cut with F, not R'); else this.hold = false;
+      return;
+    }
+    if (this.on) return no('Already running');
+    if (this.m0) {
+      if (this.required() && this.sp.dir && this.progBlock()) return no(this.progBlock(), true);
+      this.trip = 0; this.sp.cmdAt = this.clock; this.mark(); this.m0 = false; this.on = true; return;
+    }
+    if (pass && (this.mode === 6 ? ['xo', 'xi'] : KEYS).some((k) => this.getStop(k) === null)) return;
     if (this.mode === 9) {
-      if (this.on) return;
-      if (this.setup < LAST_SETUP[9]) { this.setup = this.progs.size ? 2 : 0; return; }
-      const names = [...this.progs.keys()].sort();
-      const name = names[this.progIndex];
-      if (!name) return;
-      this.on = true; this.setup = 0; this.run = new GRun(this.progs.get(name), name); this.guide = null;
-      return;
+      if (!this.wanted) return no('Choose a program first');
+      if (this.setup < 2) { this.setup = 2; return; }
+      const text = this.progs.get(this.wanted); if (text === undefined) return;
+      this.begin(); this.run = new GRun(text, this.wanted); return;
     }
-    if (this.num) {   // # on the keypad: the number goes where the screen is asking for it
-      const f = this.fieldFor ? this.fieldFor() : 0;
-      if (f) { this.screenAction(310 + f); return; }
+    if (pass && !this.setup) {
+      if ((this.mode === 4 || this.mode === 3) && this.pitch < 0) this.pitch = -this.pitch;
+      if (this.mode === 3) this.starts = 1;
+      if (this.mode === 7) this.cone = 0;            // threads are straight; TAPER keeps its own angle in its job
+      if (this.cutoff) this.passes = this.peck > 0 ? Math.min(999, Math.ceil((this.getStop('xi') - this.getStop('xo')) / this.peck - 1e-6)) : 1;
+      this.setup = LAST_SETUP[this.mode]; return;
     }
-    const last = LAST_SETUP[this.mode] || 0;
-    if (passMode(this.mode)) {
-      const need = this.mode === 6 ? ['xo', 'xi'] : ['zr', 'zl', 'xo', 'xi'];
-      if (need.some((k) => this.getStop(k) === null)) return;       // beep: sizes missing
-      if (!this.on && !this.spRun) return;                          // beep: the screen says what the spindle needs
-      if (!this.on && this.setup < last) { this.setup = last; return; }   // first START shows the approach, second one runs
-      if (this.on) return;
-      this.on = true; this.setup = 0; this.op = 0; this.guide = null;
-      this.run = new GRun(this.cycleGcode(), 'cycle'); this.run.cycle = true;
-      return;
+    this.begin();
+    if (pass) this.run = this.cycle();
+  }
+  begin() {
+    this.on = true; this.setup = 0; this.op = 0; this.end = ''; this.errText = ''; this.done = 0; this.hold = this.held2 = false; this.sp = { dir: 0, rpm: 0, css: 0, cap: 0, frozenUntil: -1e9, cmdAt: 0 }; this.live = false;
+    if (this.trace) this.trace = [[this.x, this.z]];
+  }
+  // # or START with an open number: it goes into the field the screen asks for, never into the feed
+  numOn() {
+    if (this.on) { this.num = null; return; }
+    const f = this.fieldFor ? this.fieldFor() : this.askedField();
+    if (!f) return void this.say('What is this number? Tap it');
+    this.screenAction(310 + f);
+  }
+  // KwUi::field() on the main page of the Nextion (the mockup asks its own Nextion instead)
+  askedField() {
+    if (!this.locked && this.done === 1 && (this.mode === 4 || (this.mode === 6 && !this.cutoff))) return 38;
+    if (this.locked || !passMode(this.mode) || this.guide) return 0;
+    const r = this.roles(), has = r.map((k) => this.getStop(k) !== null), id = (k) => F.indexOf(k), m = this.mode;
+    if (this.cutoff) return !has[2] ? id(r[2]) : !(this.blade > 0) ? 71 : !(this.len > 0) ? 72 : !has[3] ? id(r[3]) : 0;
+    if (m === 6) return !has[2] ? id(r[2]) : !has[3] ? id(r[3]) : 0;
+    if (m === 7) {
+      const p = PICKS[this.pick], tab = !!p && p.dia > 0 && same(p.pitch, Math.abs(this.pitch));
+      if (!tab && Math.abs(this.pitch) < 0.25) return 0;
+      if (!has[2] || !has[3]) return tab ? 0 : has[2] ? id(r[3]) : id(r[2]);
+      return !has[0] ? id(r[0]) : !has[1] ? id(r[1]) : 0;
     }
-    if (this.num) { this.pitch = this.num.value * (this.pitch < 0 ? -1 : 1); this.num = null; return; }
-    if (!this.on && this.setup < last) { this.setup++; return; }
-    this.on = true; this.setup = 0; this.op = 1;
+    if (m === 3 && !this.ratioSet) return 0;
+    if (!has[0] || !has[2]) return 0;
+    if (m === 3) return !has[3] ? id(r[3]) : !has[1] ? 9 : 0;
+    const a = m === 5 ? 3 : 1, b = m === 5 ? 1 : 3;
+    return !has[a] ? id(r[a]) : !has[b] ? id(r[b]) : 0;
+  }
+  stop() {
+    this.num = null;
+    const c = this.run && this.run.cycle ? this.run : null;
+    if (this.on && this.mode === 7 && c && c.seg && (c.seg.kind === 'cut' || c.seg.kind === 'out') && !c.leaving) {   // the tool first leaves the thread
+      c.leaving = true; if (c.seg.kind === 'cut') c.skipTo('out'); return;
+    }
+    if (this.m0) { this.finishRun('stopped'); if (this.held) this.jogStopped = true; return; }
+    if (this.held && !this.on) { this.jogStopped = true; return; }
+    if (this.on) { if (this.held) this.jogStopped = true; this.finishRun('stopped'); return; }
+    this.setup = 0;
+  }
+  finishRun(end) {
+    const was = this.locked;
+    this.on = this.m0 = false; this.run = null; this.hold = this.held2 = false; this.setup = 0;
+    if (!was) return;
+    this.end = end; this.jobNew(); this.hush(); this.endX = this.x + this.org.x;
+    this.done = end === 'done' && passMode(this.mode) ? 1 : 0;
+  }
+  stopAll() { this.finishRun('stopped'); this.held = null; this.moveTo = null; this.live = false; }
+  holdState() {
+    if (this.m0) return 2;
+    if (!this.on || !this.hold) return 0;
+    if (this.mode === 9) return this.run && this.run.tail && !this.spinOff() ? 1 : 2;
+    return this.held2 || this.spinOff() ? 2 : 1;
   }
 
-  stopAll() {
-    this.on = false; this.run = null; this.paused = false; this.pausing = false; this.pauseMsg = ''; this.setup = 0; this.held = null; this.moveTo = null;
-    this.spProgEnd(); this.live = false;
+  // ---------------------------------------------------------------- the pass cycles: modeTurn() and kwCutCycle() as straight moves
+  cycle() {
+    const m = this.mode, [zs, ze, xs, xe] = this.roles().map((k) => this.getStop(k)), segs = [], face = m === 5;
+    const go = (op, kind, to, more = {}) => segs.push({ op, kind, ...to, ...more });
+    const n = this.passes, sgn = (v) => Math.sign(v) || 1;
+    if (m === 6) {
+      const dir = sgn(xe - xs), away = this.cutoff ? xs - dir * SAFE : xs, z = this.cutZ(), at = (i) => quant(xs + (xe - xs) * i / n);
+      if (z !== null) { if (dir > 0 ? this.x > away : this.x < away) go(0, 'rapid', { x: away }); go(0, 'rapid', { z }); }
+      go(0, 'rapid', { x: xs });
+      for (let i = 1; i <= n; i++) {
+        if (i > 1) go(i, 'rapid', { x: at(i - 1) - dir * 0.1 });
+        const slow = this.cutoff && Math.abs(xs) > 2.5 && Math.abs(at(i)) < 2.5 && Math.abs(at(i - 1)) > 2.5;      // half the feed below Ø 5
+        if (slow) go(i, 'cut', { x: -2.5 }, { stay: true });
+        go(i, 'cut', { x: at(i) }, { slow: this.cutoff && Math.abs(at(i)) < 2.5, stay: true });
+        go(i, 'back', { x: i === n ? away : this.cutoff ? at(i) - dir * 0.3 : xs });
+      }
+      return new Cycle(segs, n + 1);
+    }
+    // main axis = along the cut, aux axis = the depth
+    const [M, A] = face ? ['x', 'z'] : ['z', 'x'], [ms, me, as, ae] = face ? [xs, xe, zs, ze] : [zs, ze, xs, xe], out = -sgn(ae - as), away = as + out * SAFE;
+    const depth = Math.abs(ae - as), fin = m === 7 ? 0 : this.finish, starts = this.starts, total = n * starts;
+    const left = (p) => (p <= 0 && this.once && m !== 7 && depth > 0 ? Math.min(1, (this.take / 2 + 0.2) / depth) : passLeft(m, p, n, depth, fin)), at = (p) => ae - (ae - as) * left(p);
+    const stairs = m === 3 && this.rough && !this.once ? stairPasses(n, depth, fin) : 0, k = m === 3 ? out * this.cone / 2 : 0;   // the taper: aux per mm of main
+    if (out > 0 ? this[A] < away : this[A] > away) go(0, 'rapid', { [A]: away });
+    go(0, 'rapid', { [M]: ms }); go(0, 'rapid', { [A]: as });
+    for (let i = 1; i <= total; i++) {
+      const p = Math.ceil(i / starts), a = quant(at(p)), prev = quant(at(p - 1));
+      if (m === 7) go(i, 'rapid', { [A]: a });
+      else { if (!same(as, prev)) go(i, 'rapid', { [A]: prev }); go(i, 'feed', { [A]: a }); }
+      let e = { [M]: me };
+      if (m === 3 && p <= stairs) { const to = ms + (a - at(stairs + 1)) / k; e = { [M]: quant(Math.min(me, to)) }; } else if (m === 3) { const x = a + k * (me - ms); e = out * (x - as) >= 0 ? { [M]: ms + (as - a) / k, [A]: as } : { [M]: me, [A]: x }; }
+      go(i, 'cut', e, { thread: m === 7 });
+      go(i, 'out', { [A]: m === 7 || m === 3 ? away : a + out * SAFE });
+      go(i, 'back', { [M]: ms }, { last: i });
+    }
+    go(total + 1, 'back', { [A]: as });
+    return new Cycle(segs, total + 1);
   }
 
   // ---------------------------------------------------------------- physics
-  clampMove(ax, cur, nxt, sign) {
-    const [a, b] = this.stops[ax];
-    if (a !== null && nxt > a) nxt = Math.max(cur, a);
-    if (b !== null && nxt < b) nxt = Math.min(cur, b);
+  clampJog(ax, cur, nxt, sign) {
+    if (this.jogStopped || this.offHeld) return cur;
+    const to = this.limStep(ax, cur, nxt);
+    if (to !== nxt) { nxt = to; if (same(to, cur)) { const i = ax === 'x' ? 2 : sign > 0 ? 0 : 1; if (this.limNoted !== i || this.clock - (this.limAt || -1e9) > 2000) { this.say(`At the ${LIM_NAME[i]}`); this.limAt = this.clock; this.limNoted = i; } } }
+    if (!passMode(this.mode)) {                    // in FEED the sizes stop the joystick, from outside it may go anywhere
+      const [a, b] = this.stops[ax];
+      if (a !== null && sign > 0 && cur <= a && nxt > a) nxt = a;
+      if (b !== null && sign < 0 && cur >= b && nxt < b) nxt = b;
+    }
     if (this.guide && this.guide.axis === ax && !this.on) {
       const t = this.guide.target;
-      if (this.guideHit === sign) return cur;
+      if (same(cur, t) && this.guideHit === sign) return cur;
       if ((cur < t && t <= nxt) || (cur > t && t >= nxt)) { this.guideHit = sign; return t; }
     }
     return nxt;
   }
+  clampMove(ax, cur, nxt, sign) { return this.clampJog(ax, cur, nxt, sign); }
 
-  tick() {
-    const now = performance.now(), dt = Math.min(0.1, (now - this.t) / 1000); this.t = now;
-    if (!this.estop && this.power) {
-      // manual jog
-      if (this.held && !this.on) {
-        const ax = this.held === B.LEFT || this.held === B.RIGHT ? 'z' : 'x';
-        const sign = this.held === B.LEFT || this.held === B.UP ? 1 : -1;
-        if (this.ena[ax]) this[ax] = this.clampMove(ax, this[ax], this[ax] + sign * JOG_MM_S * dt, sign);
-      } else if (this.moveTo && !this.on) {
-        for (const ax of Object.keys(this.moveTo)) {
-          const t = this.moveTo[ax], d = t - this[ax], sign = Math.sign(d);
-          const nxt = Math.abs(d) < JOG_MM_S * dt ? t : this[ax] + sign * JOG_MM_S * dt;
-          const c = this.clampMove(ax, this[ax], nxt, sign);
-          if (c === this[ax] || c === t) delete this.moveTo[ax];
-          this[ax] = c;
+  tick(ms) {
+    this.clock += ms;
+    const dt = ms / 1000;
+    if (this.kbd === 'pi' && this.clock - this.kbdAt > 30000) this.kbd = 'els';
+    if (this.power) {
+      const at = this.slot(this.mode, this.inside, this.cutoff && this.mode === 6);
+      if (!this.locked && at !== this.jobAt) { this.cutoff = at === 26; this.jobAt = at; }   // the mockup sets the mode directly: take it as it is
+      this.progCheck(); this.thickFollow();
+      if (!this.estop) {
+        if (!this.held) { this.jogStopped = false; this.guideHit = 0; }
+        else if (!this.on || [0, 1].includes(this.mode)) {
+          const ax = this.held <= B.RIGHT ? 'z' : 'x', sign = this.held === B.LEFT || this.held === B.UP ? 1 : -1;
+          if (this.ena[ax]) this[ax] = this.clampJog(ax, this[ax], this[ax] + sign * JOG_MM_S * dt, sign);
         }
-        if (!Object.keys(this.moveTo).length) this.moveTo = null;
-      }
-      if (this.run) this.runTick(dt * this.speed);
-      else if (this.on && [0, 1].includes(this.mode)) {           // FEED, FEED X: the axis follows the spindle
-        const d = this.rpm / 60 * dt * this.speed * this.pitch, k = this.mode === 1 ? 'x' : 'z';
-        if (d) this[k] = this.clampMove(k, this[k], this[k] + d, Math.sign(d));
+        if (this.run) this.runTick(dt * this.speed);
+        else if (this.on && [0, 1].includes(this.mode)) this.feedTick(dt * this.speed);
       }
     }
-    // a thread pitch must not stay as the feed of the next mode
-    if (this.wasMode === 7 && this.mode !== 7 && Math.abs(this.pitch) > 0.5) this.pitch = (this.lastFeed || 0.1) * Math.sign(this.pitch);
-    if (this.mode !== 7) this.lastFeed = Math.abs(this.pitch);
-    this.wasMode = this.mode;
-    this.thickFollow();
     this.spindleTick(dt);
-    // spindle stopped by hand during a program: hold the feed until RESET (spindle) and START (program)
-    if (!this.spRun && this.needsSpindle() && !this.paused) { this.paused = true; this.pauseMsg = 'Spindle stopped'; }
-    this.status();
+    if (this.power) this.status();
+  }
+  feedTick(dt) {
+    if (this.spinOff()) { this.finishRun('stopped'); this.say('Feed ended: the spindle stopped'); return; }
+    const k = this.mode === 1 ? 'x' : 'z', d = this.rpm / 60 * dt * this.pitch, i = k === 'x' ? (d < 0 ? 2 : -1) : d > 0 ? 0 : 1;
+    if (!d) return;
+    const [a, b] = this.stops[k], cur = this[k];
+    let to = this.limStep(k, cur, cur + d);
+    if (a !== null) to = Math.min(to, a); if (b !== null) to = Math.max(to, b);
+    this[k] = to;
+    if (i >= 0 && this.lim[i] !== null && same(this[k], this.limShown(i))) { this.finishRun('stopped'); this.say(`At the ${LIM_NAME[i]}`); }
+  }
+  mark() { if (this.trace) this.trace.push([this.x, this.z]); }
+
+  runTick(dt) {
+    if (this.m0) return;
+    let budget = dt;
+    while (budget > 1e-12 && this.run) {
+      const r = this.run, cyc = r.cycle;
+      if (cyc) {
+        if (!r.seg && !r.next()) { this.op = r.ops; this.mark(); this.finishRun('done'); return; }
+        const s = r.seg; this.op = s.op;
+        const thread = this.mode === 7 && (s.kind === 'cut' || s.kind === 'out');
+        if (this.spinOff()) this.hold = true;
+        if (thread && s.kind === 'cut' && this.hold && this.spinOff() && Math.abs(this.rpm) < 1) { r.redo = true; r.skipTo('out'); continue; }   // the spindle stopped in the thread: out of it, later the same pass again
+        this.held2 = this.hold && !thread;
+        if (this.held2) return;
+      } else {
+        if (r.move && (this.hold && !(r.tail && !this.spinOff()))) return;
+        if (!r.move) {
+          if (this.hold && !r.tail) return;
+          if (!r.exec(this)) { if (this.run === r && this.on) { this.mark(); this.finishRun('done'); } return; }
+          if (this.m0 || !this.on) return;
+          continue;
+        }
+        if (this.waits()) return;
+      }
+      const s = cyc ? r.seg : r.move;
+      if (s.kind === 'C') { this.cTarget = s.c; if (Math.abs(this.c - s.c) < 1e-6) r.move = null; return; }
+      const x = s.x ?? this.x, z = s.z ?? this.z, dx = x - this.x, dz = z - this.z, dist = Math.hypot(dx, dz), v = Math.max(1e-6, this.rate(s));
+      const main = s.thread && s.kind !== 'rapid' && Math.abs(dz) > 1e-9 ? Math.abs(dz) : dist, step = v * budget;
+      if (cyc && r.leaving && s.kind === 'out') this.z += Math.min(budget, main / v) * Math.abs(this.rpm) / 60 * this.pitch * this.starts;   // Z still follows the thread
+      if (step >= main) { this.x = x; this.z = z; budget -= main / v; this.mark(); if (cyc) r.done(this); else r.move = null; if (cyc && !this.run) return; } else { const q = step / main; this.x += dx * q; this.z += dz * q; budget = 0; }
+    }
+  }
+  rate(s) {
+    const n = Math.abs(this.rpm) / 60, f = Math.abs(this.pitch);
+    if (s.kind === 'cut') return n * f * (s.slow ? 0.5 : 1) * (s.thread ? this.starts : 1);
+    if (s.kind === 'feed') return Math.min(RAPID_MM_S, Math.max(1, n) * f);
+    if (s.kind === 'g') return s.thread || s.perRev ? n * s.f : s.f / 60 * this.ov;
+    return s.f ? Math.min(RAPID_MM_S, s.f / 60) : RAPID_MM_S;            // G0: with G95 at the speed of the joystick, with G94 at F like NanoELS
+  }
+  // the program waits for the spindle: it has to turn, and for a cut it has to reach 80 % of the speed (at most 6 s)
+  waits() {
+    if (!this.required()) return false;
+    const rapid = this.run.move && this.run.move.kind === 'rapid', rpm = Math.abs(this.rpm);
+    if ((this.sp.dir || !rapid) && rpm < 30) return true;
+    return !rapid && !this.run.move.thread && [3, 4].includes(this.sp.dir) && this.clock - this.sp.cmdAt < 6000 && rpm < 0.8 * this.spCmd;
   }
 
-  inProgram() { return !!(this.run && !this.run.cycle); }          // a G-code program, running or paused
-  spProgEnd() { if (this.sp.off) this.spRun = false; Object.assign(this.sp, { prog: null, css: 0, cap: 0, off: false }); }   // after M5 only RESET runs it again
-  // the program needs a turning spindle: feed per revolution or an S word; not after M5 (live tool, C axis, last retract)
-  needsSpindle() { return this.inProgram() && !this.sp.off && !this.live && !!(this.run.perRev || this.sp.prog || this.sp.css); }
-  axesWait() { return this.needsSpindle() && Math.abs(this.rpm) < 30; }
-
+  // ---------------------------------------------------------------- spindle (KwSpinRun and KwSpindle)
+  permitRelay() { return this.perm && this.pilz && !this.alarmed; }
+  permit() { return this.permitRelay() && !this.spLock; }
+  runDir() { return this.power || !this.spAuto ? (this.taken ? this.progDir || 0 : this.handRun ? this.spDir : 0) : 0; }
+  spinWaiting() { return this.taken ? (this.trip && !this.permitRelay() ? 1 : 0) : this.handRun || this.estop || (this.spAuto && (this.spLock || !this.power)) ? 0 : this.spinSwitch || 2; }
+  inProgram() { return this.locked && this.mode === 9; }
+  spinRun() {
+    const s = this.sp, cmd = s.dir === 3 ? 1 : s.dir === 4 ? -1 : s.dir === 5 ? 0 : 2;
+    if (this.inProgram() && cmd !== 2) {           // the program runs the spindle, RESET and F/0/R do not
+      if (!this.taken) { this.taken = true; this.trip = 0; this.progDir = this.handRun ? this.spDir : 0; this.handRun = false; }
+      if (cmd && (!this.permit() || !this.spAuto)) this.trip = 1;
+      let want = this.trip || !this.permit() || !this.spAuto ? 0 : cmd;
+      if (want && this.lastDir && this.lastDir !== want && Math.abs(this.rpm) >= 30) want = 0;       // through zero
+      if (want) this.lastDir = want;
+      this.progDir = want;
+      if (this.on && cmd && (this.trip || this.progBlock())) this.hold = true;
+    } else if (this.taken) { this.taken = false; this.trip = 0; this.progDir = 0; this.handRun = false; }   // after a program only RESET
+    if (!this.permit() || !this.spinSwitch) this.handRun = false;
+    if (this.handRun) this.lastDir = this.spDir;
+  }
   spindleTick(dt) {
-    const s = this.sp;
-    const k = this.kn, pot = this.pot, inProg = this.inProgram(), hasS = !!(s.prog || s.css > 0);
-    let progRpm = s.prog || 0;
-    if (s.css > 0) progRpm = Math.min(1000 * s.css / (Math.PI * Math.max(2 * Math.abs(this.x), 5)), s.cap || MAX_RPM, MAX_RPM);
+    this.spinRun();
+    const s = this.sp, k = this.kn, pot = this.pot, inProg = this.inProgram(), hasS = !!(s.rpm || s.css > 0);
+    let progRpm = s.rpm || 0;
+    if (s.css > 0) progRpm = Math.min(1000 * s.css / (Math.PI * Math.max(2 * Math.abs(this.x), 2)), s.cap || MAX_RPM, MAX_RPM);
     let cmd, ov = 1;
-    const frozen = now() < s.frozenUntil;
-    if (!this.spAuto) { cmd = progRpm || MAX_RPM * pot; k.was = k.rel = false; k.last = cmd; }   // the program can only recommend
-    else if (inProg) {        // knob = override of speed AND feed, its position at program start is 100 %
-      if (!k.was) { k.anchor = pot; k.base = 1; k.rel = false; k.rpm0 = k.last; k.lastOv = 1; k.frozen = false; }
+    const frozen = inProg && this.on && this.clock < s.frozenUntil;
+    if (!this.spAuto) { cmd = progRpm || MAX_RPM * pot; k.was = false; k.last = cmd; }   // the program can only recommend
+    else if (inProg) {        // knob = override of speed AND feed, its position at program start is 100 %; no S = the knob is the speed
+      if (!k.was) { k.anchor = pot; k.base = 1; k.lastOv = 1; k.frozen = false; }
       if (k.frozen && !frozen) { k.anchor = pot; k.base = k.lastOv; }
       ov = pot >= k.anchor ? (k.anchor >= 0.999 ? k.base : k.base + (1.5 - k.base) * (pot - k.anchor) / (1 - k.anchor))
         : (k.anchor <= 0.001 ? k.base : k.base - (k.base - 0.5) * (k.anchor - pot) / k.anchor);
       if (frozen) ov = k.lastOv;
       k.frozen = frozen; k.was = true; k.lastOv = ov;
-      cmd = hasS ? progRpm * ov : k.rpm0 > 0 ? k.rpm0 * ov : MAX_RPM * pot * pot;
+      cmd = hasS ? progRpm * ov : MAX_RPM * pot * pot;
       k.last = cmd;
-      if (s.off) cmd = 0;
+      if (s.dir === 5) cmd = 0;
     } else {
-      if (k.was) { k.was = false; k.rel = true; k.anchor = pot; k.rpm0 = k.last; }     // program over: no jump, the knob goes on from here
-      if (k.rel) {
-        cmd = pot >= k.anchor ? (k.anchor >= 0.999 ? k.rpm0 : k.rpm0 + (MAX_RPM - k.rpm0) * (pot - k.anchor) / (1 - k.anchor)) : k.rpm0 * pot / k.anchor;
-        if (pot <= 0.005 || pot >= 0.995) k.rel = false;
-      } else cmd = MAX_RPM * pot * pot;
+      k.was = false; cmd = MAX_RPM * pot * pot;        // after a program the spindle stands, so the knob means what it shows
       if (cmd < 0.01 * MAX_RPM) cmd = 0;
       k.last = cmd;
     }
     this.ov = ov;
     this.spCmd = Math.round(Math.min(cmd, MAX_RPM)); this.spOv = Math.round(ov * 100);
-    if (this.estop) { this.spRun = false; this.spJog = 0; }
-    let target = !this.spRun ? 0 : !this.spAuto ? (!this.estop ? MAX_RPM * this.pot * Math.sign(this.spinSwitch) : 0) : !this.power ? 0 : this.live || this.spinSwitch === 0 || this.estop || this.spLock ? 0 : this.spCmd * Math.sign(this.spinSwitch);
-    if (this.spAuto && this.power && this.spJog && !this.on && !this.estop && !this.spLock && target === 0) target = 30 * this.spJog;   // JOG: slow turn while held
+    if (!this.permit()) this.spJog = 0;
+    const dir = this.live ? 0 : this.runDir();
+    let target = !this.spAuto ? (this.perm && this.pilz ? MAX_RPM * pot * this.spinSwitch : 0) * (this.handRun ? 1 : 0) : dir * this.spCmd;
+    if (this.spAuto && this.power && this.spJog && !this.locked && !dir) target = 30 * this.spJog;   // JOG: slow turn while held
     const a = 4000 * dt;
     this.rpm += Math.max(-a, Math.min(a, target - this.rpm));
     if (Math.abs(this.rpm) < 1 && target === 0) this.rpm = 0;
@@ -484,172 +845,201 @@ export class H5Sim {
     }
   }
 
-  runTick(dt) {
-    const r = this.run;
-    if (this.paused) return;
-    let budget = dt;
-    while (budget > 0 && this.run) {
-      if (!r.move) {
-        const cmd = r.held || r.next(); r.held = null;
-        if (cmd && cmd.pass) { if (this.pausing) { this.pausing = false; this.paused = true; this.pauseMsg = `after pass ${this.op}`; r.held = cmd; return; } this.op = cmd.pass; continue; }
-        if (!cmd) { this.on = false; this.run = null; this.spProgEnd(); return; }
-        this.applyCmd(cmd);
-        if (this.paused || !r.move) { if (this.paused) return; continue; }
-      }
-      if (this.axesWait()) return;
-      const m = r.move;
-      if (m.kind === 'C') { this.cTarget = m.c; if (Math.abs(this.c - m.c) < 1e-6) r.move = null; return; }
-      let speed;
-      if (m.rapid) speed = RAPID_MM_S;
-      else if (m.perRev || m.thread) speed = Math.abs(this.rpm) / 60 * m.f;     // per revolution: follows the spindle by itself
-      else speed = m.f / 60 * this.ov;                                          // mm/min: the same knob scales it
-      const dx = m.x - this.x, dz = m.z - this.z, dist = Math.hypot(dx, dz);
-      const step = speed * budget;
-      if (step >= dist) { this.x = m.x; this.z = m.z; budget -= dist / (speed || 1); r.move = null; }
-      else { this.x += dx / dist * step; this.z += dz / dist * step; budget = 0; }
-    }
-  }
-
-  applyCmd(c) {
-    const r = this.run;
-    if (c.live !== undefined) this.live = c.live;
-    if (c.pause) { this.paused = true; this.pauseMsg = c.pause; return; }
-    if (c.s !== undefined && !c.css) { this.sp.prog = c.s; }
-    if (c.css) { this.sp.css = c.s; }
-    if (c.g97) this.sp.css = 0;
-    if (c.cap !== undefined) this.sp.cap = c.cap;
-    if (c.m3) this.sp.off = false;
-    if (c.m5) { this.sp.prog = null; this.sp.css = 0; this.sp.off = true; }
-    if (c.thread) this.sp.frozenUntil = now() + 1500;
-    if (c.feedMode !== undefined) r.perRev = c.feedMode;
-    if (c.c !== undefined) { r.move = { kind: 'C', c: c.c }; return; }
-    if (c.x !== undefined || c.z !== undefined) {
-      r.move = { x: c.x ?? this.x, z: c.z ?? this.z, rapid: c.rapid, f: c.f ?? r.f, perRev: r.perRev, thread: c.thread };
-    }
-  }
-
-  // ---------------------------------------------------------------- status
+  // ---------------------------------------------------------------- what the screens say (kwBuildPrompt)
+  alarm() { return !this.pilz ? (this.estopDown ? 'E-STOP: release it, then press RESET' : 'Machine is off: press RESET') : this.alarmed ? 'Servo alarm: press RESET to clear it' : null; }
+  fmtLen(v, max) { return trim(this.measure ? v / 25.4 : v, max); }
   prompt() {
-    if (this.note && performance.now() < this.note.until && !this.estop) return { text: this.note.text, kind: 2 };
-    if (this.estop) return { text: 'Release E-STOP, press RESET', kind: 3 };
-    if (this.num) return { text: this.num.text, kind: 0 };
-    const names9 = [...this.progs.keys()];
+    let p = this.basePrompt();
+    const spin = this.mode === 9 ? this.progBlock() : this.spinOff() ? this.spinHint() : '';
+    if (this.note && this.note.spin && !spin) this.note = null;
+    if (this.note && this.clock < this.note.until) p = { text: this.note.spin ? spin : this.note.text, kind: 2 };
+    if (this.kbd === 'pi') p = { text: p.text || 'Typing on the Pi screen', kind: 4 };
+    return p;
+  }
+  basePrompt() {
+    const P = (text, kind = 0) => ({ text, kind }), g = (k) => this.getStop(k);
     if (this.mode === 9) {
-      if (this.paused && this.needsSpindle() && !this.spRun) return { text: this.spinHint(), kind: 1 };
-      if (this.paused && this.pauseMsg === 'Spindle stopped') return { text: 'Paused: START = continue', kind: 1 };
-      if (this.paused) return { text: `Pause: ${this.pauseMsg}. START = continue`, kind: 1 };
+      if (this.m0) { const t = this.m0Msg || 'Pause in the program', i = t.indexOf('C'); return P(this.m0Msg && i >= 0 && /[\d.-]/.test(t[i + 1] || '') ? `${t} (now C${(((this.angle - this.cZero) % 360 + 360) % 360).toFixed(1)})` : t, 1); }
       if (this.on) {
-        if (this.axesWait()) return { text: 'Waiting for the spindle', kind: 1 };
-        if (!this.spAuto && this.sp.prog && Math.abs(Math.abs(this.rpm) - this.spCmd) > 0.15 * this.spCmd) return { text: `Set speed ~${this.spCmd} (now ${Math.round(Math.abs(this.rpm))})`, kind: 2 };
-        return { text: this.run ? this.run.cmd : '', kind: 0 };
+        if (this.hold && this.holdState() === 1) return P('Pause after this pass', 1);
+        if (this.hold) return P(this.required() && this.progBlock() ? this.progBlock() : this.trip === 2 ? 'F/0/R was moved. START continues' : 'Paused', 1);
+        if (this.run && this.run.move && this.waits()) return P('Waiting for the spindle', 1);
+        if (!this.spAuto && this.sp.rpm && Math.abs(Math.abs(this.rpm) - this.spCmd) > 0.15 * this.spCmd) return P(`Set speed ~${this.spCmd} (now ${Math.round(Math.abs(this.rpm))})`, 2);
+        return P(this.run ? this.run.cmd.slice(0, 30) : '');
       }
-      if (this.setup === 1) {
-        const names = [...this.progs.keys()].sort();
-        return names.length ? { text: `${names[this.progIndex]} (${this.progIndex + 1} of ${names.length})`, kind: 1 } : { text: 'No programs yet', kind: 2 };
-      }
-      if (this.setup === 2) return Math.abs(this.rpm) < 5 && this.live === false ? { text: this.spinHint(), kind: 2 } : { text: 'Checked: run it?', kind: 1 };
-      return names9.length ? { text: 'Ready', kind: 0 } : { text: 'No programs yet', kind: 2 };
+      if (this.setup === 2 && this.wanted) return P(`Run ${this.wanted}?${this.scan.spindle ? (this.scan.rpm > 0 ? ` The chuck will turn at ${this.scan.rpm}` : ' No speed in the program: use SPEED knob') : ''}`, 1);
+      const t = this.errText || (!this.progs.size ? 'No programs yet' : !this.wanted ? 'Choose a program' : { done: 'Finished', estop: 'Ended by E-STOP: touch off again', stopped: 'Stopped before the end' }[this.end] || 'Ready');
+      return P(t, this.errText || this.end === 'estop' ? 2 : 0);
     }
-    if (PASS_MODES.includes(this.mode)) {
-      if (!this.on && this.setup && !this.spRun) return { text: this.spinHint(), kind: 2 };
-      if (this.on && this.paused) return { text: this.spRun ? `Paused ${this.pauseMsg}: START = continue` : this.spinHint(), kind: 1 };
-      if (this.on && this.pausing) return { text: 'Pausing after this pass', kind: 1 };
-      if (this.on) return { text: `Pass ${this.op} of ${this.passes * this.starts}`, kind: 0 };
-      if (this.setup) {
-        const [zs, , xs] = cycleFields(this.mode, this.pitch, this.aux).map((k) => this.getStop(k));
-        const dz = this.mode === 6 || zs === null ? 0 : zs - this.z, dx = xs === null ? 0 : xs - this.x;
-        return { text: `Approach${Math.abs(dz) > 0.004 ? ` Z${dz.toFixed(2)}` : ''}${Math.abs(dx) > 0.004 ? ` X${dx.toFixed(2)}` : ''}, start?`, kind: 1 };
+    if (passMode(this.mode)) {
+      const missing = (this.mode === 6 ? ['xo', 'xi'] : KEYS).some((k) => g(k) === null), [zs, , xs] = this.roles();
+      if (!this.num && missing && !this.on) return this.guide ? P('Drive to the target', 4) : P('Set the sizes', 2);
+      if (!this.on && this.setup && this.spinOff()) return P(this.spinHint(), 2);
+      if (!this.on && this.setup) {
+        const z = this.mode === 6 ? this.cutZ() ?? this.z : g(zs), x = g(xs);
+        return P(Math.abs(z - this.z) < STEP / 2 && Math.abs(x - this.x) < STEP / 2 ? 'Way clear?' : `To Ø${this.fmtLen(2 * Math.abs(x), 2)} Z${this.fmtLen(z, 2)}`, 1);
       }
-      if (this.stops.x[0] === null || this.stops.x[1] === null || (this.mode !== 6 && (this.stops.z[0] === null || this.stops.z[1] === null))) return this.guide ? { text: 'Drive to the target', kind: 4 } : { text: 'Set the sizes', kind: 2 };
-      if (!this.spRun) return { text: this.spinHint(), kind: 2 };
-      return { text: 'Ready', kind: 0 };
+      if (this.on && this.hold) return P(this.spinOff() ? (this.cutoff && this.op > 0 ? 'Blade in the cut. RESET, then START' : this.spinHint()) : this.holdState() === 1 ? 'Pause after this pass' : 'Paused', 1);
+      if (!this.on && !missing && this.spinOff()) return P(this.spinHint(), 2);
+      if (this.on) return P(`Pass ${this.op} of ${Math.max(this.op, this.passes * this.starts)}`);
+      if (this.done === 1) return P(this.mode === 7 ? 'Try it. Do not move the part' : this.cutoff ? 'Done. The part is off' : 'Done. Measure it');
+      if (this.done === 2) return P(this.take > 0 ? `One pass: ${this.fmtLen(this.take, 3)} off the Ø` : 'One pass at the same size');
+      return P(this.end === 'stopped' ? 'Stopped. START begins again' : this.end === 'estop' ? 'Ended by E-STOP: check X and Z' : 'Ready', this.end === 'estop' ? 2 : 0);
     }
-    return { text: '', kind: 0 };
+    return P('');
   }
 
   status() {
     const ax = (a) => ({ pos: r4(this[a]), act: true, ena: this.ena[a], stopA: this.stops[a][0], stopB: this.stops[a][1], scale: null });
-    const p = this.prompt();
-    const names = [...this.progs.keys()].sort();
+    const p = this.prompt(), alarm = this.alarm(), names = this.names(), hold = this.holdState(), prg = this.mode === 9 && this.wanted && this.scan && this.scan.spindle;
     const st = {
-      t: 'st', on: this.on, sync: 0, mode: this.mode, modeName: MODE_NAMES[this.mode], measure: this.measure,
-      pitch: this.pitch, starts: this.starts, step: STEPS[this.stepI], rpm: Math.round(Math.abs(this.rpm)),
+      t: 'st', on: this.locked, sync: 0, mode: this.mode, modeName: MODE_NAMES[this.mode], measure: this.measure,
+      pitch: this.pitch, starts: this.starts, step: 1, rpm: Math.round(Math.abs(this.rpm)),
       angle: r2(this.angle), turns: r2(this.turns), x: ax('x'), z: ax('z'), y: null,
       setup: this.setup, lastSetup: LAST_SETUP[this.mode] || 0, passes: this.passes, pick: this.pick, op: this.op, aux: this.aux, cone: Math.round(this.cone * 1e5) / 1e5, ...(this.thick !== null ? { thick: r4(this.thick) } : {}),
       num: { active: !!this.num, raw: this.num ? this.num.raw : 0, value: this.num ? this.num.value : 0, text: this.num ? this.num.text : '' },
-      promptKind: this.kbd === 'pi' ? 4 : p.kind, ctx: this.mode === 9 ? 4 : 0, prompt: p.text,
-      gc: this.mode === 9 ? { index: this.progIndex, count: names.length, progress: this.run ? r3(this.run.progress()) : 0,
-        prog: this.run ? this.run.name : (names[this.progIndex] || ''), cmd: this.run ? this.run.cmd : '' } : null,
+      end: this.end, done: this.done, take: this.done === 2 ? r4(this.take) : 0, left: this.pickLeft, sharp: this.sharp, finish: this.finish,
+      maxRpm: this.mode === 7 && this.pitch ? Math.min(9999, Math.floor(RAPID_MM_S * 60 / (Math.abs(this.pitch) * this.starts))) : 0, ratioSet: this.ratioSet && this.cone > 0,
+      ...(alarm ? { alarm } : {}),
+      lim: { chuck: this.limShown(0), tail: this.limShown(1), xout: this.limShown(2), ok: this.limitsOk }, zero: { ...this.zero }, rough: this.rough ? 'steps' : 'along',
+      cutoff: this.cutoff && this.mode === 6, blade: this.blade, peck: this.peck, len: this.len, edge: this.edgeTail ? 'tail' : 'chuck',
+      prg: { spindle: !!prg, rpm: prg ? this.scan.rpm : 0 }, reset: !this.permitRelay(),
+      promptKind: alarm ? 3 : p.kind, ctx: 0, prompt: p.text,
+      gc: this.mode === 9 ? { index: this.progIndex, count: names.length, progress: this.run && this.locked ? r3(this.run.progress()) : 0, prog: this.wanted, cmd: this.run && this.locked ? this.run.cmd : '' } : null,
       guide: this.guide ? { axis: this.guide.axis, target: r4(this.guide.target), dist: r4(this.guide.target - this[this.guide.axis]) } : null,
-      c: r2(((this.angle - this.cZero) % 360 + 360) % 360), hold: this.on ? (this.paused ? 2 : this.pausing ? 1 : 0) : 0, paused: this.paused, idle: this.idle(),
-      sp: { auto: this.spAuto, wait: this.spinWaiting(), cmd: this.spCmd || 0, ov: this.spOv || 100, prog: !!(this.sp.prog || this.sp.css), run: this.inProgram(), perm: this.perm, frozen: now() < this.sp.frozenUntil,
-        rel: this.kn.rel, ctl: this.spAuto, css: this.sp.css, cap: this.sp.cap, max: MAX_RPM },
-      kbd: this.kbd, estop: this.estop, ui: this.ui, fw: 'kw-sim', ip: 'demo',
+      c: r2(((this.angle - this.cZero) % 360 + 360) % 360), hold, paused: hold === 2, idle: this.idle(), io: { ok: true, err: 0 },
+      sp: { auto: this.spAuto, wait: this.estop ? 0 : this.spinWaiting(), cmd: this.spCmd || 0, ov: this.spOv || 100, prog: this.inProgram() && !!(this.sp.rpm || this.sp.css), run: this.inProgram(), perm: this.permitRelay(), frozen: this.clock < this.sp.frozenUntil,
+        rel: false, ctl: this.spAuto, css: this.sp.css, cap: this.sp.cap, max: MAX_RPM },
+      kbd: this.kbd, estop: 0, ui: this.ui, fw: 'kw-sim', ip: 'demo',
       // simulator extras (not sent by the firmware): for the mockup
       sim: { power: this.power, pot: this.pot, sw: this.spinSwitch, live: this.live, cAxis: r2(this.c), lock: !!this.spLock, progs: names },
     };
-    const key = JSON.stringify(st), t = performance.now();
-    if (key === this.lastStatus && t - (this.sentAt || 0) < 1000) return;   // at least once a second, like the firmware
-    this.lastStatus = key; this.sentAt = t;
-    st.seq = ++this.seq;
-    this.emit(st);
+    this.st = st;
+    const key = JSON.stringify(st);
+    if (key === this.lastStatus && this.clock - (this.sentAt || 0) < 1000) return;   // at least once a second, like the firmware
+    this.lastStatus = key; this.sentAt = this.clock;
+    this.emit({ ...st, seq: ++this.seq });
   }
 }
 
-// G-code runner for the subset the firmware executes (what gen.js and cam.js produce).
+// a pass cycle as a list of straight moves. kind: rapid, feed (into the material), cut, out (leaves the cut), back
+class Cycle {
+  constructor(segs, ops) { this.cycle = true; this.segs = segs; this.i = 0; this.seg = null; this.ops = ops; this.leaving = this.redo = false; }
+  progress() { return this.i / Math.max(1, this.segs.length); }
+  next() { this.seg = this.segs[this.i] || null; return this.seg; }
+  skipTo(kind) { while (this.segs[this.i] && this.segs[this.i].kind !== kind) this.i++; this.next(); }
+  done(sim) {
+    const s = this.seg;
+    if (this.leaving && s.kind === 'out') { sim.finishRun('stopped'); return; }
+    this.i++; this.seg = null;
+    if (this.redo && s.last) { this.redo = false; this.i = this.segs.findIndex((q) => q.op === s.last); }
+  }
+}
+
+// one G-code command after another, the way h5.ino splits and runs them: a line is cut before every G and M
 class GRun {
-  constructor(text, name) {
-    this.lines = text.split('\n'); this.i = 0; this.name = name; this.cmd = '';
-    this.perRev = false; this.f = 100; this.modal = 0; this.move = null;
-  }
-  progress() { return this.i / Math.max(1, this.lines.length); }
-  next() {
-    while (this.i < this.lines.length) {
-      const raw = this.lines[this.i++];
-      let line = raw.replace(/;.*$/, '').trim();
-      const comment = (line.match(/\(([^)]*)\)/) || [])[1] || '';
-      line = line.replace(/\([^)]*\)/g, '').trim().toUpperCase();
-      const ps = comment.match(/^PASS (\d+)$/); if (ps) return { pass: Number(ps[1]) };
-      if (!line) continue;
-      this.cmd = line.slice(0, 40);
-      const w = {};
-      for (const m of line.matchAll(/([A-Z])\s*(-?[\d.]+)/g)) {
-        if (m[1] === 'G' || m[1] === 'M') (w[m[1]] = w[m[1]] || []).push(Number(m[2]));
-        else w[m[1]] = Number(m[2]);
-      }
-      const c = {};
-      for (const g of w.G || []) {
-        if (g === 0 || g === 1 || g === 32) this.modal = g;
-        if (g === 94) c.feedMode = false;
-        if (g === 95) c.feedMode = true;
-        if (g === 96) c.css = true;
-        if (g === 97) c.g97 = true;
-        if (g === 50 && w.S !== undefined) { c.cap = w.S; delete w.S; }
-      }
-      for (const m of w.M || []) {
-        if (m === 0 || m === 1) c.pause = comment || 'M0';
-        if (m === 5) c.m5 = true;
-        if (m === 3 || m === 4) c.m3 = true;
-        if (m === 2 || m === 30) return null;
-      }
-      if (/LIVE TOOL (AXIAL|RADIAL)/i.test(comment)) c.live = true;
-      if (/LIVE TOOL DONE/i.test(comment)) c.live = false;
-      if (w.S !== undefined) c.s = w.S;
-      if (w.F !== undefined) { this.f = w.F; c.f = w.F; }
-      if (w.Y !== undefined) c.c = w.Y;
-      if (w.X !== undefined || w.Z !== undefined) {
-        c.x = w.X; c.z = w.Z; c.rapid = this.modal === 0; c.thread = this.modal === 32;
-        if (c.thread) c.f = w.F ?? this.f;
-      }
-      return c;
+  constructor(text, name) { this.name = name; this.text = text.endsWith('\n') ? text : text + '\n'; this.p = 0; this.line = 1; this.cmd = ''; this.buf = ''; this.perRev = false; this.f = 0; this.fr = 0; this.modal = 0; this.abs = true; this.inch = false; this.move = null; this.queue = []; this.tail = 0; this.comment = null; this.rel = {}; }
+  progress() { return this.p / Math.max(1, this.text.length); }
+  // runs commands until one of them moves, pauses or ends the program; false = the end
+  exec(sim) {
+    if (this.queue.length) { this.move = this.queue.shift(); return true; }
+    let brace = false, semi = false;
+    while (this.p < this.text.length) {
+      const c = this.text[this.p++];
+      if (brace) { if (c === ')') brace = false; else if (c === '\n') { this.line++; return this.fail(sim, 'a comment without )', 'is not closed', 1); } else this.comment += c; continue; }
+      if (c === '(') { brace = true; this.comment = ''; continue; }
+      if (c === ';') { semi = true; continue; }
+      if (semi && c !== '\n') continue;
+      if (c === '\r' || c === '%') continue;
+      const cut = c === 'G' || c === 'M', run = c === '\n' ? this.buf.length > 1 : cut;
+      if (c === '\n') semi = false;
+      if (!run) { if (c === '\n') { this.line++; this.buf = ''; } else this.buf += c; continue; }
+      const cmd = this.buf.trim(); this.buf = cut ? c : '';
+      const go = cmd ? this.one(sim, cmd) : 0;
+      if (c === '\n') this.line++;
+      if (go === 'end') return false;
+      if (go) return true;
     }
-    return null;
+    return false;
+  }
+  fail(sim, what, why = 'is not supported', back = 0) { const w = [...what.slice(0, 24)].map((c) => (c >= ' ' && c <= '~' ? c : '?')).join('').trim(); sim.finishRun('error'); sim.errText = `Stopped at line ${this.line - back}: ${w ? w + ' ' : ''}${why}`; return false; }
+  one(sim, cmd) {
+    let c = cmd; if (c[0] === 'N' && c.indexOf(' ') > 0) c = c.slice(c.indexOf(' ') + 1);
+    this.cmd = c.slice(0, 40);
+    const has = (l) => c.indexOf(l) >= 0, num = (l) => { const m = c.slice(c.indexOf(l) + 1).match(/^[\d.-]+/); return m ? parseFloat(m[0]) || 0 : 0; }, code = c[0], op = Math.trunc(num(code)), u = this.inch ? 25.4 : 1, s = sim.sp;
+    if (!(code === 'G' && op === 32) && has('F')) { const f = num('F'); if (f > 0) { if (this.perRev) this.fr = f * u; else this.f = f * u; } }
+    if (code !== 'M' || op > 1) this.old = this.comment, this.comment = null;
+    if (code === 'G' && op === 96) { s.css = has('S') ? num('S') : s.css; } else if (code === 'G' && op === 97) { s.css = 0; if (has('S')) s.rpm = num('S'); } else if (code === 'G' && op === 50) { if (has('S')) s.cap = num('S'); } else if (has('S')) { s.cmdAt = sim.clock; if (s.css > 0) s.css = num('S'); else s.rpm = num('S'); }
+    const note = this.old || ''; if (/LIVE TOOL (AXIAL|RADIAL)/i.test(note)) sim.live = true; if (/LIVE TOOL DONE/i.test(note)) sim.live = false;
+    if (code === 'S' || code === 'F' || code === 'T') return 0;
+    if (code === 'M') {
+      if ([3, 4, 5].includes(op)) { s.dir = op; s.cmdAt = sim.clock; if (op === 5) s.rpm = s.css = 0; return 0; }
+      if (op === 0 || op === 1) {
+        // the comment comes after M0 on its line, or stands right before it
+        const rest = this.text.slice(this.p, this.text.indexOf('\n', this.p) < 0 ? undefined : this.text.indexOf('\n', this.p)), m = rest.match(/\(([^)]*)\)/);
+        sim.m0Msg = cutBytes(m ? m[1] : this.comment || '', MAX_PAUSE_BYTES); this.comment = null;
+        if (/LIVE TOOL (AXIAL|RADIAL)/i.test(sim.m0Msg)) sim.live = true; if (/LIVE TOOL DONE/i.test(sim.m0Msg)) sim.live = false;
+        sim.hold = false; sim.hush(); this.first = true; this.rel = { x: sim.x, z: sim.z }; sim.on = false; sim.m0 = true; sim.mark(); return 1;
+      }
+      if (op === 2 || op === 30) return 'end';
+      this.fail(sim, c); return 1;
+    }
+    if (code !== 'G' && !'XZY'.includes(code)) { this.fail(sim, c); return 1; }
+    const g = code === 'G' ? op : 0;
+    if (![0, 1, 32].includes(g)) {
+      if (g === 20 || g === 21) this.inch = g === 20; else if (g === 90 || g === 91) this.abs = g === 90; else if (g === 94 || g === 95) { this.perRev = g === 95; if (this.perRev) this.f = 0; else this.fr = 0; } else if (![96, 97, 50, 18].includes(g)) { this.fail(sim, c); return 1; }
+      return 0;
+    }
+    if (g === 32) { s.frozenUntil = sim.clock + 1500; this.tail = 1; if (!s.dir) { s.dir = 3; s.cmdAt = sim.clock; } } else { if (this.tail) this.tail = this.tail === 1 ? 2 : 0; if (code === 'G') this.modal = g; }
+    const rapid = g !== 32 && this.modal === 0;
+    if (!rapid && g !== 32 && !s.dir && sim.required()) { s.dir = 3; s.cmdAt = sim.clock; }
+    if (g === 32 && !(num('F') > 0 && has('F'))) { this.fail(sim, '', 'G32 requires positive F pitch'); return 1; }
+    const at = (a) => { const l = a.toUpperCase(); if (!has(l)) return undefined; const v = num(l) * u; if (this.abs) return v; const base = this.rel[a] ?? sim[a]; return base + v; };
+    const x = at('x'), z = at('z');
+    if (!this.abs) { if (x !== undefined) delete this.rel.x; if (z !== undefined) delete this.rel.z; }
+    const past = (z !== undefined && !same(z, sim.z) && sim.limPast('Z', 'z', z)) || (x !== undefined && !same(x, sim.x) && sim.limPast('X', 'x', x));
+    if (past) { this.fail(sim, '', past); return 1; }
+    if (has('Y')) this.queue.push({ kind: 'C', c: num('Y') });
+    if (x !== undefined || z !== undefined) {
+      const m = rapid ? { kind: 'rapid', f: this.perRev ? 0 : this.f || 120 } : { kind: 'g', f: g === 32 ? num('F') * u : this.perRev ? this.fr : this.f || 120, perRev: this.perRev, thread: g === 32 };
+      if (this.first && rapid && x !== undefined && z !== undefined) { const a = { ...m, x }, b = { ...m, z }; this.queue.push(...(x < sim.x ? [a, b] : [b, a])); } else this.queue.push({ ...m, x, z });   // after a pause never diagonal
+      this.first = false;
+    }
+    if (!this.queue.length) return 0;
+    this.move = this.queue.shift(); return 1;
   }
 }
 
-const FIELD_NAMES = (mode, pitch, aux) => {
-  const n = { 3: ['start Z', 'end Z', aux ? 'bar Ø' : 'hole Ø', aux ? 'thin end Ø' : 'wide end Ø'], 4: ['start Z', 'end Z', 'start Ø', 'final Ø'], 5: ['start Z', 'final Z', 'start Ø', 'end Ø'], 6: ['start Z', 'end Z', 'start Ø', 'bottom Ø'], 7: aux ? ['start Z', 'thread end Z', 'outside Ø', 'root Ø'] : ['start Z', 'thread end Z', 'bore Ø', 'thread Ø'] }[mode] || ['start Z', 'end Z', 'start Ø', 'end Ø'];
-  return Object.fromEntries(cycleFields(mode, pitch, aux).map((k, i) => [k, n[i]]));
+// One look through a program (kwScanProgram): does it turn the spindle, the first speed, and how far X and Z go up to the first M0
+export function scanProgram(text) {
+  const o = { spindle: false, rpm: 0, hi: null, lo: null, out: null };
+  let abs = true, inch = false, perRev = false, css = false, dir = 0, g = 0, sv = 0, cap = 0, px = null, pz = null, paused = false;
+  text.split('\n').forEach((raw, i) => {
+    let mx = null, mz = null, ms = null, m50 = false;
+    for (const [, l, v0] of raw.replace(/\([^)]*\)?/g, ' ').replace(/;.*/, '').matchAll(/([A-Z])\s*(-?[\d.]*)/g)) {
+      const v = parseFloat(v0) || 0, n = Math.trunc(v);
+      if (l === 'G') { if ([0, 1, 32].includes(n)) g = n; else if (n === 20 || n === 21) inch = n === 20; else if (n === 90 || n === 91) abs = n === 90; else if (n === 94 || n === 95) perRev = n === 95; else if (n === 96 || n === 97) css = n === 96; else if (n === 50) m50 = true; } else if (l === 'M') { if (n >= 3 && n <= 5) { dir = n; if (n === 5) sv = 0; else o.spindle = true; } else if (n <= 1) paused = true; } else if (l === 'X') mx = v; else if (l === 'Z') mz = v; else if (l === 'S') ms = v;
+    }
+    if (ms !== null) { if (m50) cap = ms; else sv = ms; }
+    const u = inch ? 25.4 : 1;
+    if (mx !== null) px = abs ? mx * u : px === null ? null : px + mx * u;
+    if (mz !== null) pz = abs ? mz * u : pz === null ? null : pz + mz * u;
+    if ((mx !== null || mz !== null) && g !== 0 && dir !== 5 && (perRev || sv > 0 || g === 32)) o.spindle = true;
+    if (!o.rpm && o.spindle && sv > 0) { let r = css ? (px ? sv * 1000 / (Math.PI * 2 * Math.abs(px)) : 0) : sv; if (css && cap > 0 && (!r || r > cap)) r = cap; o.rpm = Math.trunc(Math.min(r, MAX_RPM)); }
+    if (paused) return;
+    if (mz !== null && pz !== null) { if (!o.hi || pz > o.hi.v) o.hi = { v: pz, line: i + 1 }; if (!o.lo || pz < o.lo.v) o.lo = { v: pz, line: i + 1 }; }
+    if (mx !== null && px !== null && (!o.out || px < o.out.v)) o.out = { v: px, line: i + 1 };
+  });
+  return o;
+}
+
+const quant = (v) => r4(Math.round(v / STEP) * STEP);
+// printDeciMicrons(): up to max digits, without zeros at the end
+const trim = (v, max) => { let s = v.toFixed(max); if (s.includes('.')) s = s.replace(/\.?0+$/, ''); return s === '-0' ? '0' : s; };
+export const fieldNames = (mode, pitch, aux, cutoff = false) => {
+  const gen = { zr: 'start Z', zl: 'end Z', xo: 'start Ø', xi: 'end Ø' };
+  if (mode < 3 || mode > 7) return gen;
+  if (mode === 6 && cutoff) return { ...gen, xo: 'bar Ø' };
+  const n = mode === 3 ? (aux ? ['bar Ø', 'small end Ø'] : ['hole Ø', 'big end Ø']) : mode === 7 ? (aux ? ['thread Ø', 'root Ø'] : ['hole Ø', 'thread Ø']) : ['start Ø', 'end Ø'];
+  return Object.fromEntries(cycleFields(mode, pitch, aux).map((k, i) => [k, ['start Z', 'end Z', ...n][i]])) ;
 };
-const now = () => performance.now();
-const r2 = (v) => Math.round(v * 100) / 100, r3 = (v) => Math.round(v * 1000) / 1000, r4 = (v) => Math.round(v * 10000) / 10000;

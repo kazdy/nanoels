@@ -84,7 +84,7 @@
    ]
   ],
   "points": true,
-  "help": "Steps from the face to the chuck: end Ø and end Z. Ø can only grow towards the chuck; use Groove for anything lower.",
+  "help": "Steps from the face to the chuck: end Ø and end Z. Tapers are roughed in straight steps, then one cut along the shape, then the finish cut.",
   "main": []
  },
  "bore": {
@@ -237,7 +237,7 @@
     "auto"
    ]
   ],
-  "help": "The blade width comes from Tools. Z of the blade is its right edge.",
+  "help": "The blade width comes from Tools. Z of the blade is its chuck side.",
   "main": [
    "dg",
    "z",
@@ -364,25 +364,25 @@
   "params": [
    [
     "d",
-    "Part Ø",
+    "Bar Ø",
     "mm",
     24
    ],
    [
     "z",
-    "Part length (the blade goes behind it)",
+    "Part length",
     "mm",
     40
    ],
    [
     "dEnd",
-    "Stop at Ø",
+    "End Ø (0 = centre)",
     "mm",
-    1
+    0
    ],
    [
     "peck",
-    "Out of the cut every (0 = never)",
+    "Break the chip every (0 = no)",
     "mm",
     2
    ],
@@ -391,12 +391,25 @@
     "Feed",
     "mm/rev",
     "auto"
+   ],
+   [
+    "slow",
+    "Slower near the centre",
+    "yes",
+    1
+   ],
+   [
+    "ch",
+    "Chamfer on the part edge (0 = none)",
+    "mm",
+    0
    ]
   ],
-  "help": "Always last. Feed drops to a quarter for the last 2 mm. At Ø1 the part breaks off by its own weight.",
+  "help": "Same as CUTOFF on the panel. The blade goes behind the part length. Under Ø5 the feed is halved.",
   "main": [
    "z",
-   "dEnd"
+   "dEnd",
+   "peck"
   ]
  },
  "centredrill": {

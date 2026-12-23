@@ -94,7 +94,7 @@ export class StockModel {
     const only = radial && !nr ? steps : 1;                                   // straight in: the last sample cuts everything
     for (let s = only; s <= steps; s++) {
       const t = s / steps, z = prev.z + (m.z - prev.z) * t, rad = (prev.d + (m.d - prev.d) * t) / 2;
-      if (width) this.cutCells(z, z + width, rad);
+      if (width) this.cutCells(z - width + DZ / 2, z, rad);                    // z = chuck-side edge of the blade
       else if (bore) { if (nr) this.nose(z, rad, nr, true); else this.boreCells(z, z, rad); }
       else if (radial && m.tk === 'turn') { if (s === steps) { this.cutCells(this.zMin, nr ? z - nr : z, rad); if (nr) this.nose(z, rad, nr, false); } }   // facing: the end edge clears what is in front
       else if (nr) this.nose(z, rad, nr, false); else this.cutCells(z, z, rad);
@@ -356,16 +356,17 @@ export function readProgram(gcode, { tools = [], machine = {}, stock = null, nam
     const k2 = `${m.tool}|${m.td ? m.td.line || m.td.id + m.td.kind : ''}|${m.live}`;
     if (k2 !== tlKey) { tlKey = k2; tl = toolOf(m.tool, tools, m.td, m.k === 'pause' ? m.text : (pauses.length ? pauses[pauses.length - 1].text : '')); }
     const id = m.op ? 'o' + m.op.i : 't' + m.tool;
-    if (id !== key) { key = id; pass = 0; wasCut = false; cur = { i: ops.length, op: m.op ? m.op.op : tl.kind, name: m.op ? m.op.name : opName(tl), tool: m.op ? m.op.tool : m.tool, from: path.length, to: path.length, t0: m.t0, t1: m.t1, line: m.line }; ops.push(cur); }
+    if (id !== key) { key = id; pass = 0; wasCut = false; cur = { i: ops.length, src: m.op ? m.op.i : -1, op: m.op ? m.op.op : tl.kind, name: m.op ? m.op.name : opName(tl), tool: m.op ? m.op.tool : m.tool, from: path.length, to: path.length, t0: m.t0, t1: m.t1, line: m.line }; ops.push(cur); }
     cur.t1 = m.t1;
-    if (m.k === 'pause') { const hole = holeOf(m.info); pauses.push({ ...m.info, line: m.line, t: m.t0, at: path.length, op: cur.i }); apply.push({ at: path.length, m: { k: 'pause', hole } }); if (!m.op && m.info.what === 'tool' && !cur.named) { cur.named = true; } continue; }
-    if (m.k === 'C') { apply.push({ at: path.length, m: { k: 'C', c: m.c } }); continue; }
+    if (m.k === 'pause') { const hole = holeOf(m.info); pauses.push({ ...m.info, line: m.line, t: m.t0, at: path.length, op: cur.i }); apply.push({ at: path.length, src: cur.src, m: { k: 'pause', hole } }); if (!m.op && m.info.what === 'tool' && !cur.named) { cur.named = true; } continue; }
+    if (m.k === 'C') { apply.push({ at: path.length, src: cur.src, m: { k: 'C', c: m.c } }); continue; }
     const cut = m.k !== 'G0'; if (cut && !wasCut) pass++; wasCut = cut;
-    path.push({ x0: -m.x0, z0: m.z0, x1: -m.x1, z1: m.z1, kind: m.k === 'G0' ? 'rapid' : m.k === 'G32' ? 'thread' : 'cut', op: cur.i, pass, line: m.line, tool: m.tool, live: m.live, c: m.c, f: m.f, rpm: m.rpm, t0: m.t0, t1: m.t1 });
-    apply.push({ at: path.length - 1, m: applyOf(m, tl) });
+    path.push({ x0: -m.x0, z0: m.z0, x1: -m.x1, z1: m.z1, kind: m.k === 'G0' ? 'rapid' : m.k === 'G32' ? 'thread' : 'cut', op: cur.i, src: cur.src, pass, line: m.line, tool: m.tool, live: m.live, c: m.c, f: m.f, rpm: m.rpm, t0: m.t0, t1: m.t1 });
+    apply.push({ at: path.length - 1, src: cur.src, m: applyOf(m, tl) });
     cur.to = path.length;
   }
   const rd = { name, bar, guessed: !part && !stock, material: part ? part.mat : null, support: part ? part.support : null, path, ops: ops.filter((o) => o.to > o.from || pauses.some((p) => p.op === o.i)), pauses, time, lines: moves.lines, apply, text: gcode.split(/\r?\n/) };
+  rd.opOf = (i) => rd.ops.find((o) => o.src === i) || null;   // operation i of the wizard program
   rd.fresh = () => { const m = new StockModel(bar, { faceStock: bar.face }); m.last = { k: 'G0', d: bar.d + 10, z: -bar.face - 5 }; return m; };
   let done = null;
   rd.model = () => { if (!done) { done = rd.fresh(); for (const a of apply) done.apply(a.m); const fl = flatsOf(moves, ops); if (fl) done.flats = fl; done.finish(); } return done; };
