@@ -39,6 +39,7 @@ try {
   for (const s of steps) {
     if (s.url) await go(s.url);
     if (s.js) { const v = await evalJs(s.js); if (v !== undefined) console.log(JSON.stringify(v)); }
+    if (s.click) for (const type of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, x: s.click[0], y: s.click[1], button: 'left', clickCount: 1 });      // a real click, also inside a frame
     if (s.wait) await sleep(s.wait);
     if (s.shot) await shot(s.shot);
   }
