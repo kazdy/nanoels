@@ -36,6 +36,7 @@ struct KwIoCmd {         // co ma robic wrzeciono i reszta (ELS); w BYPASS wyjsc
   int rpmNow;            // z enkodera: Spindle Lock dopiero, gdy wrzeciono stoi
   bool axesOn;
   bool hold;             // program indeksuje os C (po M5): serwo w trybie pozycji jak przy Spindle Lock
+  bool zBusy;            // Z jedzie: blokada suportu zaciska sie dopiero, gdy stanie
 };
 
 class KwIoLogic {
@@ -53,7 +54,7 @@ class KwIoLogic {
   uint8_t head_ = 0, tail_ = 0;
   uint32_t in_ = 0xFFFFFFFF, stable_ = 0xFFFFFFFF, keys_ = 0xFFFF, keyStable_ = 0xFFFF;
   uint8_t cnt_ = 0, keyCnt_ = 0;
-  bool first_ = true, lock_ = false;
+  bool first_ = true, lock_ = false, clamp_ = false;
   float pot_ = -1;
   bool running_ = false, pos_ = false, still_ = true, rev_ = false;
   uint32_t almUntil_ = 0;

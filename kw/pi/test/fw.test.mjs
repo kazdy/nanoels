@@ -67,6 +67,7 @@ async function play(sc) {
       case 'hold': s.panel(B.OFF); s.offHeld = true; step(v); s.offHeld = false; step(60); break;
       case 'estop': if (v) s.setEstop(true); else s.releaseEstop(); break;
       case 'alarm': s.setAlarm(!!v); break;
+      case 'carriage': s.setCarriage(!!v); step(60); break;
       case 'lock': tap(() => s.setSpindleLock(!s.spLock)); break;
       case 'dir': s.setSpindleSwitch(a === 'F' ? 1 : a === 'R' ? -1 : 0); break;
       case 'auto': s.setSpindleAuto(!!v); break;

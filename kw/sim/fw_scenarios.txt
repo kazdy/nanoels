@@ -1930,3 +1930,86 @@ start
 start
 wait 300
 expect end=error ; prompt~not supported
+
+# ------------------------------------------------------------------ Carriage Lock: the carriage is clamped
+== carriage lock: a cycle, FEED and a program do not start, the screen says why; released they do
+go 41 1
+ws {"t":"setup","id":1,"mode":4,"pitch":0.2,"passes":2,"aux":true,"zr":1,"zl":20,"xo":-20,"xi":-19}
+carriage 1
+expect cl=true
+start
+expect on=false ; setup=0 ; prompt=Carriage Lock is on: release it
+start
+still 500
+prog bolt G21 G90\nG94\nM3 S800\nG1 Z20 F200\nM5\nM30
+ws {"t":"select","name":"bolt"}
+start
+start
+expect on=false ; prompt=Carriage Lock is on: release it
+still 500
+carriage 0
+start
+start
+expect on=true
+stop
+== carriage lock: thrown in the middle of a pass, the tool stands; START alone does not go on
+go 41 1
+ws {"t":"setup","id":1,"mode":4,"pitch":0.2,"passes":2,"aux":true,"zr":1,"zl":20,"xo":-20,"xi":-19}
+start
+start
+cut 1 8
+carriage 1
+wait 200
+expect on=true ; hold=2 ; prompt=Release Carriage Lock, then START
+still 500
+start
+expect hold=2 ; prompt=Release Carriage Lock, then START
+still 500
+carriage 0
+still 500
+expect hold=2 ; prompt=Paused
+start
+moves 500
+run
+expect end=done ; dmin=38 ; zmax=20
+== carriage lock: a program stands and goes on after START
+go 41 1
+prog bolt G21 G90\nG94\nM3 S800\nG1 Z20 F200\nG1 Z1 F200\nM5\nM30
+ws {"t":"select","name":"bolt"}
+start
+start
+zabove 5
+carriage 1
+wait 200
+expect on=true ; hold=2 ; prompt=Release Carriage Lock, then START
+still 500
+carriage 0
+still 300
+start
+moves 300
+run
+expect end=done
+== carriage lock: the joystick moves X, not Z
+go 41 1
+carriage 1
+joy left 300
+expect z=1 ; prompt=Carriage Lock is on: release it
+joy out 300
+expect z=1 ; d>41
+carriage 0
+joy left 300
+expect z>1
+== carriage lock: feeding along Z ends, along X it may
+go 41 1
+ws {"t":"setup","id":1,"mode":0,"pitch":0.2}
+start
+moves 300
+carriage 1
+wait 200
+expect on=false ; prompt=Feed ended: Carriage Lock is on
+still 300
+ws {"t":"setup","id":2,"mode":1,"pitch":0.2}
+start
+moves 300
+expect on=true
+stop

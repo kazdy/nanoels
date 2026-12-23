@@ -7,6 +7,7 @@
 #include <string>
 
 struct Rig {             // operator, Pilz i przekazniki plytki (czas co 5 ms, przekazniki w jednym kroku)
+  bool carriage = false, zBusy = false;
   KwIoLogic io; KwSpinRun run; KwIoRaw r = {}; uint32_t ms = 0;
   bool start = false, pause = false, cstop = false, stop = false, reset = false, estop = false, lock = false, pilz = false, armed = false, perm = false, was = false, alarm = false, cAxis = false;
   bool automatic = true; int dir = 0, jog = 0; char key = 0; float pot = 0.5f, rpm = 0; uint8_t out = 0; uint16_t dac = 0; std::string ev;
@@ -21,14 +22,14 @@ struct Rig {             // operator, Pilz i przekazniki plytki (czas co 5 ms, p
       perm = hold && (perm || (reset && armed));
       r.a2 = ~(bit(0, start) | bit(1, pause) | bit(2, cstop) | bit(3, stop) | bit(4, dir > 0) | bit(5, dir < 0) | bit(6, jog > 0) | bit(7, reset));
       r.b1 = ~bit(KW1B_SPL, lock);
-      r.b2 = ~(bit(KW2B_ESTOP, !estop) | bit(KW2B_JOGB, jog < 0));
+      r.b2 = ~(bit(KW2B_ESTOP, !estop) | bit(KW2B_JOGB, jog < 0) | bit(KW2B_CL, carriage));
       r.b3 = ~(bit(KW3B_KALM, !alarm) | bit(KW3B_AUT, live && automatic) | bit(KW3B_PERM, perm));
       r.pilz = pilz;
       for (int row = 0; row < 4; row++) { r.keyCols[row] = 0xFF; for (int c = 0; c < 4; c++) if (key && "123A456B789C*0#D"[row * 4 + c] == key) r.keyCols[row] &= ~(1 << (4 + c)); }
       r.adc[0] = uint16_t(pot * 4095); r.adc[1] = r.adc[2] = r.adc[3] = 2048;
       io.step(r, ms); run.update(io.state().spin);
       int d = run.runDir() ? run.runDir() : run.jogDir();
-      KwIoCmd c = {d, run.runDir() ? 1000.0f : 30.0f, 2000, int(rpm), true, cAxis};
+      KwIoCmd c = {d, run.runDir() ? 1000.0f : 30.0f, 2000, int(rpm), true, cAxis, zBusy};
       out = io.outputs(c, ms); dac = io.dac(c); rpm = out & 1 && dac ? dac / 4095.0f * 1980 : 0;
       KwIoEvent e; while (io.event(&e)) ev += e.type == KW_EV_KEY ? std::string(e.press ? "+" : "-") + e.key : e.type == KW_EV_START ? (e.press ? "[START" : "]") : e.type == KW_EV_CSTOP ? (e.press ? "[STOP" : "]") : "[PAUSE]";
     }
@@ -66,6 +67,9 @@ int main() {
   for (char k : std::string("0123456789ABCD*#")) { g.key = k; g.step(6); g.key = 0; g.step(6); assert(g.take() == std::string("+") + k + "-" + k); }
   for (int i = 0; i < 20; i++) { g.start = !g.start; g.step(1); } g.start = false; g.step(10); assert(g.take().empty());
   g.pot = 0; g.step(80); assert(g.io.state().pot == 0); g.pot = 1; g.step(80); assert(g.io.state().pot == 1);
+  // Carriage Lock: na jadacym suporcie elektromagnes czeka, az Z stanie; zacisniety trzyma do puszczenia dzwigienki
+  g.zBusy = true; g.carriage = true; g.step(20); assert(!g.on(KW3A_CL)); g.zBusy = false; g.step(2); assert(g.on(KW3A_CL)); g.zBusy = true; g.step(5); assert(g.on(KW3A_CL));
+  g.carriage = false; g.step(20); assert(!g.on(KW3A_CL)); g.zBusy = false;
   // losowo: bez RESET nic nie rusza
   srand(1); int n = 0;
   for (int i = 0; i < 20000; i++) { bool was = g.on(KW3A_SPRUN); int a = rand() % 8; bool rst = g.reset;

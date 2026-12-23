@@ -8,6 +8,7 @@ import { watchKeys, joyKeys } from 'kw/keyjoy.js';
 
 {
   const $ = (s) => document.querySelector(s);
+  let levers = { auto: true, carriage: false };      // the levers keep their place when the lathe is started again
   let sim, last = null, lastText = '', piOn = true, piReady = false;
 
   // ---------------------------------------------------------------- Pi app (iframe) and its link to the H5
@@ -90,6 +91,7 @@ import { watchKeys, joyKeys } from 'kw/keyjoy.js';
     if (sim) sim.close();
     keyJoy({ release: true });
     sim = new H5Sim({ speed: +$('#speedSel').value, programs: [] });
+    sim.setMode(levers.auto ? 'auto' : 'manual'); sim.setCarriage(levers.carriage);
     sim.setSpindleSwitch(0); sim.setPot(0.35);
     sim.fieldFor = () => { const s = nxState(); return s ? ui.field(s) : 0; };   // # on the keypad: into the field the Nextion asks for
     sim.onMessage((text) => {
@@ -144,9 +146,14 @@ import { watchKeys, joyKeys } from 'kw/keyjoy.js';
   });
   watchKeys(document, keyJoy);
   const tg6 = $('#tg6');
-  for (const name of ['Carriage Lock', 'MQL', 'spare', 'spare', 'spare', 'spare']) {
+  {      // MODE: the first of the levers; up = AUTO (cycles and programs), down = MANUAL (DRO and feeding by hand)
+    const w = document.createElement('div'); w.className = 'ctl modelever'; w.innerHTML = '<span class="lbl">AUTO</span><button class="tog on" id="modesw" role="switch" aria-checked="true" aria-label="Mode AUTO or MANUAL"></button><span class="lbl">MANUAL</span>';
+    tg6.append(w); const b = w.querySelector('button'), [a, m] = w.querySelectorAll('.lbl'), put = (auto) => { levers.auto = auto; if (sim) sim.setMode(auto ? 'auto' : 'manual'); b.classList.toggle('on', auto); b.setAttribute('aria-checked', auto); a.classList.toggle('on', auto); m.classList.toggle('on', !auto); };
+    b.addEventListener('click', () => put(!levers.auto)); put(true);
+  }
+  for (const name of ['Carriage Lock', 'MQL', 'spare', 'spare', 'spare']) {
     const w = document.createElement('div'); w.className = 'ctl';
-    const b = document.createElement('button'); b.className = 'tog'; b.setAttribute('aria-label', name); b.addEventListener('click', () => b.classList.toggle('on'));
+    const b = document.createElement('button'); b.className = 'tog'; b.setAttribute('aria-label', name); b.addEventListener('click', () => { b.classList.toggle('on'); if (name === 'Carriage Lock') { levers.carriage = b.classList.contains('on'); if (sim) sim.setCarriage(levers.carriage); } if (name === 'spare') b.classList.remove('on'); });
     const l = document.createElement('div'); l.className = 'lbl'; l.textContent = name; w.append(b, l); tg6.append(w);
   }
   // SPEED knob: drag up/down, wheel or arrow keys; 270° of travel

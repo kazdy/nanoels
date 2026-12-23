@@ -92,7 +92,7 @@ async function load(id) {
 }
 
 async function buildShell() {
-  const rail = $('#rail');
+  const rail = $('#rail'); rail.append(h('div#modebadge', { hidden: true, title: 'The MODE switch on the panel' }));
   for (const [id, label] of VIEWS) rail.append(h('button', { 'data-v': id, onclick: () => go(id) }, icon(id), label));
   rail.append(h('div.sp'));
   const simBtn = h('button.simbtn', { onclick: () => simPanel(), title: 'The controls next to the Nextion, simulated' }, icon('panel'), 'Demo panel');
@@ -119,13 +119,24 @@ async function buildShell() {
   let was = false;
   app.els.on('conn', (ok) => { document.body.classList.toggle('noels', !ok); paintTop(); for (const [id] of VIEWS) app.views[id].conn?.(ok); });
   app.els.on('status', (st) => {
-    if (st.on && !was) { closeDialogs(); if (app.current !== 'lathe') go('lathe'); app.views.lathe.started?.(st); }      // the machine starts: show it
+    if (st.on && !was) { closeDialogs(); if (app.current !== 'lathe' && !(app.current === 'dro' && st.mode < 2)) go('lathe'); app.views.lathe.started?.(st); }      // the machine starts: show it
     if (!!st.on !== was) app.ui.line.say({ done: true });
-    was = !!st.on;
+    was = !!st.on; modeLever(st);
     paintTop(st); for (const [id] of VIEWS) app.views[id].status?.(st); assist.status(st);
   });
   document.body.classList.toggle('noels', !app.els.connected);
   paintTop();
+}
+
+// The MODE lever on the panel chooses what the screen offers: MANUAL = the DRO and feeding by hand, AUTO = cycles, parts and programs. The lever is the
+// only master, so the screen can never say something else than the panel. A machine without the lever (st.md missing) shows everything.
+const ONLY = { manual: ['dro', 'tools', 'settings'], auto: ['lathe', 'part', 'library', 'tools', 'settings'] };
+let leverSaid = '';
+function modeLever(st) {
+  const now = st.md ? st.mdNow : null, badge = $('#modebadge'); if (st.md && st.md !== st.mdNow) { if (leverSaid !== st.md) toast(`MODE goes to ${st.md.toUpperCase()} when this is over. STOP ends it`, 'warn', 6000); leverSaid = st.md; } else leverSaid = '';
+  if (now === (app.mode || null)) return; app.mode = now; badge.textContent = now ? now.toUpperCase() : ''; badge.hidden = !now;
+  for (const b of document.querySelectorAll('#rail button[data-v]')) b.hidden = !!now && b.dataset.v !== 'assist' && !ONLY[now].includes(b.dataset.v);
+  if (now === 'manual') go('dro'); else if (now === 'auto' && app.current === 'dro') go('lathe');
 }
 
 export function go(id, sub) {

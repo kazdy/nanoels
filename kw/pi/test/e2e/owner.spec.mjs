@@ -86,3 +86,26 @@ test('a tap on Chamfer opens Chamfer, also when a status of the old mode comes i
     await expect.poll(() => page.evaluate(() => [kwApp.lathe.busy, kwApp.lathe.tab, kwApp.lathe.chamfer].join())).toBe('false,chamfer,true');
   }
 });
+
+test('MODE lever: MANUAL shows the DRO and feeding, AUTO the cycles; nothing changes while it cuts', async ({ app: page }) => {
+  await quiet(page); const lever = (v) => page.evaluate((v) => kwApp.sim.setMode(v), v), rail = (n) => page.locator('#rail').getByRole('button', { name: n, exact: true }), mode = () => page.evaluate(() => kwApp.els.st.mode);
+  await lever('auto'); await expect(rail('Lathe')).toBeVisible(); await expect(rail('DRO')).toBeHidden(); await expect(page.locator('#modebadge')).toHaveText('AUTO');
+  await page.getByRole('button', { name: 'Turn', exact: true }).click(); await page.evaluate(() => { const S = kwApp.sim; S.x = -31; S.z = -2; for (const [k, v] of [['zr', 0], ['zl', 25], ['xo', -30], ['xi', -29]]) S.setStop(k, v); });
+  await lever('manual'); await expect(rail('DRO')).toBeVisible(); await expect(rail('Lathe')).toBeHidden(); await expect(rail('Part')).toBeHidden(); await expect(page.locator('.view.on')).toHaveAttribute('data-v', 'dro'); await expect.poll(mode).toBe(0);
+  // feeding along Z: the screen stays, the lever has to wait for STOP
+  await page.evaluate(() => { const S = kwApp.sim; S.pitch = 0.1; S.setSpindleSwitch(1); S.setPot(0.5); S.permit?.(); S.perm = true; S.handRun = true; S.spDir = 1; });
+  await expect.poll(() => page.evaluate(() => { const S = kwApp.sim; if (!S.on) S.start(); return S.on; })).toBe(true);
+  await expect(page.locator('.view.on')).toHaveAttribute('data-v', 'dro'); await lever('auto'); await expect(page.locator('#line .t')).toContainText('MODE goes to AUTO'); expect(await mode()).toBe(0); await expect(page.locator('.view.on')).toHaveAttribute('data-v', 'dro');
+  await page.evaluate(() => kwApp.sim.stop()); await expect(page.locator('.view.on')).toHaveAttribute('data-v', 'lathe'); await expect.poll(mode).toBe(4);
+  expect(await page.evaluate(() => [kwApp.sim.getStop('zl'), kwApp.sim.getStop('xi')])).toEqual([25, -29]);                 // the sizes of Turn are still there
+  await lever(null); await expect(rail('DRO')).toBeVisible(); await expect(rail('Lathe')).toBeVisible();
+});
+
+test('Carriage Lock: a program does not start, thrown while it cuts everything stands and the screen says why', async ({ app: page }) => {
+  await quiet(page); await page.getByRole('button', { name: 'Turn', exact: true }).click();
+  await page.evaluate(() => { const S = kwApp.sim; S.x = -31; S.z = -2; for (const [k, v] of [['zr', 0], ['zl', 25], ['xo', -30], ['xi', -29]]) S.setStop(k, v); S.setSpindleSwitch(1); S.setPot(0.5); S.perm = true; S.handRun = true; S.spDir = 1; S.setCarriage(true); });
+  await expect(page.locator('#line .t')).toContainText('Carriage Lock is on'); await page.evaluate(() => kwApp.sim.start()); expect(await page.evaluate(() => kwApp.sim.on || kwApp.sim.setup)).toBeFalsy();
+  await page.evaluate(() => kwApp.sim.setCarriage(false)); await expect.poll(() => page.evaluate(() => { const S = kwApp.sim; if (!S.on) S.start(); return S.on; })).toBe(true); await expect.poll(() => page.evaluate(() => kwApp.sim.z > 1)).toBe(true);
+  await page.evaluate(() => kwApp.sim.setCarriage(true)); await expect(page.locator('#line .t')).toContainText('Release it, then START'); const z = await page.evaluate(() => kwApp.sim.z); await page.waitForTimeout(300); expect(await page.evaluate(() => kwApp.sim.z)).toBe(z);
+  await page.evaluate(() => { kwApp.sim.setCarriage(false); kwApp.sim.stop(); });
+});

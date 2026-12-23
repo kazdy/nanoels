@@ -343,6 +343,10 @@ static bool kwSpinSlow();
 static volatile int kwG32Tail = 0;
 static bool kwSpinOff();
 static const char* kwProgBlock();
+static bool kwCarLock();
+static bool kwTapOn();
+#define KW_CL_START "Carriage Lock is on: release it"
+#define KW_CL_HOLD "Release Carriage Lock, then START"
 void kwSpindleM(int op);
 static bool kwHoldLater() { return kwG32Tail && !kwSpinOff(); }
 bool kwMotionHold() { return (kwHold && !kwHoldLater()) || (SPINDLE_PAUSES_GCODE && kwSpindleRequired() && (kwSpinDir != 0 || !kwMoveRapid) && getApproxRpm() < GCODE_MIN_RPM) || kwSpinSlow(); }
@@ -489,6 +493,7 @@ bool kwGcodeOnOff(bool on) {
   if (!kwPaused) return false;
   if (mode != MODE_GCODE) { kwPaused = false; return false; }
   if (on && !isOn) {
+    if (kwCarLock()) { kwSay(KW_CL_START); return true; }
     if (kwSpindleRequired() && kwSpinDir != 0 && kwProgBlock()) { kwSay(kwProgBlock()); kwNoteSpin = true; return true; }   // najpierw RESET
     kwSpinRun.resume();
     kwSpinCmdAt = millis();
@@ -521,6 +526,11 @@ bool kwIoBlocked() { if (!kwIoOk) return false; KwIoState s = kwIoGet(); return 
 bool kwCycleHold() { kwCycleHeld = kwHold && mode != MODE_GCODE; return kwCycleHeld; }
 // Zatrzymaj osie tam, gdzie sa (PAUZA na podjezdzie i na powrocie)
 static bool kwLocked() { return isOn || kwPaused; }
+// Carriage Lock: suport zablokowany elektromagnesem. Co potrzebuje Z, nie rusza, a w pracy staje jak po PAUZIE. Rowek i posuw X jada, bo Z stoi.
+static bool kwCarLock() { return kwIoOk && kwIoGet().carriage; }
+static bool kwNeedsZ() { return mode == MODE_NORMAL || mode == MODE_GCODE || mode == MODE_CONE || (isPassMode() && (mode != MODE_CUT || kwCutoff)); }
+static bool kwClBlocks() { return kwCarLock() && kwNeedsZ() && !kwTapOn(); }
+static bool kwZBusy() { return z.pendingPos != 0 || (isOn && kwNeedsZ() && !kwTapOn() && !(mode == MODE_GCODE ? kwHold && !kwHoldLater() : kwCycleHeld)); }
 bool kwModeLocked() { return kwActive && kwLocked(); }     // tryb, wymiary, jednostki, program: ani w pracy, ani w pauzie M0
 bool kwZeroLocked() { return kwActive && isOn; }            // zera X i Z: w pauzie M0 wolno, po to ona jest (nowy noz)
 // Gwint i wrzeciono zatrzymane w srodku zwoju: po RESET pociagneloby noz dalej bez START. Noz wyjezdza z rowka, a START
@@ -540,6 +550,7 @@ bool kwRunningStart() {
 // odjechac w kazda strone i kierunek nigdy sie nie zmienia.
 long kwStopClamp(Axis* a, long pos, long delta) {
   if (kwJogStopped || (kwActive && buttonOffPressed)) return 0;
+  if (a == &z && delta && kwCarLock()) { kwLimHit = 4; return 0; }
   long to = kwLimitStep(a, pos + delta);
   if (to != pos + delta) {
     if (to == pos) kwLimHit = 1 + (a == &x ? 2 : delta > 0 ? 0 : 1);
@@ -647,6 +658,7 @@ static bool kwLimitRefused() {
 bool kwConeCycle() { return kwActive && mode == MODE_CONE; }   // TAPER z naszego ekranu: przejscia miedzy wymiarami
 bool kwStartRefused() {
   if (isOn || kwPaused) return false;
+  if (kwClBlocks()) { kwSay(KW_CL_START); return true; }
   if ((isPassMode() || (kwActive && isGearboxMode())) && kwSpinOff()) { if (kwActive) { kwSay(kwSpinHint()); kwNoteSpin = true; } return true; }
   if (kwActive && isPassMode() && kwIoOk && kwSpinRun.runDir() < 0) { kwSay("Cycles cut with F, not R"); return true; }
   if (kwActive && mode == MODE_GCODE && kwProgWanted[0] && kwScan.spindle && kwProgBlock()) { kwSay(kwProgBlock()); kwNoteSpin = true; return true; }
@@ -665,6 +677,7 @@ bool kwStartRefused() {
 // gdy potrzebuje wrzeciona, a ono stoi, najpierw trzeba RESET.
 bool kwHoldStart() {
   if (!kwHold) return false;
+  if (kwClBlocks()) { beepFlag = true; return true; }
   if (kwTapOn() || (mode == MODE_GCODE && kwSpindleRequired())) {
     if (kwProgBlock() || (!kwIoOk && kwSpinOff())) beepFlag = true;   // co robic, mowi ekran
     else { kwSpinRun.resume(); kwTap.resume(); kwSpinCmdAt = millis(); kwHold = false; }
@@ -733,6 +746,10 @@ static void kwSpindleTick() {
   else if (isOn && prog) { if (kwIoOk && kwSpindleRequired() && kwSpinDir != 0 && (kwSpinRun.tripped() || kwProgBlock())) kwHold = true; }
   else if (isOn && kwSpinOff() && isPassMode()) kwHold = true;
   else if (isOn && kwSpinOff() && kwActive && isGearboxMode()) { setIsOnFromTask(false); kwFlush(); kwSay("Feed ended: the spindle stopped"); }
+  if (isOn && kwClBlocks()) {
+    if (isGearboxMode()) { setIsOnFromTask(false); kwFlush(); kwSay("Feed ended: Carriage Lock is on"); }
+    else kwHold = true;
+  }
   wasProg = prog;
   if (mode == MODE_GCODE && !isOn && !kwPaused && gcodeProgramCharIndex == 0) { kwProgRpm = 0; kwCssVc = 0; kwCapRpm = 0; }
   KwSpindleIn in;
@@ -912,7 +929,7 @@ void kwKeypadTick() {
   blocked = kwIoBlocked();
   static unsigned long hitAt = 0;
   static int hit = 0;
-  if (kwLimHit) { if (kwActive && (kwLimHit != hit || millis() - hitAt > 2000)) { hit = kwLimHit; String t = String("At the ") + kwLimName(kwLimHit - 1); kwSay(t.c_str()); hitAt = millis(); } kwLimHit = 0; }
+  if (kwLimHit) { if (kwActive && (kwLimHit != hit || millis() - hitAt > 2000)) { hit = kwLimHit; String t = kwLimHit == 4 ? String(KW_CL_START) : String("At the ") + kwLimName(kwLimHit - 1); kwSay(t.c_str()); hitAt = millis(); } kwLimHit = 0; }
   kwIoKeys();
   if (kwPaused && mode != MODE_GCODE) kwPaused = false;
   kwJobSync();
@@ -1905,7 +1922,7 @@ static String kwBuildPrompt(long numpadResult, bool spindleStopped, int pitchDir
       int now = getApproxRpm();
       if (kwHold && kwHoldLater()) { r = "Pause after this pass"; *kind = KW_P_ASK; }
       else if (kwMotionHold()) {
-        r = kwHold && kwSpindleRequired() && kwProgBlock() ? kwProgBlock() : kwHold && kwSpinRun.tripped() == 2 ? "F/0/R was moved. START continues" : kwHold ? "Paused" : "Waiting for the spindle";
+        r = kwHold && kwCarLock() ? KW_CL_HOLD : kwHold && kwSpindleRequired() && kwProgBlock() ? kwProgBlock() : kwHold && kwSpinRun.tripped() == 2 ? "F/0/R was moved. START continues" : kwHold ? "Paused" : "Waiting for the spindle";
         *kind = KW_P_ASK;
       } else if (!kwSpinHw() && kwSpinOut.fromProgram && kwSpinOut.rpm > 0 && fabs(now - kwSpinOut.rpm) > 0.15 * kwSpinOut.rpm) {
         r = "Set speed ~" + String((int) kwSpinOut.rpm) + " (now " + String(now) + ")";
@@ -1978,7 +1995,7 @@ static String kwBuildPrompt(long numpadResult, bool spindleStopped, int pitchDir
       r = "Set pitch";
       *kind = KW_P_WARN;
     } else if (isOn && kwHold) {
-      r = kwSpinOff() ? (kwCutoff && opIndex > 0 ? "Blade in the cut. RESET, then START" : kwSpinHint()) : !kwCycleHeld && spindlePosSync == 0 ? "Pause after this pass" : "Paused";
+      r = kwClBlocks() && kwCycleHeld ? KW_CL_HOLD : kwSpinOff() ? (kwCutoff && opIndex > 0 ? "Blade in the cut. RESET, then START" : kwSpinHint()) : !kwCycleHeld && spindlePosSync == 0 ? "Pause after this pass" : "Paused";
       *kind = KW_P_ASK;
     } else if (!isOn && !missing && kwSpinOff()) {
       r = kwSpinHint();
@@ -2217,6 +2234,7 @@ void kwUiTick() {
   snprintf(b, sizeof(b), "\"c\":%.2f,\"hold\":%d,\"paused\":%s,\"idle\":%s,", kwCAngle(), s.hold, kwPaused || s.hold == 2 ? "true" : "false",
            kwIdle() ? "true" : "false");
   o += b;
+  if (kwCarLock()) o += "\"cl\":true,";
   snprintf(b, sizeof(b), "\"io\":{\"ok\":%s,\"err\":%lu},", kwIoOk ? "true" : "false", (unsigned long) kwIoErrors);
   o += b;
   snprintf(b, sizeof(b), "\"sp\":{\"auto\":%s,\"wait\":%d,\"cmd\":%d,\"ov\":%d,\"prog\":%s,\"run\":%s,\"perm\":%s,\"frozen\":%s,\"rel\":%s,\"ctl\":%s,\"css\":%.0f,\"cap\":%.0f,\"max\":%d},",

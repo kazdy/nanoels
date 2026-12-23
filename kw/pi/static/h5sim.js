@@ -11,6 +11,7 @@ export const B = {
   MODE_GEARS: 97, MODE_TURN: 98, MODE_FACE: 99, MODE_CONE: 100, MODE_CUT: 101, MODE_THREAD: 102, MODE_ASYNC: 103,
   MODE_ELLIPSE: 104, MODE_GCODE: 105, MODE_Y: 106, MODE_JOYSTICK: 108, MODE_XGEAR: 109, MODE_SLOT: 110,
 };
+const CL_START = 'Carriage Lock is on: release it', CL_HOLD = 'Release Carriage Lock, then START';
 export const MODE_BY_CODE = { 97: 0, 109: 1, 103: 2, 100: 3, 98: 4, 99: 5, 101: 6, 102: 7, 104: 8, 105: 9, 106: 10, 108: 11, 110: 12 };
 export const MODE_NAMES = ['FEED', 'FEED X', 'ASYNC', 'TAPER', 'TURN', 'FACE', 'GROOVE', 'THREAD', 'ELLIPSE', 'PROGRAM', 'Y AXIS', 'JOYSTICK', 'SLOT', 'TAP'];
 const LAST_SETUP = { 3: 3, 4: 3, 5: 3, 6: 3, 7: 4, 8: 3, 9: 2, 12: 3, 13: 1 };
@@ -106,6 +107,18 @@ export class H5Sim {
     this.lastStatus = '';
   }
   setSpindleJog(v) { this.spJog = this.permit() && !this.spRun && !this.taken ? Math.sign(v) : 0; }   // own spring-return switch: 1 F, -1 R, 0
+  // MODE lever on the panel: 'manual' = feeding by hand (FEED), 'auto' = cycles and programs. Nothing starts by it; while something runs it waits for the end.
+  // null = a panel without the lever (the firmware does not send it yet)
+  setMode(v) { this.md = v === 'manual' || v === 'auto' ? v : null; if (!this.md) this.mdNow = null; this.modeSync(); this.lastStatus = ''; }
+  modeSync() {
+    if (!this.md || this.md === this.mdNow || this.locked) return; const first = !this.mdNow; this.mdNow = this.md; this.guide = null; this.num = null;
+    if (this.md === 'manual') { this.mdJob = [this.mode, this.inside, this.cutoff]; if (this.mode > 1) this.goJob(0, false); }
+    else if (!first && this.mode < 2) { const [m, inside, cut] = this.mdJob && this.mdJob[0] > 1 ? this.mdJob : [4, false, false]; this.goJob(m, inside, false, cut); }
+  }
+  // Carriage Lock: the carriage is clamped. What needs Z does not start, and holds like after PAUSE when the lever is thrown while it runs. Grooves and feed X go on.
+  setCarriage(on) { this.carLock = !!on; this.lastStatus = ''; }
+  needsZ() { return this.mode === 0 || this.mode === 9 || this.mode === 3 || this.mode === 4 || this.mode === 5 || this.mode === 7 || (this.mode === 6 && this.cutoff); }
+  clBlocks() { return !!this.carLock && this.needsZ() && !this.tapOn(); }
   setSpindleLock(on) { if (on && (this.spRun || !this.permitRelay() || !this.spAuto)) return; this.spLock = on; }
   setPot(v) { this.pot = Math.max(0, Math.min(1, v)); }
   setSpindleSwitch(v) {
@@ -612,6 +625,7 @@ export class H5Sim {
     if (this.num) return void this.numOn();
     const pass = passMode(this.mode), gear = [0, 1].includes(this.mode), no = (t, spin) => void this.say(t, spin);
     if (this.estop) return;
+    if (this.clBlocks() && (!this.on || this.hold)) { if (!this.on) no(CL_START); return; }
     if (!this.locked) {
       if ((pass || gear) && this.spinOff()) return no(this.spinHint(), true);
       if (pass && this.runDir() < 0) return no('Cycles cut with F, not R');
@@ -750,6 +764,7 @@ export class H5Sim {
   // ---------------------------------------------------------------- physics
   clampJog(ax, cur, nxt, sign) {
     if (this.jogStopped || this.offHeld) return cur;
+    if (ax === 'z' && this.carLock && nxt !== cur) { if (this.limNoted !== 3 || this.clock - (this.limAt || -1e9) > 2000) { this.say(CL_START); this.limAt = this.clock; this.limNoted = 3; } return cur; }
     const to = this.limStep(ax, cur, nxt);
     if (to !== nxt) { nxt = to; if (same(to, cur)) { const i = ax === 'x' ? 2 : sign > 0 ? 0 : 1; if (this.limNoted !== i || this.clock - (this.limAt || -1e9) > 2000) { this.say(`At the ${LIM_NAME[i]}`); this.limAt = this.clock; this.limNoted = i; } } }
     if (!passMode(this.mode)) {                    // in FEED the sizes stop the joystick, from outside it may go anywhere
@@ -773,13 +788,14 @@ export class H5Sim {
     if (this.power) {
       const at = this.slot(this.mode, this.inside, this.cutoff && this.mode === 6);
       if (!this.locked && at !== this.jobAt) { this.cutoff = at === 26; this.jobAt = at; }   // the mockup sets the mode directly: take it as it is
-      this.progCheck(); this.thickFollow();
+      this.modeSync(); this.progCheck(); this.thickFollow();
       if (!this.estop) {
         if (!this.held) { this.jogStopped = false; this.guideHit = 0; this.jogMul = 1; }
         else if (!this.on || [0, 1].includes(this.mode)) {
           const ax = this.held <= B.RIGHT ? 'z' : 'x', sign = this.held === B.LEFT || this.held === B.UP ? 1 : -1;
           if (this.ena[ax]) this[ax] = this.clampJog(ax, this[ax], this[ax] + sign * JOG_MM_S * this.jogMul * dt, sign);
         }
+        if (this.on && this.clBlocks()) { if (this.mode < 2) { this.finishRun('stopped'); this.say('Feed ended: Carriage Lock is on'); } else this.hold = true; }
         if (this.run) this.runTick(dt * this.speed);
         else if (this.on && [0, 1].includes(this.mode)) this.feedTick(dt * this.speed);
       }
@@ -934,7 +950,7 @@ export class H5Sim {
       if (this.on) {
         if (this.g84) return this.tapPrompt();
         if (this.hold && this.holdState() === 1) return P('Pause after this pass', 1);
-        if (this.hold) return P(this.required() && this.progBlock() ? this.progBlock() : this.trip === 2 ? 'F/0/R was moved. START continues' : 'Paused', 1);
+        if (this.hold) return P(this.carLock ? CL_HOLD : this.required() && this.progBlock() ? this.progBlock() : this.trip === 2 ? 'F/0/R was moved. START continues' : 'Paused', 1);
         if (this.run && this.run.move && this.waits()) return P('Waiting for the spindle', 1);
         if (!this.spAuto && this.sp.rpm && Math.abs(Math.abs(this.rpm) - this.spCmd) > 0.15 * this.spCmd) return P(`Set speed ~${this.spCmd} (now ${Math.round(Math.abs(this.rpm))})`, 2);
         return P(this.run ? this.run.cmd.slice(0, 30) : '');
@@ -957,7 +973,7 @@ export class H5Sim {
         const z = this.mode === 6 ? this.cutZ() ?? this.z : g(zs), x = g(xs);
         return P(Math.abs(z - this.z) < STEP / 2 && Math.abs(x - this.x) < STEP / 2 ? 'Way clear?' : `To Ø${this.fmtLen(2 * Math.abs(x), 2)} Z${this.fmtLen(z, 2)}`, 1);
       }
-      if (this.on && this.hold) return P(this.spinOff() ? (this.cutoff && this.op > 0 ? 'Blade in the cut. RESET, then START' : this.spinHint()) : this.holdState() === 1 ? 'Pause after this pass' : 'Paused', 1);
+      if (this.on && this.hold) return P(this.clBlocks() && this.holdState() === 2 ? CL_HOLD : this.spinOff() ? (this.cutoff && this.op > 0 ? 'Blade in the cut. RESET, then START' : this.spinHint()) : this.holdState() === 1 ? 'Pause after this pass' : 'Paused', 1);
       if (!this.on && !missing && this.spinOff()) return P(this.spinHint(), 2);
       if (this.on) return P(`Pass ${this.op} of ${Math.max(this.op, this.passes * this.starts)}`);
       if (this.done === 1) return P(this.mode === 7 ? 'Try it. Do not move the part' : this.cutoff ? 'Done. The part is off' : 'Done. Measure it');
@@ -978,7 +994,7 @@ export class H5Sim {
       num: { active: !!this.num, raw: this.num ? this.num.raw : 0, value: this.num ? this.num.value : 0, text: this.num ? this.num.text : '' },
       end: this.end, done: this.done, take: this.done === 2 ? r4(this.take) : 0, left: this.pickLeft, sharp: this.sharp, finish: this.finish,
       maxRpm: this.mode === 7 && this.pitch ? Math.min(9999, Math.floor(RAPID_MM_S * 60 / (Math.abs(this.pitch) * this.starts))) : 0, ratioSet: this.ratioSet && this.cone > 0,
-      ...(alarm ? { alarm } : {}),
+      ...(alarm ? { alarm } : {}), ...(this.carLock ? { cl: true } : {}), ...(this.md ? { md: this.md, mdNow: this.mdNow } : {}),
       lim: { chuck: this.limShown(0), tail: this.limShown(1), xout: this.limShown(2), ok: this.limitsOk }, zero: { ...this.zero }, rough: this.rough ? 'steps' : 'along',
       cutoff: this.cutoff && this.mode === 6, blade: this.blade, peck: this.peck, len: this.len, edge: this.edgeTail ? 'tail' : 'chuck',
       prg: { spindle: !!prg, rpm: prg ? this.scan.rpm : 0 }, reset: !this.permitRelay(), tap: this.tapView(),

@@ -45,6 +45,7 @@ button .sub { display: block; font-size: 17px; color: var(--lab); font-weight: 4
 #rail button { flex-direction: column; gap: 5px; min-height: 78px; padding: 0; background: transparent; border-color: transparent; font-size: 20px; font-weight: 500; color: var(--lab); }
 #rail button svg { width: 32px; height: 32px; }
 #rail button.on { background: var(--touch); color: var(--txt); border-color: var(--edge); box-shadow: inset 4px 0 0 var(--ask); }
+#rail [hidden] { display: none; } #modebadge { text-align: center; font-size: 19px; line-height: 26px; font-weight: 700; color: var(--txt); padding: 3px 0; border-radius: 8px; background: var(--well); border: 1px solid var(--line); }
 #rail .sp { flex: 1; } #rail button.simbtn { min-height: 64px; font-size: 17px; }
 #rail button.assist { color: var(--violet); } #rail button.assist.on { background: var(--violet-dk); border-color: var(--violet); color: var(--txt); }
 

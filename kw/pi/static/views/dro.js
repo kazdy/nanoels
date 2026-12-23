@@ -17,7 +17,7 @@ export function mount(el, app) {
   const P = app.points, O = { stop: true, sound: false, part: true, names: true, lock: true, list: true, scale: 'FIT', ...(() => { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch { return {}; } })() };
   const store = () => { try { localStorage.setItem(KEY, JSON.stringify(O)); } catch { /* sandboxed page: kept until reload */ } };
   let shown = false, stock = null, auto = false, passed = new Set(), dir = { z: 0, r: 0 }, was = null, feed = 0, feedAt = null, M = null, beepAt = 0, sang = false, sig = '', alarmOn = '';
-  const L = () => app.lathe, st = () => app.els.st, free = (s) => s && !s.on && !s.paused;
+  const L = () => app.lathe, st = () => app.els.st, free = (s) => s && !s.on && !s.paused, byHand = (s) => free(s) || s && s.on && s.mode < 2;      // feeding along Z or X cuts like driving by hand
 
   // ---------------------------------------------------------------- readouts
   const axis = (k) => {
@@ -122,7 +122,7 @@ export function mount(el, app) {
     const now = performance.now(), r = Math.abs(s.x.pos), z = s.z.pos;
     if (was) { const dz = z - was.z, dr = r - was.r; if (Math.hypot(dz, dr) > 0.02) { const l = Math.hypot(dz, dr); dir = { z: dz / l, r: dr / l }; } }
     was = { z, r }; if (!feedAt) feedAt = { t: now, z, r }; else if (now - feedAt.t > 400) { const f = s.rpm > 20 ? Math.hypot(z - feedAt.z, r - feedAt.r) / ((now - feedAt.t) / 60000 * s.rpm) : 0; feed = f > 0.004 ? (feed ? 0.5 * feed + 0.5 * f : f) : 0; feedAt = { t: now, z, r }; }
-    if (free(s)) { sameBar(); if (stock) { stock.setTool(app.tool(app.active.tool) || { kind: 'turn' }); if (app.zeroing) stock.last = null; else stock.follow(s.x.pos, z); } }
+    if (byHand(s)) { sameBar(); if (stock) { stock.setTool(app.tool(app.active.tool) || { kind: 'turn' }); if (app.zeroing) stock.last = null; else stock.follow(s.x.pos, z); } }
     if (!shown) return; follow(s); sing(); paint();
   }
   P.on(() => { if (shown) paint(); }); P.shifted = (d) => { if (stock) stock.shift(d); };

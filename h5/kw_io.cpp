@@ -90,7 +90,8 @@ uint8_t KwIoLogic::outputs(const KwIoCmd& c, uint32_t ms) {
   if (c.axesOn && s_.pilz) o |= 1 << KW3A_AXEN;
   if ((int32_t) (almUntil_ - ms) > 0) o |= 1 << KW3A_ALMRST;
   if (s_.mql) o |= 1 << KW3A_MQL;
-  if (s_.carriage) o |= 1 << KW3A_CL;
+  clamp_ = s_.carriage && (clamp_ || !c.zBusy);       // nigdy nie zaciska jadacego suportu; raz zacisnieta trzyma do puszczenia dzwigienki
+  if (clamp_) o |= 1 << KW3A_CL;
   return o;
 }
 

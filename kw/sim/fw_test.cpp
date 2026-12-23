@@ -18,7 +18,7 @@ static void fail(const char* f, ...) {
 
 // ---------------------------------------------------------------- the machine around the ELS (model of io_test.cpp)
 struct Machine {
-  bool start = false, pause = false, cstop = false, stop = false, reset = false, estop = false, lock = false, alarm = false, automatic = true;
+  bool start = false, pause = false, cstop = false, stop = false, reset = false, estop = false, lock = false, alarm = false, automatic = true, carriage = false;
   int dir = 1, jog = 0, joyX = 0, joyZ = 0; char key = 0; float pot = 0.5f;
   bool pilz = false, armed = false, perm = false, was = false;
   double rpm = 0, counts = 0, spinScale = 1; uint64_t at = 0;
@@ -32,7 +32,7 @@ struct Machine {
     HostBoard& h = hostBoard;
     h.a2 = ~(bit(KW2A_START, start) | bit(KW2A_PAUSE, pause) | bit(KW2A_CSTOP, cstop) | bit(KW2A_SPSTOP, stop) | bit(KW2A_FWD, dir > 0) | bit(KW2A_REV, dir < 0) | bit(KW2A_JOGF, jog > 0) | bit(KW2A_RST, reset));
     h.b1 = ~bit(KW1B_SPL, lock);
-    h.b2 = ~(bit(KW2B_ESTOP, !estop) | bit(KW2B_JOGB, jog < 0));
+    h.b2 = ~(bit(KW2B_ESTOP, !estop) | bit(KW2B_JOGB, jog < 0) | bit(KW2B_CL, carriage));
     h.b3 = ~(bit(KW3B_KALM, !alarm) | bit(KW3B_AUT, live && automatic) | bit(KW3B_PERM, perm));
     hostPins[KWIO_PILZ] = pilz;
     for (int r = 0; r < 4; r++) { h.cols[r] = 0xFF; for (int c = 0; c < 4; c++) if (key && "123A456B789C*0#D"[r * 4 + c] == key) h.cols[r] &= ~(1 << (4 + c)); }
@@ -183,7 +183,7 @@ static void command(const std::string& line) {
   if (c == "start") { if (!isOn && !kwPaused) raw.clear(), rawStep(); m.start = true; lastStart = kwNowUs; step(60); lastStart = kwNowUs; m.start = false; step(60); }
   else if (c == "stop") press(m.cstop); else if (c == "pause") press(m.pause); else if (c == "reset") press(m.reset, 100); else if (c == "redstop") press(m.stop);
   else if (c == "hold") { m.cstop = true; step(v); m.cstop = false; step(60); }          // STOP held for ms
-  else if (c == "estop") m.estop = v != 0; else if (c == "alarm") m.alarm = v != 0; else if (c == "lock") press(m.lock);
+  else if (c == "estop") m.estop = v != 0; else if (c == "alarm") m.alarm = v != 0; else if (c == "lock") press(m.lock); else if (c == "carriage") { m.carriage = v != 0; step(60); }
   else if (c == "dir") m.dir = a == "F" ? 1 : a == "R" ? -1 : 0; else if (c == "auto") m.automatic = v != 0, m.perm = false; else if (c == "pot") m.pot = v;
   else if (c == "key") for (char k : a) { m.key = k == '.' ? 'D' : k; if (k == '#') lastNum = 0; step(40); m.key = 0; step(40); }
   else if (c == "nx") { std::istringstream l(a); int code; while (l >> code) { if (code == KW_TAP_OUT) lastStart = kwNowUs; kwPushAction(code, true); step(60); } }   // BACK OUT ends a PAUSE

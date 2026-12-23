@@ -100,6 +100,8 @@ export { prepDia, halfAngle, taperLabel as taperName };
 
 // ---------------------------------------------------------------- the word and the line at the top
 // -> { state:'IDLE'|'READY'|'RUNNING'|'PAUSED'|'DONE'|'ALARM'|'NO LINK', cls, line, kind:'', 'warn', 'ask' }
+// what the Carriage Lock stops: everything that moves along Z. A groove and feed X go on
+export const needsZ = (st) => [MODE.FEED, MODE.PROGRAM, MODE.TAPER, MODE.TURN, MODE.FACE, MODE.THREAD].includes(st.mode) || st.mode === MODE.CUT && !!st.cutoff;
 const progTitle = (st) => (st.gc && st.gc.prog) || '';
 export function describe(st, connected = true, x = {}) {
   if (!connected || !st) return { state: 'NO LINK', cls: 'nolink', line: 'No link to the lathe control. The machine works on its own panel: use START and STOP there.', kind: 'warn' };
@@ -108,6 +110,7 @@ export function describe(st, connected = true, x = {}) {
   const M = MODE_WORD(st), S = st.sp || {}, D = (state, cls, line, kind = '') => ({ state, cls, line, kind }), spin = S.wait === 2 ? 'The spindle is off. Set the switch to F or R, press RESET' : 'The spindle is off. Press RESET';
   if (st.mode === MODE.TAP && (st.on || st.paused)) return tapLine(st);
   if (st.on || st.paused) {
+    if (st.cl && st.paused && needsZ(st)) return D('PAUSED', 'pause', 'Carriage Lock is on. Release it, then START goes on', 'warn');
     if (st.mode === MODE.PROGRAM) {
       if (st.tap && st.tap.phase && !/^Pause: /.test(st.prompt || '')) return tapLine(st, null, progTitle(st));
       if (st.paused) return D('PAUSED', 'pause', st.reset || S.wait && /spindle|RESET/i.test(st.prompt) ? 'The machine is off: press RESET, then START. The program goes on' : /^(Paused|Feed hold)\b/.test(st.prompt || 'Paused') ? 'Paused. START goes on, STOP ends the program' : (st.prompt || 'Paused. START goes on').replace(/^Pause: (KW )?/, '').replace(/\.?\s*START = continue$/, ''), 'warn');
@@ -121,6 +124,7 @@ export function describe(st, connected = true, x = {}) {
   if (st.num && st.num.active) return D('IDLE', 'idle', `${st.num.text} is typed on the panel. # puts it into ${x.asked || 'the size that glows'}`, 'ask');
   if (st.promptKind === 2 && st.prompt && !/^(Set the sizes|No programs yet|Spindle|Set F or R|F\/0\/R is at 0|Ended by E-STOP)/.test(st.prompt)) return D('IDLE', 'idle', st.prompt, 'warn');
   if (st.guide) return D('IDLE', 'idle', `Drive ${st.guide.axis.toUpperCase()}: it stops by itself at ${st.guide.axis === 'x' ? `Ø${short(dia(st.guide.target))}` : `Z ${short(st.guide.target)}`}`, 'ask');
+  if (st.cl && needsZ(st)) return D('SET UP', 'idle', 'Carriage Lock is on: the carriage cannot move. Release it on the panel', 'warn');
   if (st.mode === MODE.PROGRAM) {
     const n = progTitle(st); if (!n) return D('IDLE', 'idle', 'START does nothing yet: choose a program first');
     if (S.wait && st.setup >= 2) return D('READY', 'ready', `${spin}, then START runs ${n}`, 'warn');
