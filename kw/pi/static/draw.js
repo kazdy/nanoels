@@ -13,7 +13,8 @@
 //   threads:[{z0,z1,d,root,pitch,inside,left,depth(0..1)}], holes (from a StockModel: faceHoles, radialHoles, keyways, flats are taken from model)
 //   chuck:{jawZ} | null          jawZ missing = the place is not known: a break line is drawn in the bar
 //   tailstock:{kind,d,len,out,z} z = where its tip is (0 = touching the face)
-//   tool:{x,z,shape:tool,live:'axial'|'radial',feed:[dz,dx],off}    x = radius (sign ignored)
+//   tool:{x,z,shape:tool,live:'axial'|'radial',feed:[dz,dx],at}    x = radius (sign ignored); at = displayed Z when the shape is drawn
+//                                beside it (a blade is drawn at z = Z - width, because Z is its chuck-side edge)
 //   path:[{x0,z0,x1,z1,kind:'rapid'|'cut'|'thread',pass}], pass: current one, upto: index of the current segment
 //   finish: mm of the last pass, section:true = always a section view, tint: '#rrggbb' of the material
 //   dims:[{id,type:'dia'|'z'|'len'|'angle',z|z0,z1,r,label,value,state:'set'|'ask'|'empty'|'read'}]
@@ -305,7 +306,7 @@ export class PartView {
   }
   nearLimit(c, t) {                                             // closer than 5 mm: say how far
     const L = this.s.limits, r = Math.abs(t.x); if (!L) return; const D = [];
-    if (Number.isFinite(L.chuck)) D.push([L.chuck - t.z, 'chuck limit']); if (Number.isFinite(L.tail)) D.push([t.z - L.tail, 'tailstock limit']); if (Number.isFinite(L.xout)) D.push([Math.abs(L.xout) - r, 'X limit']);
+    if (Number.isFinite(L.chuck)) D.push([L.chuck - (t.at ?? t.z), 'chuck limit']); if (Number.isFinite(L.tail)) D.push([(t.at ?? t.z) - L.tail, 'tailstock limit']); if (Number.isFinite(L.xout)) D.push([Math.abs(L.xout) - r, 'X limit']);
     const d = D.sort((a, b) => a[0] - b[0])[0]; if (!d || d[0] > 5) return;
     const at = d[0] <= 0.02, txt = at ? `at the ${d[1]}` : `${d[0].toFixed(1)} mm to the ${d[1]}`; c.font = `600 24px ${FONT}`; const w = c.measureText(txt).width + 28, W = this.w - this.right, x = Math.max(6, Math.min(W - w - 6, this.X(t.z) + 26)), y = Math.max(this.oy + 8, Math.min(this.h - this.botBand - 48, this.Y(r) + 62));
     c.beginPath(); c.roundRect(x, y, w, 40, 8); c.fillStyle = at ? '#CE2829' : '#F7AE18'; c.fill(); c.fillStyle = at ? '#FFF' : '#000'; c.textAlign = 'left'; c.textBaseline = 'middle'; c.fillText(txt, x + 14, y + 21);
@@ -369,9 +370,9 @@ export class PartView {
 
   // ---------------------------------------------------------------- moving things
   drawToolAt(c, t) {
-    const W = this.w - this.right, H = this.h - (this.s.scales === false ? 0 : SCALE_B), r = Math.abs(t.x), x = this.X(t.z), y = this.Y(r), P = this.P, tool = t.shape || t.tool || { kind: 'turn' };
+    const W = this.w - this.right, H = this.h - (this.s.scales === false ? 0 : SCALE_B), r = Math.abs(t.x), x = this.X(t.z), xz = this.X(t.at ?? t.z), y = this.Y(r), P = this.P, tool = t.shape || t.tool || { kind: 'turn' };
     c.save(); c.beginPath(); c.rect(0, 0, W, H); c.clip();
-    c.strokeStyle = P.ask; c.globalAlpha = 0.4; c.lineWidth = 1; c.setLineDash([5, 5]); c.beginPath(); c.moveTo(x, this.oy); c.lineTo(x, H); c.moveTo(x, y); c.lineTo(W, y); c.stroke(); c.setLineDash([]); c.globalAlpha = 1;
+    c.strokeStyle = P.ask; c.globalAlpha = 0.4; c.lineWidth = 1; c.setLineDash([5, 5]); c.beginPath(); c.moveTo(xz, this.oy); c.lineTo(xz, H); c.moveTo(x, y); c.lineTo(W, y); c.stroke(); c.setLineDash([]); c.globalAlpha = 1;
     if (x > -10 && x < W + 12 && y < H + 4) {
       drawTool(c, tool, this.k, x, y, { minInsert: 38, maxInsert: 84, live: t.live });
       if (t.feed) this.feedArrow(c, x, y, t, tool);
@@ -382,7 +383,7 @@ export class PartView {
     c.restore(); this.nearLimit(c, t);
     if (this.lensOn) { const q = this.lensOn, lx = q.ox - t.z * q.k, ly = q.oy + r * q.k; if (Math.hypot(lx - q.cx, ly - q.cy) < q.rad * 1.5) { c.save(); c.beginPath(); c.arc(q.cx, q.cy, q.rad - 1, 0, 7); c.clip(); drawTool(c, tool, Math.min(q.k, 12), lx, ly, {}); c.restore(); } }
     if (this.s.scales !== false) {                              // where the tool is, on both scales
-      c.fillStyle = '#FFDB73'; if (x > 0 && x < W) { c.beginPath(); c.moveTo(x, H + 1); c.lineTo(x - 7, H + 12); c.lineTo(x + 7, H + 12); c.closePath(); c.fill(); } if (y < H) { c.beginPath(); c.moveTo(W + 1, y); c.lineTo(W + 12, y - 7); c.lineTo(W + 12, y + 7); c.closePath(); c.fill(); }
+      c.fillStyle = '#FFDB73'; if (xz > 0 && xz < W) { c.beginPath(); c.moveTo(xz, H + 1); c.lineTo(xz - 7, H + 12); c.lineTo(xz + 7, H + 12); c.closePath(); c.fill(); } if (y < H) { c.beginPath(); c.moveTo(W + 1, y); c.lineTo(W + 12, y - 7); c.lineTo(W + 12, y + 7); c.closePath(); c.fill(); }
     }
   }
   feedArrow(c, x, y, t, tool) {
@@ -476,18 +477,19 @@ export class PartView {
       if (p.c || p.r) { const t = p.c ? `C${num(p.c)}` : `R${num(p.r)}`; c.fillStyle = 'rgba(8,12,16,.75)'; c.fillRect(x - 22, y - 38, 44, 22); c.fillStyle = P.contour; c.fillText(t, x, y - 26); } });
     if (this.drag !== null && pts[this.drag]) { const p = pts[this.drag], t = `Ø${num(p.d)}   Z ${num(p.z)}`, x = Math.max(80, Math.min(this.w - 130, this.X(p.z))), y = this.Y(p.d / 2) + 42; c.font = `600 24px ${FONT}`; const w = c.measureText(t).width + 24; c.fillStyle = P.askbg; c.beginPath(); c.roundRect(x - w / 2, y - 18, w, 38, 8); c.fill(); c.fillStyle = P.txt; c.fillText(t, x, y + 2); }
   }
+  grab(e) { try { this.cv.setPointerCapture(e.pointerId); } catch { /* the finger is already gone */ } }
   at(e) { const q = this.cv.getBoundingClientRect(); return [(e.clientX - q.left) * this.w / q.width, (e.clientY - q.top) * this.h / q.height]; }
   down(e) {
     const [x, y] = this.at(e), hit = this.tags.find((t) => x >= t.x - 6 && x <= t.x + t.w + 6 && y >= t.y - 6 && y <= t.y + t.h + 8);
     if (hit) { if (hit.state !== 'read' && this.onDim) this.onDim(hit.id); return; }
     if (this.s.marks && this.onMark) {
       let m = null, md = 30; this.s.marks.forEach((q, i) => { const d = Math.hypot(this.X(q.z) - x, this.Y(q.r) - y); if (d < md) { md = d; m = i; } });
-      if (m !== null && md > 14 && this.onTap && this.onTap({ z: this.toZ(x), r: this.toR(y), px: x, py: y })) return;      // beside a point, on a line: the line
-      if (m !== null) { this.mark = { i: m, x, y, moved: false }; this.cv.setPointerCapture(e.pointerId); return; }
+      if (m !== null && md > 10 && this.onTap && this.onTap({ z: this.toZ(x), r: this.toR(y), px: x, py: y })) return;      // beside a point, on a line: the line
+      if (m !== null) { this.mark = { i: m, x, y, moved: false }; this.grab(e); return; }
     }
     const pts = this.s.points; if (!pts || !this.onContour) { if (this.onTap && y > this.oy && y < this.h - this.botBand) this.onTap({ z: this.toZ(x), r: this.toR(y), px: x, py: y }); return; }
     let best = null, bd = 36; pts.forEach((p, i) => { const d = Math.hypot(this.X(p.z) - x, this.Y(p.d / 2) - y); if (d < bd) { bd = d; best = i; } });
-    this.sel = this.drag = best; if (best !== null) this.cv.setPointerCapture(e.pointerId); this.onContour(pts, false, best); this.ask();
+    this.sel = this.drag = best; if (best !== null) this.grab(e); this.onContour(pts, false, best); this.ask();
   }
   move(e) {
     if (this.mark) { const [x, y] = this.at(e), M = this.mark; if (!M.moved && Math.hypot(x - M.x, y - M.y) < 8) return; M.moved = true; const q = this.k > 11 ? 10 : 2, f = (v) => Math.round(v * q) / q; M.to = { z: Math.max(0, f(this.toZ(x))), r: Math.max(0, f(2 * this.toR(y)) / 2) }; this.onMark(M.i, M.to, 'move'); return; }

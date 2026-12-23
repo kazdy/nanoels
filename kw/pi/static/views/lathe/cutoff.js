@@ -23,7 +23,7 @@ export function cutoffPanel(L) {
     paint(side, st) {
       const step = jobStep(st), w = hint(st), m = app.material(app.workMaterial), a = advice(app, st), t = app.tool(app.active.tool);
       side.append(h('div.ltiles', {}, tile('feed, mm per turn', num(Math.abs(st.pitch), 3).replace(/0$/, ''), 'half below Ø5', () => pickFeed(L)), tile('chip break', st.peck > 0 ? short(st.peck) : 'no', st.peck > 0 ? 'mm, then back' : 'in one go', askPeck, st.peck > 0 ? '' : '.word.none'),
-        tile('blade', `${short(blade(st))} mm`, 'wide', askBlade), tile('face touched with', st.edge === 'tail' ? 'right edge' : 'left edge', 'of the blade', () => app.els.code(384).catch(L.err), '.word'),
+        tile('blade', `${short(blade(st))} mm`, 'wide', askBlade), st.edge === 'tail' ? tile('face touched with', 'right edge', 'tap: chuck side', () => app.els.code(384).catch(L.err), '.word') : toolTiles(L, st)[1],
         toolTiles(L, st)[0], tile('material', m ? m.name.split(' ')[0] : 'choose', a ? `${Math.min(a.rpm, 800)} rpm` : 'for the speed', () => pickMaterial(L), m ? '.word' : '.word.none')));
       const type = (fn, l = 'TYPE') => h('button.ltype', { onclick: fn }, l), say = (t2, x) => h('div.lsay', {}, h('span', {}, `step ${step.n} of ${step.of}`), h('b', {}, t2), x ? h('i.warn', {}, x) : null);
       if (step) {
@@ -43,7 +43,7 @@ export function cutoffPanel(L) {
       if (len !== null && !st.done) s.path = [{ x0: R + 1.5, z0: len + w / 2, x1: re, z1: len + w / 2, kind: 'cut', pass: 1 }];
       s.dims = [{ id: 'xs', type: 'dia', z: at + w + (s.room.z1 - at - w) * 0.5, r: R, label: step && step.role === 2 ? 'bar Ø?' : 'bar Ø', value: step && step.role === 2 && typed ? typed : num(dia(vs ?? st.x.pos)), live: vs === null, state: state(vs, step && step.role === 2) }, { id: 'xe', type: 'dia', z: at + w / 2, r: re, label: step && step.role === 3 ? 'end Ø?' : 'end Ø', value: ve === null ? (typed && step && step.role === 3 ? typed : null) : num(dia(ve)), state: state(ve, step && step.role === 3) },
         { id: 'len', type: 'len', z0: 0, z1: at, label: askL ? 'part length?' : 'part length', value: askL ? typed || num(st.z.pos) : len === null ? null : num(len), live: askL && !typed, state: state(len, askL) }];
-      s.tool = { x: st.x.pos, z: zt, shape: { ...T, kind: 'groove', width: w, reach: Math.max(Number(T.reach) || 0, 14) } }; s.limits = limitsOf(st); s.chuck = chuckOf(st); void outside; return s;
+      s.tool = { x: st.x.pos, z: zt, at: st.z.pos, shape: { ...T, kind: 'groove', width: w, reach: Math.max(Number(T.reach) || 0, 14) } }; s.limits = limitsOf(st); s.chuck = chuckOf(st); void outside; return s;
     },
     onDim(id) { if (id === 'len') askLen(); else L.typeSize(roles(L.st)[id === 'xs' ? 2 : 3]); },
   };

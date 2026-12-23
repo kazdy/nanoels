@@ -144,8 +144,7 @@
   "kind": "finish",
   "toolKinds": [
    "turn",
-   "bore",
-   "chamfer"
+   "bore"
   ],
   "main": [
    "d",
@@ -226,7 +225,7 @@
    ],
    [
     "peck",
-    "Depth per plunge (0 = in one go)",
+    "Peck every",
     "mm",
     0.5
    ],
@@ -289,7 +288,7 @@
    ],
    [
     "peck",
-    "Depth per plunge (0 = in one go)",
+    "Peck every",
     "mm",
     0.5
    ],
@@ -300,7 +299,7 @@
     "auto"
    ]
   ],
-  "help": "Room for the thread to end in front of a shoulder. Sizes follow the pitch. They are assumed values, compare them with DIN 76 when a drawing asks for it."
+  "help": "Room for the thread to end in front of a shoulder. Metric sizes follow DIN 76, form A; other pitches use the same proportions."
  },
  "thread": {
   "name": "Thread",
@@ -382,7 +381,7 @@
    ],
    [
     "peck",
-    "Break the chip every (0 = no)",
+    "Peck every",
     "mm",
     2
    ],
@@ -400,7 +399,7 @@
    ],
    [
     "ch",
-    "Chamfer on the part edge (0 = none)",
+    "Chamfer on the part edge",
     "mm",
     0
    ]
@@ -570,7 +569,7 @@
    ],
    [
     "peck",
-    "Depth per plunge (0 = in one go)",
+    "Peck every",
     "mm",
     2
    ]
@@ -627,7 +626,7 @@
    ],
    [
     "peck",
-    "Depth per plunge (0 = in one go)",
+    "Peck every",
     "mm",
     2
    ]

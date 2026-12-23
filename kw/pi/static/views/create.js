@@ -9,11 +9,11 @@ import { toolIcon, drawTool, drawFront, liveShape } from '../tooldraw.js';
 import { METRIC, INCH } from '../threads.js';
 
 // the number pad has room for one row of quick values
-export function numpad(o) { const w = (c) => 48 + 11 * String(c).length; let L = o.chips || [], room = 500 - (o.auto !== undefined && o.auto !== null ? 90 + 11 * String(o.auto).length : 0); while (L.length && L.reduce((a, c) => a + w(c), 0) > room) L = L.length > 5 ? L.filter((_, i) => i % 2 === 0) : L.slice(0, -1); return pad({ ...o, chips: L }); }
+export function numpad(o) { const w = (c) => 48 + 11 * String(c && typeof c === 'object' ? c.label : c).length; let L = o.chips || [], room = 500 - (o.auto !== undefined && o.auto !== null ? 90 + 11 * String(o.auto).length : 0); while (L.length && L.reduce((a, c) => a + w(c), 0) > room) L = L.length > 5 ? L.filter((_, i) => i % 2 === 0) : L.slice(0, -1); return pad({ ...o, chips: L }); }
 export const slug = (t) => (t || 'part').toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '').replace(/ł/g, 'l').replace(/[^\w-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40).padEnd(2, '0');
 export const clean = (p) => JSON.parse(JSON.stringify(p, (k, v) => (k === '_resolved' ? undefined : v)));
 // a name people use: 'C45', 'S235JR mild steel', 'Stainless 304'
-export const matName = (m) => { if (!m) return 'choose'; const s = m.name.replace(/\s*\(.*/, ''); return /^1\.\d+/.test(s) ? `Stainless ${(m.aliases || []).join(' ').match(/\b3\d\d\w?\b/)?.[0] || s}` : s; };
+export const matName = (m) => { if (!m) return 'choose'; const s = m.name.replace(/\s*\(.*/, ''); return m.short || (/^1\.\d+/.test(s) ? `Stainless ${(m.aliases || []).join(' ').match(/\b3\d\d\w?\b/)?.[0] || s}` : s); };
 export const n3 = (v) => (v === null || v === undefined || Number.isNaN(Number(v)) ? '' : Number(v).toFixed(3));
 // append without the word "null" for things that are not there
 export const put = (el, ...kids) => { el.append(...kids.flat(9).filter((k) => k !== null && k !== undefined && k !== false)); return el; };
@@ -62,7 +62,8 @@ export function mount(el, app, part) {
   const strip = h('div.p-strip.scroll'), stage = h('div.p-stage', {}, h('div.p-two', {}, frontBox, h('div.p-draw', {}, cv)), strip);
   part.views = views;
   const right = h('div.p-right.scroll');
-  el.append(h('div.p-shape', {}, left, stage, right));
+  const info = h('div.p-cut');                           // speed, feed, passes: under the fields, never scrolled away
+  el.append(h('div.p-shape', {}, left, stage, h('div.p-side', {}, right, info)));
 
   // ---------------------------------------------------------------- compute
   function regen() {
@@ -172,12 +173,13 @@ export function mount(el, app, part) {
     if (k === 'z') { if (b) b.z0 = v; s.z = v; } else if (k === 'd1') s.d1 = v; else { if (!tap) s.d1 = v; s.d = v; }
     o.points = pointsOf(S); changed();
   }
+  const ZERO = ['peck', 'ch', 'spring'];                    // 0 is called 'none'
   const CHIPS = { depth: [0.2, 0.5, 1, 2], c: [0.3, 0.5, 1, 1.5, 2], a: [30, 45, 60], peck: [0, 0.5, 1, 2, 5], ch: [0, 0.2, 0.5, 1], n: [1, 2, 3, 4, 6, 8], w: [2, 3, 4, 5], spring: [0, 1, 2], dEnd: [0, 1], allow: [0, 0.1, 0.2, 0.3] };
   async function param(o, key) {
     const def = OPS[o.op].params.find((q) => q[0] === key); if (!def) return; const [, label, unit, dv] = def, raw = o.p ? o.p[key] : undefined, res = o._resolved ? o._resolved[key] : dv, isAuto = raw === undefined || raw === 'auto' || raw === '';
     if (key === 'len' && o.op !== 'thread') return;
     if ((key === 'd' || key === 'p') && (o.op === 'thread' || o.op === 'undercut')) return pickThread(o);
-    const v = await numpad({ title: label, unit: unit === 'yes' ? '' : unit, value: isAuto && dv === 'auto' ? '' : fmt(isAuto ? res : raw), auto: dv === 'auto' ? fmt(res) : null, chips: CHIPS[key] || [], allowNeg: key === 'a0', int: ['n', 'spring', 'passes', 'rpm'].includes(key) });
+    const v = await numpad({ title: label, unit: unit === 'yes' ? '' : unit, value: isAuto && dv === 'auto' ? '' : fmt(isAuto ? res : raw), auto: dv === 'auto' ? fmt(res) : null, chips: ZERO.includes(key) ? [{ label: 'none', value: 0 }, ...(CHIPS[key] || []).filter((v2) => v2)] : CHIPS[key] || [], allowNeg: key === 'a0', int: ['n', 'spring', 'passes', 'rpm'].includes(key) });
     if (v === null) return; set(o, key, v); changed();
   }
   function pickThread(o) {
@@ -199,7 +201,7 @@ export function mount(el, app, part) {
   // ---------------------------------------------------------------- right side
   const field = (label, value, fn, cls = '') => h('button.p-field' + cls, { onclick: fn }, h('span', {}, label), h('b', {}, value));
   function renderSide() {
-    clear(right); clear(strip); strip.hidden = true; const o = prog().ops[sel]; if (!o) { put(right, h('div.empty', {}, 'Choose an operation, or add one')); return; }
+    clear(right); clear(strip); strip.hidden = true; info.textContent = ''; const o = prog().ops[sel]; if (!o) { put(right, h('div.empty', {}, 'Choose an operation, or add one')); return; }
     const def = OPS[o.op], p = { ...(o.p || {}), ...(o._resolved || {}) }, tl = app.tool(o.tool), e = errOf(sel), w = warnOf(sel);
     put(right, h('div.p-title', {}, h('h2', {}, def.name, o.op === 'contour' || o.op === 'bore' ? h('i', {}, `step ${step + 1} of ${stepsOf(o.points || []).steps.length}`) : null), h('button.x.ghost', { 'aria-label': 'More actions', onclick: menu }, '⋯')));
     if (e) put(right, h('div.p-msg.bad', {}, bare(e)));
@@ -222,7 +224,7 @@ export function mount(el, app, part) {
           field('taper', tap ? `${fmt(angleOfStep(s), 2)}°` : 'none', () => pickAngle(s, upd, ins)));
       }
     } else for (const k of def.main || []) if (def.params.some((q) => q[0] === k)) put(right, paramField(o, k, p));
-    if (result && result.stats && !def.tail && !e) { const cd = speeds(o); if (cd) put(right, h('div.p-cut', {}, cd)); }
+    if (result && result.stats && !def.tail && !e) { const cd = speeds(o); info.textContent = cd || ''; }
     if ((o.op === 'contour' || o.op === 'bore') && more) { const S = stepsOf(o.points || []), ins = o.op === 'bore'; put(right, S.steps.length > 1 ? h('button.p-more.danger', { onclick: () => { const was = clean(o.points), Q = stepsOf(o.points); Q.steps.splice(step, 1); Q.steps.forEach((x, i) => { x.z0 = i ? Q.steps[i - 1].z : 0; }); if (Q.last < Q.steps[Q.steps.length - 1].d1 && !ins) Q.last = Q.steps[Q.steps.length - 1].d1; o.points = pointsOf(Q); changed(); undoToast('Step deleted', () => { o.points = was; changed(); }); } }, 'DELETE STEP') : null); }
     const rest = def.params.filter(([k]) => !(def.main || []).includes(k) && !(o.op === 'thread' && k === 'p'));
     if (!rest.length && !(def.main || []).length) put(right, h('div.p-help', {}, def.help));
@@ -232,7 +234,7 @@ export function mount(el, app, part) {
     const [, label, unit, dv] = OPS[o.op].params.find((q) => q[0] === k), raw = o.p ? o.p[k] : undefined, isAuto = dv === 'auto' && (raw === undefined || raw === 'auto' || raw === ''), v = p[k];
     if (k === 'd' && (o.op === 'thread' || o.op === 'undercut')) return field('thread', threadName(p), () => pickThread(o)); if (k === 'p') return null;
     if (unit === 'yes') return h('button.p-field.sw' + (v > 0 ? '.yes' : ''), { onclick: () => { set(o, k, v > 0 ? 0 : 1); changed(); } }, h('span', {}, label), h('b', {}, v > 0 ? 'Yes' : 'No'));
-    const cnt = ['n', 'spring', 'passes', 'rpm'].includes(k) || unit === '°'; return field(`${label.replace(/^./, (c) => c.toLowerCase())}${unit && unit !== 'mm' ? `, ${unit}` : ''}`, `${isAuto && v !== 0 ? 'auto ' : ''}${v === 0 && ['peck', 'ch', 'spring'].includes(k) ? 'no' : v === 'auto' || v === undefined ? '' : cnt || unit === 'mm/rev' ? fmt(v) : n3(v)}`, () => param(o, k), isAuto ? '.auto' : '');
+    const cnt = ['n', 'spring', 'passes', 'rpm'].includes(k) || unit === '°'; return field(`${label.replace(/^./, (c) => c.toLowerCase())}${unit && unit !== 'mm' ? `, ${unit}` : ''}`, `${isAuto && v !== 0 ? 'auto ' : ''}${v === 0 && ['peck', 'ch', 'spring'].includes(k) ? 'none' : v === 'auto' || v === undefined ? '' : cnt || unit === 'mm/rev' ? fmt(v) : n3(v)}`, () => param(o, k), isAuto ? '.auto' : '');
   }
   function speeds(o) {
     const op = rd && rd.opOf(sel); if (!op) return null; const S = rd.path.slice(op.from, op.to).filter((s) => s.kind !== 'rapid' && s.rpm > 0); if (!S.length) return null; const a = S[0], n = new Set(S.map((s) => s.pass)).size;

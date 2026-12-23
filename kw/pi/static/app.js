@@ -8,7 +8,7 @@ import { h, $, clear, toast, undoToast, confirmBox, fmt, keySource, closeDialogs
 import { TEMPLATES, fromTemplate } from './templates.js';
 import { generate, DEFAULT_MACHINE } from './gen.js';
 import { icon } from './icons.js';
-import { describe, short } from './views/lathe/model.js';
+import { describe, short, num } from './views/lathe/model.js';
 import { programInLimits } from './views/lathe/zeros.js';
 import { parseGcode } from './stock.js';
 import * as assist from './views/assist.js';
@@ -129,6 +129,7 @@ export function go(id, sub) {
   for (const el of document.querySelectorAll('.view')) el.classList.toggle('on', el.dataset.v === id);
   for (const b of document.querySelectorAll('#rail button[data-v]')) b.classList.toggle('on', b.dataset.v === id || (b.dataset.v === 'assist' && assist.isOpen()));
   for (const [vid] of VIEWS) { const v = app.views[vid]; if (vid === id) v.show?.(sub); else if (changed) v.hide?.(); }
+  if (app.ui) paintTop();
 }
 app.go = go;
 
@@ -165,7 +166,7 @@ class TopLine {
 }
 
 function paintTop(st = app.els.st) {
-  const u = app.ui, ok = app.els.connected, x = ok && st && app.views.lathe && app.views.lathe.line ? app.views.lathe.line(st) : {}, d = x.own || describe(st, ok, x);
+  const u = app.ui, ok = app.els.connected, x = ok && st && app.views.lathe && app.views.lathe.line ? app.views.lathe.line(st) : {}, full = x.own || describe(st, ok, x), away = ok && st && app.current && app.current !== 'lathe' && !['ALARM', 'RUNNING', 'PAUSED'].includes(full.state), d = away ? { state: 'IDLE', cls: 'idle', line: `X Ø${num(2 * Math.abs(st.x.pos))}    Z ${num(st.z.pos)}`, kind: '' } : full;      // away from Lathe: only where the tool is
   if (ok && !st) { u.state.textContent = '…'; u.state.className = 'idle'; u.line.set('Waiting for the lathe control', ''); return; }
   if (u.state.textContent !== d.state) u.state.textContent = d.state;
   u.state.className = d.cls; u.line.set(d.line, d.kind);

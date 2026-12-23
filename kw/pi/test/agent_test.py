@@ -37,13 +37,13 @@ script = [
         block(type="tool_use", id="t1", name="get_tool_library", input={}),
         block(type="tool_use", id="t2", name="cutting_data", input={"material": "c45", "kind": "rough", "dia": 125})]), ["Checking."]),
     (NS(stop_reason="tool_use", content=[block(type="tool_use", id="t3", name="save_tool",
-        input={"tool": {"id": "T9", "name": "CNMG roughing", "kind": "turn", "material": "carbide"}})]), []),
+        input={"tool": {"id": "T12", "name": "CNMG roughing", "kind": "turn", "material": "carbide"}})]), []),
     (NS(stop_reason="tool_use", content=[block(type="tool_use", id="t4", name="cutting_data", input={"material": "c45"})]), []),
     (NS(stop_reason="end_turn", content=[block(type="text", text="Use 360 rpm.")]), ["Use 360 rpm."]),
 ]
 fake = FakeClient(script)
 a = agent.Agent(store, client_factory=lambda: fake)
-code, r = a.post("chat", {"text": "C45 OD 125 mm, what speed?", "context": {"view": "run"}})
+code, r = a.post("chat", {"text": "C45 OD 125 mm, what speed?", "context": {"view": "lathe"}})
 assert code == 200, r
 s = a.sessions[r["session"]]
 events = []
@@ -70,7 +70,7 @@ msgs = s.messages
 tr = [c for m in msgs if m["role"] == "user" for c in m["content"] if isinstance(c, dict) and c.get("type") == "tool_result"]
 assert [t["tool_use_id"] for t in tr] == ["t1", "t2", "t3", "t4"], tr
 assert json.loads(tr[1]["content"])["rpm"] == 360
-assert any(t["id"] == "T9" for t in store.tools()["tools"])
+assert any(t["id"] == "T12" and t["slot"] == "post" for t in store.tools()["tools"])
 assert tr[3]["is_error"] and "missing kind" in tr[3]["content"]
 assert msgs[0]["content"][0]["text"].startswith("<app_context>")
 assert "".join(e.get("delta", "") for e in events if e["type"] == "text") == "Checking.Use 360 rpm."
@@ -85,4 +85,45 @@ while True:
     if ev["type"] == "done": break
 assert any(e["type"] == "error" for e in evs) and s2.messages == [], (evs, s2.messages)
 assert "Known limits" in a.system and "keyway" in a.system
+# every operation and every tool kind of the app is known to the assistant, with the words of the screens
+ops = json.load(open(os.path.join(server.STATIC, "data", "ops.json")))
+for k, o in ops.items():
+    assert f"- {k}: {o['name']}." in a.system, k
+    for p in o["params"]:
+        assert f"{p[0]} ({p[1]}" in a.system, (k, p[0])
+    assert set(o.get("toolKinds") or []) <= set(agent.POST_KINDS + agent.TAIL_KINDS), k
+used = {(t["slot"], t["kind"]) for t in json.load(open(os.path.join(server.STATIC, "data", "tools-default.json")))["tools"]}
+assert used <= {("post", k) for k in agent.POST_KINDS} | {("tail", k) for k in agent.TAIL_KINDS}
+for old in ("wizard program", "tool library", "NanoELS", "blank", "Machine >"):
+    assert old not in a.system and old not in a.local_prompt, old
+assert "from the front (cutter along Z" in a.system and "RESET" in a.system
+# tools: slot, needed sizes, touch-off is kept and never written
+run = a._server_tool
+def refused(tool, why):
+    try:
+        run("save_tool", {"tool": tool})
+    except ValueError as e:
+        assert why in str(e), e
+    else:
+        raise AssertionError(tool)
+refused({"id": "T30", "kind": "drill", "dia": 5}, "tailstock")
+refused({"id": "T30", "kind": "drill", "slot": "tail"}, "needs d")
+refused({"id": "T30", "kind": "tap", "d": 8}, "needs pitch")
+refused({"id": "T30", "kind": "bore", "slot": "tail", "dia": 8}, "one of")
+run("save_tool", {"tool": {"id": "T30", "kind": "drill", "slot": "tail", "d": 9, "len": 80, "out": 90, "name": "Drill 9 mm", "material": "hss"}})
+lib = store.tools(); n = len(lib["tools"]); at = [x["id"] for x in lib["tools"]].index("T1")
+lib["tools"][at].update(offX=-1.5, offZ=0.25); store.save_tools(lib)
+run("save_tool", {"tool": {"id": "T1", "kind": "turn", "name": "DCMT 55", "noseR": 0.4, "offX": 99, "example": True}})
+t1 = store.tools()["tools"][at]
+assert t1["id"] == "T1" and t1["offX"] == -1.5 and t1["offZ"] == 0.25 and "example" not in t1 and len(store.tools()["tools"]) == n, t1
+# parts are not overwritten without the operator
+part = {"title": "Pin", "material": "c45", "stock": {"d": 12, "len": 40}, "ops": []}
+run("save_program", {"name": "pin", "program": dict(part)})
+try:
+    run("save_program", {"name": "pin", "program": dict(part, title="Other")})
+    raise SystemExit("overwritten")
+except ValueError as e:
+    assert "exists" in str(e)
+run("save_program", {"name": "pin", "program": dict(part, title="Other"), "replace": True})
+assert store.get_program("pin")["title"] == "Other"
 print(f"agent OK: {len(fake.calls)} model calls, {len(tr)} tool results, system prompt {len(a.system)} chars")

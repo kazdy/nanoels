@@ -41,7 +41,7 @@ export function geometry(st, tool) {
   const r = roles(st), v = r.map((k) => stopOf(st, k)), m = st.mode, out = outside(st); if (v[2] === null || v[3] === null || (m !== MODE.CUT && (v[0] === null || v[1] === null))) return null;
   const xs = Math.abs(v[2]), xe = Math.abs(v[3]), zs = m === MODE.CUT ? st.z.pos : v[0], ze = m === MODE.CUT ? st.z.pos : v[1], ti = m === MODE.TAPER ? taperInfo(st) : null;
   const wall = Math.max(xe * 1.35, xe + 6), big = out ? Math.max(xs, xe) : wall;
-  return { mode: m, out, xs, xe, zs, ze, D: depthOf(st) || 0, w: st.cutoff ? st.blade || 2 : tool && tool.width ? Number(tool.width) : 2, left: !!st.cutoff && st.edge !== 'tail', R: m === MODE.THREAD && !out ? Math.max(xs, xe) * 1.35 + 3 : big, bore: out ? 0 : m === MODE.THREAD ? Math.min(xs, xe) : xs,
+  return { mode: m, out, xs, xe, zs, ze, D: depthOf(st) || 0, w: st.cutoff ? st.blade || 2 : tool && tool.width ? Number(tool.width) : 2, left: !st.cutoff || st.edge !== 'tail', R: m === MODE.THREAD && !out ? Math.max(xs, xe) * 1.35 + 3 : big, bore: out ? 0 : m === MODE.THREAD ? Math.min(xs, xe) : xs,
     face: m === MODE.FACE ? Math.min(zs, ze) : 0, z0: Math.min(0, zs), z1: Math.max(zs, ze) + (m === MODE.CUT ? 3 : 0), taper: ti && ti.len ? (ti.d / 2 - xe) / ti.len : 0 };
 }
 export const geometryKey = (st) => JSON.stringify([st.mode, outside(st), ...['zr', 'zl', 'xo', 'xi'].map((k) => stopOf(st, k)), st.cone, st.thick]);
@@ -61,7 +61,7 @@ export function cycleScene(st, { tool, tail, stock, typed = '', only = null }) {
   const m = st.mode, out = outside(st), r = roles(st), v = r.map((k) => stopOf(st, k)), nm = names(st), step = jobStep(st), xt = Math.abs(st.x.pos), zt = st.z.pos, on = !!st.on, lock = on || !!only;
   const ask = (i) => step && (step.role === i || (step.k === 'start' && v[i] === null && (i === 0 || i === 2))), xs = v[2] === null ? null : Math.abs(v[2]), xe = v[3] === null ? null : Math.abs(v[3]);
   const s = { noTool: false, bar: null, model: null, final: null, finalIn: null, threads: null, path: null, pass: null, upto: null, finish: 0, guide: null, marks: null, lens: null, title: '', time: '', view: 'side', section: !out, points: null, chuck: chuckOf(st), limits: limitsOf(st), rays: null, tint: null, dims: [] };
-  const g = geometry(st, tool), liveR = Math.min(xt, 125), big = Math.max(xs ?? 0, xe ?? 0, xs === null || xe === null ? liveR : 0) || 12;
+  const bw = m === MODE.CUT ? g_w(toolFor(st, tool)) : 0, g = geometry(st, toolFor(st, tool)), liveR = Math.min(xt, 125), big = Math.max(xs ?? 0, xe ?? 0, xs === null || xe === null ? liveR : 0) || 12;
   let R = out ? Math.max(xs ?? 0, xe ?? 0) || Math.max(5, Math.ceil(liveR)) : Math.max(big * 1.35, big + 6), bore = out ? 0 : xs ?? (m === MODE.THREAD ? xe : null) ?? Math.max(2, Math.min(liveR, 20));
   if (g) { R = g.R; bore = g.bore; }
   const room = roomFor(st, v[0], m === MODE.CUT ? Math.max(zt, 0) + 4 : v[1], R);
@@ -78,7 +78,7 @@ export function cycleScene(st, { tool, tail, stock, typed = '', only = null }) {
     if (m === MODE.TAPER && s.final && g.zs > 0) s.final.unshift({ z: 0, r: g.xs }, { z: g.zs, r: g.xs });
     if (m === MODE.TURN && s.final && g.zs > 0) s.final.unshift({ z: 0, r: g.xs }, { z: g.zs, r: g.xs });
     if (m === MODE.FACE) s.final = g.xe > 0.01 ? [{ z: Math.min(g.zs, g.ze), r: g.xe }, { z: Math.max(g.zs, g.ze), r: g.xe }, { z: Math.max(g.zs, g.ze) + 1e-3, r: g.R }] : [{ z: Math.max(g.zs, g.ze), r: 0 }, { z: Math.max(g.zs, g.ze) + 1e-3, r: g.R }];
-    if (m === MODE.CUT) s.final = [{ z: 0, r: g.xs }, { z: Math.max(0, zt), r: g.xs }, { z: Math.max(0, zt), r: g.xe }, { z: zt + g.w, r: g.xe }, { z: zt + g.w, r: g.xs }, { z: zt + g.w + 1, r: g.xs }];
+    if (m === MODE.CUT) { const a = Math.max(0, zt - g.w); s.final = zt <= 0 ? null : [{ z: 0, r: g.xs }, { z: a, r: g.xs }, { z: a, r: g.xe }, { z: zt, r: g.xe }, { z: zt, r: g.xs }, { z: zt + 1, r: g.xs }]; }
     if (m === MODE.THREAD) { const p = pickOf(st), depth = stock && (on || st.done) ? stock.depth : 1; s.threads = [{ z0: Math.max(0, g.zs), z1: g.ze, d: 2 * Math.max(g.xs, g.xe), root: 2 * Math.min(g.xs, g.xe), pitch: Math.abs(st.pitch) * (st.starts || 1), inside: !out, left: st.left ?? st.pitch < 0, depth: out ? depth : 1 }]; void p; }
     s.finish = finishOf(st, g.D);
     if (st.done) { s.final = s.finalIn = null; }
@@ -93,8 +93,8 @@ export function cycleScene(st, { tool, tail, stock, typed = '', only = null }) {
   const asked = (d, i) => { if (!lock && ask(i) && !only) { Object.assign(d, typed && step.k !== 'start' ? { value: typed, state: 'ask', live: false } : { value: i < 2 ? num(zt) : num(dia(st.x.pos)), state: 'ask', live: true }); d.label = `${nm[i]}?`; if (i < 2) d.z = zt; else { d.r = xt; if (step.k === 'start') d.z = Math.max(0, zt) + 2; } } return d; };
   const zEnd = v[1] ?? room.z1 * 0.8, zSt = v[0] ?? 0, mid = (Math.max(0, zSt) + zEnd) / 2, un = (zEnd + room.z1) / 2;
   if (m === MODE.CUT) {
-    const zz = Math.max(0, zt); D.push(asked(set(2, { type: 'dia', z: zz + g_w(tool) + (room.z1 - zz) * 0.55, r: xs ?? xt }), 2), asked(set(3, { type: 'dia', z: zz + g_w(tool) / 2, r: xe ?? R * 0.6 }), 3));
-    D.push({ id: 'zpos', type: 'z', z: zt, label: 'the blade cuts here, Z', value: num(zt), state: 'read', live: true });
+    const zz = Math.max(0, zt); D.push(asked(set(2, { type: 'dia', z: zz + (room.z1 - zz) * 0.55, r: xs ?? xt }), 2), asked(set(3, { type: 'dia', z: Math.max(0.1, zz - bw / 2), r: xe ?? R * 0.6 }), 3));
+    D.push({ id: 'zpos', type: 'z', z: zt, label: 'Z = the chuck-side edge', value: num(zt), state: 'read', live: true });
   } else if (m === MODE.FACE) {
     D.push(asked(set(2, { type: 'dia', z: (v[1] ?? 0) + (room.z1 - (v[1] ?? 0)) * 0.5, r: xs ?? xt }), 2), asked(set(3, { type: 'dia', z: (zSt + (v[1] ?? 0)) / 2, r: xe ?? 0 }), 3), asked(set(1, { type: 'z', z: v[1] ?? 0 }), 1), asked(set(0, { type: 'z', z: v[0] ?? -1 }), 0));
   } else if (m === MODE.THREAD) {
@@ -109,7 +109,7 @@ export function cycleScene(st, { tool, tail, stock, typed = '', only = null }) {
     D.push(asked(set(1, { type: 'z', z: zEnd }), 1), asked(set(0, { type: 'z', z: v[0] ?? 0 }), 0));
   }
   if (st.guide) s.guide = st.guide.axis === 'x' ? { x: st.guide.target } : { z: st.guide.target };
-  s.tool = { x: st.x.pos, z: zt, shape: toolFor(st, tool) };
+  s.tool = { x: st.x.pos, z: zt - bw, at: zt, shape: toolFor(st, tool) };      // Z of a blade is its chuck-side edge
   s.tailstock = tail && tail.kind !== 'empty' ? { ...tail, z: /centre$/.test(tail.kind) ? 0 : -400 } : null;
   return s;
 }
@@ -121,7 +121,7 @@ function paths(st, g, on) {
   if (g.taper && st.rough === 'steps') return stairs(st, g, on, n, D);
   for (let i = 1; i <= n; i++) {
     const L = leftAfter(st, i, D), x = g.xe + (g.xs - g.xe) * L, cur = on ? i === Math.max(1, st.op) : i === 1;
-    if (g.mode === MODE.FACE) { const z = g.ze + (g.zs - g.ze) * L; P.push({ x0: g.xs, z0: z, x1: g.xe, z1: z, kind: 'cut', pass: i }); if (cur) P.push({ x0: g.xe, z0: z - back, x1: g.xs, z1: z - back, kind: 'rapid', pass: i }); } else if (g.mode === MODE.CUT) { if (i === 1) P.push({ x0: g.xs + 1, z0: st.z.pos + g.w / 2, x1: g.xe, z1: st.z.pos + g.w / 2, kind: 'cut', pass: i }); } else if (g.taper) {
+    if (g.mode === MODE.FACE) { const z = g.ze + (g.zs - g.ze) * L; P.push({ x0: g.xs, z0: z, x1: g.xe, z1: z, kind: 'cut', pass: i }); if (cur) P.push({ x0: g.xe, z0: z - back, x1: g.xs, z1: z - back, kind: 'rapid', pass: i }); } else if (g.mode === MODE.CUT) { if (i === 1) P.push({ x0: g.xs + 1, z0: st.z.pos - g.w / 2, x1: g.xe, z1: st.z.pos - g.w / 2, kind: 'cut', pass: i }); } else if (g.taper) {
       const dir = Math.sign(g.taper), full = Math.abs(g.taper) * (g.ze - g.zs), room = Math.abs(g.xs - x), part = room < full - 1e-9; const z1 = part ? g.zs + room / Math.abs(g.taper) : g.ze, x1 = part ? g.xs : x + dir * full; if (z1 - g.zs > 0.01) P.push({ x0: x, z0: g.zs, x1, z1, kind: 'cut', pass: i });
     } else { P.push({ x0: x, z0: g.zs, x1: x, z1: g.ze, kind: g.mode === MODE.THREAD ? 'thread' : 'cut', pass: i }); if (cur && on) P.push({ x0: x + sg * back, z0: g.ze, x1: x + sg * back, z1: g.zs, kind: 'rapid', pass: i }); }
   }
@@ -153,7 +153,7 @@ export function toolFor(st, tool) {
 export function plainScene(st, { tool, tail, marks = null, target = null, bar = 0, limits = false, lock = false }) {
   const xt = Math.abs(st.x.pos), zt = st.z.pos, R = Math.max(5, bar / 2, ...(marks || []).map((m) => m.r || 0), bar ? 0 : Math.min(100, Math.ceil(xt / 5) * 5)), zm = Math.max(0, ...(marks || []).map((m) => m.z || 0), target && target.z ? target.z : 0);
   const room = roomFor({ ...st, mode: 99, aux: true }, 0, null, R); room.z1 = Math.max(room.z1, zm + 8);
-  const s = { noTool: false, bar: { d: 2 * R }, model: null, final: null, finalIn: null, threads: null, path: null, pass: null, upto: null, finish: 0, lens: null, section: false, points: null, tint: null, title: '', time: '', view: 'side', rays: null, chuck: chuckOf(st), limits: limitsOf(st), room: { ...room, r: R }, marks, guide: target, dims: [], tool: { x: st.x.pos, z: zt, shape: tool || USUAL.turn }, tailstock: tail && tail.kind !== 'empty' ? { ...tail, z: /centre$/.test(tail.kind) ? 0 : -400 } : null };
+  const s = { noTool: false, bar: { d: 2 * R }, model: null, final: null, finalIn: null, threads: null, path: null, pass: null, upto: null, finish: 0, lens: null, section: false, points: null, tint: null, title: '', time: '', view: 'side', rays: null, chuck: chuckOf(st), limits: limitsOf(st), room: { ...room, r: R }, marks, guide: target, dims: [], tool: { x: st.x.pos, z: zt - (tool && tool.kind === 'groove' ? g_w(tool) : 0), at: zt, shape: tool || USUAL.turn }, tailstock: tail && tail.kind !== 'empty' ? { ...tail, z: /centre$/.test(tail.kind) ? 0 : -400 } : null };
   if (limits) { const X = st.mode === MODE.XFEED, ks = X ? ['xo', 'xi'] : ['zl', 'zr'], nm = X ? ['start Ø', 'end Ø'] : ['end Z', 'start Z']; ks.forEach((k, i) => { const v = stopOf(st, k); s.dims.push({ id: k, type: X ? 'dia' : 'z', z: X ? room.z1 * (0.6 - 0.35 * i) : v ?? (i ? 0 : room.z1 * 0.8), r: X ? Math.abs(v ?? R * (1 - 0.6 * i)) : undefined, label: nm[i], none: 'no limit', value: v === null ? null : num(X ? dia(v) : v), state: lock ? 'read' : v === null ? 'empty' : 'set' }); }); }
   return s;
 }

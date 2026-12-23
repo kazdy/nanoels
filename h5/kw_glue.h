@@ -182,12 +182,15 @@ static const long kwBauds[] = {KW_NEXTION_BAUD, 256000, NEXTION_NORMAL_BAUD};
 enum { KW_LINK_OK = 0, KW_LINK_RESET, KW_LINK_ASK, KW_LINK_SWITCH, KW_LINK_WAIT, KW_LINK_BACK };
 static volatile int kwLink = KW_LINK_OK;
 static int kwLinkTry = 0;
+static volatile bool kwLinkOff = false;                  // zaraz TFT albo stary ekran: nic juz nie rysuj
 static bool kwLinkBlind = false;                         // rysujemy przy 115200, choc wyswietlacz nigdy nie odpowiedzial
 static unsigned long kwLinkAt = 0, kwLinkAsked = 0;
 static volatile unsigned long kwLinkSeen = 0;            // ostatnia odpowiedz wyswietlacza
 static void kwLinkBaud(long baud) { Serial1.flush(); beginNextionSerial(baud); }
 // Wywolywane co tick; true = mozna rysowac
 static bool kwLinkTick(unsigned long now) {
+  if (kwNeedInit) kwLinkOff = false;
+  if (kwLinkOff) return false;
   if (kwNeedInit && kwLink == KW_LINK_OK) { kwLink = KW_LINK_RESET; kwLinkTry = 0; }
   switch (kwLink) {
     case KW_LINK_RESET:                                  // gdziekolwiek jest: wroc na 115200
@@ -242,6 +245,8 @@ static bool kwLinkTick(unsigned long now) {
 }
 // Przed wgrywaniem TFT i przed starym ekranem: wyswietlacz i port wracaja na 115200
 void kwNextionSlow() {
+  kwLinkOff = true;
+  DELAY(50);                                             // ekran konczy ostatnie rysowanie
   if (nextionSerialBaud == NEXTION_NORMAL_BAUD) { kwLink = KW_LINK_OK; return; }
   toScreen("");
   toScreen("baud=115200");

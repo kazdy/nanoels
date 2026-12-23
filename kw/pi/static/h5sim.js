@@ -605,6 +605,7 @@ export class H5Sim {
   askedField() {
     if (!this.locked && this.done === 1 && (this.mode === 4 || (this.mode === 6 && !this.cutoff))) return 38;
     if (this.locked || !passMode(this.mode) || this.guide) return 0;
+    if (!this.zero.x && !this.done && !this.alarm() && this.kbd !== 'pi') return 38;      // no zero since power on: first touch the bar and type its Ø
     const r = this.roles(), has = r.map((k) => this.getStop(k) !== null), id = (k) => F.indexOf(k), m = this.mode;
     if (this.cutoff) return !has[2] ? id(r[2]) : !(this.blade > 0) ? 71 : !(this.len > 0) ? 72 : !has[3] ? id(r[3]) : 0;
     if (m === 6) return !has[2] ? id(r[2]) : !has[3] ? id(r[3]) : 0;

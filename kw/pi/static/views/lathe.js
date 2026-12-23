@@ -229,7 +229,7 @@ export function mount(el, app) {
   return {
     status,
     conn(ok) { if (!ok) { L.st = null; numbers(); clear(over); overSig = ''; over.classList.add('on', 'full'); alarm.paint(over, 'NO LINK'); } else { overSig = '?'; } },
-    show(sub) { L.shown = true; if (sub === 'points') { L.tab = 'points'; } requestAnimationFrame(() => { L.view.resize(); if (L.st) status(L.st); }); },
+    show(sub) { L.shown = true; if (sub === 'program') { if (L.zerosOpen) L.zeros(false); if (L.steps) L.endSteps(); L.tab = 'program'; if (L.st && L.st.mode !== MODE.PROGRAM) openTab('program'); } else if (sub === 'points') { L.tab = 'points'; } requestAnimationFrame(() => { L.view.resize(); if (L.st) status(L.st); }); },
     hide() { L.shown = false; },
     started(st) { L.quick = false; const t = tabOf(st, L.chamfer); if (t && !L.steps) L.tab = t; },
     line(st) { const s = L.panel, x = { asked: null }; if (st.num && st.num.active) { const q = jobStep(st); x.asked = q ? nameOf(st, q.k) : null; } if (st.mode === MODE.PROGRAM) Object.assign(x, P.program.line(st)); else if (L.steps && !st.on && !st.alarm && !st.estop) Object.assign(x, P.steps.line(st)); else if (s && s.line && !st.on) Object.assign(x, s.line(st) || {}); return x; },

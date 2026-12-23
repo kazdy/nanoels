@@ -26,7 +26,7 @@ export function mount(el, a) {
   keyboard(compose, { onKey: (k) => { text = k === '\b' ? text.slice(0, -1) : text + k; paintInput(); }, onEnter: () => send(text) });
   el.append(h('div.head', {}, h('h2', {}, 'Assistant'), provSeg, h('div.sp'), speakBtn,
     h('button.sm', { onclick: reset }, 'New chat'), h('button.sm.ghost', { onclick: () => toggle(false) }, '✕')), chat, compose);
-  note('Claude needs internet and a Console sign-in on the Pi. Local runs on the Pi after you download it in Machine.');
+  note('Claude needs internet and a key (Settings, Assistant). Local works offline after you download it in Settings, Assistant.');
 }
 
 export const isOpen = () => open;
@@ -103,7 +103,7 @@ function liveState() {
   const st = app.els.st;
   if (!app.els.connected || !st) return { connected: false };
   return { connected: true, demo: app.els.demo, mode: st.modeName, running: st.on, paused: st.paused, idle: st.idle, estop: !!st.estop,
-    x_diameter: +(2 * Math.abs(st.x.pos)).toFixed(3), z: st.z.pos, rpm: st.rpm, spindle: st.sp, c_deg: st.c, guide: st.guide, program: st.gc, prompt: st.prompt };
+    x_diameter: +(2 * Math.abs(st.x.pos)).toFixed(3), z: st.z.pos, rpm: st.rpm, spindle: st.sp, c_deg: st.c, guide: st.guide, program: st.gc, prompt: st.prompt, limits: st.lim || null, tool_in_use: app.active.tool, tailstock: app.active.tail };
 }
 
 // ---------------------------------------------------------------- browser-side tools
@@ -115,15 +115,15 @@ async function runUiTool(ev) {
 
 const ctx = () => ({ machine: app.machine, materials: app.materials, tools: app.tools });
 const summarize = (r) => ({ errors: r.errors, warnings: r.warnings, cycle_min: +r.stats.timeMin.toFixed(1), gcode_lines: r.stats.lines,
-  pauses: r.gcode.split('\n').filter((l) => l.startsWith('M0')).map((l) => l.slice(3, 90)), first_lines: r.gcode.split('\n').slice(0, 14) });
-const asProgram = (p) => ({ kind: 'wizard', name: p.name || slug(p.title || 'part'), title: p.title || p.name || 'Part', material: p.material, stock: p.stock || { d: 30, len: 60 }, ops: p.ops || [] });
+  operator_does: r.pauses.map((q) => q.text), first_lines: r.gcode.split('\n').slice(0, 14) });
+const asProgram = (p) => ({ kind: 'wizard', name: p.name || slug(p.title || 'part'), title: p.title || p.name || 'Part', material: p.material, stock: p.stock || { d: 30, len: 60 }, ops: p.ops || [], ...(p.setup ? { setup: p.setup } : {}) });
 
 const UI_TOOLS = {
   get_live_state: async () => liveState(),
-  cutting_data: async ({ material, kind, dia, tool_material, tool_id }) => {
+  cutting_data: async ({ material, kind, dia, tool_material, tool_id, inside, pitch }) => {
     const m = app.material(material); if (!m) throw new Error(`unknown material ${material}`);
     const t = tool_id ? app.tool(tool_id) : null;
-    const r = cutting({ material: m, toolMat: tool_material || (t ? t.material : 'carbide'), kind, dia, machine: app.machine, toolDia: t && t.dia, flutes: (t && t.flutes) || 2 });
+    const r = cutting({ material: m, toolMat: tool_material || (t ? t.material : 'carbide'), kind, dia, machine: app.machine, toolDia: t ? t.dia ?? t.d : 0, flutes: (t && t.flutes) || 2, inside: inside ?? !!(t && (t.kind === 'bore' || t.inside)), pitch: pitch || 0, live: !!t && t.slot !== 'tail' && (t.kind === 'drill' || t.kind === 'mill') });
     return { ...r, material: m.name, machine_max_rpm: app.machine.spindle.maxRpm, spindle_kw: app.machine.spindle.powerKw };
   },
   preview_program: async ({ program }) => summarize(generate(asProgram(program), ctx())),
@@ -133,9 +133,9 @@ const UI_TOOLS = {
     if (app.program && (app.program.name === name)) p = app.program; else p = await app.api.program(name);
     const gcode = p.kind === 'gcode' ? p.gcode : (() => { const r = generate(p, ctx()); if (r.errors.length) throw new Error(r.errors.join('; ')); return r.gcode; })();
     const ok = await app.sendToEls(name, gcode, { ask: true });
-    return ok ? { sent: true, note: 'the operator presses START on the machine' } : { sent: false, note: 'not sent (declined, ELS busy or not connected)' };
+    return ok ? { sent: true, note: 'START on the panel runs it' } : { sent: false, note: 'not sent (declined, the lathe is working, or no link)' };
   },
-  show_view: async ({ view }) => { app.go(view); return { shown: view }; },
+  show_view: async ({ view }) => { if (view === 'check') app.go('part', 'check'); else app.go(view); return { shown: view }; },
 };
 
 // ---------------------------------------------------------------- voice
@@ -143,7 +143,7 @@ async function startRec(e, btn) {
   e.preventDefault();
   if (rec) return;
   const ls = localState;
-  if (!ls || !ls.installed || !ls.installed.stt || !ls.enabled.stt) { toast('Speech to text is off: download it in Machine > Local AI', 'warn', 3500); return; }
+  if (!ls || !ls.installed || !ls.installed.stt || !ls.enabled.stt) { toast('Speech to text is off: download it in Settings, Assistant', 'warn', 3500); return; }
   try {
     const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
     chunks = [];
@@ -170,7 +170,7 @@ async function say(t) {
 }
 
 // ---------------------------------------------------------------- offline copy (mockup, laptop without the server)
-// No model here: a speeds-and-feeds question is answered from the same cutting data the wizard uses, and marked so.
+// No model here: a speeds-and-feeds question is answered from the same cutting data Part uses, and marked so.
 const MAT_WORDS = [[/c45|1045/i, 'c45'], [/s235|mild/i, 's235'], [/4140|42crmo4|40hm/i, '40hm'], [/303/i, '303'], [/304|stainless|inox/i, '304'],
   [/7075/i, 'pa9'], [/alu|6082|6061/i, 'pa4'], [/brass|cw614/i, 'mosiadz'], [/bronze/i, 'braz'], [/pom|delrin|acetal/i, 'pom'], [/cast iron|gjl/i, 'zeliwo'], [/free.?cutting|11smn/i, 'automat']];
 function demoAnswer(t) {
@@ -189,9 +189,9 @@ function demoAnswer(t) {
       `• Roughing${t1 ? ` (${t1.id} ${t1.insert})` : ''}: ${r.rpm} rpm (Vc ${r.vc} m/min), ${r.f} mm/rev, up to ${r.ap} mm depth per pass, about ${r.powerKw} kW.\n` +
       `• Finishing${t2 ? ` (${t2.id} ${t2.insert})` : ''}: ${f.rpm} rpm, ${f.f} mm/rev, ${f.ap} mm.\n` +
       (r.notes.length ? `Note: ${r.notes.join('; ')}.\n` : '') +
-      `Set the speed with the SPEED knob, or let a program's S word drive it (the knob then works as override).`;
+      `In a cycle set it with the SPEED knob. A program sets it by itself, the knob then gives 50 to 150 %.`;
   } else {
-    text = 'In this offline copy I can only work out speeds and feeds, for example "C45, Ø125 OD: speeds and feeds?". On the Pi the assistant (Claude, or the small local model) also picks tools, builds programs in Create and explains the screens.';
+    text = 'In this offline copy I can only work out speeds and feeds, for example "C45, Ø125 OD: speeds and feeds?". On the lathe the assistant (Claude, or the small local model) also picks tools, makes parts and explains the screens.';
   }
   chat.append(h('div.msg.bot', {}, text), h('div.msg.note', {}, 'Sample answer computed in this offline copy, without a model.'));
   chat.scrollTop = chat.scrollHeight;

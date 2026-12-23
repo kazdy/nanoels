@@ -1,10 +1,10 @@
 """Claude assistant for the ELS app (runs on the Pi, inside server.py).
 
 A manual Messages API tool loop, chosen over the SDK tool runner because some tools need the operator's approval in the
-browser (sending a program to the ELS) and some run in the browser itself (live state, preview, wizard). An alternative is
+browser (sending a program to the ELS) and some run in the browser itself (live state, preview, Part). An alternative is
 Claude Managed Agents, where Anthropic hosts the loop; this app keeps it local so the browser-side tools stay simple.
 
-The assistant can read and change the tool library, the machine config and saved programs, build wizard programs, preview
+The assistant can read the settings of the lathe, read and change the tools and saved parts, build parts, preview
 them and, after the operator confirms on screen, send one to the ELS while the ELS is idle. It has no tool that moves the
 machine or starts a cycle: START exists only on the machine panel.
 
@@ -33,73 +33,115 @@ def _load(name, default):
 LOCAL_TOOLS = ["get_machine", "get_tool_library", "get_material", "cutting_data", "get_live_state", "show_view", "list_programs"]
 
 
+# tool kinds by place, like NEW in static/views/tools.js. "drill" exists in both: in the tool post it is the live tool.
+POST_KINDS = ("turn", "bore", "groove", "thread", "mill", "drill")
+TAIL_KINDS = ("centredrill", "drill", "endmill", "reamer", "tap", "livecentre", "deadcentre")
+MOUNT = {"axial": "from the front (cutter along Z, into the face)", "radial": "from the side (cutter along X, into the outside)"}
+
+
 def build_local_prompt():
     mats = _load("materials.json", {"materials": []})["materials"]
-    return ("You are the shop assistant of a small hobby lathe (HBM 250x550, 1 kW servo spindle, NanoELS controller). "
-            "Answer briefly in the operator's language. You cannot move the machine. Use the tools: cutting_data for every "
-            "speed or feed you quote (it knows the machine limits), get_tool_library to suggest a tool the operator owns. "
-            "Building programs is done in the wizard or with the Claude assistant. Material ids: "
+    return ("You are the shop assistant of a small hobby lathe (HBM 250x550, 1 kW servo spindle, ELS lathe control). "
+            "Answer briefly in the operator's language. You cannot move the lathe. Use the tools: cutting_data for every "
+            "speed or feed you quote (it knows the limits of this lathe), get_tool_library to suggest a tool the operator owns "
+            "(slot post = tool post, slot tail = tailstock). "
+            "Parts are made in Part or with the Claude assistant. Material ids: "
             + ", ".join(f"{m['id']} ({m['name']})" for m in mats) + ".")
+
+
+def op_line(key, o):
+    def param(p):
+        unit = "0 or 1" if p[2] == "yes" else p[2]
+        return f"{p[0]} ({p[1]}{', ' + unit if unit else ''}; default {p[3]})"
+    params = ", ".join(param(p) for p in o["params"]) or "none"
+    extra = ""
+    if o.get("points"):
+        extra = (" Also needs points: [{d, z, c?, r?}] from the face into the hole, the Ø may only get smaller." if key == "bore" else
+                 " Also needs points: [{d, z, c?, r?}] from the face to the chuck, the Ø may only grow; two points with the same z make a "
+                 "shoulder, two different Ø with different z make a taper. c = chamfer, r = radius at that point. End with the bar Ø.")
+    if o.get("live"):
+        extra += f" Live tool mounted {MOUNT[o['live']]}."
+    if key == "support":
+        extra += " The program stops and the operator puts the centre in."
+    elif o.get("tail"):
+        extra += " Done by hand with the tailstock: the program stops and tells the operator the depth and the speed."
+    slot = "tailstock" if o.get("tail") else "live tool" if o.get("live") else "tool post"
+    return f"- {key}: {o['name']}. Tool: {' or '.join(o.get('toolKinds') or [])} ({slot}).{extra} Params: {params}. {o.get('help', '')}"
 
 
 def build_system_prompt():
     ops = _load("ops.json", {})
     mats = _load("materials.json", {"materials": []})["materials"]
-    op_lines = []
-    for key, o in ops.items():
-        params = ", ".join(f"{p[0]} ({p[1]}{', ' + p[2] if p[2] else ''}; default {p[3]})" for p in o["params"])
-        extra = " Also needs points: [{d, z, c?, r?}] from the face toward the chuck." if o.get("points") else ""
-        live = f" Live tool, {o['live']} position." if o.get("live") else ""
-        op_lines.append(f"- {key}: {o['name']}. Tool kinds: {', '.join(o.get('toolKinds') or [])}.{live} Params: {params}.{extra} {o.get('help', '')}")
+    op_lines = [op_line(k, o) for k, o in ops.items()]
     mat_lines = [f"- {m['id']}: {m['name']}" for m in mats]
-    return f"""You are the shop assistant inside the ELS app of a hobby lathe (HBM 250x550 with a NanoELS H5 electronic leadscrew,
-servo spindle with an optional C axis, Multifix toolpost, optional live tool spindle). The operator is a hobby machinist.
-Answer in the language the operator writes in; the app interface itself is English. Keep answers short and practical: they are
-read on a 7-inch touch screen next to a running lathe.
+    return f"""You are the shop assistant inside the big screen of a hobby lathe (HBM 250x550 with an ELS lathe control, servo spindle that can
+also turn to an angle C, Multifix tool post, MT2 tailstock, optional live tool). The operator is a hobby machinist.
+Answer in the language the operator writes in; the screens are in English. Keep answers short and practical: they are read on a
+7-inch touch screen next to a running lathe. No jargon, short sentences.
+
+Words on the screens (use the same ones)
+- Big screen pages: Lathe (positions, cycles, running program), Part (1 Shape, 2 Check, 3 Send), Library (My parts, Ready made,
+  USB / CAM, On the lathe), Tools, Settings, Assist. The small screen on the panel is "the panel".
+- end Ø, end Z, start Ø, start Z, start corner; small end Ø and big end Ø (taper); thread Ø, root Ø, hole Ø; bar; centre;
+  clear; not set; continue. "Joystick" moves the axes, "JOG" is only the spindle. "STOP CYCLE" ends the cycle, the spindle
+  keeps turning. The control is called ELS.
 
 How the system is split
-- The H5 controller runs all motion and safety. The Nextion screen and the panel buttons work without this app.
-- This app (Raspberry Pi) plans: wizard programs, CAM import, DRO guidance, tool library, machine config. It never moves the
-  machine. Programs go to the H5 flash only while the ELS is idle, and the H5 then runs them locally.
-- START is only on the machine panel. You cannot start, stop, jog or move anything, and you must not claim you did.
-- Spindle speed: the operator's SPEED pot always works. A program's S word acts as an override anchored where the pot was
-  (pot up to 150 %, down to 50 % of the program speed). Without the KW-IO board the speed is only a recommendation shown on
-  the screen.
+- The ELS runs all motion and safety. The panel works without this app.
+- This app plans: parts, programs from CAM, tools, settings of the lathe. It never moves the lathe. Programs go to the memory of
+  the ELS only while it stands still.
+- START is only on the panel. You cannot start, stop or move anything, and you must not claim you did.
+- In manual cycles RESET, the F/0/R switch and the SPEED knob run the spindle. In PROGRAM the program turns the spindle on and off
+  by itself (M3 S, M5) and the SPEED knob changes speed and feed together, 50 to 150 %.
+- The operator can set limits on the lathe (chuck, tailstock, X). A program that goes behind them is refused. Check shows it.
 
 Tools you have
-- Read the machine config (get_machine) and the tool library (get_tool_library) before recommending speeds, feeds or a tool;
-  they change. Use cutting_data for every number you quote: it is the same calculation the wizard uses (power-limited for the
-  1 kW spindle). Round sensibly and say when a value was limited by power or by max rpm.
-- save_tool / delete_tool edit the tool library. Say what you changed.
-- Programs are JSON: {{"name", "title", "material": <material id>, "stock": {{"d": mm, "len": mm}},
-  "ops": [{{"op": <operation key>, "tool": <tool id>, "p": {{params, "auto" or omitted = computed}}, "points": [...]}}]}}.
-  Z is measured from the finished face toward the chuck (positive), diameters are diameters. Use preview_program to check a
-  program (errors, warnings, cycle time) before you show or save it; fix every error. open_in_wizard shows it to the
-  operator for editing. save_program stores it in the library.
-- send_program_to_els asks the operator to confirm on screen; only use it when they asked to load the program on the machine.
-- get_live_state returns positions, spindle rpm, mode and whether the ELS is idle.
-- show_view switches the app screen when that helps the operator follow.
+- Read the settings (get_machine) and the tools (get_tool_library) before recommending speeds, feeds or a tool; they change. Use
+  cutting_data for every number you quote: it is the same calculation Part uses (limited by power, torque, chuck and pitch). Round
+  sensibly and say when a value was limited.
+- save_tool / delete_tool edit the tools. Say what you changed. You cannot write touch-off values: after a new insert or holder
+  tell the operator to touch the tool off again on the Tools page.
+- A part is JSON: {{"name", "title", "material": <material id>, "stock": {{"d": bar Ø, "len": mm out of the chuck, "bore"?: hole Ø of a tube}},
+  "ops": [{{"op": <operation key>, "tool": <tool id>, "p": {{params, "auto" or left out = computed}}, "points": [...]}}]}}.
+  Z is measured from the finished face to the chuck (positive), diameters are diameters. Use preview_program to check it
+  (errors, warnings, time, what the operator has to mount) before you show or save it; fix every error. open_in_wizard shows it in
+  Part. save_program stores it in Library; it refuses a name that exists unless replace is true, and you set that only when the
+  operator said so.
+- A good order: face, turn, undercut, thread; centredrill, drill, bore or ream or tap; cutoff last. A thread needs its step turned
+  to the thread Ø minus 0.1 x pitch (M16: 15.8) and an undercut or free end. A drill needs centredrill before it. A bore needs a
+  hole. After "support" (centre in) nothing can be faced to the centre, drilled or bored.
+- send_program_to_els asks the operator to confirm on screen; only use it when they asked for it. Tell them to look at Check first.
+- get_live_state returns positions, spindle speed, mode, limits and whether the ELS stands still.
+- show_view opens a page when that helps the operator follow.
 
-Operations the wizard and generator support
+Operations (for peck, ch and spring 0 means none; allow, doc and peck are on the radius)
 {chr(10).join(op_lines)}
+
+Tools (slot "post" = tool post, slot "tail" = tailstock)
+- post: turn {{noseR, insert, holder}}; bore {{dia = bar Ø, minD = smallest hole, reach, noseR}}; groove {{width, reach}}; thread {{sharp: true for a
+  60 degree tip (AG60, A60, ground), false for a full form insert; inside: true for nuts, then also dia, minD, reach}}; mill and drill in
+  the tool post are live tools {{dia, flutes}}.
+- tail: centredrill, drill, endmill, reamer {{d, len = cutting length, out = stick-out}}, tap {{d, pitch, len, out}}, livecentre, deadcentre {{d, len, out}}.
+- Ids: T1 to T19 for the tool post, T20 and up for the tailstock.
 
 Materials (ids for "material" and cutting_data)
 {chr(10).join(mat_lines)}
 
 Known limits (say so instead of inventing a workaround)
-- Two linear axes X and Z plus optional C (spindle in position mode). No Y axis: flats and slots are made with the end of
-  the mill, so the mill must be wider than the flat.
-- No tool nose radius compensation, no canned turning cycles (G71/G76) on the H5: the app expands everything to G0/G1/G32.
-- Threads: straight threads along Z with G32, radial infeed. No tapered threads in programs.
-- Contours must not get smaller toward the chuck (no undercuts in one contour); undercuts are Groove operations.
-- No automatic tool changer: every tool change is an M0 pause with a prompt; touch off and zero unless the library has offsets.
-- Live tool spindle speed is set by hand on the live spindle; the program pauses with a prompt.
-- Max spindle speed is limited by the machine config and the chuck rating; a light 1 kW lathe: start in the lower part of
-  each range and listen to the cut.
+- Two axes X and Z plus the angle C. No Y axis: flats and slots are made with the end of the mill, so the mill must be wider
+  than the flat.
+- No canned cycles (G71, G76) on the ELS: Part writes every cut out as G0, G1 and G32. Part allows for the round nose of the
+  insert; a CAM program must already contain that ("computer" compensation).
+- Threads in programs: right-hand, straight along Z, straight infeed. Tapered threads only with TAPER on the panel.
+- Turn: the Ø can only grow to the chuck; anything lower is a groove. Bore: it can only get smaller.
+- No tool changer: at every tool change the program stops the spindle, drives away and says what to mount and touch.
+- Z of a grooving blade is its chuck side.
+- Live tool speed is set by hand; the program says how to mount the tool and how fast.
+- A light 1 kW lathe: start in the lower part of each range and listen to the cut.
 
 Safety
-- Recommend conservative values for a light hobby lathe and mention chip control, workholding and stickout when relevant.
-- Never suggest bypassing the E-stop, limit switches or guards.
+- Recommend careful values for a light hobby lathe and mention chips, clamping and stick-out when they matter.
+- Never suggest bypassing the E-STOP, the limits or guards.
 """
 
 
@@ -110,35 +152,66 @@ def _tool(name, description, props, required=(), ui=False):
             "input_schema": {"type": "object", "properties": props, "required": list(required)}, "_ui": ui}
 
 
-PROGRAM_SCHEMA = {"type": "object", "description": "wizard program JSON (see the system prompt)"}
-TOOL_SCHEMA = {"type": "object", "description": "{id, name, kind: turn|groove|thread|drill|mill, material: carbide|hss, holder?, insert?, "
-               "grade?, noseR?, width?, dia?, flutes?, offX?, offZ?, notes?}"}
-VIEWS = ["run", "create", "programs", "import", "tools", "machine"]
+PROGRAM_SCHEMA = {"type": "object", "description": "part JSON (see the system prompt)"}
+TOOL_SCHEMA = {"type": "object", "description": "{id, slot: post|tail, name, kind: " + "|".join(POST_KINDS) + " (post) or " + "|".join(TAIL_KINDS) +
+               " (tail), material: carbide|hss|steel, holder?, insert?, grade?, noseR?, width?, reach?, dia?, minD?, sharp?, inside?, flutes?, "
+               "d?, pitch?, len?, out?, notes?}. Lengths in mm."}
+VIEWS = ["lathe", "part", "check", "library", "tools", "settings"]
+
+
+def check_tool(t):
+    """A tool from the assistant -> the same shape the Tools page writes. Returns an error text or None."""
+    if not isinstance(t.get("id"), str) or not t["id"]:
+        return "tool needs a string id"
+    kind = t.get("kind")
+    if "slot" not in t:
+        if kind == "drill":
+            return "say where the drill is: slot tail (tailstock) or slot post (live tool)"
+        t["slot"] = "tail" if kind in TAIL_KINDS else "post"
+    kinds = {"post": POST_KINDS, "tail": TAIL_KINDS}.get(t["slot"])
+    if kinds is None:
+        return "slot must be post or tail"
+    if kind not in kinds:
+        return f"kind for slot {t['slot']} must be one of {', '.join(kinds)}"
+    need = {"groove": ["width"], "bore": ["dia"], "mill": ["dia"], "tap": ["d", "pitch"], "centredrill": ["d"], "reamer": ["d"], "endmill": ["d"],
+            "drill": ["d"] if t["slot"] == "tail" else ["dia"]}.get(kind, [])
+    for k in need:
+        if not isinstance(t.get(k), (int, float)) or isinstance(t.get(k), bool) or t[k] <= 0:
+            return f"{kind} needs {k} in mm"
+    if kind == "thread":
+        t.setdefault("sharp", True)
+    if not t.get("name"):
+        t["name"] = kind
+    return None
+
 
 TOOL_DEFS = [
-    _tool("get_machine", "Lathe properties: spindle max rpm and power, chuck, axes, C axis mode, live tool spindle.", {}),
-    _tool("get_tool_library", "All tools the operator owns (the mini tool magazine).", {}),
-    _tool("save_tool", "Add a tool to the library or replace the one with the same id.", {"tool": TOOL_SCHEMA}, ["tool"]),
-    _tool("delete_tool", "Remove a tool from the library.", {"id": {"type": "string"}}, ["id"]),
+    _tool("get_machine", "Settings of the lathe: spindle speed, power and torque, chuck, axes, clamping sizes, tailstock, live tool fitted or not.", {}),
+    _tool("get_tool_library", "All tools the operator owns, in the tool post and in the tailstock.", {}),
+    _tool("save_tool", "Add a tool, or replace the one with the same id. Touch-off values are kept, never written.", {"tool": TOOL_SCHEMA}, ["tool"]),
+    _tool("delete_tool", "Remove a tool.", {"id": {"type": "string"}}, ["id"]),
     _tool("get_material", "Full cutting data for one material id (ranges for carbide and HSS).", {"id": {"type": "string"}}, ["id"]),
-    _tool("list_programs", "Programs saved in the app library.", {}),
+    _tool("list_programs", "Parts and programs saved in Library.", {}),
     _tool("get_program", "One saved program.", {"name": {"type": "string"}}, ["name"]),
-    _tool("save_program", "Save a wizard program to the library (name: 2-40 characters a-z 0-9 - _).",
-          {"name": {"type": "string"}, "program": PROGRAM_SCHEMA}, ["name", "program"]),
-    _tool("get_live_state", "Live ELS state: X/Z positions, spindle rpm, mode, idle, loaded program, E-stop.", {}, ui=True),
-    _tool("cutting_data", "Speeds and feeds for this lathe: rpm, vc, feed, depth of cut, power. Same numbers the wizard uses.",
-          {"material": {"type": "string"}, "kind": {"type": "string", "enum": ["rough", "finish", "thread", "groove", "drill", "mill"]},
-           "dia": {"type": "number", "description": "work diameter in mm (tool diameter for drill/mill)"},
+    _tool("save_program", "Save a part in Library (name: 2-40 characters a-z 0-9 - _). Refuses a name that exists unless replace is true.",
+          {"name": {"type": "string"}, "program": PROGRAM_SCHEMA, "replace": {"type": "boolean", "description": "only when the operator said so"}},
+          ["name", "program"]),
+    _tool("get_live_state", "Lathe now: X and Z, spindle speed, mode, standing still or not, chosen program, limits, tools in use, E-STOP.", {}, ui=True),
+    _tool("cutting_data", "Speeds and feeds for this lathe: rpm, vc, feed, depth of cut, power. Same numbers Part uses.",
+          {"material": {"type": "string"}, "kind": {"type": "string", "enum": ["rough", "finish", "thread", "groove", "centredrill", "drill", "ream", "mill"]},
+           "dia": {"type": "number", "description": "Ø of the part in mm (Ø of the tool for centredrill, drill, ream, mill)"},
+           "inside": {"type": "boolean", "description": "boring bar: half the depth and feed"},
+           "pitch": {"type": "number", "description": "for kind thread: limits the speed"},
            "tool_material": {"type": "string", "enum": ["carbide", "hss"]},
-           "tool_id": {"type": "string", "description": "optional tool from the library"}},
+           "tool_id": {"type": "string", "description": "optional: one of the tools"}},
           ["material", "kind", "dia"], ui=True),
-    _tool("preview_program", "Generate a program without showing it: errors, warnings, cycle time, G-code line count, first lines.",
+    _tool("preview_program", "Compute a part without showing it: errors, warnings, time, what the operator has to mount, G-code lines.",
           {"program": PROGRAM_SCHEMA}, ["program"], ui=True),
-    _tool("open_in_wizard", "Open a program in the wizard screen so the operator can see the 3D preview and edit it.",
+    _tool("open_in_wizard", "Open a part in Part, step Shape, so the operator can see and edit it.",
           {"program": PROGRAM_SCHEMA}, ["program"], ui=True),
-    _tool("send_program_to_els", "Ask the operator to confirm, then upload a saved program to the ELS (only while idle).",
+    _tool("send_program_to_els", "Ask the operator to confirm, then send a saved part or program to the lathe (only while it stands still).",
           {"name": {"type": "string"}}, ["name"], ui=True),
-    _tool("show_view", "Switch the app screen.", {"view": {"type": "string", "enum": VIEWS}}, ["view"], ui=True),
+    _tool("show_view", "Open a page of the big screen (check = Part, step 2).", {"view": {"type": "string", "enum": VIEWS}}, ["view"], ui=True),
 ]
 UI_TOOLS = {t["name"] for t in TOOL_DEFS if t["_ui"]}
 API_TOOLS = [{k: v for k, v in t.items() if k != "_ui"} for t in TOOL_DEFS]
@@ -218,7 +291,7 @@ class Agent:
         else:
             auth = None
         reason = None if sdk and auth else ("install the SDK: pip install anthropic" if not sdk else
-                                            "no credentials: run `ant auth login --no-browser` on the Pi or save an API key in Settings")
+                                            "not signed in: run `ant auth login --no-browser` here or set an API key in Settings, Assistant")
         return {"available": bool(sdk and auth), "sdk": sdk, "auth": auth, "model": cfg.get("agentModel"), "reason": reason}
 
     def session(self, sid):
@@ -447,11 +520,15 @@ class Agent:
             return st.tools()
         if name == "save_tool":
             tool = a["tool"]
-            if not isinstance(tool.get("id"), str) or tool.get("kind") not in ("turn", "groove", "thread", "drill", "mill"):
-                raise ValueError("tool needs a string id and kind turn|groove|thread|drill|mill")
+            err = check_tool(tool)
+            if err:
+                raise ValueError(err)
             lib = st.tools()
-            tool.pop("example", None)
-            lib["tools"] = [t for t in lib["tools"] if t.get("id") != tool["id"]] + [tool]
+            old = next((t for t in lib["tools"] if t.get("id") == tool["id"]), {})
+            for k in ("example", "offX", "offZ"):      # touch-off belongs to the Tools page and to Lathe
+                tool.pop(k, None)
+            tool.update({k: old[k] for k in ("offX", "offZ") if k in old})
+            lib["tools"] = [tool if t.get("id") == tool["id"] else t for t in lib["tools"]] + ([] if old else [tool])
             st.save_tools(lib)
             return {"ok": True, "tools": len(lib["tools"])}
         if name == "delete_tool":
@@ -479,7 +556,10 @@ class Agent:
             if not isinstance(prog.get("ops"), list):
                 raise ValueError("program needs an ops list")
             prog.setdefault("kind", "wizard")
-            return st.save_program(a["name"], prog)
+            try:
+                return st.save_program(a["name"], prog, new=not a.get("replace"))
+            except ValueError as e:
+                raise ValueError("this name exists: ask the operator, then use replace, or another name") if "name exists" in str(e) else e
         raise ValueError(f"unknown tool {name}")
 
 

@@ -328,7 +328,7 @@ class LocalAI:
         if (cpu_temp() or 0) >= HOT_C:
             raise ValueError("the Pi is hot (>= 80 °C): local AI paused, check the cooler")
         if els_busy and st.get("onlyIdle", True):
-            raise ValueError("local AI waits while the ELS runs a program (Machine > Local AI to change)")
+            raise ValueError("local AI waits while the ELS runs a program (Settings, Assistant to change)")
         _, avail = mem_gb()
         if component == "llm" and "llm" not in self.procs:
             need = next((m["sizeGb"] for m in LLM_MODELS if m["id"] == st["llm"]), 1.0) + 0.5

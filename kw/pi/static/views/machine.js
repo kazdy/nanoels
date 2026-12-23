@@ -12,7 +12,7 @@ export const LIMITS = [
   ['Turn and Bore', 'the Ø can only grow (outside) or shrink (inside) towards the chuck. Anything lower is a Groove.'],
   ['No tool changer', 'at every tool change the program stops the spindle, drives away and says what to mount and touch.'],
   ['Tailstock', 'drills, reamers and taps are fed by hand. The program stops and says the depth and the speed.'],
-  ['Undercut sizes', 'follow the pitch from an assumed table. Compare with DIN 76 when a drawing asks for it.'],
+  ['Undercut sizes', 'follow DIN 76, form A, for metric threads. With a sharp threading tip the groove gets 0.1 mm deeper than the thread. Inch and G threads use the same proportions.'],
   ['Spindle speed', 'a program turns the spindle on and off by itself. The SPEED knob changes speed and feed together, 50 to 150 %.'],
   ['Live tool', 'its speed is set by hand on the live tool. The program says how to mount it and how fast.'],
   ['Programs', 'are sent only while the lathe stands still and run from its own memory. START exists only on the panel.'],

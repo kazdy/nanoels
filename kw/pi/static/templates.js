@@ -5,10 +5,10 @@ export const TEMPLATES = [
   {
     id: 'shaft-thread', title: 'Stepped shaft with thread', material: 'c45', tags: ['turn', 'thread'],
     text: 'Ø24 body, M16 thread that ends in an undercut. The classic first part.',
-    // Ø15.9 before the M16 thread: inside 6g (15.682 to 15.962). The undercut follows the pitch, the thread ends in its middle.
+    // Ø15.8 before the M16 thread (prepDia): inside 6g (15.682 to 15.962). The undercut follows the pitch, the thread ends in its middle.
     make: () => ({ stock: { d: 30, len: 60 }, ops: [
       { op: 'face', tool: 'T1', p: { depth: 1 } },
-      { op: 'contour', tool: 'T1', p: {}, points: [{ d: 15.9, z: 0, c: 1.5 }, { d: 15.9, z: 28 }, { d: 24, z: 28, c: 0.5 }, { d: 24, z: 48 }, { d: 30, z: 48 }] },
+      { op: 'contour', tool: 'T1', p: {}, points: [{ d: 15.8, z: 0, c: 1.5 }, { d: 15.8, z: 28 }, { d: 24, z: 28, c: 0.5 }, { d: 24, z: 48 }, { d: 30, z: 48 }] },
       { op: 'undercut', tool: 'T3', p: { d: 16, p: 2, z: 28 } },
       { op: 'thread', tool: 'T4', p: { d: 16, p: 2 } },
     ] }),
@@ -70,7 +70,7 @@ export const TEMPLATES = [
     text: 'Hexagon 10 mm across the flats from a Ø11 bar, M6 thread, parted off.',
     make: () => ({ stock: { d: 11, len: 40 }, ops: [
       { op: 'face', tool: 'T1', p: { depth: 0.5 } },
-      { op: 'contour', tool: 'T1', p: {}, points: [{ d: 5.95, z: 0, c: 0.5 }, { d: 5.95, z: 20 }, { d: 11, z: 20 }] },
+      { op: 'contour', tool: 'T1', p: {}, points: [{ d: 5.9, z: 0, c: 0.5 }, { d: 5.9, z: 20 }, { d: 11, z: 20 }] },
       { op: 'undercut', tool: 'T3', p: { d: 6, p: 1, z: 20 } },
       { op: 'thread', tool: 'T4', p: { d: 6, p: 1 } },
       { op: 'flats', tool: 'T8', p: { d: 11, af: 10, n: 6, z0: 20, z1: 25 } },
@@ -102,7 +102,7 @@ export const TEMPLATES = [
     text: 'Brass grub screw: M6 thread, screwdriver slot milled across the face, chamfer, parted off.',
     make: () => ({ stock: { d: 8, len: 30 }, ops: [
       { op: 'face', tool: 'T1', p: { depth: 0.5 } },
-      { op: 'contour', tool: 'T2', p: {}, points: [{ d: 5.95, z: 0, c: 0.5 }, { d: 5.95, z: 12 }, { d: 8, z: 12 }] },
+      { op: 'contour', tool: 'T2', p: {}, points: [{ d: 5.9, z: 0, c: 0.5 }, { d: 5.9, z: 12 }, { d: 8, z: 12 }] },
       { op: 'thread', tool: 'T4', p: { d: 6, p: 1, len: 11 } },
       { op: 'slotFace', tool: 'T6', p: { d: 6, depth: 1.2 } },
       { op: 'cutoff', tool: 'T3', p: { d: 8, z: 10 } },

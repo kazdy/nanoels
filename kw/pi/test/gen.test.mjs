@@ -2,6 +2,7 @@
 import { generate, guidePlan, expandContour, noseShift, stepsOf, pointsOf, threadEnd, threadBar, threadHole, OPS } from '../static/gen.js';
 import { cutting, evenPasses, threadDepths, undercutFor, UNDERCUT, powerAt } from '../static/cutting.js';
 import { readProgram, parseTag, StockModel } from '../static/stock.js';
+import { prepDia } from '../static/threads.js';
 import { TEMPLATES, fromTemplate } from '../static/templates.js';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -85,7 +86,8 @@ near((16 - threadEnd(16, 2, { sharp: true })) / 2, 1.4656, 0.001, 'M16 sharp'); 
 near(threadEnd(10, 1.5, { sharp: true, inside: true }), threadHole(10, 1.5) + 2 * (0.6495 * 1.5 - 0.05), 0.01, 'M10 nut'); near(threadEnd(10, 1.5, { sharp: false, inside: true }), 10, 1e-6);
 // bar before the thread inside 6g (Ganter technical data: M10 9.732-9.968, M16 15.682-15.962, M24 23.577-23.952; M6 5.794-5.974 from the same rule es = -(15 + 11 P) um)
 for (const [d, p, lo, hi] of [[6, 1, 5.794, 5.974], [10, 1.5, 9.732, 9.968], [16, 2, 15.682, 15.962], [24, 3, 23.577, 23.952]]) assert.ok(threadBar(d, p) > lo && threadBar(d, p) < hi, `bar for M${d}: ${threadBar(d, p)}`);
-near(threadBar(16, 2), 15.9);
+near(threadBar(16, 2), 15.8); near(threadBar(16, 2), prepDia({ label: 'M16', dia: 16, pitch: 2 }, true), 1e-9, 'one rule with Lathe and the panel');
+assert.ok(threadBar(3, 0.5) > 2.874 && threadBar(3, 0.5) < 2.98);
 // 11. passes: get thinner, never under 0.05 mm (Sandvik, infeed method in thread turning), full depth at the end
 for (const h of [0.33, 0.61, 1.09, 1.47, 2.2]) { const q = threadDepths(h, { spring: 1 }); for (let i = 1; i < q.length - 1; i++) { assert.ok(q[i] - q[i - 1] >= 0.05 - 1e-9, `h ${h} pass ${i + 1}: ${q[i] - q[i - 1]}`); assert.ok(i < 2 || q[i] - q[i - 1] <= q[i - 1] - q[i - 2] + 1e-9); } near(q[q.length - 1], h, 1e-9); near(q[q.length - 2], h, 1e-9); }
 assert.deepEqual(evenPasses(1, 0.48).map((v) => Math.round(v * 1000)), [333, 667, 1000], 'no thin last facing pass');
@@ -117,13 +119,15 @@ for (const t of TEMPLATES) {
 // right zero in the text: the first tool touches the raw face, later ones the finished face, a blade its left edge
 const P = generate(shaft2, ctx).pauses.map((p) => p.text);
 assert.match(P[0], /raw face: type Z -1\./); assert.match(P[1], /^Mount T3: grooving 2 mm\. Touch the Ø, touch the face with the chuck side of the blade, then START$/); assert.match(P[2], /Z 0\./);
-// 16. the template: Ø15.9, the thread ends inside the undercut, which is wider than 2 pitches and deeper than the thread
+// 16. the template: Ø15.8, the thread ends inside the undercut, which is wider than 2 pitches and deeper than the thread
 const G2 = generate(shaft2, ctx), R2 = readProgram(G2.gcode, { tools, machine }), T0 = R2.threads[0], u = undercutFor(16, 2);
-near(T0.d, 15.9, 0.01); near(T0.root, 16 - 2 * 1.4656, 0.01); assert.ok(T0.z1 > 28 - u.w + 1 && T0.z1 < 28 - 1, `thread ends at ${T0.z1}`);
+near(T0.d, 15.8, 0.01); near(T0.root, 16 - 2 * 1.4656, 0.01); assert.ok(T0.z1 > 28 - u.w + 1 && T0.z1 < 28 - 1, `thread ends at ${T0.z1}`);
+// DIN 76-1 form A as printed on zencnc.com and dswerk.de (bottom Ø for the coarse threads)
+for (const [d, p2, dg, w] of [[3, 0.5, 2.2, 1.8], [6, 1, 4.4, 3.5], [10, 1.5, 7.7, 5.3], [16, 2, 13, 7], [24, 3, 19.6, 10.5], [36, 4, 30.3, 14]]) { const q = undercutFor(d, p2); near(q.dg, dg, 1e-6); near(q.w, w, 1e-6); assert.ok(q.din); }
 for (const [p2, x, w] of UNDERCUT) { assert.ok(w >= 2 * p2, `undercut P${p2} is wide enough`); assert.ok(x >= 1.2269 * p2, `undercut P${p2} is below a full form thread`); }
-{ const q = fromTemplate(TEMPLATES.find((t) => t.id === 'shaft-thread')); q.stock.d = 40; q.ops[1].points = [{ d: 23.85, z: 0 }, { d: 23.85, z: 30 }, { d: 40, z: 30 }]; q.ops[2].p = { d: 24, p: 3, z: 30 }; q.ops[3].p = { d: 24, p: 3 }; const g = generate(q, ctx); assert.deepEqual([...g.errors, ...g.warnings], []); assert.ok(q.ops[2]._resolved.dg < threadEnd(24, 3, { sharp: true }), 'with a sharp tip the undercut goes a little deeper than the table'); }
+{ const q = fromTemplate(TEMPLATES.find((t) => t.id === 'shaft-thread')); q.stock.d = 40; q.ops[1].points = [{ d: 23.7, z: 0 }, { d: 23.7, z: 30 }, { d: 40, z: 30 }]; q.ops[2].p = { d: 24, p: 3, z: 30 }; q.ops[3].p = { d: 24, p: 3 }; const g = generate(q, ctx); assert.deepEqual([...g.errors, ...g.warnings], []); assert.ok(q.ops[2]._resolved.dg < threadEnd(24, 3, { sharp: true }), 'with a sharp tip the undercut goes a little deeper than the table'); }
 // chamfer at the face comes out at its real size, nose radius allowed for (0.5 x 45 used to come out 0.27 with R0.4)
-near(G2.moves.length ? R2.model().rAt(0.5) : 0, 15.9 / 2 - 1, 0.06, 'chamfer 1.5 at Z 0.5');
+near(G2.moves.length ? R2.model().rAt(0.5) : 0, 15.8 / 2 - 1, 0.06, 'chamfer 1.5 at Z 0.5');
 const ns = noseShift([{ d: 14, z: 0 }, { d: 16, z: 1 }, { d: 16, z: 20 }, { d: 20, z: 20 }], 0.4); near(ns[0].z, 0.4 * (1 - Math.SQRT1_2), 0.001); near(ns[2].d, 16, 1e-6); near(ns[2].z, 20, 1e-6);
 // 14 / A4. parting: the same numbers as the CUTOFF mode. Blade behind the part length (Z = its chuck side), half feed under Ø5, pecks without air
 const pin = generate(fromTemplate(TEMPLATES.find((t) => t.id === 'pin-ss')), ctx), offA = pin.moves.filter((m) => m.op === 2 && m.d !== undefined), off = offA.filter((m) => m.k === 'G1'), bottom = off[off.length - 1];
@@ -154,6 +158,6 @@ assert.equal(lp.info.pos, 'radial'); assert.equal(lp.info.side, 'side'); assert.
 // steps <-> points keeps the shape
 const pts = [{ d: 16, z: 0, c: 1 }, { d: 16, z: 15, r: 1 }, { d: 24, z: 15, c: 0.5 }, { d: 28, z: 40 }, { d: 30, z: 40 }]; assert.deepEqual(pointsOf(stepsOf(pts)), pts);
 // a program with a warning can say how to fix it
-const wr = generate({ name: 'w', material: 'c45', stock: { d: 30 }, ops: [{ op: 'contour', tool: 'T1', points: [{ d: 16, z: 0 }, { d: 16, z: 20 }, { d: 30, z: 20 }] }, { op: 'thread', tool: 'T4', p: { d: 16, p: 2, len: 12 } }] }, ctx); assert.ok(wr.fixes.some((f) => f.to === 15.9), JSON.stringify(wr.warnings));
+const wr = generate({ name: 'w', material: 'c45', stock: { d: 30 }, ops: [{ op: 'contour', tool: 'T1', points: [{ d: 16, z: 0 }, { d: 16, z: 20 }, { d: 30, z: 20 }] }, { op: 'thread', tool: 'T4', p: { d: 16, p: 2, len: 12 } }] }, ctx); assert.ok(wr.fixes.some((f) => f.to === 15.8), JSON.stringify(wr.warnings));
 
 console.log(`OK: ${Object.keys(OPS).length} operations, shaft ${generate(shaft, ctx).stats.lines} lines ~${generate(shaft, ctx).stats.timeMin.toFixed(1)} min, guide ${steps.length} steps (by hand ${hand.length}), C45 Ø125: ${cd.rpm} rpm ap ${cd.ap}`);

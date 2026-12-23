@@ -86,7 +86,8 @@ export function numpad({ title, value = '', unit = '', auto = null, chips = [], 
     const show = () => { disp.textContent = txt.replace('-', '−') || 'type a number'; disp.classList.toggle('none', !txt); disp.classList.toggle('old', fresh && !!txt); const b = fresh ? null : bad(); warn.textContent = b || ''; disp.classList.toggle('bad', !!b); okBtn.disabled = empty(); if (hereBtn) { hereBtn.classList.toggle('quiet', !fresh); okBtn.classList.toggle('primary', !fresh); } };
     const done = (v) => { clearInterval(tick); clearInterval(renew); o.close(); document.removeEventListener('keydown', onKey); if (offKey) { offKey(); els.kbd(false).catch(() => {}); } resolve(v); };
     const press = (k) => {
-      if (fresh && /[\d.]/.test(k)) { txt = ''; fresh = false; }
+      if (fresh && k === '±') { txt = ''; }                                // the old number is grey: minus begins a new one
+      if (fresh && /[\d.]/.test(k)) txt = '';
       fresh = false;
       if (k === 'del') txt = txt.slice(0, -1);
       else if (k === '±') txt = txt.startsWith('-') ? txt.slice(1) : '-' + txt;
@@ -106,7 +107,7 @@ export function numpad({ title, value = '', unit = '', auto = null, chips = [], 
     const side = here ? h('div.np-side', {},
       hereBtn,
       clearLabel ? h('button.np-clear', { onclick: () => done('clear') }, clearLabel) : null) : null;
-    o.back.append(h('div.dialog.np' + (here ? '.wide' : ''), {}, side, h('div.np-main', {},
+    o.back.append(h('div.dialog.np' + (here ? '.wide' : '') + (chips.length || auto !== null ? '.chips' : ''), {}, side, h('div.np-main', {},
       h('div.np-head', {}, h('div', {}, h('h2', {}, title), hint ? h('div.dim.small', {}, hint) : null), h('button.ghost.x', { 'aria-label': 'Close', onclick: () => done(null) }, '✕')),
       h('div.np-show', {}, allowNeg ? h('button.np-sign', { onclick: () => press('±') }, '±') : null, disp, h('span.np-unit', {}, unit)), warn,
       chips.length || auto !== null ? h('div.np-chips', {},
@@ -120,7 +121,7 @@ export function numpad({ title, value = '', unit = '', auto = null, chips = [], 
 }
 
 // On-screen keyboard. Mounted inside `host` (the assistant drawer) or as a dialog when host is null.
-export function keyboard(host, { onKey, onEnter } = {}) {
+export function keyboard(host, { onKey, onEnter, enter = 'Send' } = {}) {
   let shift = false, sym = false;
   const rowsAbc = ['qwertyuiop', 'asdfghjkl', 'zxcvbnm'];
   const rowsSym = ['1234567890', '-/:;()°Ø@', '.,?!\'"+×'];
@@ -138,7 +139,7 @@ export function keyboard(host, { onKey, onEnter } = {}) {
     kb.append(h('div.kbd-row', {},
       h('button.kbd-key.fn.w2', { onclick: () => { sym = !sym; render(); } }, sym ? 'ABC' : '123'),
       h('button.kbd-key.space', { onclick: () => onKey(' ') }, 'space'),
-      h('button.kbd-key.fn.w2.go', { onclick: () => onEnter() }, 'Send')));
+      h('button.kbd-key.fn.w2.go', { onclick: () => onEnter() }, enter)));
   };
   render();
   host.append(kb);
@@ -153,7 +154,7 @@ export function textInput({ title, value = '', placeholder = '' }) {
     const show = () => { clear(field); field.append(txt || h('span.dim', {}, placeholder), h('span.caret')); };
     const done = (v) => { o.close(); resolve(v); };
     const box = h('div.dialog.ti', {}, h('div.np-head', {}, h('h2', {}, title), h('button.ghost', { onclick: () => done(null) }, '✕')), field);
-    keyboard(box, { onKey: (k) => { txt = k === '\b' ? txt.slice(0, -1) : txt + k; show(); }, onEnter: () => done(txt.trim()) });
+    keyboard(box, { onKey: (k) => { txt = k === '\b' ? txt.slice(0, -1) : txt + k; show(); }, onEnter: () => done(txt.trim()), enter: 'OK' });
     o.back.append(box); show();
   });
 }

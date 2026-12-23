@@ -4,6 +4,7 @@
   {
    "id": "s235",
    "name": "S235JR mild steel",
+   "short": "Steel S235",
    "iso": "P",
    "aliases": [
     "St3",
@@ -138,6 +139,7 @@
   {
    "id": "c45",
    "name": "C45 (1045) normalized",
+   "short": "C45",
    "iso": "P",
    "aliases": [
     "1.0503",
@@ -272,6 +274,7 @@
   {
    "id": "40hm",
    "name": "42CrMo4 (4140) hardened 28-32 HRC",
+   "short": "42CrMo4",
    "iso": "P",
    "aliases": [
     "1.7225",
@@ -406,6 +409,7 @@
   {
    "id": "automat",
    "name": "11SMnPb30 free-cutting steel",
+   "short": "11SMnPb30 steel",
    "iso": "P",
    "aliases": [
     "1.0718",
@@ -540,6 +544,7 @@
   {
    "id": "304",
    "name": "1.4301 (304) stainless",
+   "short": "Stainless 304",
    "iso": "M",
    "aliases": [
     "AISI 304",
@@ -674,6 +679,7 @@
   {
    "id": "303",
    "name": "1.4305 (303) free-cutting stainless",
+   "short": "Stainless 303",
    "iso": "M",
    "aliases": [
     "AISI 303",
@@ -807,6 +813,7 @@
   {
    "id": "zeliwo",
    "name": "EN-GJL-250 grey cast iron",
+   "short": "Cast iron GJL-250",
    "iso": "K",
    "aliases": [
     "Zl250",
@@ -940,6 +947,7 @@
   {
    "id": "pa4",
    "name": "6082 / 6061 aluminium",
+   "short": "Aluminium 6082",
    "iso": "N",
    "aliases": [
     "6082 T6",
@@ -1074,6 +1082,7 @@
   {
    "id": "pa9",
    "name": "7075 aluminium",
+   "short": "Aluminium 7075",
    "iso": "N",
    "aliases": [
     "7075 T6",
@@ -1207,6 +1216,7 @@
   {
    "id": "mosiadz",
    "name": "CW614N free-cutting brass",
+   "short": "Brass CW614N",
    "iso": "N",
    "aliases": [
     "CW614N",
@@ -1341,6 +1351,7 @@
   {
    "id": "braz",
    "name": "CuSn tin bronze",
+   "short": "Bronze CuSn",
    "iso": "N",
    "aliases": [
     "B101",
@@ -1474,6 +1485,7 @@
   {
    "id": "pom",
    "name": "POM (acetal, Delrin)",
+   "short": "POM",
    "iso": "O",
    "aliases": [
     "POM-C",

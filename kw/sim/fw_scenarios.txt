@@ -322,6 +322,24 @@ key 46C
 expect d=46 ; xo=46 ; xi=30
 key 0C
 expect prompt~not possible ; d=46
+== no zero since the motor was off: the first number is the Ø under the tool
+nx 370
+expect lim.ok=true
+nx 67
+expect zero.x=false ; zero.z=true ; lim.ok=false
+nx 67
+key 30#
+expect d=30 ; zero.x=true ; xo=null ; xi=null ; num.active=false
+nx 327
+key 40#
+key 25#
+start
+expect prompt~Is the chuck limit still right ; setup=0
+nx 379
+expect lim.ok=true
+nx 375
+start
+expect setup=3
 == measured after facing says touch first
 go 40 0
 ws {"t":"setup","mode":5,"pitch":0.2,"passes":1,"zr":0,"zl":0.5,"xo":-5,"xi":0}

@@ -89,15 +89,16 @@ export function threadDepths(h, { passes = 0, spring = 0 } = {}) {
   return out;
 }
 
-// Thread undercut for metric outside threads by pitch, form A: [pitch, bottom Ø = d - x, width, radius].
-// ASSUMED: written from memory of the usual DIN 76 table; no page with the table could be opened to check it
-// (2026-12). The tool leaves in it, so what matters is: deeper than the thread and wider than 2 pitches. Both are tested.
+// Thread undercut for metric outside threads by pitch, form A (normal case): [pitch, bottom Ø = d - x, width g2 max, radius].
+// DIN 76-1:2025-10, table 1, read in two places that agree in every row both have (0.5 to 3; opened 2026-12-23):
+//   https://zencnc.com/fachwissen/gewindefreistich/ (all pitches) and https://dswerk.de/freistiche-din-509-din-76/ (M3 to M36).
+// The standard itself was not seen. A sharp 60 degree tip cuts deeper than the full form: gen.js then goes 0.1 mm below the thread.
 export const UNDERCUT = [
-  [0.5, 0.8, 1.75, 0.2], [0.7, 1.1, 2.45, 0.4], [0.75, 1.2, 2.6, 0.4], [0.8, 1.3, 2.8, 0.4], [1, 1.6, 3.5, 0.6], [1.25, 2, 4.4, 0.6],
-  [1.5, 2.3, 5.2, 0.8], [1.75, 2.6, 6.1, 1], [2, 3, 7, 1], [2.5, 3.6, 8.7, 1.2], [3, 4.4, 10.5, 1.6],
+  [0.5, 0.8, 1.8, 0.3], [0.6, 1, 2.1, 0.3], [0.7, 1.1, 2.5, 0.4], [0.75, 1.2, 2.6, 0.4], [0.8, 1.3, 2.8, 0.4], [1, 1.6, 3.5, 0.5], [1.25, 2, 4.4, 0.6],
+  [1.5, 2.3, 5.3, 0.8], [1.75, 2.6, 6.1, 0.9], [2, 3, 7, 1], [2.5, 3.6, 8.8, 1.3], [3, 4.4, 10.5, 1.5], [3.5, 5, 12.3, 1.8], [4, 5.7, 14, 2],
 ];
 export function undercutFor(d, pitch) {
   const row = UNDERCUT.find((r) => Math.abs(r[0] - pitch) < 0.01);
-  if (row) return { dg: Math.round((d - row[1]) * 100) / 100, w: row[2], r: row[3], assumed: true };
-  return { dg: Math.round((d - 1.5 * pitch) * 100) / 100, w: Math.round(3.5 * pitch * 10) / 10, r: Math.round(0.5 * pitch * 10) / 10, assumed: true };
+  if (row) return { dg: Math.round((d - row[1]) * 100) / 100, w: row[2], r: row[3], din: true };
+  return { dg: Math.round((d - 1.5 * pitch) * 100) / 100, w: Math.round(3.5 * pitch * 10) / 10, r: Math.round(0.5 * pitch * 10) / 10, din: false };   // inch pitches: the same proportions
 }

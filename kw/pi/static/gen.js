@@ -164,8 +164,9 @@ export function threadEnd(d, p, { sharp = false, inside = false } = {}) {
   return inside ? TH.tipDia(k, sharp) : TH.rootDia(k, sharp);
 }
 export const threadHole = (d, p) => Math.round(TH.boreDia({ label: '', dia: Number(d), pitch: Number(p) }) * 100) / 100;
-// bar for an outside thread: 0.05 P under the nominal size lies inside 6g from M3 to M24 (M16: 15.682 to 15.962, Ganter table)
-export const threadBar = (d, p) => Math.round((d - 0.05 * p) * 100) / 100;
+// bar for an outside thread: the same rule as on the panel and in Lathe (threads.js prepDia, 0.1 P under the nominal size),
+// inside 6g from M3 to M24 (M16: 15.8, limits 15.682 to 15.962 in the Ganter table)
+export const threadBar = (d, p) => TH.prepDia({ label: '', dia: Number(d), pitch: Number(p) }, true);
 export const isSharp = (tool) => !!tool && (tool.sharp ?? /A[G]?60|A60|ground/i.test(`${tool.insert || ''} ${tool.name || ''}`));
 
 // ------------------------------------------------------------------ pause texts: the action first, 120 characters at most
@@ -682,7 +683,7 @@ export function generate(program, ctxIn = {}) {
     if (!OPS[o.op]) { errors.push(`${i + 1}. unknown operation ${o.op}`); return; }
     const def = OPS[o.op], tool = tools.find((t) => t.id === o.tool) || null, where = `${i + 1}. ${def.name}: `;
     ctx.op = o; ctx.tool = tool; ctx.warn = (t, fix) => { warnings.push(where + t); if (fix) fixes.push({ op: i, text: t, ...fix, for: i }); };
-    if (def.toolKinds && tool && !def.toolKinds.includes(tool.kind)) warnings.push(`${where}tool ${tool.id} (${tool.kind}) does not fit`);
+    if (def.toolKinds && tool && (!def.toolKinds.includes(tool.kind) || !!def.tail !== (tool.slot === 'tail'))) warnings.push(`${where}${tool.id} ${tool.name || tool.kind} does not fit here, choose another tool`);
     if (!def.live && !def.tail && !tool) warnings.push(`${where}no tool chosen`);
     P.op = i;
     P.raw(`(@op ${i + 1} ${o.op} ${tool ? tool.id : '-'} ${def.name})`);
