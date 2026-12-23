@@ -267,7 +267,7 @@ export class Machine3D {
     const gl = this.gl, f = this.S.faceX, p = [], c = [], idx = [];
     const col = { G0: [0.9, 0.33, 0.29], G1: [1.0, 0.83, 0.36], G32: [1.0, 0.83, 0.36] };   // same colours as in the drawing: rapid red, cut yellow
     for (const s of segs) {
-      if (s.k === 'pause' || s.k === 'C') continue;
+      if (s.k === 'pause' || s.k === 'C' || s.k === 'TAP') continue;
       const cc = col[s.k] || col.G1;
       p.push(f - s.z0, s.x0, CENTRE_Z, f - s.z1, s.x1, CENTRE_Z); c.push(...cc, ...cc); idx.push(s.i, s.i);
     }

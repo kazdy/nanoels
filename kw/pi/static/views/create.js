@@ -11,6 +11,7 @@ import { METRIC, INCH } from '../threads.js';
 import { geoIcon } from '../toolgeo.js';
 import { seatOf } from '../toollib.js';
 import { pickInsert } from './toolwizard.js';
+import { isTapDie, labelOf, barFor, threadOf } from '../tapdie.js';
 
 // the number pad has room for one row of quick values
 export function numpad(o) { const w = (c) => 48 + 11 * String(c && typeof c === 'object' ? c.label : c).length; let L = o.chips || [], room = 500 - (o.auto !== undefined && o.auto !== null ? 90 + 11 * String(o.auto).length : 0); while (L.length && L.reduce((a, c) => a + w(c), 0) > room) L = L.length > 5 ? L.filter((_, i) => i % 2 === 0) : L.slice(0, -1); return pad({ ...o, chips: L }); }
@@ -24,12 +25,12 @@ export const put = (el, ...kids) => { el.append(...kids.flat(9).filter((k) => k 
 const ICONS = {   // operations that icons.js does not have
   drillAngle: '<path d="M3 4h11v7l-4 3H3z"/><path d="M21 21l-9-9M10 9l4 4"/><path d="M18 15l-3 3"/>', sinkAngle: '<path d="M3 4h12v5l-4 4H3z"/><path d="M20 20l-6-6M11 15l5-5"/>',
   bore: '<path d="M3 4h18v4H9v8h12v4H3z"/><path d="M12 12h9"/><path d="M12 10v4"/>', chamfer: '<path d="M3 6h10l5 5v9H3z"/><path d="M15 5l5 5"/>', undercut: '<path d="M3 5h5v10h6v-4l1.5-2L17 11l1.500-2L20 11"/><path d="M3 20h18"/>',
-  centredrill: '<path d="M3 5v14h7V5z"/><path d="M21 9h-6l-4 2.500 0 1 4 2.500h6z"/>', drill: '<path d="M3 5v14h6V5z"/><path d="M21 9H10l-2 3 2 3h11"/><path d="M12 9l3 6M16 9l3 6"/>', ream: '<path d="M3 5v14h6V5z"/><path d="M21 9H9v6h12M9 11h12M9 13h12"/>', tap: '<path d="M3 5v14h6V5z"/><path d="M21 10h-3l-1.500-2-1.500 2-1.500-2-1.500 2-1.500-2-1.500 2v4l1.500 2 1.500-2 1.500 2 1.500-2 1.500 2 1.500-2h3"/>', support: '<path d="M2 7h9v10H2z"/><path d="M11 12l6-4h5v8h-5z"/>',
+  centredrill: '<path d="M3 5v14h7V5z"/><path d="M21 9h-6l-4 2.500 0 1 4 2.500h6z"/>', drill: '<path d="M3 5v14h6V5z"/><path d="M21 9H10l-2 3 2 3h11"/><path d="M12 9l3 6M16 9l3 6"/>', ream: '<path d="M3 5v14h6V5z"/><path d="M21 9H9v6h12M9 11h12M9 13h12"/>', die: '<path d="M3 9h10v6H3z"/><path d="M13 4h8v16h-8z"/><path d="M13 9h8M13 15h8M5 9v6M8 9v6M11 9v6"/>', tap: '<path d="M3 5v14h6V5z"/><path d="M21 10h-3l-1.500-2-1.500 2-1.500-2-1.500 2-1.500-2-1.500 2v4l1.500 2 1.500-2 1.500 2 1.500-2 1.500 2 1.500-2h3"/>', support: '<path d="M2 7h9v10H2z"/><path d="M11 12l6-4h5v8h-5z"/>',
 };
 export function opIcon(k) { if (!ICONS[k]) return icon(k); const s = document.createElement('span'); s.innerHTML = `<svg viewBox="0 0 24 24">${ICONS[k]}</svg>`; return s.firstChild; }
-const GROUPS = [['Turning', ['face', 'contour', 'bore', 'chamfer', 'groove', 'undercut', 'thread', 'cutoff']], ['Tailstock, by hand', ['centredrill', 'drill', 'ream', 'tap', 'support']]];
+const GROUPS = [['Turning', ['face', 'contour', 'bore', 'chamfer', 'groove', 'undercut', 'thread', 'cutoff']], ['Tailstock, by hand', ['centredrill', 'drill', 'ream', 'tap', 'die', 'support']]];
 const LIVE = [['holes', 'Holes', ['drillFace', 'drillRadial', 'drillAngle']], ['sink', 'Countersink an edge', ['sinkAngle']], ['slot', 'Slot or keyway', ['slotFace', 'keyway']], ['flats', 'Flats, hexagon', ['flats']]];
-const HINT = { face: 'clean the face', contour: 'outside steps, tapers', bore: 'inside steps, tapers', chamfer: 'break one edge', groove: 'any width', undercut: 'room for a thread', thread: 'M, UN, G', cutoff: 'cut the part off', centredrill: 'before a drill', drill: 'depth, chips', ream: 'exact hole', tap: 'spindle off', support: 'hold a long part' };
+const HINT = { face: 'clean the face', contour: 'outside steps, tapers', bore: 'inside steps, tapers', chamfer: 'break one edge', groove: 'any width', undercut: 'room for a thread', thread: 'M, UN, G', cutoff: 'cut the part off', centredrill: 'before a drill', drill: 'depth, chips', ream: 'exact hole', tap: 'thread in a hole', die: 'thread on a bar', support: 'hold a long part' };
 
 export function newProgram(materialId = 'c45', tools = []) {
   const t = (k) => (tools.find((q) => q.kind === k && q.slot !== 'tail') || {}).id || (k === 'turn' ? 'T1' : '');
@@ -93,7 +94,7 @@ export function mount(el, app, part) {
     const p = { ...(o._resolved || {}), ...Object.fromEntries(Object.entries(o.p || {}).filter(([, v]) => v !== 'auto' && v !== '')) }, t = app.tool(o.tool);
     if (o.op === 'contour' || o.op === 'bore') { const S = stepsOf(o.points || []).steps; return S.length === 1 ? `Ø${fmt(S[0].d)} to Z ${fmt(S[0].z)}` : `${S.length} steps, to Z ${fmt(S.length ? S[S.length - 1].z : 0)}`; }
     return { face: () => `${fmt(p.depth)} mm off`, thread: () => `${threadName(p)} to Z ${fmt(p.len === 'auto' ? undefined : p.len)}`, groove: () => `Ø${fmt(p.dg)}, ${fmt(p.w)} wide`, undercut: () => `Ø${fmt(p.dg)}, ${fmt(p.w)} wide`, cutoff: () => `${fmt(p.z)} long`, chamfer: () => `${fmt(p.c)} × ${fmt(p.a)}°`,
-      centredrill: () => `${fmt(p.z)} deep`, drill: () => `Ø${fmt(t && t.d)}, ${fmt(p.z)} deep`, ream: () => `Ø${fmt(t && t.d)}, ${fmt(p.z)} deep`, tap: () => `M${fmt(t && t.d)}, ${fmt(p.z)} deep`, support: () => (t ? t.name : 'choose the centre'),
+      centredrill: () => `${fmt(p.z)} deep`, drill: () => `Ø${fmt(t && t.d)}, ${fmt(p.z)} deep`, ream: () => `Ø${fmt(t && t.d)}, ${fmt(p.z)} deep`, tap: () => `${t ? labelOf(t.d, t.pitch || 1.25) : 'choose the tap'}, ${fmt(p.z)} deep`, die: () => `${t ? labelOf(t.d, t.pitch || 1.25) : 'choose the die'}, ${fmt(p.z)} long`, support: () => (t ? t.name : 'choose the centre'),
       drillFace: () => `${p.n} × Ø${fmt(t && t.dia)}, front`, drillRadial: () => `${p.n} × Ø${fmt(t && t.dia)}, side`, drillAngle: () => `${p.n} × Ø${fmt(t && t.dia)}, ${fmt(p.ang)}°`, sinkAngle: () => `${p.n} × ${fmt(p.ang)}° at Ø${fmt(p.d)}`, keyway: () => `${fmt(t && t.dia)} wide, side`, slotFace: () => `${fmt(t && t.dia)} wide, front`, flats: () => `${p.n} flats, ${fmt(p.af)} across` }[o.op]();
   }
   const sg = (v) => `${v > 0 ? '+' : '−'}${fmt(Math.abs(v))}`;
@@ -119,7 +120,7 @@ export function mount(el, app, part) {
     else if (o.op === 'cutoff') { zz('z', p.z, 'part length'); if (p.dEnd > 0) dia('dEnd', p.z, p.dEnd, 'end Ø'); }
     else if (o.op === 'thread') { dia('d', p.len * 0.5, p.d, 'thread Ø', { r: p.d / 2 }); zz('len', p.len, 'end Z'); }
     else if (o.op === 'chamfer') { dia('d', p.z + p.c, p.d, 'Ø at the edge'); len('c', p.z, p.z + p.c, 'size', p.c); }
-    else if (OPS[o.op].tail && o.op !== 'support') { const t = app.tool(o.tool); if (t) dia('tool', p.z * 0.5, t.d, o.op === 'tap' ? 'tap M' : 'tool Ø', { state: 'read' }); zz('z', p.z, 'depth'); }
+    else if (OPS[o.op].tail && o.op !== 'support') { const t = app.tool(o.tool); if (t) dia('tool', p.z * 0.5, t.d, isTapDie(t) ? 'thread' : 'tool Ø', { state: 'read', ...(isTapDie(t) ? { value: labelOf(t.d, t.pitch || 1.25) } : {}) }); zz('z', p.z, o.op === 'die' ? 'length' : 'depth'); }
     else if (o.op === 'drillFace') { if (p.pcd > 0) dia('pcd', p.depth * 0.5, p.pcd, 'circle Ø'); zz('depth', p.depth, 'depth'); }
     else if (o.op === 'drillRadial') zz('z', p.z, 'Z of the holes');
     else if (o.op === 'drillAngle' || o.op === 'sinkAngle') { dia('d', p.z, p.d, o.op === 'sinkAngle' ? 'Ø at the edge' : 'goes in at Ø'); zz('z', p.z, 'Z'); }
@@ -152,12 +153,12 @@ export function mount(el, app, part) {
     const base = { bar: { d: st.d, len: st.len, bore: st.bore || 0, z0: -face }, chuck: { jawZ: st.len + 3 }, room: { z0: -face - 2, z1: st.len, r: st.d / 2 }, zeroMark: true, machine: app.machine, path: null, pass: null, finish: 0, final: null, finalIn: null, tool: null, tailstock: null, threads: [], dims: [], section: false, showCut: true, limits: part.limits() };
     const sup = prog().ops.slice(0, sel + 1).reverse().find((x) => x.op === 'support'), tail = sup ? app.tool(sup.tool) : null;
     if (view !== 'cut' || !o) { pv.set({ ...base, view: view === '3d' ? '3d' : 'side', model: fin, threads: thr(fin), noTool: true, tailstock: null }); return; }
-    const p = { ...(o.p || {}), ...(o._resolved || {}) }, def = OPS[o.op], inside = o.op === 'bore' || def.tail || p.inside > 0, live = def.live, changed = !errOf(sel);
+    const p = { ...(o.p || {}), ...(o._resolved || {}) }, def = OPS[o.op], inside = o.op === 'bore' || def.tail && o.op !== 'die' || p.inside > 0, live = def.live, changed = !errOf(sel);
     const mine = changed ? rd.path.filter((s) => s.src === sel) : [];
     const show = mine.filter((s) => Math.abs(s.x0) < st.d / 2 + 6 && Math.abs(s.x1) < st.d / 2 + 6 && s.z0 > -8 && s.z1 > -8);
     const tl = app.tool(o.tool), t = toolPose(o);
     pv.set({ ...base, view: 'side', noTool: false, model: live ? q.after : q.before, final: !live && !inside && changed ? q.after.outline('r') : null, finalIn: inside && !live && changed ? q.after.outline('ri').filter((s) => s.r > 0) : null, section: inside && !live,
-      threads: o.op === 'thread' ? thr(q.after) : thr(q.before), path: live || def.tail ? null : new Set(show.map((s) => s.pass)).size > 9 ? show.filter((s) => s.kind !== 'rapid') : show, finish: (o.op === 'contour' || o.op === 'bore') && changed ? p.allow || 0 : 0, tool: t, tailstock: def.tail && tl ? { ...tl, z: o.op === 'support' ? 0 : o.op === 'drill' ? p.z + 0.3 * tl.d : p.z } : tail ? { ...tail, z: 0 } : null, dims: dims(o), title: '' });
+      threads: o.op === 'thread' || o.op === 'tap' || o.op === 'die' ? thr(q.after) : thr(q.before), path: live || def.tail ? null : new Set(show.map((s) => s.pass)).size > 9 ? show.filter((s) => s.kind !== 'rapid') : show, finish: (o.op === 'contour' || o.op === 'bore') && changed ? p.allow || 0 : 0, tool: t, tailstock: def.tail && tl ? { ...tl, z: o.op === 'support' ? 0 : o.op === 'drill' ? p.z + 0.3 * tl.d : p.z } : tail ? { ...tail, z: 0 } : null, dims: dims(o), title: '' });
     if (live) { frontBox.hidden = false; requestAnimationFrame(() => drawFrontView(o, p, tl, live)); }
   }
   function drawFrontView(o, p, tl, live) {
@@ -184,8 +185,8 @@ export function mount(el, app, part) {
     if (k === 'z') { if (b) b.z0 = v; s.z = v; } else if (k === 'd1') s.d1 = v; else { if (!tap) s.d1 = v; s.d = v; }
     o.points = pointsOf(S); changed();
   }
-  const ZERO = ['peck', 'ch', 'spring'];                    // 0 is called 'none'
-  const CHIPS = { depth: [0.2, 0.5, 1, 2], c: [0.3, 0.5, 1, 1.5, 2], a: [30, 45, 60], ang: [30, 45, 60], h: [{ label: 'centre', value: 0 }], peck: [0, 0.5, 1, 2, 5], ch: [0, 0.2, 0.5, 1], n: [1, 2, 3, 4, 6, 8], w: [2, 3, 4, 5], spring: [0, 1, 2], dEnd: [0, 1], allow: [0, 0.1, 0.2, 0.3] };
+  const ZERO = ['peck', 'ch', 'spring', 'back'];                    // 0 is called 'none'
+  const CHIPS = { depth: [0.2, 0.5, 1, 2], c: [0.3, 0.5, 1, 1.5, 2], a: [30, 45, 60], ang: [30, 45, 60], h: [{ label: 'centre', value: 0 }], peck: [0, 0.5, 1, 2, 5], ch: [0, 0.2, 0.5, 1], n: [1, 2, 3, 4, 6, 8], w: [2, 3, 4, 5], spring: [0, 1, 2], dEnd: [0, 1], allow: [0, 0.1, 0.2, 0.3], fwd: [1, 1.5, 2, 3, 5], back: [0, 0.25, 0.5, 1] };
   async function param(o, key) {
     const def = OPS[o.op].params.find((q) => q[0] === key); if (!def) return; const [, label, unit, dv] = def, raw = o.p ? o.p[key] : undefined, res = o._resolved ? o._resolved[key] : dv, isAuto = raw === undefined || raw === 'auto' || raw === '';
     if (key === 'len' && o.op !== 'thread') return;
@@ -207,6 +208,13 @@ export function mount(el, app, part) {
   function fitBar(o) {
     if (o.op !== 'thread' || (o.p && o.p.inside)) return; const c = prog().ops.find((x) => x.op === 'contour'); if (!c) return; const S = stepsOf(c.points), s = S.steps.find((q) => Math.abs(q.d - o.p.d) < 0.6 && Math.abs(q.d - q.d1) < 1e-6), want = threadBar(o.p.d, o.p.p);
     if (s && Math.abs(s.d - want) > 1e-3) { const was = clean(c.points); s.d = s.d1 = want; c.points = pointsOf(S); undoToast(`The step is now Ø${fmt(want)}, right for the thread`, () => { c.points = was; changed(); }); }
+  }
+
+  // a new tap or die: the one that fits the drilled hole or the first step of the part
+  function tapFor(k) {
+    const L = app.tools.filter((t) => t.kind === k && t.slot === 'tail'); if (!L.length) return '';
+    const drill = k === 'tap' ? prog().ops.filter((q) => q.op === 'drill').pop() : null, dt = drill && app.tool(drill.tool), want = k === 'die' ? firstD() : dt ? dt.d : 0; if (!want) return L[0].id;
+    const e = (t) => Math.abs((k === 'die' ? barFor(t.d, t.pitch || 1.25) : (threadOf(t.d, t.pitch) || { drill: t.d - (t.pitch || 1.25) }).drill) - want); return L.reduce((a, b) => (e(b) < e(a) ? b : a)).id;
   }
 
   const POS = { hole: { axial: 'drillFace', radial: 'drillRadial', angle: 'drillAngle' }, slot: { axial: 'slotFace', radial: 'keyway' } }, slide = () => !!(app.machine.liveTool && app.machine.liveTool.height === 'slide');
@@ -236,9 +244,9 @@ export function mount(el, app, part) {
           field('taper', tap ? `${fmt(angleOfStep(s), 2)}°` : 'none', () => pickAngle(s, upd, ins)));
       }
     } else for (const k of [...(def.main || []), ...(slide() && def.params.some((q) => q[0] === 'h') ? ['h'] : [])]) if (def.params.some((q) => q[0] === k)) put(right, paramField(o, k, p));
-    if (result && result.stats && !def.tail && !e) { const cd = speeds(o); info.textContent = cd || ''; }
+    if (result && result.stats && !def.tail && !e) { const cd = speeds(o); info.textContent = cd || ''; } if ((o.op === 'tap' || o.op === 'die') && !e && tl) info.textContent = p.els > 0 ? `${fmt(p.rpm)} rpm · ${fmt(p.fwd)} in${p.back > 0 ? `, ${fmt(p.back)} back` : ''} · ${fmt(p.z / (tl.pitch || 1.25), 1)} turns` : 'by hand, spindle off';
     if ((o.op === 'contour' || o.op === 'bore') && more) { const S = stepsOf(o.points || []), ins = o.op === 'bore'; put(right, S.steps.length > 1 ? h('button.p-more.danger', { onclick: () => { const was = clean(o.points), Q = stepsOf(o.points); Q.steps.splice(step, 1); Q.steps.forEach((x, i) => { x.z0 = i ? Q.steps[i - 1].z : 0; }); if (Q.last < Q.steps[Q.steps.length - 1].d1 && !ins) Q.last = Q.steps[Q.steps.length - 1].d1; o.points = pointsOf(Q); changed(); undoToast('Step deleted', () => { o.points = was; changed(); }); } }, 'DELETE STEP') : null); }
-    const rest = def.params.filter(([k]) => !(def.main || []).includes(k) && !(o.op === 'thread' && k === 'p') && k !== 'h' && !(k === 'w' && o.op === 'keyway' && !slide()));
+    const rest = def.params.filter(([k]) => !(def.main || []).includes(k) && !(o.op === 'thread' && k === 'p') && k !== 'h' && !(['fwd', 'back', 'rpm'].includes(k) && def.params.some((q) => q[0] === 'els') && !(p.els > 0)) && !(k === 'w' && o.op === 'keyway' && !slide()));
     if (o.corr && (o.corr.dia || o.corr.len)) put(right, h('div.p-msg.info', {}, h('span', {}, `Corrected after measuring: ${sayCorr(o.op === 'bore' ? 'bore' : o.op, o.corr, o.op === 'bore')}`), h('button.sm', { onclick: () => { const was = o.corr; delete o.corr; changed(); undoToast('Correction removed', () => { o.corr = was; changed(); }); } }, 'REMOVE')));
     if (!rest.length && !(def.main || []).length) put(right, h('div.p-help', {}, def.help));
     if (rest.length) { put(right, h('button.p-more', { onclick: () => { more = !more; renderSide(); } }, more ? 'LESS' : 'MORE')); if (more) { for (const [k] of rest) put(right, paramField(o, k, p)); put(right, h('div.p-help', {}, def.help)); } }
@@ -247,7 +255,7 @@ export function mount(el, app, part) {
     const [, label, unit, dv] = OPS[o.op].params.find((q) => q[0] === k), raw = o.p ? o.p[k] : undefined, isAuto = dv === 'auto' && (raw === undefined || raw === 'auto' || raw === ''), v = p[k];
     if (k === 'd' && (o.op === 'thread' || o.op === 'undercut')) return field('thread', threadName(p), () => pickThread(o)); if (k === 'p') return null;
     if (unit === 'yes') return h('button.p-field.sw' + (v > 0 ? '.yes' : ''), { onclick: () => { set(o, k, v > 0 ? 0 : 1); changed(); } }, h('span', {}, label), h('b', {}, v > 0 ? 'Yes' : 'No'));
-    const cnt = ['n', 'spring', 'passes', 'rpm'].includes(k) || unit === '°'; if (k === 'h') return field('height from the centre', high(Number(v) || 0), () => param(o, k)); return field(`${label.replace(/^[A-Z](?=[a-z])/, (c) => c.toLowerCase())}${unit && unit !== 'mm' ? `, ${unit}` : ''}`, `${isAuto && v !== 0 ? 'auto ' : ''}${v === 0 && ['peck', 'ch', 'spring'].includes(k) ? 'none' : v === 'auto' || v === undefined ? '' : cnt || unit === 'mm/rev' ? fmt(v) : n3(v)}`, () => param(o, k), isAuto ? '.auto' : '');
+    const cnt = ['n', 'spring', 'passes', 'rpm'].includes(k) || unit === '°' || unit === 'turns'; if (k === 'h') return field('height from the centre', high(Number(v) || 0), () => param(o, k)); return field(`${label.replace(/^[A-Z](?=[a-z])/, (c) => c.toLowerCase())}${unit && unit !== 'mm' ? `, ${unit}` : ''}`, `${isAuto && v !== 0 ? 'auto ' : ''}${v === 0 && ZERO.includes(k) ? 'none' : v === 'auto' || v === undefined ? '' : cnt || unit === 'mm/rev' ? fmt(v) : n3(v)}`, () => param(o, k), isAuto ? '.auto' : '');
   }
   function speeds(o) {
     const op = rd && rd.opOf(sel); if (!op) return null; if (OPS[o.op].live) { const q = result.pauses.filter((z) => z.op <= sel && z.info.what === 'live' && z.info.rpm).pop(), c = rd.path.slice(op.from, op.to).filter((z) => z.kind === 'cut'); return `${q ? `${q.info.rpm} rpm · ` : ''}${c.length ? `feed ${Math.round(Math.max(...c.map((z) => z.f)))} mm/min` : ''}`; } const S = rd.path.slice(op.from, op.to).filter((s) => s.kind !== 'rapid' && s.rpm > 0); if (!S.length) return null; const a = S[0], n = new Set(S.map((s) => s.pass)).size;
@@ -289,14 +297,14 @@ export function mount(el, app, part) {
     const d = prog().stock.d, L = prog().stock.len, p = {}, r = Math.round, near = (v) => METRIC.filter((q) => q.i < 22).reduce((a, b) => (Math.abs(b.dia - v) < Math.abs(a.dia - v) ? b : a));
     if (k === 'groove') Object.assign(p, { d: maxD(), dg: maxD() - 4, z: r(L / 3), w: 3 }); if (k === 'cutoff') { const c = contourOp(), z = c ? Number(c.points[c.points.length - 1].z) : L - 10; Object.assign(p, { d, z: Math.max(3, Math.min(z, L - 6)) }); }
     if (k === 'thread' || k === 'undercut') { const u = prog().ops.find((x) => x.op === (k === 'thread' ? 'undercut' : 'thread')), q = u ? { dia: u.p.d, pitch: u.p.p } : near(firstD()); Object.assign(p, { d: q.dia, p: q.pitch }); const c = contourOp(), s = c && stepsOf(c.points).steps.find((x) => Math.abs(x.d - q.dia) < 0.6); if (k === 'undercut') p.z = s ? s.z : r(L / 3); }
-    if (k === 'chamfer') Object.assign(p, { d: firstD(), z: 0, c: 1 }); if (k === 'drill') p.z = Math.min(25, L - 5); if (k === 'ream' || k === 'tap') { const q = prog().ops.filter((x) => x.op === 'drill').pop(); p.z = q ? Math.max(3, Number((q.p || {}).z || 25) - 5) : 15; }
+    if (k === 'chamfer') Object.assign(p, { d: firstD(), z: 0, c: 1 }); if (k === 'drill') p.z = Math.min(25, L - 5); if (k === 'die') { const c = contourOp(), s = c && stepsOf(c.points).steps[0]; p.z = s ? Math.max(3, Math.min(Math.round(s.z * 0.8), 30)) : 12; } if (k === 'ream' || k === 'tap') { const q = prog().ops.filter((x) => x.op === 'drill').pop(); p.z = q ? Math.max(3, Number((q.p || {}).z || 25) - 5) : 15; }
     if (k === 'drillFace') Object.assign(p, { pcd: r(firstD() * 0.6), n: 4, depth: 6 }); if (k === 'drillRadial') Object.assign(p, { d: maxD(), z: r(L / 3), n: 1, depth: 0 }); if (k === 'keyway') Object.assign(p, { d: firstD(), z0: 6, z1: r(L * 0.5), t: 3 });
     if (k === 'drillAngle') { const z = r(L / 4), c = contourOp(), s = c && stepsOf(c.points).steps.find((x) => x.z0 <= z && x.z >= z); Object.assign(p, { d: s ? r((s.d + (s.d1 - s.d) * (z - s.z0) / (s.z - s.z0)) * 1000) / 1000 : maxD(), z, ang: 45, depth: 8, n: 1 }); } if (k === 'sinkAngle') Object.assign(p, { d: firstD(), z: 0, ang: 45, depth: 1, n: 1 });
     if (k === 'flats') Object.assign(p, { d: firstD(), af: Math.floor(firstD() * 0.87), n: 6, z0: 0, z1: r(L / 5) }); if (k === 'slotFace') Object.assign(p, { d: firstD(), depth: 2 });
     o.op = k; o.p = p; delete o._resolved;
   }
   function addOp(k) {
-    const o = {}; defaults(o, k); o.tool = toolFor(k);
+    const o = {}; defaults(o, k); o.tool = k === 'tap' || k === 'die' ? tapFor(k) : toolFor(k);
     if (k === 'contour') { const c = contourOp(), d = prog().stock.d, L = prog().stock.len; o.points = c ? [{ d: Number(c.points[0].d) - 2, z: 0 }, { d: Number(c.points[0].d) - 2, z: 10 }, { d: Number(c.points[0].d), z: 10 }] : [{ d: d - 4, z: 0, c: 0.5 }, { d: d - 4, z: Math.round(L * 0.6) }, { d, z: Math.round(L * 0.6) }]; }
     if (k === 'bore') { const q = prog().ops.filter((x) => x.op === 'drill').pop(), t = q && app.tool(q.tool), d = t ? t.d + 4 : 20; o.points = [{ d, z: 0, c: 0.5 }, { d, z: 12 }]; if (!q && !prog().stock.bore) toast('A bore needs a hole first: add Centre drill and Drill before it', 'warn', 5000); }
     const a = prog().ops, end = a.findIndex((x) => x.op === 'cutoff'), at = k === 'face' ? 0 : k === 'cutoff' || end < 0 ? a.length : end; a.splice(at, 0, o); sel = at; step = 0; more = false;

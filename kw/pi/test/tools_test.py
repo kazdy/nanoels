@@ -26,7 +26,7 @@ with tempfile.TemporaryDirectory() as d:
     assert new["T7"]["slot"] == "post" and "offX" not in new["T7"], "an old drill is a live tool"
     assert new["T20"]["name"] == "Mine", "an id in use is not taken by the examples"
     tail = [t for t in new.values() if t["slot"] == "tail"]
-    assert {"centredrill", "drill", "endmill", "reamer", "tap", "livecentre", "deadcentre"} <= {t["kind"] for t in tail}
+    assert {"centredrill", "drill", "endmill", "reamer", "tap", "die", "livecentre", "deadcentre"} <= {t["kind"] for t in tail}
     assert os.path.exists(os.path.join(d, "tools.json.v1")) and json.load(open(os.path.join(d, "tools.json.v1"))) == OLD, "the old file is kept"
     again = s.tools()
     assert again == s.tools() and len(again["tools"]) == len(new), "migrated once"

@@ -19,7 +19,7 @@ import { generate, TEXT, fmt, stepsOf, OPS } from './gen.js';
 import { readProgram, StockModel } from './stock.js';
 
 const f4 = (v) => { const s = (Math.round(v * 1e4) / 1e4).toFixed(4).replace(/\.?0+$/, ''); return s === '-0' ? '0' : s; };
-const EPS = 1e-6, isCut = (m) => m.k === 'G1' || m.k === 'G32', moves = (m) => m.k !== 'pause' && m.k !== 'C';
+const EPS = 1e-6, isCut = (m) => m.k === 'G1' || m.k === 'G32', moves = (m) => m.k !== 'pause' && m.k !== 'C' && m.k !== 'TAP';
 export const CORR_MAX = 0.5, CORR_ASK = 0.2;
 
 export function sourceOf(source, ctx = {}) {
@@ -125,7 +125,7 @@ export function applyTo(text, { corr = {}, tools = null, machine = {} } = {}) {
   }
   let ax = null, az = null;                                    // where the tool really is; null after a pause
   for (const m of rd.moves) {
-    if (m.k === 'pause') { ax = az = null; continue; } if (m.k === 'C') continue;
+    if (m.k === 'pause') { ax = az = null; continue; } if (!moves(m)) continue;
     const s = D.get(m) || { x: 0, z: 0 }, x = m.x1 + s.x, z = m.z1 + s.z, n = m.line - 1; let l = L[n];
     const word = (A, v, now) => { const re = new RegExp(`(^[^(;]*?)${A}\\s*[-+]?\\d*\\.?\\d+`, 'i'); if (re.test(l)) l = l.replace(re, `$1${A}${f4(v)}`); else if (now !== null && Math.abs(v - now) > EPS && m.k !== 'G32') l = l.replace(/^([^(;F]*?)(\s*)(?=$|[(;F])/i, `$1 ${A}${f4(v)}$2`); else return now === null ? null : now; return v; };
     ax = word('X', x, ax); az = word('Z', z, az); if (l !== L[n]) L[n] = l;
@@ -177,7 +177,7 @@ export function buildRerun(source, { op, scope = 'only', corr = {}, mounted = nu
   };
   const approach = (x, z, ins) => { if (ins) { g0z(Math.min(front, z)); g0x(x); g0z(z); } else { if (S.x === null || Math.abs((S.z ?? 1e9) - z) > EPS) g0x(-Math.max(far, Math.abs(x))); g0z(z); g0x(x); } };
   const move = (m, ins) => {
-    state(m);
+    state(m); if (m.k === 'TAP') { out.push(rd.text[m.line - 1].trim()); return; }
     if (m.k === 'C' || (S.c !== null && m.c !== S.c)) { out.push(`G0 Y${f4(m.c)} F${Math.round(m.k === 'C' && m.f > 5 ? m.f : 1800)}`); S.c = m.c; if (m.k === 'C') return; }
     S.c = m.c;
     if (m.k === 'G0' && m.w.length === 1) { if (m.w === 'x') g0x(m.x1); else g0z(m.z1); return; }

@@ -9,7 +9,7 @@ const P = {
   library: '<path d="M4 4h5v16H4zM9 4h4v16H9z"/><path d="M14.5 5.2l4-1 3.2 15-4 1z"/>',
   settings: '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2.2"/><circle cx="9" cy="17" r="2.2"/>',
   panel: '<rect x="4" y="3" width="16" height="18" rx="2"/><circle cx="9" cy="8" r="1.6"/><circle cx="15" cy="8" r="1.6"/><path d="M8 14h8M8 17h8"/>',
-  check: '<path d="M4 12.5l5.5 5.5L20 7"/>', undo: '<path d="M4 9h10a6 6 0 010 12H9"/><path d="M8 4L3.5 9 8 14"/>',
+  check: '<path d="M4 12.5l5.5 5.5L20 7"/>', erase: '<path d="M9 20h11"/><path d="M4 15l9-10 7 6-8 9H8z"/><path d="M9 10l7 6"/>', trash: '<path d="M5 7h14M10 7V4h4v3"/><path d="M7 7l1 13h8l1-13"/><path d="M10 11v5M14 11v5"/>', undo: '<path d="M4 9h10a6 6 0 010 12H9"/><path d="M8 4L3.5 9 8 14"/>',
   dro: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 9v2M7 13v2M11 9h3v6h-3zM17.5 15v.01"/>',
   run: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
   create: '<path d="M3 17h4v-5h5V8h5v9h4"/><path d="M3 20h18"/>',

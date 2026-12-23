@@ -38,6 +38,7 @@ static void reset(int mode) {
   s.mode = mode; s.duprDu = mode == 6 ? 400 : 1000; s.starts = 1; s.stepDu = 1000; s.passes = mode == 6 ? 5 : 3; s.pick = -1; s.aux = true; s.coneEndDu = -1; s.coneE5 = 10000;
   s.finishDu = 1000; s.sharp = true; s.piConnected = true; s.ip = "192.168.1.50"; s.fw = "kw-20261222"; s.numText = ""; s.numTarget = "";
   s.limitsOk = s.zeroXOk = s.zeroZOk = true;
+  s.tapFwd = 200; s.tapBack = 50; s.tapRpm = 60; s.tapLenDu = -1; if (mode == 13) s.duprDu = 0;
   toolAt(30.6, -1);
   say("");
 }
@@ -65,6 +66,7 @@ static void dump(const std::string& path) {
   fprintf(j, "\"done\":%d,\"takeDu\":%ld,\"note\":%d,\"ratioSet\":%d,\"pickLeft\":%d,\"sharp\":%d,\"finishDu\":%ld,\"maxRpm\":%d,\"nowMs\":%u,\"progPm\":%d,\"end\":%d,\"hasLim\":[%d,%d,%d],\"limDu\":[%ld,%ld,%ld],\"limitsOk\":%d,\"zeroXOk\":%d,\"zeroZOk\":%d,\"taperSteps\":%d,\"cutoff\":%d,\"bladeDu\":%ld,\"peckDu\":%ld,\"partLenDu\":%ld,\"edgeTail\":%d,\"progNeedsSpindle\":%d,\"progRpm\":%d,\"needReset\":%d,",
           s.done, s.takeDu, s.note, s.ratioSet, s.pickLeft, s.sharp, s.finishDu, s.maxRpm, s.nowMs, s.progPm, s.end, s.hasLim[0], s.hasLim[1], s.hasLim[2], s.limDu[0], s.limDu[1], s.limDu[2],
           s.limitsOk, s.zeroXOk, s.zeroZOk, s.taperSteps, s.cutoff, s.bladeDu, s.peckDu, s.partLenDu, s.edgeTail, s.progNeedsSpindle, s.progRpm, s.needReset);
+  fprintf(j, "\"tapFwd\":%d,\"tapBack\":%d,\"tapRpm\":%d,\"tapLenDu\":%ld,\"tapTurns\":%d,\"tapAt\":%d,\"tapPhase\":%d,\"tapHold\":%d,\"tapLeft\":%d,\"tapAsk\":%d,", s.tapFwd, s.tapBack, s.tapRpm, s.tapLenDu, s.tapTurns, s.tapAt, s.tapPhase, s.tapHold, s.tapLeft, s.tapAsk);
   fprintf(j, "\"progs\":[");
   for (int i = 0; i < 8; i++) fprintf(j, "%s%s", i ? "," : "", q(s.progs[i]).c_str());
   fprintf(j, "],\"numText\":%s,\"numTarget\":%s,\"prompt\":%s,\"gcodeName\":%s,\"gcodeCmd\":%s,\"ip\":%s,\"fw\":%s,\"alarm\":%s}\n",
@@ -207,6 +209,29 @@ static void threading() {
   expect(tap(350, 240) == KW_PICK + 117, "then the left thread");
 }
 
+static void taps() {
+  const int BX = 288;                    // BACK OUT
+  reset(13); s.spinWait = 2; say("Which thread? Pick it"); shot("90-tap-1-thread"); expect(tap(MX, MY) == 0 && ui.page() == KwUi::PICK, "TAP: choose the thread"); tap(60, 40); shot("90-tap-pick"); expect(tap(100, 230) == KW_PICK + 16, "M8 for the tap");
+  s.pick = 16; s.duprDu = 12500; say("Ready"); shot("90-tap-ready-nolen"); expect(tap(MX, MY) == 30 && tap(BX, MY) == KW_TAP_OUT && tap(330, 240) == KW_TAP_HAND, "TAP: START, BACK OUT, hand");
+  tap(600, 330); shot("91-tap-length"); expect(ui.page() == KwUi::FIELD && ui.field(s) == KW_FD_TAPL, "thread length asks"); type("20"); shot("91-tap-length-typed"); expect(tap(600, 230) == KW_TAP_LEN, "TAP: typed length"); type("");
+  s.tapLenDu = 200000; s.tapTurns = 1600; ui.render(s); home(); shot("90-tap-ready");
+  tap(600, 100); shot("91-tap-forward"); home(); tap(600, 180); shot("91-tap-back"); home(); tap(600, 260); shot("91-tap-speed"); home();
+  type("3"); shot("91-tap-what-number"); expect(ui.page() == KwUi::NUM && tap(500, 130) == KW_TAP_FWD, "TAP: a number, then what it is"); type(""); home();
+  s.needReset = true; say("Machine is off: press RESET", KW_P_WARN); shot("90-tap-off"); s.needReset = false; s.spinManual = true; say("Set SPINDLE to AUTO", KW_P_WARN); shot("90-tap-manual"); s.spinManual = false;
+  s.note = true; say("Stop the spindle first", KW_P_WARN); shot("90-tap-refused"); s.note = false;
+  s.setupIndex = 1; say("The chuck will turn 2 forward, 0.5 back at 60. Tailstock free?", KW_P_ASK); shot("92-tap-ask"); expect(tap(MX, MY) == 30 && tap(350, MY) == 27, "TAP: START or NO");
+  s.setupIndex = 0; s.on = true; s.rpm = 60; s.override = 100; s.tapPhase = 1; s.tapAt = 125; say("Forward: follow with the tailstock"); shot("93-tap-forward"); expect(tap(MX, MY) == 27 && tap(BX, MY) == KW_TAP_OUT, "TAP: STOP CYCLE and BACK OUT");
+  inc("tap-turns", [] { s.tapAt = 135; }); inc("tap-phase", [] { s.tapPhase = 2; s.tapAt = 200; s.prompt = "Back: breaking the chip"; });
+  s.tapPhase = 2; s.tapAt = 1225; say("Back: breaking the chip"); shot("93-tap-back"); s.tapPhase = 3; s.tapAt = 1580; say("Full depth. Backing out"); shot("93-tap-full"); s.tapAt = -120; say("Backing out"); shot("93-tap-out"); expect(tap(BX, MY) == 0, "already backing out");
+  s.tapPhase = 1; s.tapAt = 460; s.hold = 2; s.tapHold = true; s.rpm = 0; say("Paused", KW_P_ASK); shot("94-tap-paused"); expect(tap(100, MY) == 30 && tap(BX, MY) == KW_TAP_OUT && tap(MX, MY) == 27, "PAUSED: START, BACK OUT, STOP");
+  s.needReset = true; say("Machine is off: press RESET", KW_P_ASK); shot("94-tap-paused-off"); s.needReset = false; say("The spindle does not turn: is the tap stuck?", KW_P_WARN); shot("94-tap-stuck"); say("F/0/R was moved. START continues", KW_P_ASK); shot("94-tap-moved");
+  s.on = s.tapHold = false; s.hold = s.tapPhase = 0; s.override = 0; s.end = 2; say("Stopped. BACK OUT takes the tool out"); shot("95-tap-stopped"); expect(tap(MX, MY) == KW_TAP_OUT, "TAP stopped: BACK OUT is the main button"); s.note = true; say("The tool is still in: BACK OUT first", KW_P_WARN); shot("95-tap-still-in"); s.note = false; s.setupIndex = 1; s.tapAsk = true; say("The chuck will turn BACKWARDS to take the tool out. START?", KW_P_ASK); shot("95-tap-out-ask");
+  s.setupIndex = 0; s.tapAsk = false; s.end = 1; s.tapAt = -200; say("Done. The tool is out"); shot("95-tap-done");
+  s.pick = 118 - 100; s.duprDu = -17500; s.tapLeft = true; s.tapLenDu = -1; s.tapTurns = 0; s.tapRpm = 40; s.tapBack = 0; s.tapFwd = 125; s.tapAt = 0; say("Ready"); shot("96-tap-left"); s.on = true; s.tapPhase = 1; s.tapAt = 1234; s.rpm = 40; shot("96-tap-left-running"); s.on = false; s.tapPhase = 0; s.tapAt = 0;
+  s.pick = -1; s.duprDu = 9000; s.measure = 1; shot("96-tap-typed-pitch-inch"); s.measure = 0; ui.setLight(true); s.pick = 16; s.duprDu = 12500; shot("96-tap-light"); ui.setLight(false);
+  tap(90, 40); shot("52-modes-tap"); expect(tap(100, 330) == KW_TAP && ui.page() == KwUi::MAIN, "TAP / DIE in the list");
+}
+
 static void tapers() {
   reset(3); shot("15-taper-1-which"); tap(MX, MY); shot("62-taper-page"); expect(ui.page() == KwUi::TAPER && tap(620, 230) == KW_TAPER + 2, "MT3"); ui.render(s);
   type("8.5"); shot("62-taper-typed"); expect(ui.page() == KwUi::TAPER && ui.field(s) + KW_FIELD_SET == KW_TAPER_HALF, "# = half angle"); type(""); ui.render(s); home();
@@ -327,7 +352,7 @@ static void chains() {
   ui.render(s); tap(90, 40); expect(tap(100, 130) == 98, "BORE > TURN: the mode key means outside");
   reset(5); ui.render(s); tap(90, 40); ui.render(s); a = ui.touch(400, 130, true); ui.touch(400, 130, false); expect(a.code == 98, "FACE > BORE: mode first");
   s.mode = 4; ui.render(s); expect(ui.takeAction() == 0, "wait until the mode is stable"); ui.render(s); expect(ui.takeAction() == KW_SIDE && ui.takeAction() == 0, "then the side, once");
-  reset(4); ui.render(s); tap(90, 40); ui.render(s); a = ui.touch(400, 330, true); ui.touch(400, 330, false); expect(a.code == 100, "CHAMFER: mode TAPER");
+  reset(4); ui.render(s); tap(90, 40); ui.render(s); a = ui.touch(660, 330, true); ui.touch(660, 330, false); expect(a.code == 100, "CHAMFER: mode TAPER");
   s.mode = 3; ui.render(s); ui.render(s); expect(ui.takeAction() == KW_TAPER + 11, "CHAMFER: 45 degrees");
 }
 
@@ -337,7 +362,7 @@ int main(int argc, char** argv) {
   if (!list_) { printf("cannot write to %s\n", dir); return 2; }
   ui.begin(&sink, true);
   s.nowMs = 1000;
-  feeds(); turning(); typing(); boring(); facing(); grooving(); threading(); tapers(); cutoff(); limits(); corrections(); programs(); alarms(); rest(); chains();
+  feeds(); turning(); typing(); boring(); facing(); grooving(); threading(); taps(); tapers(); cutoff(); limits(); corrections(); programs(); alarms(); rest(); chains();
   fclose(list_);
   // gwinty: srednice z tablic
   expect(labs(kwThreadRootDu(kwPicks[17]) - 81597) < 5, "M10 root 8.160");

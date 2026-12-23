@@ -494,6 +494,7 @@ const int KEYBOARD_BINDING_COUNT = sizeof(keyboardBindings) / sizeof(keyboardBin
 #define MODE_Y 10
 #define MODE_JOYSTICK 11
 #define MODE_SLOT 12
+#define MODE_TAP 13 // KW fork: gwintownik / narzynka z konika, wrzeciono pod ELS
 
 #define MEASURE_METRIC 0
 #define MEASURE_INCH 1
@@ -3962,6 +3963,7 @@ long savedSpindlePos = 0; // spindlePos value saved in Preferences
 int spindleCount = 0; // Last processed spindle encoder pulse counter value.
 int spindlePosSync = 0; // Non-zero while waiting for spindle phase before resuming synchronized motion.
 int savedSpindlePosSync = 0; // spindlePosSync saved in Preferences
+volatile int32_t kwSpinCount = 0; // KW fork: nic go nie zeruje
 long spindlePosGlobal = 0; // global spindle position that is unaffected by e.g. zeroing
 long savedSpindlePosGlobal = 0; // spindlePosGlobal saved in Preferences
 
@@ -6226,11 +6228,11 @@ bool manualMovesAllowedWhenOn() {
 }
 
 bool manualMovesIgnoredWhenOn() {
-  return mode == MODE_GCODE || isPassMode();
+  return mode == MODE_GCODE || mode == MODE_TAP || isPassMode();
 }
 
 bool joystickPitchAdjustmentAllowed() {
-  if (mode == MODE_GCODE) return false;
+  if (mode == MODE_GCODE || mode == MODE_TAP) return false;
   if (!isOn) return true;
   return mode != MODE_THREAD && mode != MODE_ELLIPSE;
 }
@@ -6248,6 +6250,7 @@ int getLastSetupIndex() {
   if (kwConeCycle()) return 3;
   if (mode == MODE_CONE || mode == MODE_GCODE) return 2;
   if (mode == MODE_THREAD) return 4;
+  if (mode == MODE_TAP) return 1; // KW fork
   if (mode == MODE_TURN || mode == MODE_FACE || mode == MODE_CUT || mode == MODE_ELLIPSE || mode == MODE_SLOT) return 3;
   return 0;
 }
@@ -6374,6 +6377,7 @@ String printMode() {
   if (mode == MODE_CUT) return "CUT";
   if (mode == MODE_SLOT) return "SLOT";
   if (mode == MODE_THREAD) return "THREAD";
+  if (mode == MODE_TAP) return "TAP";
   if (mode == MODE_ELLIPSE) return "ELLIP";
   if (mode == MODE_GCODE) return "GCODE";
   if (mode == MODE_Y) return "Y";
@@ -7882,6 +7886,8 @@ bool handleGcode(const String& command) {
   } else if (op == 32) {
     kwG32Mark(); // KW fork: override obrotow zamrozony w gwincie
     return G32(command);
+  } else if (op == 84) {
+    return kwG84(command); // KW fork: G84.1 = gwintownik / narzynka z konika
   } else if (op == 96 || op == 97 || op == 50) {
     /* KW fork: G96 / G97 / G50 obsluzone w kwGcodeWords() */
   } else if (op == 20 || op == 21) {
@@ -9760,6 +9766,7 @@ void processSpindleCounter() {
   spindleEncTimeIndex += abs(delta);
 
   spindlePos += delta;
+  kwSpinCount = kwSpinCount + delta; // KW fork: TAP liczy obroty niezaleznie od zer
   spindlePosGlobal += delta;
   if (spindlePosGlobal > ENCODER_STEPS_INT) {
     spindlePosGlobal -= ENCODER_STEPS_INT;
@@ -9913,7 +9920,7 @@ void setup() {
   savedShowTacho = showTacho = pref.getBool(PREF_SHOW_TACHO);
   savedMoveStep = moveStep = pref.getLong(PREF_MOVE_STEP, MOVE_STEP_1);
   savedMode = pref.getInt(PREF_MODE);
-  if (savedMode < MODE_NORMAL || savedMode > MODE_SLOT || (savedMode == MODE_Y && !ACTIVE_Y)) savedMode = MODE_NORMAL;
+  if (savedMode < MODE_NORMAL || savedMode > MODE_TAP || (savedMode == MODE_Y && !ACTIVE_Y)) savedMode = MODE_NORMAL;
   setModeFromLoop(savedMode);
   savedMeasure = measure = pref.getInt(PREF_MEASURE);
   savedConeRatio = coneRatio = pref.getFloat(PREF_CONE_RATIO, coneRatio);

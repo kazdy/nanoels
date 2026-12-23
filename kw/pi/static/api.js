@@ -23,7 +23,7 @@ const lsSet = (k, v) => { try { localStorage.setItem(LS + k, JSON.stringify(v));
 const data = async (f) => (await fetch(new URL(`./data/${f}`, import.meta.url))).json();
 
 // Same rules as migrate_tools() in server.py: older tool lists get a slot, the insert tip and the tools of the tailstock.
-const TAIL = ['centredrill', 'reamer', 'tap', 'endmill', 'livecentre', 'deadcentre'];
+const TAIL = ['centredrill', 'reamer', 'tap', 'die', 'endmill', 'livecentre', 'deadcentre'];
 export function migrateTools(t, defaults) {
   if (!t || !Array.isArray(t.tools) || (t.version || 1) >= 2) return t;
   const tools = t.tools.map((q) => {

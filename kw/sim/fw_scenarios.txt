@@ -5,6 +5,7 @@
 #         joy in|out|left|right MS [keep]  joy0  hold MS (cycle STOP held)
 # Nextion: nx CODE...        Pi: ws {json}  prog NAME text with \n  pi 0|1 (connection)  ping 0|1
 # Tool:   go Ø Z (moved by hand)  zero Ø Z (this place is called)      Time: wait MS  run [S] (until it stops or holds)
+#         spin K (the encoder counts K of the turning: 0 = stuck)  phase in|back|out|hold (TAP: until it is there)
 #         cut PASS POS (until the tool is there: Z, in FACE and GROOVE the Ø)  zabove Z (program)  still MS  moves MS
 # expect KEY=VALUE ; KEY~part of the text ; KEY!~part ; KEY>n ; KEY<n     (=n+-tolerance)
 #         nxrestart 1|0 (heard or not)  nxbest BAUD  nxdeaf 1|0  nxslow: the display, only in "fw:" scenarios
@@ -1560,3 +1561,354 @@ nxbest 921600
 nxdeaf 0
 wait 20000
 expect nxbaud=921600 ; draws>10
+
+# ------------------------------------------------------------------ D1: tap or die in the tailstock, the ELS turns the spindle
+== tap: 2 forward, half back, full depth, backs out by itself
+go 40 -20
+expect tap=null
+nx 290
+expect mode=13 ; modeName=TAP ; pick=-1 ; pitch=0 ; tap.fwd=2 ; tap.back=0.5 ; tap.rpm=60 ; tap.len=null ; tap.turns=null ; tap.phase= ; prompt~Which thread
+nx 416
+expect pick=16 ; pitch=1.25 ; tap.rpm=60 ; tap.left=false ; mode=13 ; prompt=Ready ; lim.ok=true
+nx 294
+expect tap.len=null
+key 7.5
+nx 294
+expect tap.len=7.5 ; tap.turns=6 ; num.active=false
+start
+expect on=false ; prompt=Stop the spindle first ; promptKind=2 ; setup=0
+dir 0
+redstop
+start
+expect on=false ; prompt~press RESET ; reset=true
+reset
+expect rpm=0 ; reset=false
+start
+expect on=false ; setup=1 ; prompt=The chuck will turn 2 forward, 0.5 back at 60. Tailstock free? ; promptKind=1 ; tap.ask=start ; rpm=0
+start
+expect on=true ; tap.ask= ; tap.phase=in ; prompt~Forward
+wait 700
+expect rpm>20 ; sp.cmd=60 ; sp.run=true ; sp.prog=true
+phase back
+expect tap.at=2+-0.1
+phase in
+expect tap.at=1.5+-0.1
+phase back
+expect tap.at=3.5+-0.1
+phase out
+expect tap.at=6+-0.1 ; prompt~Full depth
+run
+expect on=false ; end=done ; tap.at=-2+-0.15 ; tap.phase= ; prompt=Done. The tool is out ; rpm=0 ; x.pos=-20 ; z.pos=-20
+still 1000
+expect sp.run=false
+== tap: sizes are checked, own memory
+nx 327
+nx 290
+key 0.5
+nx 291
+expect tap.fwd=2 ; prompt~more than back
+key 21
+nx 291
+expect tap.fwd=2 ; prompt~20 turns
+key 3
+nx 291
+expect tap.fwd=3
+key 3
+nx 292
+expect tap.back=0.5 ; prompt~less than forward
+key 0
+nx 292
+expect tap.back=0
+key 1
+nx 292
+expect tap.back=1
+key 5
+nx 293
+expect tap.rpm=60 ; prompt~10 to 200
+key 40
+nx 293
+expect tap.rpm=40
+key 10
+nx 294
+expect tap.len=null ; prompt~Which thread
+nx 412
+expect pick=12 ; tap.rpm=160
+nx 296
+expect tap.left=true ; pitch=-0.5
+key 10
+nx 294
+expect tap.turns=20
+key 0
+nx 294
+expect tap.len=null ; tap.turns=null
+nx 98
+expect mode=4 ; pitch=0.1 ; tap=null ; xo=60 ; pick=-1
+nx 290
+expect mode=13 ; pick=12 ; tap.left=true ; tap.fwd=3 ; tap.back=1 ; pitch=-0.5
+nx 516
+expect tap.left=true ; pitch=-1.25
+nx 416
+expect tap.left=false ; pitch=1.25
+== tap: setup from the Pi
+ws {"t":"setup","id":1,"tapFwd":1}
+expect err~mode 13
+ws {"t":"setup","id":1,"mode":13,"tapFwd":0.5,"tapBack":0.5}
+expect err~less than tapFwd
+ws {"t":"setup","id":1,"mode":13,"tapRpm":300}
+expect err~10..200
+ws {"t":"setup","id":1,"mode":13,"tapLen":10}
+expect err~pitch
+ws {"t":"setup","id":1,"mode":13,"pitch":-1.5,"pick":17,"tapFwd":1,"tapBack":0.25,"tapRpm":45,"tapLen":15}
+expect mode=13 ; pick=17 ; pitch=-1.5 ; tap.left=true ; tap.fwd=1 ; tap.back=0.25 ; tap.rpm=45 ; tap.len=15 ; tap.turns=10
+ws {"t":"setup","id":2,"tapLen":null}
+expect tap.len=null ; tap.rpm=45
+ws {"t":"setup","id":3,"pitch":1.75,"pick":18}
+expect tap.left=false ; tap.fwd=1 ; pick=18 ; tap.rpm=40
+ws {"t":"setup","id":4,"mode":13,"tapBack":0}
+expect pick=18 ; tap.back=0 ; tap.rpm=40
+ws {"t":"setup","id":5,"mode":13,"pitch":1.75,"tapRpm":35}
+expect pick=18 ; tap.rpm=35
+ws {"t":"setup","id":6,"mode":13,"pitch":1.6}
+expect pick=-1 ; pitch=1.6
+== setup without a thread keeps the chosen one, CLEAR clears the part length
+nx 416
+ws {"t":"setup","id":1,"mode":7,"passes":8}
+expect pick=16 ; passes=8 ; pitch=1.25
+nx 380
+key 12
+nx 382
+expect len=12
+nx 330
+expect len=null ; xo=null
+== tap: PAUSE stops at once, START goes on where it was
+dir 0
+wait 200
+nx 290 416
+start
+start
+wait 1000
+pause
+expect on=true ; hold=2 ; paused=true ; tap.phase=hold ; tap.go=in ; prompt=Paused ; rpm=0
+still 2000
+expect rpm=0 ; tap.phase=hold
+joy in 500
+still 300
+start
+expect hold=0 ; tap.phase=in
+phase back
+expect tap.at=2+-0.1
+stop
+expect on=false ; end=stopped ; rpm=0 ; prompt~BACK OUT takes
+wait 1000
+expect rpm=0 ; sp.run=false
+== tap: BACK OUT running, in a pause and on a stopped machine
+dir 0
+wait 200
+nx 290 416
+start
+start
+phase back
+phase in
+nx 295
+expect tap.phase=out ; prompt=Backing out
+run
+expect end=done ; tap.at=-2+-0.15
+start
+start
+phase back
+pause
+nx 295
+expect tap.phase=out ; hold=0
+run
+expect end=done
+start
+start
+phase back
+phase in
+phase back
+stop
+start
+expect on=false ; setup=0 ; prompt=The tool is still in: BACK OUT first
+nx 295
+expect on=false ; tap.ask=out ; prompt~BACKWARDS ; rpm=0
+still 1000
+expect rpm=0
+ws {"t":"act","code":295,"press":true}
+expect on=false ; rpm=0
+start
+expect on=true ; tap.phase=out
+run
+expect end=done ; tap.at=-2+-0.15
+nx 295
+expect tap.ask=out
+start
+wait 6000
+expect on=true ; tap.phase=out
+stop
+expect on=false ; rpm=0
+== tap: the question is not kept
+dir 0
+wait 200
+nx 290 416
+nx 295
+expect tap.ask=out
+stop
+expect tap.ask= ; setup=0
+start
+expect tap.ask=start ; prompt~forward
+start
+expect tap.phase=in
+stop
+== tap: left hand mirrors the spindle
+dir 0
+wait 200
+nx 290 516
+key 3.75
+nx 294
+start
+start
+wait 500
+expect sp.run=true ; tap.at>0.2
+phase back
+expect tap.at=2+-0.1
+run
+expect end=done ; tap.at=-2+-0.15
+== tap: red STOP and E-STOP, then out
+dir 0
+wait 200
+nx 290 416
+start
+start
+phase back
+phase in
+redstop
+expect hold=2 ; reset=true ; prompt~press RESET ; rpm=0
+start
+expect hold=2 ; rpm=0
+nx 295
+expect hold=2 ; rpm=0 ; tap.phase=hold
+reset
+expect hold=2 ; rpm=0 ; prompt=Paused
+nx 295
+expect tap.phase=out
+run
+expect end=done
+start
+start
+phase back
+phase in
+estop 1
+expect on=false ; end=estop ; rpm=0
+estop 0
+reset
+reset
+expect alarm=null ; rpm=0 ; prompt~BACK OUT takes
+nx 295
+start
+run
+expect end=done ; tap.at=-2+-0.15
+== tap: F/0/R moved stops it, MANUAL is refused
+dir 0
+wait 200
+nx 290 416
+start
+start
+wait 500
+dir R
+expect hold=2 ; rpm=0 ; prompt~F/0/R was moved
+still 1000
+expect rpm=0
+start
+expect hold=0 ; tap.phase=in
+stop
+auto 0
+expect prompt=Set SPINDLE to AUTO
+start
+expect on=false ; setup=0 ; prompt=Set SPINDLE to AUTO
+auto 1
+== tap: a stuck tap stops the spindle
+dir 0
+wait 200
+nx 290 416
+start
+start
+wait 1500
+spin 0
+wait 2000
+expect hold=2 ; tap.stuck=true ; prompt=The spindle does not turn: is the tap stuck? ; promptKind=2
+start
+wait 500
+expect hold=0 ; tap.stuck=false
+wait 1500
+expect hold=2 ; tap.stuck=true
+spin 1
+nx 295
+expect tap.phase=out ; tap.stuck=false
+run
+expect end=done
+== tap: the knob is the override
+dir 0
+wait 200
+nx 290 416
+key 5
+nx 291
+pot 0.5
+start
+start
+pot 1
+wait 700
+expect sp.cmd=90 ; sp.ov=150
+stop
+== tap: nothing else moves or changes while it runs
+dir 0
+wait 200
+nx 290 416
+start
+start
+key 5
+nx 98 412 296 293 97
+expect mode=13 ; pick=16 ; num.active=false ; on=true ; tap.left=false
+joy left 400
+still 300
+expect on=true
+stop
+== tap: G84.1 in a program
+prog tap G21 G90 G95\nG0 X-20 Z2\nM3 S500\nG1 Z4 F0.2\nG0 X-25\nG84.1 P1 Q0.25 R3 S80\nG0 X-20\nM30
+ws {"t":"select","name":"tap"}
+expect prg.spindle=true ; prg.rpm=500
+redstop
+reset
+start
+expect prompt~will turn at 500
+start
+phase back
+expect tap.at=1+-0.1 ; on=true ; tap.fwd=1 ; tap.back=0.25 ; tap.rpm=80 ; tap.turns=3 ; tap.len=null
+phase in
+pause
+expect hold=2 ; tap.phase=hold ; prompt=Paused ; rpm=0
+start
+phase out
+expect tap.at=3+-0.2
+run
+expect end=done ; d=40 ; rpm=0 ; tap=null
+== tap: G84.1 is checked
+prog bad1 G21\nG84.1 P2 Q0.5 S60\nM30
+prog bad2 G21\nG84.1 P2 Q2 R5 S60\nM30
+prog bad3 G21\nG84 R5\nM30
+redstop
+reset
+ws {"t":"select","name":"bad1"}
+start
+start
+wait 300
+expect end=error ; prompt~line 2 ; prompt~1 to 200 turns
+ws {"t":"select","name":"bad2"}
+start
+start
+wait 300
+expect end=error ; prompt~P has to be more than Q
+ws {"t":"select","name":"bad3"}
+start
+start
+wait 300
+expect end=error ; prompt~not supported

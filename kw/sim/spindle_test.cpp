@@ -1,10 +1,12 @@
 // Test logiki wrzeciona: c++ -std=c++17 -I h5 kw/sim/spindle_test.cpp h5/kw_spindle.cpp && ./a.out
 #include "kw_spindle.h"
+#include <algorithm>
 #include <cassert>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <initializer_list>
+#include <vector>
 
 static KwSpindleIn base() { KwSpindleIn in = {0.5f, false, false, 0, 0, 0, 0, 2000, 2}; return in; }
 static bool near(float a, float b, float tol = 1.0f) { return std::fabs(a - b) <= tol; }
@@ -111,6 +113,39 @@ int main() {
     was = d;
   }
   assert(runs > 200);
+
+  // --- TAP: wrzeciono z bezwladnoscia (acc obr/min na sekunde) i opoznieniem, liczone enkoderem ---
+  struct Spin { double rpm = 0, turns = 0; bool jam = false, wrong = false; };
+  for (double acc : {300.0, 600.0, 4000.0}) for (float rpm : {10.0f, 60.0f, 120.0f, 200.0f}) for (bool left : {false, true}) for (float back : {0.0f, 0.25f, 0.5f, 1.0f}) {
+    KwTap t; Spin sp; uint32_t ms = 0; std::vector<double> turnsAt; double was = 0, ext = 0; int dirWas = 1; bool on = true, run = true;
+    auto go = [&](double s) { for (int i = 0; i < s * 200; i++) {
+      ms += 5; int d = t.step({(int32_t) lround(sp.turns * 1200), 1200, on, run, 1, ms});
+      double want = sp.jam ? 0 : d * t.rpm() * (sp.wrong ? -1 : 1), a = acc * 0.005; if (sp.jam) sp.rpm = 0;
+      sp.rpm += std::max(-a, std::min(a, want - sp.rpm)); sp.turns += sp.rpm / 60 * 0.005;
+      double at = sp.turns * (left ? -1 : 1);
+      if (dirWas > 0 ? at > ext : at < ext) ext = at; else if (fabs(at - ext) > 0.03) { turnsAt.push_back(ext); dirWas = -dirWas; ext = at; }
+      was = at; } };
+    t.start({2, back, rpm, 9.6f, left, false}); go(0.1); assert(t.phase() == KwTap::IN);
+    go(3000 / rpm + 20); assert(t.done() && t.full() && fabs(t.at() + 2) < 0.15 && fabs(was + 2) < 0.15);
+    std::vector<double> want; if (back > 0) for (double p = 2; p < 9.6; p += 2 - back) { want.push_back(p); want.push_back(p - back); } want.push_back(9.6);
+    assert(turnsAt.size() == want.size());
+    for (size_t i = 0; i < want.size(); i++) if (fabs(turnsAt[i] - want[i]) > (rpm <= 60 ? 0.1 : 0.2)) { printf("acc %.0f rpm %.0f back %.2f: turn %d at %.3f, wanted %.3f\n", acc, rpm, back, (int) i, turnsAt[i], want[i]); assert(false); }
+    // bez dlugosci, PAUZA, BACK OUT, STOP w srodku i wyjazd z zapamietanego miejsca
+    on = false; go(0.5); on = true; sp.turns = 0; t.start({2, back, rpm, 0, left, false}); go(90 / rpm); run = false; go(1); double p = was; go(1); assert(fabs(was - p) < 1e-3 && !t.done());
+    run = true; go(60 / rpm); on = false; go(1); p = was; assert(p > 0.5 && t.phase() == KwTap::IDLE && fabs(t.at() - p) < 0.01);
+    on = true; t.start({2, back, rpm, 0, left, true}); go(60 / rpm * (p + 2) + 5); assert(t.done() && !t.full() && fabs(was + 2) < 0.15);
+    on = false; go(0.1); on = true; t.start({2, back, rpm, 0, left, true}); go(600 / rpm); assert(!t.done() && was < -6); t.backOut(); go(1); assert(t.phase() == KwTap::OUT);   // poczatek nieznany: az do STOP
+    on = false; go(1); on = true; sp.turns = 0; t.start({2, back, rpm, 0, left, false}); go(60 / rpm); t.backOut(); go(0.05); assert(t.phase() == KwTap::OUT); go(240 / rpm + 5); assert(t.done());
+    // zakleszczony i zla strona
+    on = false; go(0.5); on = true; sp.turns = 0; t.start({2, back, rpm, 0, left, false}); go(60 / rpm); assert(!t.stuck()); sp.jam = true; go(1.3); assert(!t.stuck()); go(0.3); assert(t.stuck() == 1 && t.step({(int32_t) lround(sp.turns * 1200), 1200, true, true, 1, ms}) == 0);
+    run = false; go(0.1); sp.jam = false; run = true; go(1); assert(!t.stuck()); on = false; go(1); on = true; sp.wrong = true; sp.turns = 0; t.start({2, back, rpm, 0, left, false}); go(240 / rpm); assert(t.stuck() == 2);
+  }
+  {   // po STOP liczy dalej; gdy wrzeciono pokreci sie do czegos innego, licznik jest niewazny
+    KwTap t; uint32_t ms = 0; int32_t c = 0; auto r = [&](bool on, int n, int dc) { for (int i = 0; i < n; i++) { ms += 5; c += dc; t.step({c, 1200, on, true, 1, ms}); } };
+    t.start({5, 0.5f, 60, 0, false, false}); r(true, 200, 6); assert(near(t.at(), 1, 0.02f)); r(false, 200, 12); assert(near(t.at(), 3, 0.02f)); r(false, 200, 24); assert(t.at() == 0);
+  }
+  { KwTap t; t.start({2, 0.5f, 60, 0, false, false}); uint32_t ms = 0; int32_t c = 0; auto r = [&](float ov) { for (int i = 0; i < 40; i++) { ms += 5; c += 2; t.step({c, 1200, true, true, ov, ms}); } return t.rpm(); };
+    assert(near(r(1), 60) && near(r(1.5f), 90)); }
   std::puts("spindle OK");
   return 0;
 }

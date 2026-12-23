@@ -500,7 +500,7 @@
   "help": "Slow, with oil. Never turn the spindle back."
  },
  "tap": {
-  "name": "Tap by hand",
+  "name": "Tap",
   "group": "tailstock",
   "kind": "tail",
   "tail": true,
@@ -508,7 +508,8 @@
    "tap"
   ],
   "main": [
-   "z"
+   "z",
+   "els"
   ],
   "params": [
    [
@@ -516,9 +517,79 @@
     "Depth",
     "mm",
     15
+   ],
+   [
+    "els",
+    "The ELS turns the chuck",
+    "yes",
+    1
+   ],
+   [
+    "fwd",
+    "Forward",
+    "turns",
+    2
+   ],
+   [
+    "back",
+    "Then back",
+    "turns",
+    0.5
+   ],
+   [
+    "rpm",
+    "Speed",
+    "rpm",
+    "auto"
    ]
   ],
-  "help": "Spindle off. Turn the tap by hand, guided by the tailstock."
+  "help": "The chuck turns forward and a little back, so that the chip breaks, then it backs out. You follow with the tailstock. Without the ELS: spindle off, by hand."
+ },
+ "die": {
+  "name": "Die",
+  "group": "tailstock",
+  "kind": "tail",
+  "tail": true,
+  "toolKinds": [
+   "die"
+  ],
+  "main": [
+   "z",
+   "els"
+  ],
+  "params": [
+   [
+    "z",
+    "Thread length",
+    "mm",
+    12
+   ],
+   [
+    "els",
+    "The ELS turns the chuck",
+    "yes",
+    1
+   ],
+   [
+    "fwd",
+    "Forward",
+    "turns",
+    2
+   ],
+   [
+    "back",
+    "Then back",
+    "turns",
+    0.5
+   ],
+   [
+    "rpm",
+    "Speed",
+    "rpm",
+    "auto"
+   ]
+  ],
+  "help": "An outside thread with a round die in the tailstock. Turn the step 0.1 pitch thinner and chamfer it first. The chuck turns forward and a little back, then it backs out."
  },
  "support": {
   "name": "Centre in",

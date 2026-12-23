@@ -12,7 +12,7 @@ const materials = rd('materials.json').materials, machine = rd('machine-default.
 const ctx = { machine, materials, tools };
 
 // podzbiór, który wykonuje firmware KW
-const OK = /^(\(.*\)|G21 G90 G18|G9[45]|G97 S\d+ M3|M[025]( \(.*\))?|G0 X-?[\d.]+ Z-?[\d.]+|G0 [XZ]-?[\d.]+|G1 X-?[\d.]+ Z-?[\d.]+ F[\d.]+|G32 Z-?[\d.]+ F[\d.]+|G0 Y[\d.]+ F\d+)$/;
+const OK = /^(\(.*\)|G21 G90 G18|G9[45]|G97 S\d+ M3|M[025]( \(.*\))?|G0 X-?[\d.]+ Z-?[\d.]+|G0 [XZ]-?[\d.]+|G1 X-?[\d.]+ Z-?[\d.]+ F[\d.]+|G32 Z-?[\d.]+ F[\d.]+|G0 Y[\d.]+ F\d+|G84\.1 P[\d.]+ Q[\d.]+ R[\d.]+ S\d+( K-1)?)$/;
 const check = (g) => { for (const l of g.trim().split('\n')) assert.match(l, OK, `linia spoza podzbioru H5: ${l}`); };
 
 // 1. wałek stopniowany z fazką i promieniem
@@ -64,9 +64,9 @@ r = generate({ name: 'x', material: 'c45', stock: { d: 30 }, ops: [{ op: 'contou
 assert.match(r.errors[0], /undercut/);
 // wszystkie operacje mają budowniczego
 for (const k of Object.keys(OPS)) {
-  const tool = OPS[k].tail ? { centredrill: 'T20', drill: 'T22', ream: 'T25', tap: 'T26', support: 'T28' }[k] : { turn: 'T1', bore: 'T9', groove: 'T3', thread: 'T4', drill: 'T7', mill: k === 'flats' ? 'T12' : 'T6' }[OPS[k].toolKinds[0]];
+  const tool = OPS[k].tail ? { centredrill: 'T20', drill: 'T22', ream: 'T25', tap: 'T26', die: 'T30', support: 'T28' }[k] : { turn: 'T1', bore: 'T9', groove: 'T3', thread: 'T4', drill: 'T7', mill: k === 'flats' ? 'T12' : 'T6' }[OPS[k].toolKinds[0]];
   const points = k === 'bore' ? [{ d: 20, z: 0 }, { d: 20, z: 10 }] : [{ d: 20, z: 0 }, { d: 20, z: 10 }, { d: 50, z: 10 }];
-  assert.ok(generate({ name: 't', material: 'c45', stock: { d: 50, bore: { bore: 15, ream: 9.8, tap: 6.8 }[k] || 0 }, ops: [{ op: k, tool, p: {}, points }] }, { ...ctx, tools: [...tools, { id: 'T12', name: 'mill 12', kind: 'mill', material: 'carbide', dia: 12, flutes: 3 }] }).moves.length > 0, k);
+  assert.ok(generate({ name: 't', material: 'c45', stock: { d: 50, bore: { bore: 15, ream: 9.8, tap: 6.8 }[k] || 0 }, ops: [...(k === 'die' ? [{ op: 'contour', tool: 'T1', p: {}, points: [{ d: 7.9, z: 0, c: 1 }, { d: 7.9, z: 20 }, { d: 50, z: 20 }] }] : []), { op: k, tool, p: {}, points }] }, { ...ctx, tools: [...tools, { id: 'T12', name: 'mill 12', kind: 'mill', material: 'carbide', dia: 12, flutes: 3 }] }).moves.length > 0, k);
 }
 // guided steps: every step that waits for the tool has one reachable target, cycles have all four stops
 const steps = guidePlan(shaft, ctx), hand = guidePlan(shaft, ctx, { style: 'hand' });

@@ -51,6 +51,7 @@ function fnv(s) { let h = 2166136261; for (const c of enc.encode(s)) h = Math.im
     'fmtTime': "const fmtTime = (t) => (t < 0 ? '' : t < 3600 ? F('%ld:%02ld', idiv(t, 60), t % 60) : F('%ld h %02ld', idiv(t, 3600), idiv(t, 60) % 60));",
     'about': "const about = (t) => (t < 0 ? '' : t < 55 ? `about ${idiv(t + 9, 10) * 10} s` : t < 3570 ? `about ${idiv(t + 30, 60)} min` : F('about %.1f h', t / 3600));",
     'num': "const num = (du, measure, dec = 3) => kwFmtLen(du, measure, dec).replace('-', '−');",
+    'turnText': "const turnText = (c) => (c % 100 === 0 ? String(idiv(c, 100)) : F(c % 10 ? '%.2f' : '%.1f', c / 100));",
     'dia': 'const dia = (r, measure) => num(2 * labs(r), measure);',
     'job': '''function job(s) {
   const nx = nextStep(s), ro = cyc(s), j = { ro, n: nx.n || 0, of: nx.of || 0, step: nx.f, has: [], v: [] };
@@ -201,7 +202,7 @@ def buf(name, drop=1):
 
 def expr(t):
     t = calls(t, 'snprintf', lambda a: '%s = %s' % (a[0], 'F(%s)' % ', '.join(a[2:])))
-    for n in ('kwFmtLen', 'kwFmtPitch', 'num', 'dia', 'fmtTime', 'about', 'taperName', 'taperAngle'):
+    for n in ('kwFmtLen', 'kwFmtPitch', 'num', 'dia', 'turnText', 'fmtTime', 'about', 'taperName', 'taperAngle'):
         t = calls(t, n, buf(n))
     t = calls(t, 'threadText', lambda a: '%s = threadText(%s, %s)' % (a[2], a[0], a[1]))
     t = calls(t, 'passText', lambda a: '%s = passText(%s)' % (a[2], ', '.join(a[:2] + a[4:])))
@@ -235,7 +236,7 @@ def body(t, method):
     t = re.sub(r'Cone c = \{false, 0, 0, false\};', 'const c = { ok: false, d: 0, len: 0, early: false };', t)
     t = re.sub(r'Over (\w+) = \{(\w+), (\w+), (\w+)\};', r'const \1 = { f: \2, du: \3, which: \4 };', t)
     t = re.sub(r'struct \w+ \{[^}]*\};', '', t)
-    t = re.sub(r'enum \{ WIDE, SIDE, HOLD \} lay = WIDE;', 'const WIDE = 0, SIDE = 1, HOLD = 2; let lay = WIDE;', t)
+    t = re.sub(r'enum \{ WIDE, SIDE, HOLD, TAPPING \} lay = WIDE;', 'const WIDE = 0, SIDE = 1, HOLD = 2, TAPPING = 3; let lay = WIDE;', t)
     t = re.sub(r'\n\s*(?:E|C1) \w+\[\d+\];', lambda m: '\n  const %s = [];' % re.search(r'(\w+)\[', m.group(0)).group(1), t)
     t = re.sub(r'\n(\s*)char up\[4\]\[24\];', r'\n\1const up = [];', t)
     t = t.replace('? &kwPicks[', '? kwPicks[')

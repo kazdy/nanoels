@@ -80,6 +80,7 @@ bool kwFlashWriteAllowed();                            // saveGcode(): zapis pro
 bool kwFeedPerRevSet(float feed);                      // setFeedRate(): w G95 zapamietuje F jako mm/obr
 void kwSetFeedMode(bool perRev);                       // G94/G95
 void kwBeforeMove(const String& command, int op);      // G0/G1: predkosc z obrotow w G95
+bool kwG84(const String& command);                     // G84.1 P Q R S: gwintownik albo narzynka z konika
 void kwG32Mark();                                      // G32: znacznik gwintowania
 void kwSpindleM(int op);                               // M3/M4/M5
 void kwGcodeWords(const String& command);              // S, G96/G97/G50

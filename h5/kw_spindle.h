@@ -8,6 +8,7 @@
 //  - Gwint (G32 albo tryb GWINT wlaczony): override zamrozony.
 // Opis: kw/docs/wrzeciono.md
 #pragma once
+#include <stdint.h>
 
 struct KwSpindleIn {
   float pot;             // 0..1, <0 = brak pokretla (wtedy obroty tylko z programu, sterowanie niedostepne)
@@ -85,4 +86,48 @@ class KwSpinRun {
   int switch_ = 0;
   bool jogBlocked_ = false, used_ = false;
   volatile int dir_ = 0, jog_ = 0, wait_ = 0;
+};
+
+// TAP / DIE: gwintownik albo narzynka w koniku. Osie stoja, narzedzie wciaga sie samo, a operator idzie za nim konikiem. Wrzeciono
+// liczy enkoder: fwd obrotow w przod, back obrotow w tyl (lamie wior), i tak do turns, potem wyjazd do 2 obrotow przed poczatkiem.
+//  - at = obroty od poczatku, + w glab, takze przy gwincie lewym. Liczone bez przerwy, wiec po STOP albo E-STOP dalej wiadomo, jak
+//    gleboko siedzi gwintownik, i BACK OUT sam staje. Gdy nie wiadomo (at <= 0), wyjazd trwa az do STOP.
+//  - Przed zmiana kierunku zwalnia (KW_TAP_DECEL), a rozkaz daje o wyuczony wybieg wczesniej, zeby zawrocic na wlasciwym obrocie.
+//  - Enkoder stoi 1,5 s mimo rozkazu: gwintownik sie zakleszczyl (stuck 1); kreci w zla strone: stuck 2. Dalej tylko po START.
+// step() wola co 5 ms watek plytki KW-IO, reszte dowolny watek.
+#define KW_TAP_RPM_MIN 10
+#define KW_TAP_RPM_MAX 200
+struct KwTapSet { float fwd, back, rpm, turns; bool left, out; };   // turns 0 = bez dlugosci; out = tylko wyjazd
+struct KwTapIn { int32_t count; float perRev; bool on, run; float override; uint32_t ms; };   // on: praca trwa, run: nie ma PAUZY
+
+class KwTap {
+ public:
+  enum Phase { IDLE = 0, IN, BACK, OUT, DONE };
+  void start(const KwTapSet& s) { next_ = s; req_ = true; }
+  void backOut() { outReq_ = true; }
+  void resume() { held_ = true; stuck_ = 0; }      // START po zakleszczeniu: zanim zniknie PAUZA, inaczej stary stuck zaraz by ja przywrocil
+  int step(const KwTapIn& in);             // kierunek wrzeciona: 1, 0, -1
+  float rpm() const { return rpm_; }
+  int speed() const { return speed_ < 0 ? -(int) speed_ : (int) speed_; }   // zmierzone obr/min, bez opoznienia obrotomierza
+  int phase() const { return req_ ? (next_.out ? OUT : IN) : phase_; }
+  bool done() const { return !req_ && phase_ == DONE; }
+  bool full() const { return full_; }      // wraca sam, bo doszedl do dlugosci
+  float at() const { return req_ && !next_.out ? 0 : at_; }
+  int stuck() const { return req_ ? 0 : stuck_; }
+
+ private:
+  volatile bool req_ = false, outReq_ = false, full_ = false;
+  volatile int phase_ = IDLE, stuck_ = 0;
+  volatile float at_ = 0, rpm_ = 0, speed_ = 0;
+  int32_t last_ = 0;
+  uint32_t lastMs_ = 0;
+  KwTapSet set_ = {2, 0.5f, 60, 0, false, false}, next_ = set_;
+  int32_t base_ = 0, ref_ = 0;
+  uint32_t refMs_ = 0;
+  bool known_ = false, wasRun_ = false, limit_ = false, wasOn_ = false;
+  float idleAt_ = 0;
+  volatile bool held_ = false;
+  float target_ = 0, coast_ = 0.01f, turnAt_ = 0, peak_ = 0;
+  int learn_ = 0;                          // 1 / -1: zawrocil z tego kierunku, szuka szczytu
+  void go(int phase, int32_t count, uint32_t ms);
 };

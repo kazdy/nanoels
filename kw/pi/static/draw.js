@@ -122,7 +122,7 @@ export class PartView {
     const s = this.s, P = this.P = drawPalette(), t0 = performance.now();
     if (s.view === '3d' && this.m3 && this.m3.ok) { this.draw3d(); return; }
     if (s.scale && s.tool && this.near) { const x = this.X(s.tool.z), y = this.Y(Math.abs(s.tool.x)), W = this.w - this.right, H = this.h - this.botBand; if (x < W * 0.16 || x > W * 0.84 || y > H * 0.88 || (y < H * 0.12 && this.oy < 0)) this.key = ''; }
-    const rev = s.model ? sig(s.model) : '', key = STATIC.map((f) => sig(s[f])).join('|') + `|${this.dims4()}|${this.w}x${this.h}@${this.dpr}|${P === PALS.light}|${s.pass ?? ''}`;
+    const rev = s.model ? sig(s.model) : '', key = STATIC.map((f) => sig(s[f])).join('|') + `|${this.dims4()}|${this.w}x${this.h}@${this.dpr}|${P === PALS.light}|${s.pass ?? ''}|${this.corner || 0}`;
     if (key !== this.key || (rev !== this.rev && t0 - (this.baseAt || 0) > 70)) {
       this.layout(); if (![this.k, this.ox, this.oy].every(Number.isFinite) || this.k <= 0) { console.error('PartView: the scene has a number that is not one', JSON.stringify({ k: this.k, ox: this.ox, bar: s.bar, room: s.room, dims: s.dims, final: s.final, threads: s.threads })); return; }
       this.key = key; this.rev = rev; this.baseAt = t0; this.renderBase();
@@ -150,7 +150,7 @@ export class PartView {
     if (s.scales !== false) this.grid(c, W, H);
     if (s.chuck) this.drawChuck(c);
     this.material(c);
-    if (s.tailstock && s.tailstock.kind && s.tailstock.kind !== 'empty') { c.save(); c.beginPath(); c.rect(0, this.oy, W, H); c.clip(); drawTool(c, { slot: 'tail', ...s.tailstock }, this.k, this.X(s.tailstock.z ?? 0), this.oy, {}); c.restore(); }
+    if (s.tailstock && s.tailstock.kind && s.tailstock.kind !== 'empty') { c.save(); c.beginPath(); c.rect(0, this.oy, W, H); c.clip(); drawTool(c, { slot: 'tail', ...s.tailstock }, this.k, this.X(s.tailstock.z ?? 0), this.oy, { section: true }); c.restore(); }
     if (s.path) this.drawPath(c, s.path);
     if (s.rays) this.drawRays(c, s.rays, W, H);
     this.axis(c, W);
@@ -349,7 +349,7 @@ export class PartView {
     for (let i = Math.ceil(this.toZ(W) / (s / n)), m = 0; m < 600; i++, m++) { const z = i * s / n, x = this.X(z); if (x < 0 || (this.broken && z > this.z1)) break; c.moveTo(Math.round(x) + 0.5, H); c.lineTo(Math.round(x) + 0.5, H + (i % n ? 4 : 8)); }
     for (let i = 0; i < 600; i++) { const y = this.Y(i * d / n / 2); if (y > H) break; c.moveTo(W, Math.round(y) + 0.5); c.lineTo(W + (i % n ? 4 : 8), Math.round(y) + 0.5); }
     c.stroke();
-    for (let i = Math.ceil(this.toZ(W - 14) / s), m = 0; m < 200; i++, m++) { const x = this.X(i * s); if (x < 16 || (this.broken && i * s > this.z1)) break; c.fillText(num(i * s), x, H + 18); }
+    for (let i = Math.ceil(this.toZ(W - 14) / s), m = 0; m < 200; i++, m++) { const x = this.X(i * s); if (x < 16 + (this.corner ? this.corner + 4 : 0) || (this.broken && i * s > this.z1)) break; c.fillText(num(i * s), x, H + 18); }
     c.textAlign = 'left'; for (let i = 1; i < 200; i++) { const y = this.Y(i * d / 2); if (y > H - 26) break; c.fillText(num(i * d), W + 11, y + 1); }
     c.fillStyle = P.txt; c.font = `600 18px ${FONT}`; c.fillText('Ø', W + 14, this.oy + 1); c.fillText('Z', W + 14, H + 17);
   }
@@ -455,10 +455,10 @@ export class PartView {
         const w = Math.max(96, v, c.measureText(d.label || '').width) + 2 * TAG.pad, z = d.type === 'len' ? (d.z0 + d.z1) / 2 : d.z;
         return { d, w, ax: Math.max(2, Math.min(W - 2, this.X(z))), empty };
       });
-      let T = mk(); while (T.reduce((a, t) => a + t.w + TAG.gap, 0) > W - 8 && vs > 26) { vs -= 3; T = mk(); }
+      let T = mk(); const lo = 4 + (row === 'bottom' ? this.corner || 0 : 0), hi = W - 4; while (T.reduce((a, t) => a + t.w + TAG.gap, 0) > hi - lo && vs > 26) { vs -= 3; T = mk(); }
       T.sort((a, b) => a.ax - b.ax || (a.d.r || 0) - (b.d.r || 0));
       // side by side, as near to their place as possible
-      T.forEach((t) => { t.x = t.ax - t.w / 2; }); const lo = 4, hi = W - 4;
+      T.forEach((t) => { t.x = t.ax - t.w / 2; });
       for (let n = 0; n < 60; n++) { let moved = false; for (let i = 0; i < T.length - 1; i++) { const o = T[i].x + T[i].w + TAG.gap - T[i + 1].x; if (o > 0.5) { T[i].x -= o / 2; T[i + 1].x += o / 2; moved = true; } } if (T[0].x < lo) { T[0].x = lo; } const e = T[T.length - 1]; if (e.x + e.w > hi) e.x = hi - e.w; if (!moved) break; }
       for (let i = 1; i < T.length; i++) T[i].x = Math.max(T[i].x, T[i - 1].x + T[i - 1].w + TAG.gap);
       for (let i = T.length - 1, m = hi; i >= 0; i--) { T[i].x = Math.min(T[i].x, m - T[i].w); m = T[i].x - TAG.gap; }

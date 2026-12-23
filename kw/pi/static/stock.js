@@ -12,6 +12,7 @@
 //
 // PAUSES: `(@pause <what> key=value ...)` on its own line, then `M0 (text for the operator)`. pauseInfo() reads the pair.
 
+import { tapSeconds } from './tapdie.js';
 const DZ = 0.05;
 export const TIP = 0.3;                      // length of a 118 degree drill point: 0.3 x diameter
 
@@ -61,7 +62,10 @@ export class StockModel {
       for (let i = 0; i < this.n; i++) { const z = this.zAt(i); if (z > h.z || z < this.zMin) continue; const back = h.z - pilot - z; this.boreCells(z, z, h.d / 2 + Math.max(0, back) * Math.tan(Math.PI / 6)); }
       return;
     }
-    if (h.kind === 'tap') { this.threads.push({ zStart: 0, zEnd: h.z, dMajor: h.d, dMinor: 2 * this.riAt(h.z / 2) || h.d - 1.0825 * (h.p || 1), pitch: h.p || 1, inside: true }); return; }
+    if (h.kind === 'tap' || h.kind === 'die') {   // by hand at once, driven by the ELS turn by turn: the same thread gets longer
+      const ins = h.kind === 'tap', t = this.threads.find((q) => q.tail === h.kind && q.d === h.d); if (t) { t.zEnd = Math.max(t.zEnd, h.z); return; } if (!(h.z > 0)) return;
+      this.threads.push({ zStart: 0, zEnd: h.z, dMajor: ins ? h.d : 2 * this.rAt((h.all || h.z) * 0.75) || h.d, dMinor: ins ? 2 * this.riAt((h.all || h.z) / 2) || h.d - 1.0825 * (h.p || 1) : h.d - 1.2269 * (h.p || 1), pitch: h.p || 1, inside: ins, left: !!h.left, tail: h.kind, d: h.d }); return;
+    }
     this.boreCells(this.zMin, h.z, h.d / 2);
     if (h.kind === 'drill') for (let i = this.idx(h.z); i < this.n && this.zAt(i) < h.z + TIP * h.d; i++) this.boreCells(this.zAt(i), this.zAt(i), h.d / 2 * (1 - (this.zAt(i) - h.z) / (TIP * h.d)));
   }
@@ -70,6 +74,7 @@ export class StockModel {
   apply(m) {
     const prev = this.last;
     if (m.k === 'pause') { this.applied++; if (m.hole) this.hole(m.hole); return; }
+    if (m.k === 'TAP') { if (m.hole) this.hole({ ...m.hole, z: m.hole.z * (m.part ?? 1), all: m.hole.z }); if ((m.part ?? 1) >= 1) this.applied++; return; }   // G84.1, part = 0..1 of the depth
     if (m.k === 'C') { this.applied++; return; }
     if (m.d === undefined) return;
     this.last = m; this.applied++;
@@ -268,6 +273,9 @@ export function parseGcode(text) {
       else if (t && t.tag === 'part') part = t; else if (t && (t.tag === 'corr' || t.tag === 'wear')) (meta[t.tag] = meta[t.tag] || {})[t.what] = t; else if (t && t.tag === 'rerun') meta.rerun = t; else if (t && t.tag === 'mounted') { st.tool = st.lastTool = t.id; st.live = t.what === 'live' ? t.pos : null; st.td = t.kind ? t : null; } else if (t && t.tag === 'pause') tag = t;
     }
     if (!words.length) continue;
+    if (words.some(([L, v]) => L === 'G' && Math.abs(v - 84.1) < 1e-6)) {          // tap or die in the tailstock, the ELS turns the chuck: P forward, Q back, R turns, S rpm, K-1 left
+      const w = Object.fromEntries(words), i = st.tail || {}; moves.push({ k: 'TAP', fwd: w.P ?? 2, back: w.Q ?? 0.5, turns: w.R || 0, s: w.S || 60, left: w.K < 0, info: i, hole: i.d ? { kind: i.kind, d: i.d, z: i.z, p: i.p, left: w.K < 0 } : null, line: n + 1, tool: st.tool, live: null, op, spin: false, dir: st.dir, perRev: st.perRev }); st.spin = false; continue;
+    }
     let tx = null, tz = null, tc = null, motion = null;
     for (const [L, v] of words) {
       if (L === 'G') {
@@ -283,6 +291,7 @@ export function parseGcode(text) {
           if (info.tag) {
             if (info.what === 'tool') { st.tool = st.lastTool = info.id; st.live = null; st.td = info; }
             if (info.what === 'live') { st.live = info.off ? null : info.pos; st.y = 0; st.tool = info.off ? st.lastTool : info.id; if (!info.off) st.td = info; }
+            if (info.what === 'tail') st.tail = info;
             if (info.what === 'height') st.y = Number(info.y) || 0;
           } else {                                        // older programs: the tool is only in the text
             const t = comment.match(/\bT(\d+)\b/i), lv = comment.match(/live tool\s+(AXIAL|RADIAL)/i);
@@ -321,6 +330,7 @@ export function timeMoves(moves, machine = {}, start = { x: -20, z: -5 }) {
     m.x0 = x; m.z0 = z; m.t0 = t; m.rpm = 0;
     if (m.k === 'pause') { m.t1 = t; continue; }
     if (m.k === 'C') { t += 1.5; m.t1 = t; continue; }
+    if (m.k === 'TAP') { t += tapSeconds({ ...m, rpm: m.s }); m.rpm = m.s; m.x1 = x; m.z1 = z; m.t1 = t; continue; }
     const x1 = m.x ?? x, z1 = m.z ?? z, len = Math.hypot(x1 - x, z1 - z), dia = Math.abs(x + x1);
     if (m.spin) { m.rpm = m.css ? 1000 * m.css / (Math.PI * Math.max(dia, 1)) : m.s; if (m.css && m.vmax) m.rpm = Math.min(m.rpm, m.vmax); if (m.css) m.rpm = Math.min(m.rpm, maxRpm); rpmNow = m.rpm || rpmNow; }
     if (m.k === 'G0') t += Math.max(Math.abs(x1 - x) / vx, Math.abs(z1 - z) / vz);
@@ -345,8 +355,8 @@ export function toolOf(id, tools = [], tag = null, text = '') {
   const g = GUESS.find(([re]) => re.test(text)); const w = text.match(/(\d+(?:\.\d+)?)\s*MM/i);
   return { id, kind: g ? g[1] : 'turn', guessed: true, ...(g && g[1] === 'groove' ? { width: w ? Number(w[1]) : 2 } : {}), ...(g && g[1] === 'drill' ? { dia: w ? Number(w[1]) : 8 } : {}) };
 }
-export const applyOf = (m, tl) => ({ k: m.k, d: -2 * m.x1, z: m.z1, f: m.f, c: m.c, live: m.live, ...(m.y ? { y: m.y } : {}), ...(m.ang ? { ang: m.ang } : {}), tk: tl.kind === 'thread' && tl.inside ? 'threadin' : tl.kind, tw: tl.width, td: tl.dia, nr: tl.kind === 'turn' || tl.kind === 'bore' ? tl.noseR || 0 : 0 });
-export const holeOf = (info) => (info && info.what === 'tail' ? { kind: info.kind, d: info.d, z: info.z, p: info.p } : null);
+export const applyOf = (m, tl) => (m.k === 'TAP' ? { k: 'TAP', hole: m.hole } : { k: m.k, d: -2 * m.x1, z: m.z1, f: m.f, c: m.c, live: m.live, ...(m.y ? { y: m.y } : {}), ...(m.ang ? { ang: m.ang } : {}), tk: tl.kind === 'thread' && tl.inside ? 'threadin' : tl.kind, tw: tl.width, td: tl.dia, nr: tl.kind === 'turn' || tl.kind === 'bore' ? tl.noseR || 0 : 0 });
+export const holeOf = (info) => (info && info.what === 'tail' && !info.els ? { kind: info.kind, d: info.d, z: info.z, p: info.p } : null);
 
 const BARS = [3, 4, 5, 6, 8, 10, 12, 14, 15, 16, 18, 20, 22, 25, 28, 30, 32, 35, 40, 45, 50, 55, 60, 65, 70, 75, 80, 90, 100, 110, 120, 125, 140, 150, 160, 180, 200];
 export const nextBar = (d) => BARS.find((b) => b >= d - 0.01) || Math.ceil(d);
@@ -356,7 +366,7 @@ export const nextBar = (d) => BARS.find((b) => b >= d - 0.01) || Math.ceil(d);
 export function readProgram(gcode, { tools = [], machine = {}, stock = null, name = '', before = null } = {}) {
   const moves = parseGcode(gcode), part = moves.part, cuts = [];
   let px = null, raw = 0;
-  for (const m of moves) { if (m.x === undefined || m.x === null) continue; if (m.k !== 'G0' && !m.live && px && m.z === px[1] && Math.abs(m.x) < Math.abs(px[0]) - 1) raw = Math.min(raw, m.z);   // facing: shows how far the raw face stands out
+  for (const m of moves) { if (m.x === undefined || m.x === null) continue; if (m.k !== 'TAP' && m.k !== 'G0' && !m.live && px && m.z === px[1] && Math.abs(m.x) < Math.abs(px[0]) - 1) raw = Math.min(raw, m.z);   // facing: shows how far the raw face stands out
     if (m.k !== 'G0' && !m.live) cuts.push([Math.max(Math.abs(m.x), px === null ? 0 : m.z === px[1] ? Math.min(Math.abs(px[0]), Math.abs(m.x)) : Math.abs(px[0])), m.z]); px = [m.x, m.z]; }
   const zs = cuts.map((c) => c[1]).filter((z) => z !== null), fin = (v, d) => (Number.isFinite(v) ? v : d);
   const guessD = nextBar(2 * fin(cuts.reduce((a, c) => Math.max(a, c[0]), 0), 15) || 20), zMax = fin(zs.reduce((a, z) => Math.max(a, z), 0), 30);
@@ -372,8 +382,8 @@ export function readProgram(gcode, { tools = [], machine = {}, stock = null, nam
     cur.t1 = m.t1; m.oi = cur.i;
     if (m.k === 'pause') { const hole = holeOf(m.info); pauses.push({ ...m.info, line: m.line, t: m.t0, at: path.length, op: cur.i }); apply.push({ at: path.length, op: cur.i, src: cur.src, m: { k: 'pause', hole } }); if (!m.op && m.info.what === 'tool' && !cur.named) { cur.named = true; } continue; }
     if (m.k === 'C') { apply.push({ at: path.length, op: cur.i, src: cur.src, m: { k: 'C', c: m.c } }); continue; }
-    const cut = m.k !== 'G0'; if (cut && !wasCut) pass++; wasCut = cut;
-    path.push({ x0: -m.x0, z0: m.z0, x1: -m.x1, z1: m.z1, kind: m.k === 'G0' ? 'rapid' : m.k === 'G32' ? 'thread' : 'cut', op: cur.i, src: cur.src, pass, line: m.line, tool: m.tool, live: m.live, y: m.y, ang: m.ang, c: m.c, f: m.f, rpm: m.rpm, t0: m.t0, t1: m.t1 });
+    const cut = m.k !== 'G0' && m.k !== 'TAP'; if (cut && !wasCut) pass++; wasCut = cut;
+    path.push({ x0: -m.x0, z0: m.z0, x1: -m.x1, z1: m.z1, kind: m.k === 'G0' ? 'rapid' : m.k === 'G32' ? 'thread' : m.k === 'TAP' ? 'tap' : 'cut', op: cur.i, src: cur.src, pass, line: m.line, tool: m.tool, live: m.live, y: m.y, ang: m.ang, c: m.c, f: m.f, rpm: m.rpm, t0: m.t0, t1: m.t1 });
     apply.push({ at: path.length - 1, op: cur.i, src: cur.src, m: applyOf(m, tl) });
     cur.to = path.length;
   }
@@ -409,7 +419,7 @@ export class Player {
     while (this.n < apply.length && apply[this.n].at < index) this.model.apply(apply[this.n++].m);
     while (this.n < apply.length && apply[this.n].at === index && (apply[this.n].m.k === 'pause' || apply[this.n].m.k === 'C')) this.model.apply(apply[this.n++].m);
     const s = path[index], a = apply[this.n];
-    if (a && a.at === index) { this.model.apply({ ...a.m, d: 2 * (s.x0 + (s.x1 - s.x0) * f), z: s.z0 + (s.z1 - s.z0) * f }); if (f >= 1) this.n++; }
+    if (a && a.at === index) { this.model.apply(a.m.k === 'TAP' ? { ...a.m, part: f } : { ...a.m, d: 2 * (s.x0 + (s.x1 - s.x0) * f), z: s.z0 + (s.z1 - s.z0) * f }); if (f >= 1) this.n++; }
     this.at = index; this.f = f; this.t = s.t0 + (s.t1 - s.t0) * f;
     return this;
   }
@@ -421,7 +431,7 @@ export class Player {
   // the machine is at (x, z): find the move it is in, never backwards. progress (0..1) and cmd (the running line) are hints.
   follow({ x, z, progress = null, cmd = '' }) {
     const p = this.rd.path, r = -x; if (!p.length) return this;
-    const on = (s) => { const dx = s.x1 - s.x0, dz = s.z1 - s.z0, l2 = dx * dx + dz * dz, u = l2 > 0 ? Math.max(0, Math.min(1, ((r - s.x0) * dx + (z - s.z0) * dz) / l2)) : 1; return { u, e: Math.hypot(s.x0 + dx * u - r, s.z0 + dz * u - z) }; };
+    const on = (s) => { const dx = s.x1 - s.x0, dz = s.z1 - s.z0, l2 = dx * dx + dz * dz, u = l2 > 0 ? Math.max(0, Math.min(1, ((r - s.x0) * dx + (z - s.z0) * dz) / l2)) : s.kind === 'tap' ? 0 : 1; return { u, e: Math.hypot(s.x0 + dx * u - r, s.z0 + dz * u - z) }; };
     const line = (s) => (this.rd.text[s.line - 1] || '').replace(/\([^)]*\)/g, '').trim();
     const c = String(cmd || '').trim(), near = progress === null ? null : progress * this.rd.lines;
     let best = -1, bu = 0;

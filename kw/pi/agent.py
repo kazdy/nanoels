@@ -35,7 +35,7 @@ LOCAL_TOOLS = ["get_machine", "get_tool_library", "get_material", "cutting_data"
 
 # tool kinds by place, like NEW in static/views/tools.js. "drill" exists in both: in the tool post it is the live tool.
 POST_KINDS = ("turn", "bore", "groove", "thread", "mill", "drill")
-TAIL_KINDS = ("centredrill", "drill", "endmill", "reamer", "tap", "livecentre", "deadcentre")
+TAIL_KINDS = ("centredrill", "drill", "endmill", "reamer", "tap", "die", "livecentre", "deadcentre")
 MOUNT = {"axial": "from the front (cutter along Z, into the face)", "radial": "from the side (cutter along X, into the outside)",
          "angle": "at an angle between the chuck and the operator (cutter feeds along its own axis, X and Z together)"}
 
@@ -126,7 +126,8 @@ Tools (slot "post" = tool post, slot "tail" = tailstock)
 - post: turn {{noseR, insert, holder}}; bore {{dia = bar Ø, minD = smallest hole, reach, noseR}}; groove {{width, reach}}; thread {{sharp: true for a
   60 degree tip (AG60, A60, ground), false for a full form insert; inside: true for nuts, then also dia, minD, reach}}; mill and drill in
   the tool post are live tools {{dia, flutes}}.
-- tail: centredrill, drill, endmill, reamer {{d, len = cutting length, out = stick-out}}, tap {{d, pitch, len, out}}, livecentre, deadcentre {{d, len, out}}.
+- tail: centredrill, drill, endmill, reamer {{d, len = cutting length, out = stick-out}}, tap {{d, pitch, len, out}}, die {{d, pitch, od = outside Ø of the round die, h = its thickness, out}}
+  (tap and die: left: true for a left-hand thread), livecentre, deadcentre {{d, len, out}}.
 - Ids: T1 to T19 for the tool post, T20 and up for the tailstock.
 
 Materials (ids for "material" and cutting_data)
@@ -162,7 +163,7 @@ def _tool(name, description, props, required=(), ui=False):
 PROGRAM_SCHEMA = {"type": "object", "description": "part JSON (see the system prompt)"}
 TOOL_SCHEMA = {"type": "object", "description": "{id, slot: post|tail, name, kind: " + "|".join(POST_KINDS) + " (post) or " + "|".join(TAIL_KINDS) +
                " (tail), material: carbide|hss|steel, holder?, insert?, grade?, noseR?, width?, reach?, dia?, minD?, sharp?, inside?, flutes?, "
-               "d?, pitch?, len?, out?, notes?}. Lengths in mm."}
+               "d?, pitch?, od?, h?, left?, len?, out?, notes?}. Lengths in mm."}
 VIEWS = ["dro", "lathe", "part", "check", "library", "tools", "settings"]
 
 
@@ -180,7 +181,7 @@ def check_tool(t):
         return "slot must be post or tail"
     if kind not in kinds:
         return f"kind for slot {t['slot']} must be one of {', '.join(kinds)}"
-    need = {"groove": ["width"], "bore": ["dia"], "mill": ["dia"], "tap": ["d", "pitch"], "centredrill": ["d"], "reamer": ["d"], "endmill": ["d"],
+    need = {"groove": ["width"], "bore": ["dia"], "mill": ["dia"], "tap": ["d", "pitch"], "die": ["d", "pitch", "od"], "centredrill": ["d"], "reamer": ["d"], "endmill": ["d"],
             "drill": ["d"] if t["slot"] == "tail" else ["dia"]}.get(kind, [])
     for k in need:
         if not isinstance(t.get(k), (int, float)) or isinstance(t.get(k), bool) or t[k] <= 0:

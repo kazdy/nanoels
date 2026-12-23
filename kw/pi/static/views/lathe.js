@@ -14,10 +14,12 @@ import { programPanel } from './lathe/program.js';
 import { stepsPanel } from './lathe/steps.js';
 import { cutoffPanel } from './lathe/cutoff.js';
 import { zerosPanel, zerosButton, askLimits } from './lathe/zeros.js';
+import { tapPanel, wayPanel } from './lathe/tap.js';
 import { pauseCard, alarmCard } from './lathe/cards.js';
 import { prepSetup } from './lathe/pickers.js';
+import { overButton, helpFor } from './lathe/startover.js';
 
-const ARRIVE = 0.0051;
+const ARRIVE = 0.0051, OVER_W = 128;                               // room of the START OVER button at the bottom left of the drawing
 
 export function mount(el, app) {
   const L = { app, el, st: null, tab: 'points', chamfer: false, shown: false, mode: { x: 'abs', z: 'abs' }, inc: { x: 0, z: 0 }, go: null, from: {}, stock: null, stockKey: '', runs: null, waits: new Set() };
@@ -37,12 +39,12 @@ export function mount(el, app) {
   const tabs = h('div.ltabs', {}, TABS.map(([k, l]) => h('button', { 'data-t': k, onclick: () => openTab(k) }, l)));
   const strip = h('div.lstrip', {}, h('b', {}, ''), h('div.segs'));
   const cv = h('canvas'), tools2 = h('div.stagebtns'), stage = h('div.stage', {}, cv, tools2), side = h('div.side');
-  const body = h('div.lbody', {}, stage, side), over = h('div.lover');
+  const again = overButton(app), help = h('div.lhelp'), col = h('div.lcolumn', {}, stage, help, again.el), body = h('div.lbody', {}, col, side), over = h('div.lover');
   const root = h('div.lathe', {}, dro, tabs, strip, body, over);
   el.append(root);
   L.view = new PartView(cv, { onDim: (id) => (id === 'steps' ? null : L.panel && L.panel.onDim ? L.panel.onDim(id) : L.typeSize(id)),
     onMark: (i, to, how) => L.panel && L.panel.onMark && L.panel.onMark(i, to, how), onTap: (q) => L.panel && L.panel.onTap && L.panel.onTap(q) });
-  L.stageBtns = tools2;
+  L.stageBtns = tools2; L.view.corner = OVER_W;
 
   L.toggleInc = toggleInc; L.first = first;
   function toggleInc(k) { if (!L.st) return; L.mode[k] = L.mode[k] === 'abs' ? 'inc' : 'abs'; if (L.mode[k] === 'inc') L.inc[k] = L.st[k].pos; numbers(); }
@@ -97,6 +99,10 @@ export function mount(el, app) {
       if (t === 'turn' || t === 'bore') { const aux = t === 'turn'; if (st.mode !== m || outside(st) !== aux) await enterSide(m, aux); }
       else if (t === 'feed') { if (![MODE.FEED, MODE.XFEED].includes(st.mode)) await app.els.tap(B.MODE_GEARS); }
       else if (t === 'cutoff') { if (!st.cutoff || st.mode !== m) await app.els.code(380); }
+      else if (t === 'thread') {                                          // the tab begins with two pictures: with a tool, or with a tap or a die
+        if (was === t) { L.askWay = true; L.repaint(); return; } if (![MODE.THREAD, MODE.TAP].includes(st.mode)) await enterThread(L.lastWay);
+        L.askWay = L.st.mode === MODE.TAP ? !L.st.pitch : !KEYS.some((k) => stopOf(L.st, k) !== null);
+      }
       else if (t === 'groove') { if (st.cutoff || st.mode !== m) await app.els.tap(B.MODE_CUT); }
       else if (t === 'chamfer') { if (!cham) { if (st.mode !== m) { await app.els.tap(B.MODE_CONE); await L.until((s) => s.mode === m, 700); } L.taperKept = taperSizes(L.st); await wipe(); P.chamfer.fresh(); } }
       else if (t === 'taper' && st.mode === m) { if (cham) { await wipe(); if (L.taperKept) await app.els.setup(L.taperKept); L.taperKept = null; } }
@@ -104,6 +110,8 @@ export function mount(el, app) {
       const want = t === 'feed' ? null : t; if (want) await L.until((s) => tabOf(s, L.chamfer) === want, 700);
     } catch (e) { L.tab = was; L.err(e); } finally { L.busy = false; L.repaint(); }
   }
+  const enterThread = async (way) => { const m = way === 'tap' ? MODE.TAP : MODE.THREAD; await (way === 'tap' ? app.els.code(290) : app.els.tap(B.MODE_THREAD)); await L.until((s) => s.mode === m, 700); };
+  L.way = async (to) => { try { L.busy = true; await enterThread(to); if (to === 'tap') await P.tap.enter(); L.lastWay = to; } catch (e) { L.err(e); } finally { L.busy = false; L.askWay = false; L.repaint(); L.draw(); } };
   // Chamfer borrows the taper cycle: the sizes of the taper are put aside, so START never runs the wrong one
   const taperSizes = (st) => { const o = {}; for (const k of KEYS) if (stopOf(st, k) !== null) o[k] = stopOf(st, k); return Object.keys(o).length ? { mode: MODE.TAPER, cone: st.cone, aux: outside(st), passes: st.passes, pitch: st.pitch, ...(st.rough ? { rough: st.rough } : {}), ...o, ...(st.thick != null ? { thick: st.thick } : {}) } : null; };
   const wipe = async () => { for (const k of KEYS) if (stopOf(L.st, k) !== null) await app.els.stopSet(SIDE[k][0], SIDE[k][1], null); await L.until((s) => KEYS.every((k) => stopOf(s, k) === null), 700); };
@@ -147,16 +155,18 @@ export function mount(el, app) {
   L.thread = (p) => app.els.setup(prepSetup(p, outside(L.st))).catch(L.err);
 
   // ---------------------------------------------------------------- what is on the screen now
-  const P = { cycle: cyclePanel(L), run: runPanel(L), feed: feedPanel(L), chamfer: chamferPanel(L), points: pointsPanel(L), program: programPanel(L), steps: stepsPanel(L), cutoff: cutoffPanel(L), zeros: zerosPanel(L) };
+  const P = { cycle: cyclePanel(L), run: runPanel(L), feed: feedPanel(L), chamfer: chamferPanel(L), points: pointsPanel(L), program: programPanel(L), steps: stepsPanel(L), cutoff: cutoffPanel(L), zeros: zerosPanel(L), tap: tapPanel(L), way: wayPanel(L) };
   L.panels = P;
   const card = pauseCard(L), alarm = alarmCard(L);
   const running = (st) => st.on || st.paused;
   function choose(st) {
     if (st.mode === MODE.PROGRAM && (running(st) || L.tab === 'program')) return P.program;
+    if (running(st) && st.mode === MODE.TAP) return P.tap;
     if (running(st)) return passMode(st.mode) ? P.run : P.feed;
     if (L.zerosOpen) return P.zeros;
     if (L.steps) return P.steps; if (L.tab === 'points') return P.points;
     if (L.tab === 'chamfer') return P.chamfer; if (st.mode === MODE.FEED || st.mode === MODE.XFEED) return P.feed;
+    if (L.tab === 'thread' && L.askWay) return P.way; if (st.mode === MODE.TAP) return P.tap;
     if (st.mode === MODE.CUT && st.cutoff) return P.cutoff;
     return passMode(st.mode) ? P.cycle : P.points;
   }
@@ -166,7 +176,7 @@ export function mount(el, app) {
   let jobWas = null; const jobSign = (st) => JSON.stringify([st.passes, st.pick, st.len ?? null, ...KEYS.map((k) => stopOf(st, k) !== null)]);
   function follow(st) {
     if (st.mode !== MODE.TAPER) L.chamfer = false; const t = tabOf(st, L.chamfer), j = jobSign(st), was = jobWas; jobWas = { t, j };
-    if (!t || L.steps || L.busy || !was) return; if (L.tab === 'points' ? was.t !== t || was.j !== j && !L.zerosOpen : t !== L.tab) { L.tab = t; if (L.go) { L.go = null; L.point = -1; } }
+    if (!t || L.steps || L.busy || !was) return; if (L.tab === 'points' ? was.t !== t || was.j !== j && !L.zerosOpen : t !== L.tab) { L.tab = t; L.askWay = false; if (L.go) { L.go = null; L.point = -1; } }
   }
   L.sameJob = (st) => { if (tabOf(L.st || {}, L.chamfer) === tabOf(st, L.chamfer)) return true; toast(`The lathe is in ${MODE_WORD(L.st)} now: nothing was set`, 'warn', 5000); return false; };
   L.repaint = () => { sig = ''; overSig = ''; if (L.st) paint(); };
@@ -177,8 +187,8 @@ export function mount(el, app) {
     const os = al ? `a${al}${st.prompt}` : cardOn ? card.key(st, cardOn) : ''; if (os !== overSig) { overSig = os; clear(over); if (al) alarm.paint(over, al); else if (cardOn) card.paint(over, st, cardOn); }
     over.classList.toggle('on', !!os); over.classList.toggle('full', !!al); if (cardOn) card.live(st);
     // tabs, or how far the work is
-    const k = p.key(st), busy = running(st); tabs.style.display = busy || L.zerosOpen ? 'none' : ''; root.classList.toggle('zopen', !!(!busy && L.zerosOpen)); zb.classList.toggle('on', !!L.zerosOpen); zb.classList.toggle('check', askLimits(st)); strip.style.display = busy ? '' : 'none';
-    root.classList.toggle('busy', busy && !(st.mode === MODE.PROGRAM && st.paused));
+    const k = p.key(st), busy = running(st), tip = helpFor(L, st); if (help.textContent !== tip) { help.textContent = tip; col.classList.toggle('helped', !!tip); L.view.corner = tip ? 0 : OVER_W; L.view.resize(); } again.paint(st); tabs.style.display = busy || L.zerosOpen ? 'none' : ''; root.classList.toggle('zopen', !!(!busy && L.zerosOpen)); zb.classList.toggle('on', !!L.zerosOpen); zb.classList.toggle('check', askLimits(st)); strip.style.display = busy ? '' : 'none';
+    body.classList.toggle('ways', p === P.way); root.classList.toggle('busy', busy && !(st.mode === MODE.PROGRAM && st.paused));
     for (const b of tabs.children) b.classList.toggle('on', b.dataset.t === (L.steps ? 'points' : L.tab)); if (busy) progress(st, p);
     if (k !== sig) { sig = k; clear(side); L.lives = []; p.paint(side, st); }
     for (const f of L.lives || []) f(st);
@@ -199,8 +209,8 @@ export function mount(el, app) {
     const key = geometryKey(st), kept = ['stopped', 'estop', 'error'].includes(st.end), side = st.mode === MODE.CUT || st.mode === MODE.FACE;
     const fresh = (n) => { L.stock = new CycleStock(st, g); L.stockKey = key; L.stock.passes(st, n); };
     if (L.stock && !st.on && (L.stockKey !== key || st.mode === MODE.CUT && Math.abs(L.stock.g.zs - st.z.pos) > 0.03)) L.stock = null;
-    if (st.on && !L.was && !L.again) L.stock = null;
-    if (st.on && !L.stock) fresh((st.op || 1) - 1); else if (!st.on && st.done && !L.stock) fresh(st.passes); else if (!st.on && !st.done && !kept) L.stock = null;
+    if (st.on && !L.was && !L.again) { L.stock = null; L.keepStock = false; }
+    if (st.on && !L.stock) fresh((st.op || 1) - 1); else if (!st.on && st.done && !L.stock) fresh(st.passes); else if (!st.on && !st.done && !kept && !L.keepStock) L.stock = null;
     L.again = !st.on && (st.done === 2 || kept);
     if (!st.on) { L.runs = null; return; }
     if (!st.paused) L.stock.follow(st);
@@ -230,7 +240,7 @@ export function mount(el, app) {
       }
     }
     last = { x: st.x.pos, z: st.z.pos };
-    P.program.track(st); P.steps.track(st);
+    P.tap.track(st); P.program.track(st); P.steps.track(st);
     if (L.shown) { numbers(); paint(); draw(); }
     L.was = !!st.on;
   }

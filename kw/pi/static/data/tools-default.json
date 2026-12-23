@@ -245,6 +245,20 @@
    "len": 30,
    "out": 30,
    "example": true
+  },
+  {
+   "id": "T30",
+   "slot": "tail",
+   "kind": "die",
+   "name": "Die M8",
+   "material": "hss",
+   "d": 8,
+   "pitch": 1.25,
+   "od": 25,
+   "h": 9,
+   "len": 60,
+   "out": 45,
+   "example": true
   }
  ]
 }

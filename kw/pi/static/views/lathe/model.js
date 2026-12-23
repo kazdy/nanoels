@@ -2,6 +2,7 @@
 // the top line, the state word, the steps of a cycle, the names of the sizes, pass depths, times and the scene of the drawing.
 import { MODE, PICKS, passMode, cycleFields, halfAngle, taperName, taperEnd, taperLen, checkSize, prepDia, passLeft } from '../../threads.js';
 
+MODE.TAP ??= 13;                                                // tap or die in the tailstock, the ELS turns the chuck
 export { MODE, passMode, cycleFields };
 export const num = (v, d = 3) => (Number.isFinite(v) ? (Math.abs(v) < 0.5 * 10 ** -d ? 0 : v).toFixed(d).replace('-', '−') : '');
 export const short = (v, d = 3) => (Number.isFinite(v) ? num(v, d).replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, '') || '0' : '');
@@ -13,8 +14,8 @@ export const outside = (st) => (st.mode === MODE.FACE ? true : st.mode === MODE.
 
 export const TABS = [['points', 'Points'], ['turn', 'Turn'], ['bore', 'Bore'], ['face', 'Face'], ['groove', 'Groove'], ['cutoff', 'Cutoff'], ['thread', 'Thread'], ['taper', 'Taper'], ['chamfer', 'Chamfer'], ['feed', 'Feed'], ['program', 'Program']];
 export const TAB_MODE = { turn: MODE.TURN, bore: MODE.TURN, face: MODE.FACE, groove: MODE.CUT, cutoff: MODE.CUT, thread: MODE.THREAD, taper: MODE.TAPER, chamfer: MODE.TAPER, feed: MODE.FEED, program: MODE.PROGRAM };
-export const tabOf = (st, chamfer = false) => ({ [MODE.TURN]: outside(st) ? 'turn' : 'bore', [MODE.FACE]: 'face', [MODE.CUT]: st.cutoff ? 'cutoff' : 'groove', [MODE.THREAD]: 'thread', [MODE.TAPER]: chamfer ? 'chamfer' : 'taper', [MODE.FEED]: 'feed', [MODE.XFEED]: 'feed', [MODE.PROGRAM]: 'program' }[st.mode] || null);
-export const MODE_WORD = (st) => ({ [MODE.TURN]: outside(st) ? 'TURN' : 'BORE', [MODE.FACE]: 'FACE', [MODE.CUT]: st.cutoff ? 'CUTOFF' : 'GROOVE', [MODE.THREAD]: 'THREAD', [MODE.TAPER]: 'TAPER', [MODE.FEED]: 'FEED', [MODE.XFEED]: 'FEED', [MODE.PROGRAM]: 'PROGRAM' }[st.mode] || st.modeName || '');
+export const tabOf = (st, chamfer = false) => ({ [MODE.TURN]: outside(st) ? 'turn' : 'bore', [MODE.FACE]: 'face', [MODE.CUT]: st.cutoff ? 'cutoff' : 'groove', [MODE.THREAD]: 'thread', [MODE.TAP]: 'thread', [MODE.TAPER]: chamfer ? 'chamfer' : 'taper', [MODE.FEED]: 'feed', [MODE.XFEED]: 'feed', [MODE.PROGRAM]: 'program' }[st.mode] || null);
+export const MODE_WORD = (st) => ({ [MODE.TURN]: outside(st) ? 'TURN' : 'BORE', [MODE.FACE]: 'FACE', [MODE.CUT]: st.cutoff ? 'CUTOFF' : 'GROOVE', [MODE.THREAD]: 'THREAD', [MODE.TAP]: 'TAP / DIE', [MODE.TAPER]: 'TAPER', [MODE.FEED]: 'FEED', [MODE.XFEED]: 'FEED', [MODE.PROGRAM]: 'PROGRAM' }[st.mode] || st.modeName || '');
 
 // names of [Z start, Z end, X start, X end] in the present mode
 export function names(st) {
@@ -96,8 +97,10 @@ export function describe(st, connected = true, x = {}) {
   const alarm = st.alarm || (st.estop ? st.prompt || 'E-STOP is pressed' : '');
   if (alarm) return { state: 'ALARM', cls: 'alarm', line: alarm, kind: 'alarm' };
   const M = MODE_WORD(st), S = st.sp || {}, D = (state, cls, line, kind = '') => ({ state, cls, line, kind }), spin = S.wait === 2 ? 'The spindle is off. Set the switch to F or R, press RESET' : 'The spindle is off. Press RESET';
+  if (st.mode === MODE.TAP && (st.on || st.paused)) return tapLine(st);
   if (st.on || st.paused) {
     if (st.mode === MODE.PROGRAM) {
+      if (st.tap && st.tap.phase && !/^Pause: /.test(st.prompt || '')) return tapLine(st, null, progTitle(st));
       if (st.paused) return D('PAUSED', 'pause', st.reset || S.wait && /spindle|RESET/i.test(st.prompt) ? 'The machine is off: press RESET, then START. The program goes on' : /^(Paused|Feed hold)\b/.test(st.prompt || 'Paused') ? 'Paused. START goes on, STOP ends the program' : (st.prompt || 'Paused. START goes on').replace(/^Pause: (KW )?/, '').replace(/\.?\s*START = continue$/, ''), 'warn');
       return D('RUNNING', 'run', x.progLine || `${progTitle(st)}: the program is cutting`);
     }
@@ -114,6 +117,7 @@ export function describe(st, connected = true, x = {}) {
     if (S.wait && st.setup >= 2) return D('READY', 'ready', `${spin}, then START runs ${n}`, 'warn');
     return D('READY', 'ready', st.setup >= 2 ? `START runs ${n} now` : `START asks first, then it runs ${n}`);
   }
+  if (st.mode === MODE.TAP) return tapLine(st);
   if (!passMode(st.mode)) return S.wait ? D('IDLE', 'idle', `${spin}, then START feeds along ${st.mode === MODE.XFEED ? 'X' : 'Z'}`, 'warn') : D('READY', 'ready', `START feeds along ${st.mode === MODE.XFEED ? 'X' : 'Z'}, ${short(Math.abs(st.pitch))} mm per turn, until STOP${stopOf(st, 'zl') !== null ? ' or the end Z' : ''}`);
   const lim = st.lim && st.lim.ok === false && (st.lim.chuck != null || st.lim.tail != null || st.lim.xout != null);
   const step = jobStep(st);
@@ -126,6 +130,26 @@ export function describe(st, connected = true, x = {}) {
   const r = roles(st), xs = stopOf(st, r[2]), zs = st.mode === MODE.CUT ? null : stopOf(st, r[0]), n = st.cutoff ? 'the part off' : `${st.passes} ${st.passes === 1 ? 'pass' : 'passes'}`;
   const back = st.end === 'stopped' || st.end === 'estop' || st.end === 'error' ? 'Stopped, not finished. ' : '';
   return D('READY', 'ready', st.setup ? `START: the tool goes to Ø${short(dia(xs))}${zs === null ? '' : `, Z ${short(zs)}`}, cuts ${n}. Is the way clear?` : `${back}START shows the way, START again cuts ${n}`);
+}
+// TAP / DIE, by itself or as G84.1 of a program: the same words everywhere. q = { kind, d, pitch, known } when the tailstock tool is known
+const turn = (v) => `${short(v, 2)} ${v === 1 ? 'turn' : 'turns'}`;
+export function tapLine(st, q = null, prog = '') {
+  const t = st.tap || {}, S = st.sp || {}, D = (state, cls, line, kind = '') => ({ state, cls, line, kind }), it = q ? q.kind : 'tool', back = t.back > 0 ? `, ${short(t.back, 2)} back` : '', of = t.turns != null ? ` of ${short(t.turns, 1)}` : '', head = prog ? `${prog}: ` : '';
+  if (st.on || st.paused) {
+    const hold = t.phase === 'hold' || st.paused, go = t.go || 'in';
+    if (t.stuck) return D('PAUSED', 'pause', `The spindle does not turn: is the ${it} stuck? BACK OUT turns it back`, 'warn');
+    if (hold) return D('PAUSED', 'pause', st.reset ? 'The machine is off: press RESET, then START goes on or BACK OUT takes it out' : go === 'out' ? 'Paused on the way out. START goes on' : `Paused, ${num(Math.max(0, t.at || 0), 1)}${of} turns in. START goes on, BACK OUT takes it out`, 'warn');
+    if (t.phase === 'out') return D('RUNNING', 'run', `${head}${t.turns != null && t.at > t.turns - 1 ? 'Full depth. ' : ''}Backing out: go back with the tailstock`);
+    return D('RUNNING', 'run', t.phase === 'back' ? `${head}A little back, the chip breaks` : `${head}${num(Math.max(0, t.at || 0), 1)}${of} turns in. Follow with the tailstock`);
+  }
+  if (!st.pitch) return D('SET UP', 'idle', 'START does nothing yet. Pick the tap or the die');
+  if (S.auto === false) return D('SET UP', 'idle', 'Set the SPINDLE switch to AUTO: here the ELS turns the chuck', 'warn');
+  if (st.reset) return D('READY', 'ready', 'The machine is off: press RESET once, then START', 'warn');
+  if (t.ask === 'out') return D('READY', 'ready', 'START turns the chuck backwards: the tool comes out', 'ask');
+  if (t.ask) return D('READY', 'ready', `START: the chuck turns ${short(t.fwd, 2)} forward${back} at ${t.rpm}. Tailstock free?`, 'ask');
+  if (t.at > 0.3) return D('READY', 'ready', `Stopped with the ${it} ${turn(Math.round(t.at * 10) / 10)} in the thread. BACK OUT takes it out`, 'warn');
+  if (st.end === 'done') return D('DONE', 'done', `Done, the ${it} is out. START cuts the next one`);
+  return D('READY', 'ready', `START asks first, the second START turns the chuck ${short(t.fwd, 2)} forward${back}`);
 }
 function goal(st) {
   const r = roles(st), xe = stopOf(st, r[3]), ze = stopOf(st, r[1]);

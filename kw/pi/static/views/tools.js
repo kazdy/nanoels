@@ -3,7 +3,8 @@
 // (tool.offX / offZ), written only through app.touchOff (app.js) and used by Lathe and by the programs.
 import { h, clear, fmt, textInput, sheet, toast, undoToast } from '../ui.js';
 import { drawTool, toolIcon, isTail, isLive, TAIL_NAMES } from '../tooldraw.js';
-import { threadHole } from '../gen.js';
+import { isTapDie, labelOf, drillFor, barFor, tapRpm, tapTool, dieSize, DIE_OD } from '../tapdie.js';
+import { pickThreadTool } from './threadpick.js';
 import { cutting } from '../cutting.js';
 import { useCss } from './part.js';
 import { numpad, clean, toolCanvas, put, matName } from './create.js';
@@ -12,9 +13,9 @@ import { seatOf } from '../toollib.js';
 
 // fields: [key, label, unit, chips, kinds, hint]
 const F = [['noseR', 'nose radius', 'mm', [0.1, 0.2, 0.4, 0.8], ['turn', 'bore']], ['width', 'blade width', 'mm', [1.5, 2, 2.5, 3, 4], ['groove']], ['reach', 'reach', 'mm', [], ['groove', 'bore', 'inside'], 'how deep it can go before the holder touches the part'], ['dia', 'bar Ø', 'mm', [6, 8, 10, 12], ['bore', 'inside']], ['minD', 'smallest hole Ø', 'mm', [], ['bore', 'inside']], ['dia', 'cutter Ø', 'mm', [3, 4, 5, 6], ['live']], ['flutes', 'cutting edges', '', [2, 3, 4], ['mill']], ['out', 'cutter out of the collet', 'mm', [], ['live']],
-  ['d', 'Ø', 'mm', [], ['tail']], ['pitch', 'pitch', 'mm', [0.5, 0.8, 1, 1.25, 1.5, 1.75, 2], ['tap']], ['len', 'cutting length', 'mm', [], ['tailcut'], 'the deepest it can go'], ['out', 'stick-out', 'mm', [], ['tail'], 'from the drill chuck or the sleeve to the tip'], ['len', 'body length', 'mm', [], ['centre']]];
+  ['d', 'Ø', 'mm', [], ['tail']], ['od', 'die outside Ø', 'mm', DIE_OD, ['die'], 'measure the die, it is not always the standard one'], ['h', 'die thickness', 'mm', [5, 7, 9, 11, 14], ['die']], ['len', 'cutting length', 'mm', [], ['tailcut'], 'the deepest it can go'], ['out', 'stick-out', 'mm', [], ['tail'], 'from the drill chuck or the sleeve to the tip'], ['len', 'body length', 'mm', [], ['centre']]];
 const typeOf = (t) => new Set([t.kind, t.inside ? 'inside' : '', isLive(t) ? 'live' : '', isTail(t) ? 'tail' : '', isTail(t) && !/centre$/.test(t.kind) ? 'tailcut' : '', /centre$/.test(t.kind) ? 'centre' : '']);
-const fieldsOf = (t) => { const q = typeOf(t); return F.filter((f) => f[4].some((k) => q.has(k)) && !(isTail(t) && !f[4].some((k) => ['tail', 'tap', 'tailcut', 'centre'].includes(k)))); };
+const fieldsOf = (t) => { const q = typeOf(t); return F.filter((f) => !(isTapDie(t) && f[0] === 'd') && !(t.kind === 'die' && f[0] === 'len') && f[4].some((k) => q.has(k)) && !(isTail(t) && !f[4].some((k) => ['tail', 'die', 'tailcut', 'centre'].includes(k)))); };
 
 export function mount(el, app) {
   useCss();
@@ -73,10 +74,15 @@ export function mount(el, app) {
   function magazine() {
     const now = app.active.tail, t = app.tool(now), strip = h('div.t-mag.scroll', {}, h('button.t-tool.low' + (!t ? '.on' : ''), { onclick: () => useTail(null) }, h('div.t-none'), h('b', {}, 'Empty')), tails().map((q) => h('button.t-tool.low' + (q.id === now ? '.on' : ''), { onclick: () => useTail(q.id), title: q.name }, toolCanvas(q, 124, 62, { pad: 4 }), h('b', {}, q.name))), h('button.t-tool.low.add', { onclick: () => add('tail') }, h('b', {}, '+'), h('span', {}, 'ADD')));
     const mat = app.material(app.workMaterial || (app.program && app.program.material) || 'c45'), kind = t && { drill: 'drill', reamer: 'ream', centredrill: 'centredrill' }[t.kind], cd = kind && mat ? cutting({ material: mat, toolMat: t.material === 'hss' ? 'hss' : 'carbide', kind, dia: t.d, toolDia: t.d, machine: app.machine }) : null;
-    info.append(h('div.t-magbox', {}, h('div.t-maghead', {}, h('div.label', {}, 'What is in the tailstock?'), t ? h('div.t-hint', {}, cd ? `${cd.rpm} rpm in ${matName(mat)}` : t.kind === 'tap' ? `hole Ø${fmt(threadHole(t.d, t.pitch || 1.25))}, spindle off` : /centre$/.test(t.kind) ? 'The part must have a centre hole' : '') : null), strip,
-      t ? h('div.t-tailinfo', {}, h('div.t-who', {}, h('button.t-name', { onclick: async () => { const v = await textInput({ title: 'Name of the tool', value: t.name }); if (v) change(t, { name: v }); } }, h('i', {}, t.id), h('b', {}, t.name))), ...fieldsOf(t).slice(0, 3).map((f) => field(f[1], fmt(t[f[0]]), () => num(t, f))), h('button', { onclick: () => edit(t) }, 'EDIT'), h('button', { onclick: () => copy(t) }, 'COPY'), h('button.danger', { onclick: () => del(t) }, 'DELETE')) : h('div.t-ask', {}, 'Empty and moved away. Tap a tool when you put it in: the drawings, the check and the speed follow it.')));
+    info.append(h('div.t-magbox', {}, h('div.t-maghead', {}, h('div.label', {}, 'What is in the tailstock?'), t ? h('div.t-hint', {}, cd ? `${cd.rpm} rpm in ${matName(mat)}` : isTapDie(t) ? `${t.kind === 'die' ? `bar Ø${fmt(barFor(t.d, t.pitch || 1.25))}` : `drill Ø${fmt(drillFor(t.d, t.pitch || 1.25))}`}, ${tapRpm(t.d, mat)} rpm in ${matName(mat)}, oil` : /centre$/.test(t.kind) ? 'The part must have a centre hole' : '') : null), strip,
+      t ? h('div.t-tailinfo', {}, h('div.t-who', {}, h('button.t-name', { onclick: async () => { const v = await textInput({ title: 'Name of the tool', value: t.name }); if (v) change(t, { name: v }); } }, h('i', {}, t.id), h('b', {}, t.name))), isTapDie(t) ? threadField(t) : null, ...fieldsOf(t).slice(0, isTapDie(t) ? 2 : 3).map((f) => field(f[1], fmt(t[f[0]]), () => num(t, f))), h('button', { onclick: () => edit(t) }, 'EDIT'), h('button', { onclick: () => copy(t) }, 'COPY'), h('button.danger', { onclick: () => del(t) }, 'DELETE')) : h('div.t-ask', {}, 'Empty and moved away. Tap a tool when you put it in: the drawings, the check and the speed follow it.')));
     const on = strip.querySelector('.on'); if (on) requestAnimationFrame(() => on.scrollIntoView({ block: 'nearest', inline: 'nearest' }));
   }
+  // one field for Ø, pitch and hand; a name that nobody has changed follows, and so does the standard Ø of the die
+  const threadField = (t, then = () => {}) => field('thread', `${labelOf(t.d, t.pitch || 1.25)}${t.left ? ' left' : ''}`, async () => {
+    const q = await pickThreadTool(app, t); if (!q) return; const was = tapTool(t.kind, t.d, t.pitch || 1.25, { left: !!t.left }), next = tapTool(t.kind, q.d, q.pitch, { left: q.left }), std = dieSize(t.d, t.pitch || 1.25);
+    change(t, { d: q.d, pitch: q.pitch, left: q.left || undefined, ...(t.name === was.name || t.example ? { name: next.name } : {}), ...(t.kind === 'die' && (!t.od || t.od === std.od) ? { od: next.od, h: next.h } : {}) }, `${next.name}`); then();
+  });
   async function useTail(id) { await app.setActive({ tail: id }); paint(); }
 
   // ---------------------------------------------------------------- touch off
@@ -99,7 +105,7 @@ export function mount(el, app) {
   async function num(t, [k, l, u, chips, , hint]) { const v = await numpad({ title: l.replace(/^./, (c) => c.toUpperCase()), unit: u, value: fmt(t[k]) === '—' ? '' : fmt(t[k]), chips, hint: hint || '', int: k === 'flutes', check: (q) => (q > 0 || k === 'noseR' ? null : 'more than 0') }); if (v !== null) change(t, { [k]: v }, `${l}: ${fmt(v)}`); }
   function edit(t) {
     const box = h('div.t-edit.scroll'), draw = () => { clear(box); const txt = (k, l) => field(l, t[k] && t[k] !== '-' ? t[k] : '—', async () => { const v = await textInput({ title: l.replace(/^./, (c) => c.toUpperCase()), value: t[k] === '-' ? '' : t[k] || '' }); if (v !== null) { change(t, { [k]: v || undefined }); draw(); } });
-      put(box, txt('name', 'name'), t.material === 'steel' ? null : field('material', t.material === 'hss' ? 'HSS' : 'carbide', () => { change(t, { material: t.material === 'hss' ? 'carbide' : 'hss' }); draw(); }), t.kind === 'thread' ? field('tip', t.sharp ? 'sharp 60° tip' : 'full form', () => { close(); pickTip(t); }) : null, fieldsOf(t).map((f) => field(f[1], fmt(t[f[0]]), async () => { await num(t, f); draw(); })), t.slot !== 'tail' && !isLive(t) ? txt('insert', 'insert') : null, t.slot !== 'tail' ? txt('holder', 'holder') : null, txt('notes', 'notes'),
+      put(box, txt('name', 'name'), t.material === 'steel' ? null : field('material', t.material === 'hss' ? 'HSS' : 'carbide', () => { change(t, { material: t.material === 'hss' ? 'carbide' : 'hss' }); draw(); }), t.kind === 'thread' ? field('tip', t.sharp ? 'sharp 60° tip' : 'full form', () => { close(); pickTip(t); }) : null, isTapDie(t) ? threadField(t, draw) : null, fieldsOf(t).map((f) => field(f[1], fmt(t[f[0]]), async () => { await num(t, f); draw(); })), t.slot !== 'tail' && !isLive(t) ? txt('insert', 'insert') : null, t.slot !== 'tail' ? txt('holder', 'holder') : null, txt('notes', 'notes'),
         Number.isFinite(t.offX) || Number.isFinite(t.offZ) ? field('touch-off', 'FORGET', () => { change(t, { offX: undefined, offZ: undefined }, 'Touch-off forgotten'); draw(); }) : null); };
     draw(); const close = sheet({ title: t.name, sub: t.id, width: 900, body: () => box });
   }

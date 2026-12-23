@@ -17,6 +17,7 @@
 // Lines only for the apps, the firmware skips them: (@part ...), (@op 2 contour T1 Turn), (@pause tool id=T3 ...).
 // The pause format is described in stock.js (parseTag, pauseInfo) and T/review/build-P/notes.md.
 
+import { THREADS, TAP_RPM, isTapDie, labelOf, barFor, tapRpm, turnsFor, g84 } from './tapdie.js';
 import { applyTo } from './rerun.js';
 import OPS from './data/ops.json' with { type: 'json' };
 import { cutting, evenPasses, threadDepths, undercutFor } from './cutting.js';
@@ -182,8 +183,8 @@ export const toolWords = (t) => {
   if (t.kind === 'drill' && t.slot !== 'tail') return `${fmt(t.dia || 5)} mm drill`;
   return cutTo(plain(t.name), 34);
 };
-const TAIL_WORDS = { centredrill: 'centre drill', drill: 'drill', reamer: 'reamer', tap: 'tap', endmill: 'end mill', livecentre: 'live centre', deadcentre: 'dead centre' };
-export const tailWords = (t) => (t.kind === 'livecentre' || t.kind === 'deadcentre' ? TAIL_WORDS[t.kind] : `${TAIL_WORDS[t.kind] || 'tool'} ${t.kind === 'tap' ? `M${fmt(t.d)}` : `Ø${fmt(t.d)}`}`);
+const TAIL_WORDS = { centredrill: 'centre drill', drill: 'drill', reamer: 'reamer', tap: 'tap', endmill: 'end mill', livecentre: 'live centre', deadcentre: 'dead centre', die: 'die' };
+export const tailWords = (t) => (t.kind === 'livecentre' || t.kind === 'deadcentre' ? TAIL_WORDS[t.kind] : `${TAIL_WORDS[t.kind] || 'tool'} ${isTapDie(t) ? `${labelOf(t.d, t.pitch || threadPitch(t.d)).replace('×', 'x')}${t.left ? ' left' : ''}` : `Ø${fmt(t.d)}`}`);
 const TOUCH = {                                             // zf: Z of the face the tool can touch now
   groove: (t, zf) => (zf ? `Touch the Ø. Chuck side of the blade on the raw face: type Z ${fmt(zf)}` : 'Touch the Ø, touch the face with the chuck side of the blade'),
   thread: (t, zf) => `Touch the ${t.inside ? 'hole' : 'Ø'}. Tip level with the face: Z ${fmt(zf)}`,
@@ -208,6 +209,7 @@ class Path {
   raw(text) { this.moves.push({ k: 'raw', text }); }
   note(text) { this.moves.push({ k: 'note', text }); }
   pause(text, what, o = {}, hole = null) { this.moves.push({ k: 'pause', text: plain(text), tag: tag(what, { ...o, op: this.op + 1 }), op: this.op, hole, info: { what, ...o } }); }
+  tap(o, hole) { this.moves.push({ k: 'TAP', ...o, hole, op: this.op }); this.spin = false; }
   mode(m) { if (this.feedMode !== m) { this.raw(m); this.feedMode = m; } }
   spindle(rpm) { if (rpm > 0) { this.raw(`G97 S${Math.round(rpm)} M3`); this.spin = true; } }
   stop() { if (this.spin !== false) { this.raw('M5'); this.spin = false; } }
@@ -511,10 +513,18 @@ const BUILD = {
     if (!ctx.hole) return 'there is no hole yet: add Drill before it';
     if (Math.abs(ctx.hole.d - want) > 0.35) ctx.warn(`M${fmt(d)}x${fmt(pt)} needs a hole Ø${fmt(want)}, it is Ø${fmt(ctx.hole.d)}`);
     if (p.z > ctx.hole.z - 1) ctx.warn(`the hole is ${fmt(ctx.hole.z)} deep: the tap needs a few mm of room below ${fmt(p.z)}`);
-    P.park(true);
-    P.pause(`Tap M${fmt(d)} by hand, ${fmt(p.z)} deep, spindle off. Take the tap out, tailstock back, then START`, 'tail', { id: tool && tool.id, kind: 'tap', d, p: pt, z: p.z }, { kind: 'tap', d, p: pt, z: p.z });
-    P.lost = true; ctx.lastTail = null;
-    return null;
+    return byTap(P, p, ctx, tool, 'tap', d, pt);
+  },
+  // an outside thread with a die from the tailstock: the step has to be there, a little thinner than the thread, with a chamfer in front
+  die(P, p, c, ctx, tool) {
+    const d = (tool && tool.d) || 8, pt = (tool && tool.pitch) || 1.25, want = barFor(d, pt), at = cylinderAt(ctx.program, d, p.z);
+    if (ctx.hole && ctx.hole.d > d - 3 * pt) return `the hole Ø${fmt(ctx.hole.d)} leaves no wall under an M${fmt(d)} thread`;
+    if (!at && ctx.stock.d > d) return `turn a step to Ø${fmt(want)} first, ${fmt(p.z)} long or more`;
+    if (at && (at.d > d - 0.02 * pt || at.d < d - 0.2 * pt - 0.05)) ctx.warn(`turn the step to Ø${fmt(want)} for the die ${labelOf(d, pt).replace('×', 'x')}, it is Ø${fmt(at.d)}`, { op: at.op, from: at.d, to: want });
+    if (at && p.z > at.z + 1e-6) return `the step ends at Z ${fmt(at.z)}: the die cannot go to ${fmt(p.z)}`;
+    if (at && p.z > at.z - 1.5 * pt && at.z < ctx.stock.len && Math.max(ctx.stock.d, ...ctx.program.ops[at.op].points.map((q) => Number(q.d))) > at.d + 0.5) ctx.warn(`the die needs room in front of the shoulder: ${fmt(r3(Math.floor(10 * (at.z - 2 * pt)) / 10))} at most`, { key: 'z', value: r3(Math.floor(10 * (at.z - 2 * pt)) / 10) });
+    if (at && !ctx.program.ops.some((o) => o.op === 'chamfer' && Number(o.p && o.p.z) < 0.01) && !((o) => o && Number((o.points || [])[0]?.c) > 0)(ctx.program.ops[at.op])) ctx.warn('no chamfer on the edge: a die does not start without one');
+    return byTap(P, p, ctx, tool, 'die', d, pt);
   },
   support(P, p, c, ctx, tool) {
     if (!ctx.centred) ctx.warn('the part needs a centre hole first: add Centre drill');
@@ -692,6 +702,27 @@ function tailOp(P, p, ctx, tool, say, kind, o) {
   return null;
 }
 
+// Tap or die: the program turns the chuck forward and back with G84.1 while the operator follows with the tailstock, or it stops
+// with the spindle off and the thread is cut by hand.
+function byTap(P, p, ctx, tool, kind, d, pitch) {
+  if (!(p.z > 0)) return 'the depth must be more than 0';
+  if (ctx.support) return 'the tailstock centre is in: cut this thread before it goes in';
+  if (tool && tool.len && kind === 'tap' && p.z > tool.len) ctx.warn(`this tap has ${fmt(tool.len)} mm of thread`);
+  auto(p, 'rpm', tapRpm(d, ctx.material)); const name = tool ? tailWords(tool) : `${kind} M${fmt(d)}`, turns = turnsFor(p.z, pitch), long = kind === 'die' ? 'long' : 'deep', left = !!(tool && tool.left), info = { id: tool && tool.id, kind, d, p: pitch, z: p.z, od: kind === 'die' && tool ? tool.od : undefined, out: tool && tool.out };
+  P.park(true);
+  if (!(p.els > 0)) {
+    P.pause(`${name[0].toUpperCase()}${name.slice(1)} by hand, ${fmt(p.z)} ${long}, spindle off. Take the ${kind} off, tailstock back, then START`, 'tail', info, { kind, d, p: pitch, z: p.z, left }); P.lost = true; return null;
+  }
+  if (!(p.fwd > p.back && p.fwd >= 0.25 && p.fwd <= 20 && p.back >= 0 && p.back <= 10)) return 'turns forward must be more than turns back';
+  if (!(p.rpm >= TAP_RPM[0] && p.rpm <= TAP_RPM[1])) return `the speed must be ${TAP_RPM[0]} to ${TAP_RPM[1]} rpm`;
+  if (turns < 1 || turns > 200) return 'the thread must be 1 to 200 turns long';
+  P.pause(`Put ${tool ? tool.id : 'it'} in the tailstock: ${name}. Oil, clamp open, hold it at the ${kind === 'die' ? 'bar' : 'hole'}. The chuck will turn after START`, 'tail', { ...info, els: 1, fwd: p.fwd, back: p.back, rpm: Math.round(p.rpm), turns, left: left ? 1 : undefined });
+  P.tap({ fwd: p.fwd, back: p.back, turns, rpm: Math.round(p.rpm), left }, { kind, d, p: pitch, z: p.z, left });
+  P.pause(`The ${kind} is off the thread. Take the tailstock back, then START`, 'tailout', {}); P.lost = true;
+  return null;
+}
+const threadPitch = (d) => (THREADS.find((t) => t.d === Number(d) && !t.fine) || { pitch: Math.round(d * 0.15 * 100) / 100 }).pitch;
+
 // position 'axial' = from the front (cutter along Z), 'radial' = from the side (cutter along X)
 export const MOUNT = {
   axial: { side: 'front', title: 'From the front', text: 'Mount it pointing at the chuck, tip on the centre line' },
@@ -767,6 +798,7 @@ export function generate(program, ctxIn = {}) {
     if (m.k === 'raw') { lines.push(m.text); continue; }
     if (m.k === 'pause') { lines.push(`(${m.tag})`, `M0 (${m.text})`); sim.push({ k: 'pause', text: m.text, hole: m.hole, info: m.info, op: m.op, line: lines.length }); continue; }
     if (m.k === 'C') { lines.push(`G0 Y${fmt(m.c)} F${m.f}`); sim.push({ k: 'C', c: m.c, op: m.op, line: lines.length }); continue; }
+    if (m.k === 'TAP') { lines.push(g84(m)); sim.push({ k: 'TAP', hole: m.hole, op: m.op, line: lines.length }); continue; }
     const X = -m.d / 2, Z = cfg.zSign * m.z;
     if (m.k === 'G32') lines.push(`G32 Z${fmt(Z)} F${fmt(m.f)}`);
     else if (m.k === 'G0') {                                 // one axis moves: one word, so nothing is ever cut diagonally by surprise
@@ -809,7 +841,7 @@ export function guidePlan(program, ctxIn = {}, { style = 'cycle' } = {}) {
     if (OPS[o.op].tail) {
       if (o.op === 'support') add('tail', 'Put the centre in and lock the tailstock', { tool: tool && tool.id });
       else {
-        add('tail', `${o.op === 'tap' ? `Tap M${fmt(tool ? tool.d : 0)} by hand, spindle off` : `${title} Ø${fmt(tool ? tool.d : 0)} (${tool ? tool.id : '-'})`}, ${fmt(p.z === 'auto' ? 0 : p.z)} deep`, { tool: tool && tool.id, depth: p.z, rpm: p.rpm > 0 ? p.rpm : undefined });
+        add('tail', `${o.op === 'tap' || o.op === 'die' ? `${o.op === 'tap' ? 'Tap' : 'Die'} ${tool ? labelOf(tool.d, tool.pitch || threadPitch(tool.d)) : ''} from the tailstock` : `${title} Ø${fmt(tool ? tool.d : 0)} (${tool ? tool.id : '-'})`}, ${fmt(p.z === 'auto' ? 0 : p.z)} deep`, { tool: tool && tool.id, depth: p.z, rpm: p.rpm > 0 ? p.rpm : undefined, ...(isTapDie(tool) ? { tap: true } : {}) });
         if (tool && (o.op === 'drill' || o.op === 'ream')) holeD = tool.d;
       }
       return;

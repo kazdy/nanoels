@@ -85,3 +85,8 @@ export function checkSize(k, v, get, mode, pitch, aux, name = (q) => q) {
   const ro = cycleFields(mode, pitch, aux), start = passMode(mode) ? ro[0] === k || ro[2] === k : k === 'zr' || k === 'xo';
   return start ? { clear: OTHER[k] } : { error: `${name(k)}: ${k === 'zl' || k === 'xo' ? 'more' : 'less'} than ${name(OTHER[k])}` };
 }
+
+// ---- TAP / DIE from the tailstock. Hole for a tap: Ø minus the pitch, 0.1 steps (M8 = 6.8, M12 = 10.2); bar for a die: 0.1 pitch under, a half goes down (M3 = 2.9)
+export const tapDrill = (p) => (isG(p) ? Math.round((p.dia - p.pitch) * 10 - 0.001) / 10 : Math.round((p.dia - p.pitch) * 10 - (p.dia === 12 ? 0.001 : -0.001)) / 10);
+export const dieBar = (p) => Math.floor((Math.round(p.dia * 1e4) - Math.trunc(Math.round(p.pitch * 1e4) / 10) + 499) / 1000) / 10;
+export const tapRpm = (dia) => Math.max(10, Math.min(200, Math.round(480 / dia / 5) * 5));      // about 1.5 m/min, the same in the firmware

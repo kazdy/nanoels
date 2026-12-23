@@ -186,8 +186,10 @@ static void command(const std::string& line) {
   else if (c == "estop") m.estop = v != 0; else if (c == "alarm") m.alarm = v != 0; else if (c == "lock") press(m.lock);
   else if (c == "dir") m.dir = a == "F" ? 1 : a == "R" ? -1 : 0; else if (c == "auto") m.automatic = v != 0, m.perm = false; else if (c == "pot") m.pot = v;
   else if (c == "key") for (char k : a) { m.key = k == '.' ? 'D' : k; if (k == '#') lastNum = 0; step(40); m.key = 0; step(40); }
-  else if (c == "nx") { std::istringstream l(a); int code; while (l >> code) { kwPushAction(code, true); step(60); } }
-  else if (c == "ws") { wsOut.clear(); ws(a); }
+  else if (c == "nx") { std::istringstream l(a); int code; while (l >> code) { if (code == KW_TAP_OUT) lastStart = kwNowUs; kwPushAction(code, true); step(60); } }   // BACK OUT ends a PAUSE
+  else if (c == "ws") { wsOut.clear(); if (a.find("\"code\":295") != std::string::npos) lastStart = kwNowUs; ws(a); }
+  else if (c == "spin") m.spinScale = v;                  // the encoder counts so much of the turning: 0 = the tap is stuck, -1 = wrong way
+  else if (c == "phase") { double left = 60000; while (left > 0 && get("tap.phase") != a) { step(10); left -= 10; } if (left <= 0) fail("tapping never got to %s", a.c_str()); return; }
   else if (c == "ping") pinging = v != 0;
   else if (c == "pi") ws(v ? "{\"t\":\"hello\"}" : "{\"t\":\"ping\"}"), v ? (void) 0 : kwWsConnected(0, false);
   else if (c == "prog") { std::istringstream l(a); std::string n, g; l >> n; std::getline(l, g); std::string t; for (size_t i = 1; i < g.size(); i++) { if (g[i] == '\\' && g[i + 1] == 'n') { t += '\n'; i++; } else t += g[i]; } wsOut.clear(); ws("{\"t\":\"prog\",\"id\":7,\"name\":\"" + n + "\",\"gcode\":\"" + [&] { std::string o; for (char k : t) if (k == '\n') o += "\\n"; else { if (k == '"' || k == '\\') o += '\\'; o += k; } return o; }() + "\"}"); }

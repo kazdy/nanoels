@@ -8,11 +8,11 @@
 //   toolIcon(canvas, tool, opts) fits one tool into a small canvas (buttons, cards)
 //   drawFront(ctx, {...}) front view of the part for work with the live tool: angle C, holes / flats / keyway, the cutter
 // Kinds: turn, face, bore, groove (= part), thread, chamfer; mill / drill = live tool (axial or radial);
-//        tailstock: centredrill, drill (slot 'tail'), endmill, reamer, tap, livecentre, deadcentre.
+//        tailstock: centredrill, drill (slot 'tail'), endmill, reamer, tap, die (d, pitch, od, h), livecentre, deadcentre.
 
 const RAD = Math.PI / 180;
-export const TAIL_KINDS = ['centredrill', 'drill', 'endmill', 'reamer', 'tap', 'livecentre', 'deadcentre'];
-export const TAIL_NAMES = { empty: 'Empty', centredrill: 'Centre drill', drill: 'Drill', endmill: 'End mill', reamer: 'Reamer', tap: 'Tap', livecentre: 'Live centre', deadcentre: 'Dead centre' };
+export const TAIL_KINDS = ['centredrill', 'drill', 'endmill', 'reamer', 'tap', 'die', 'livecentre', 'deadcentre'];
+export const TAIL_NAMES = { empty: 'Empty', centredrill: 'Centre drill', drill: 'Drill', endmill: 'End mill', reamer: 'Reamer', tap: 'Tap', die: 'Die', livecentre: 'Live centre', deadcentre: 'Dead centre' };
 export const isTail = (t) => !!t && (t.slot === 'tail' || (TAIL_KINDS.includes(t.kind) && t.kind !== 'drill'));
 export const isLive = (t) => !!t && !isTail(t) && (t.kind === 'mill' || t.kind === 'drill');
 
@@ -71,6 +71,10 @@ const boxOf = (ps) => { const q = ps.flat(); return { a0: Math.min(...q.map((p) 
 function tailShape(t) {
   const d = Number(t.d ?? t.dia) || 10, r = d / 2, out = Math.max(6, Number(t.out) || Math.max(12, Math.min(Number(t.len) || 60, 6 * d))), T = [];
   let end = out;
+  if (t.kind === 'die') {                                       // a cup with the round die in front; it slides on a bar in the tailstock
+    const G = dieGeo(t), L = G.L + 30;
+    return { kind: 'die', die: G, cut: 'left', axis: 'tail', turned: [{ s0: 0, s1: G.L, r0: G.R, r1: G.R, look: 'body' }, { s0: G.L, s1: L, r0: G.rs, r1: G.rs, look: 'steel' }], insert: [[0, -G.od / 2], [G.h, -G.od / 2], [G.h, G.od / 2], [0, G.od / 2]], holder: [[0, -G.R], [G.L, -G.R], [G.L, G.R], [0, G.R]], screw: null, box: { a0: -0.34 * G.R, a1: G.L + 14, c0: -G.R, c1: G.R } };
+  }
   if (t.kind === 'centredrill') {
     const b = Math.max(r, 3.15), p = Math.max(0.8, b * 0.32), c0 = p * 1.2, c1 = c0 + (b - p) / Math.tan(30 * RAD);
     T.push({ s0: 0, s1: p * 0.5, r0: 0, r1: p, look: 'hss' }, { s0: p * 0.5, s1: c0, r0: p, r1: p, look: 'hss' }, { s0: c0, s1: c1, r0: p, r1: b, look: 'hss', flutes: 1 }, { s0: c1, s1: Math.max(out, c1 + 6), r0: b, r1: b, look: 'hss' }); end = Math.max(out, c1 + 6);
@@ -90,6 +94,30 @@ function tailShape(t) {
   const q = Math.max(15, r + 6);
   T.push({ s0: end, s1: end + 7, r0: r + 2.5, r1: q * 0.72, look: 'steel', jaws: true }, { s0: end + 7, s1: end + 19, r0: q * 0.78, r1: q, look: 'body' }, { s0: end + 19, s1: end + 36, r0: q, r1: q, look: 'body', knurl: true }, { s0: end + 36, s1: end + 100, r0: 8, r1: 8, look: 'steel' });
   return { kind: t.kind, chuckAt: end, cut: 'left', axis: 'tail', turned: T, insert: [[0, 0], [r, r], [end, r], [end, -r], [r, -r]], holder: [[end, -q], [end + 40, -q], [end + 40, q], [end, q]], screw: null, box: { a0: 0, a1: end + 40, c0: -Math.max(q, r), c1: Math.max(q, r) } };
+}
+
+const dieGeo = (t) => { const d = Number(t.d) || 8, p = Number(t.pitch) || d * 0.15, od = Math.max(Number(t.od) || 25, d + 6), h = Number(t.h) || 9; return { d, p, od, h, R: od / 2 + 5, L: h + 16, rs: Math.max(9, d / 2 + 4) }; };
+// Seen a little from the front, so that the die in it can be read; section: cut open along the axis, the bar can be seen going in.
+function drawDie(ctx, t, k, { section = false } = {}) {
+  const G = dieGeo(t), { d, p, od, h, R, L, rs } = G, r = d / 2, X = (v) => v * k, HATCH = 'rgba(20,28,36,.35)';
+  const bar = (s0, s1, r0, r1, col, lw = 1) => { for (const q of [-1, 1]) { ctx.beginPath(); ctx.rect(X(s0), q < 0 ? -X(r1) : X(r0), X(s1 - s0), X(r1 - r0)); ctx.fillStyle = grad(ctx.createLinearGradient(0, -X(r1), 0, X(r1)), col); ctx.fill(); ctx.strokeStyle = C.holderEdge; ctx.lineWidth = lw; ctx.stroke(); } };
+  if (section) {
+    bar(L, L + 34, r + 1, rs, C.holder); bar(h, L, r + 1, R, C.body); bar(0, h, od / 2, R, C.body);
+    for (const q of [-1, 1]) {                                  // the die itself, teeth on the inside, one of the holes for the chips
+      ctx.beginPath(); ctx.moveTo(0, q * X(od / 2)); ctx.lineTo(X(h), q * X(od / 2)); ctx.lineTo(X(h), q * X(r)); const n = Math.max(1, Math.round(h / p)), st = h / n, dp = 0.61 * p; for (let i = n; i > 0; i--) { ctx.lineTo(X((i - 0.5) * st), q * X(r - dp)); ctx.lineTo(X((i - 1) * st), q * X(r)); } ctx.lineTo(0, q * X(r + 0.8 * p)); ctx.closePath();
+      ctx.fillStyle = grad(ctx.createLinearGradient(0, q * X(r), 0, q * X(od / 2)), C.insert); ctx.fill(); ctx.strokeStyle = C.insertEdge; ctx.lineWidth = 1.2; ctx.stroke();
+      const a = r + (od / 2 - r) * 0.22, b = r + (od / 2 - r) * 0.62; ctx.fillStyle = 'rgba(40,28,4,.45)'; ctx.fillRect(0, q > 0 ? X(a) : -X(b), X(h), X(b - a));
+      ctx.fillStyle = '#1B222A'; ctx.fillRect(X(h / 2 - 1.4), q > 0 ? X(od / 2 - 0.6) : -X(R), X(2.8), X(R - od / 2 + 0.6));      // the screw that holds it
+      ctx.strokeStyle = HATCH; ctx.lineWidth = 1; ctx.save(); ctx.beginPath(); ctx.rect(X(h), q > 0 ? X(r + 1) : -X(R), X(L - h), X(R - r - 1)); ctx.clip(); ctx.beginPath(); for (let s = -X(R); s < X(L + R); s += 9) { ctx.moveTo(s, -X(R)); ctx.lineTo(s + 2 * X(R), X(R)); } ctx.stroke(); ctx.restore();
+    }
+    return;
+  }
+  const e = 0.34, ell = (x, ry, col, w = 1, stroke = C.holderEdge) => { ctx.beginPath(); ctx.ellipse(X(x), 0, X(ry) * e, X(ry), 0, 0, 7); if (col) { ctx.fillStyle = col; ctx.fill(); } if (w) { ctx.strokeStyle = stroke; ctx.lineWidth = w; ctx.stroke(); } };
+  const tube = (s0, s1, q, col, ribs) => { ctx.beginPath(); ctx.moveTo(X(s0), -X(q)); ctx.lineTo(X(s1), -X(q)); ctx.ellipse(X(s1), 0, X(q) * e, X(q), 0, -Math.PI / 2, Math.PI / 2); ctx.lineTo(X(s0), X(q)); ctx.closePath(); ctx.fillStyle = grad(ctx.createLinearGradient(0, -X(q), 0, X(q)), col); ctx.fill(); ctx.strokeStyle = C.holderEdge; ctx.lineWidth = 1.2; ctx.stroke(); if (ribs) { ctx.save(); ctx.clip(); ctx.strokeStyle = 'rgba(16,22,28,.5)'; ctx.lineWidth = 1; for (let s = X(s1 - ribs); s < X(s1) + X(q); s += 4) { ctx.beginPath(); ctx.ellipse(s, 0, X(q) * e, X(q), 0, -Math.PI / 2, Math.PI / 2); ctx.stroke(); } ctx.restore(); } };
+  tube(L, L + 60, rs, C.holder); tube(0, L, R, C.body, 9); ell(0, R, '#8996A4', 1.2);
+  const g = ctx.createLinearGradient(0, -X(od / 2), 0, X(od / 2)); g.addColorStop(0, C.insert[0]); g.addColorStop(1, C.insert[1]); ell(0, od / 2, g, 1.4, C.insertEdge);
+  const dark = '#20262D', a = r + (od / 2 - r) * 0.34, ch = Math.max(0.17 * od / 2, (od / 2 - r) * 0.3); for (let i = 0; i < 4; i++) { const w = (45 + 90 * i) * RAD; ctx.beginPath(); ctx.ellipse(X(a * Math.cos(w)) * e, X(a * Math.sin(w)), X(ch) * e, X(ch), 0, 0, 7); ctx.fillStyle = dark; ctx.fill(); }
+  ell(0, r, dark, Math.max(1.2, X(0.35 * p)), C.insertEdge); ctx.strokeStyle = dark; ctx.lineWidth = Math.max(1, X(0.7)); ctx.beginPath(); ctx.moveTo(0, -X(od / 2)); ctx.lineTo(0, -X(a + ch)); ctx.stroke();
 }
 
 // live tool: a small spindle in a Multifix holder with an ER11 nut. axial = works on the face, radial = works on the Ø.
@@ -165,7 +193,7 @@ export function drawTool(ctx, tool, scale, x, y, opts = {}) {
   if (S.turned) {
     if (opts.half) { ctx.beginPath(); ctx.rect(-4, 0, 1e5, 1e5); ctx.clip(); }
     if (S.axis === 'radial') ctx.rotate(Math.PI / 2); else if (opts.live === 'angle') ctx.rotate((opts.ang || 45) * RAD);      // 0 = from the front, 90 = from the side
-    drawTurned(ctx, S.turned, k, opts);
+    if (S.die) drawDie(ctx, tool, k, { section: !!opts.section }); else drawTurned(ctx, S.turned, k, opts);
     ctx.restore(); return { shape: S, k };
   }
   const f = ([a, c]) => [a * k, c * k], L = opts.len ? Math.min(80, opts.len) : 80;

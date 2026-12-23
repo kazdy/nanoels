@@ -173,6 +173,7 @@ export function tailBodies(T, tool, x) {
   const add = (len, rad, name) => { L.push({ x0: e, x1: e + len, r: rad, name }); e += len; };
   if (k === 'livecentre') { for (let q = 0; q < 4; q++) add(2.4, 5 + 1.35 * q, 'tailstock centre'); add(6, 9, 'tailstock centre'); add(tool.len || T.liveCentreL, (tool.d || T.liveCentreD) / 2, 'live centre'); }
   else if (k === 'deadcentre') { for (let q = 0; q < 4; q++) add(2, 5 + 1.2 * q, 'tailstock centre'); add(tool.len || 30, (tool.d || 17.8) / 2, 'tailstock centre'); }
+  else if (k === 'die') { add((tool.h || 9) + 16, (tool.od || 25) / 2 + 5, 'die holder'); add(Math.max(20, tool.out || 45), 11, 'die holder'); }      // a cup that slides on a bar in the tailstock
   else { add(tool.out || 60, (tool.d || 8) / 2, 'drill'); add(40, Math.max(18, (tool.d || 8) / 2 + 6), 'drill chuck'); }
   add(T.quillOut, T.quillD / 2, 'tailstock quill');
   L.push({ x0: e, x1: e + 152, box: { y: [-45, 45], h: [-84, 26] }, name: 'tailstock' }, { x0: e + 42, x1: e + 152, box: { y: [-60, 60], h: [-125, -84] }, name: 'tailstock' });
@@ -257,15 +258,19 @@ export function dryRun(gcode, setup, { machine = {}, tools = [], limits = null, 
       if ((o.what === 'tool' || o.what === 'live') && o.id) known.set(o.id, findTool(o.id, tools, o.kind ? o : null, m.text));
       if (o.what === 'support') { const tl = tools.find((q) => q.id === o.id) || { kind: o.kind || 'livecentre' }; tailIn = true; seg.tail = true; seg.tailTool = tl; S.stat = tailBodies(S.T, tl, S.faceX); }
       if (o.what === 'tailout') { tailIn = false; S.stat = []; }
-      if (o.what === 'tail' && o.kind !== 'tap') {           // room for the drill: the tailstock comes to the depth while the carriage waits beside the part
-        const tl = { ...(tools.find((q) => q.id === o.id) || {}), kind: o.kind, d: o.d, ...(o.out ? { out: o.out } : {}) }, keep = S.stat;
+      if (o.what === 'tail' && (!['tap', 'die'].includes(o.kind) || o.els)) {           // room for the drill: the tailstock comes to the depth while the carriage waits beside the part
+        const tl = { ...(tools.find((q) => q.id === o.id) || {}), kind: o.kind, d: o.d, ...(o.out ? { out: o.out } : {}), ...(o.od ? { od: o.od } : {}) }, keep = S.stat;
         seg.tailTool = tl; S.stat = tailBodies(S.T, tl, S.faceX - o.z).filter((q) => q.name !== 'drill');
         const hitT = collide(bodiesFor(seg.tool, null).filter((b) => b.part), { ...S, rot: [] }, stock, pos.x, pos.z);
-        if (hitT) ev('warn', 'room', `${hitT.body} is in the way of the ${hitT.obstacle} when you ${o.kind === 'reamer' ? 'ream' : 'drill'}: more quill out, or move the carriage towards the chuck`, seg, { key: 'room' });
+        if (hitT) ev('warn', 'room', `${hitT.body} is in the way of the ${hitT.obstacle} when you ${{ reamer: 'ream', tap: 'tap', die: 'cut with the die' }[o.kind] || 'drill'}: more quill out, or move the carriage towards the chuck`, seg, { key: 'room' });
         if (o.z > S.stickOut - S.allow + S.H.jawL && (S.hold === '3jaw' || S.hold === '4jaw') && o.z > setup.stockLen) ev('info', 'through', 'The drill goes right through the bar', seg);
         S.stat = keep;
       }
       segs.push(seg); stock.apply(seg.ap); continue;
+    }
+    if (m.k === 'TAP') {                                       // the ELS turns the chuck, the tap or die goes in and out by hand; the carriage stands
+      const last = segs[segs.length - 1], seg = { i: segs.length, k: 'TAP', line: m.line, x0: pos.x, z0: pos.z, x1: pos.x, z1: pos.z, t0: t, t1: m.t1, tool: m.tool, live: null, rpm: m.s, spin: true, c: 0, op: m.op, tail: tailIn, info: m.info, turns: m.turns, tailTool: last && last.tailTool, ap: { k: 'TAP', hole: m.hole } };
+      if (m.s < 10 || m.s > 200) ev('warn', 'taprpm', `${fmt(m.s)} rpm for a tap or a die: 10 to 200`, seg); segs.push(seg); stock.apply(seg.ap); continue;
     }
     if (m.k === 'C') { const seg = { i: segs.length, k: 'C', line: m.line, x0: pos.x, z0: pos.z, x1: pos.x, z1: pos.z, t0: t, t1: m.t1, tool: m.tool, live: m.live, rpm: 0, c: m.c, op: m.op, tail: tailIn, ap: { k: 'C', c: m.c } }; segs.push(seg); stock.apply(seg.ap); continue; }
     if (!known.has(m.tool) && m.tool) known.set(m.tool, findTool(m.tool, tools, m.td, text));
@@ -370,7 +375,7 @@ export function checkLimits(moves, lim, { zSign = 1 } = {}) {
   const has = (v) => typeof v === 'number' && Number.isFinite(v), worst = {};
   const see = (which, over, m, text) => { if (over > 0.0005 && (!worst[which] || over > worst[which].over + 1e-6)) worst[which] = { over, line: worst[which] ? worst[which].line : m.line, worstLine: m.line, text, x: m.x, z: m.z }; };
   for (const m of moves) {
-    if (m.k === 'pause' || m.k === 'C' || m.x === undefined) continue;
+    if (m.k === 'pause' || m.k === 'C' || m.k === 'TAP' || m.x === undefined) continue;
     if (has(lim.chuck) && m.z !== null) see('chuck', zSign * (m.z - lim.chuck), m, 'behind the chuck limit');
     if (has(lim.tail) && m.z !== null) see('tail', zSign * (lim.tail - m.z), m, 'past the tailstock limit');
     if (has(lim.xout) && m.x !== null) see('xout', Math.abs(m.x) - Math.abs(lim.xout), m, 'past the X limit');

@@ -17,7 +17,7 @@ const cmds = (name) => readFileSync(`${out}${name}.cmds`, 'utf8').trim().split('
 const bool = (o, keys) => { for (const k of keys) o[k] = !!o[k]; };
 function load(name) {
   const s = JSON.parse(readFileSync(`${out}${name}.json`, 'utf8'));
-  bool(s, ['on', 'aux', 'numActive', 'piConnected', 'kbdToPi', 'spinManual', 'note', 'ratioSet', 'pickLeft', 'sharp', 'limitsOk', 'zeroXOk', 'zeroZOk', 'taperSteps', 'cutoff', 'edgeTail', 'progNeedsSpindle', 'needReset']);
+  bool(s, ['on', 'aux', 'numActive', 'piConnected', 'kbdToPi', 'spinManual', 'note', 'ratioSet', 'pickLeft', 'sharp', 'limitsOk', 'zeroXOk', 'zeroZOk', 'taperSteps', 'cutoff', 'edgeTail', 'progNeedsSpindle', 'needReset', 'tapHold', 'tapLeft', 'tapAsk']);
   for (const a of [s.x, s.z]) bool(a, ['active', 'enabled', 'hasStopA', 'hasStopB', 'hasGuide']);
   bool(s.mem, ['pickLeft', 'more', 'dro', 'light', 'again', 'back', 'skip']);
   return s;
@@ -58,7 +58,7 @@ assert.equal(T.rootDia(T.PICKS[17]), 8.1597);
 {
   const got = [], ui = new KwUi((c) => got.push(c));
   const ax = { act: true, ena: true, pos: -15.3, stopA: null, stopB: null };
-  for (let mode = 0; mode <= 12; mode++) {
+  for (let mode = 0; mode <= 13; mode++) {
     const st = { on: false, mode, measure: 0, pitch: 0.1, passes: 3, x: ax, z: { ...ax, pos: -1 }, prompt: '' };
     ui.render(stateFromStatus(st));
     ui.render(stateFromStatus({ ...st, zero: { x: false, z: false }, lim: { chuck: 40, tail: null, xout: null, ok: true }, z: { ...st.z, stopA: 48 } }));

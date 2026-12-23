@@ -18,6 +18,7 @@ static bool kwIoOk = false;
 static KwIoLogic kwIo;
 static KwIoState kwIoState = {};
 static KwSpinRun kwSpinRun;
+static KwTap kwTap;                        // TAP / DIE: liczy obroty co 5 ms
 static QueueHandle_t kwIoQ = NULL;
 static portMUX_TYPE kwIoMux = portMUX_INITIALIZER_UNLOCKED;
 static volatile float kwIoRpm = 0;        // obroty zadane, liczy kwSpindleTick()
@@ -25,6 +26,7 @@ static volatile unsigned long kwIoErrors = 0;
 
 static bool kwProgOn();                    // program trwa, takze w pauzie
 static int kwProgCmd();
+static bool kwTapStep(float* rpm);         // true = wrzecionem rzadzi teraz TAP
 
 static uint8_t kwMcp(uint8_t addr, uint8_t reg, uint8_t val, bool read) {
   kwSpi.beginTransaction(SPISettings(8000000, MSBFIRST, SPI_MODE0));
@@ -109,10 +111,12 @@ static void kwIoTask(void*) {
     r.pilz = digitalRead(KWIO_PILZ) == HIGH;
     for (int ch = 0; ch < 4; ch++) r.adc[ch] = kwAdcRead(ch);
     kwIo.step(r, millis());
-    kwSpinRun.program(kwProgOn(), kwProgCmd(), getApproxRpm(), kwIo.state().autoMode);
+    float want = kwIoRpm;
+    bool tap = kwTapStep(&want);
+    kwSpinRun.program(kwProgOn(), kwProgCmd(), tap ? kwTap.speed() : getApproxRpm(), kwIo.state().autoMode);
     kwSpinRun.update(kwIo.state().spin);
     int run = kwSpinRun.runDir(), jog = kwSpinRun.jogDir();
-    KwIoCmd c = {run ? run : jog, run ? (float) kwIoRpm : 30.0f, KW_MAX_RPM, getApproxRpm(), true, kwSpinStopped && ACTIVE_Y};
+    KwIoCmd c = {run ? run : jog, run ? want : 30.0f, KW_MAX_RPM, getApproxRpm(), true, kwSpinStopped && ACTIVE_Y};
     uint8_t o = kwIo.outputs(c, millis());
     uint16_t v = kwIo.dac(c);
     if (o != out || n % 40 == 0) kwMcpW(2, MCP_OLATA, out = o);

@@ -9,6 +9,10 @@ enum KwFont { KW_F_S = 0, KW_F_M = 1, KW_F_L = 2, KW_F_XL = 3, KW_F_XXL = 4 };
 
 // Kody akcji uzywane tylko przez adapter w h5.ino (poza zakresem B_* 1..255).
 enum KwAdapterCode {
+  KW_TAP = 290,          // tryb TAP / DIE; dalej wpisana liczba: obroty w przod, w tyl, obr/min, dlugosc gwintu (0 = bez)
+  KW_TAP_FWD = 291, KW_TAP_BACK, KW_TAP_RPM, KW_TAP_LEN,
+  KW_TAP_OUT = 295,      // BACK OUT: w pracy i w pauzie od razu, na stojacej maszynie pyta i czeka na START
+  KW_TAP_HAND = 296,     // gwint prawy / lewy
   KW_NUM_CANCEL = 301,   // porzuc wpisywana liczbe
   KW_UI_CLASSIC = 302,   // wroc do klasycznego interfejsu (h5.tft)
   KW_XDIA_TOGGLE = 303,  // X jako srednica / promien
@@ -49,7 +53,8 @@ enum KwCtx { KW_CTX_PITCH = 0, KW_CTX_PASSES = 1, KW_CTX_STARTS = 2, KW_CTX_DIRE
 enum KwField { KW_FD_NONE = 0, KW_FD_ZR = 1, KW_FD_ZL = 2, KW_FD_XOUT = 3, KW_FD_XIN = 4, KW_FD_PASSES = 5, KW_FD_FEED = 6,
                KW_FD_START = 7 /* punkt startowy: X i Z naraz */, KW_FD_THREAD = 8 /* wybierz gwint */, KW_FD_THICK = 9 /* TAPER: Ø drugiego konca, z niej wychodzi end Z */, KW_FD_RATIO = 10 /* TAPER: ktory stozek */,
                KW_FD_MEAS = 11 /* strona Measured Ø */, KW_FD_ZIS = 12 /* strona Z is */,
-               KW_FD_BLADE = 71, KW_FD_PARTLEN = 72, KW_FD_PECK = 73 /* CUTOFF: kod - KW_FIELD_SET */ };
+               KW_FD_BLADE = 71, KW_FD_PARTLEN = 72, KW_FD_PECK = 73 /* CUTOFF: kod - KW_FIELD_SET */,
+               KW_FD_TAPF = -19, KW_FD_TAPB = -18, KW_FD_TAPR = -17, KW_FD_TAPL = -16 /* TAP: kod - KW_FIELD_SET */ };
 
 // Szybki wybor posuwow i gwintow. du: 0,1 um / obrot; diaDu: srednica gwintu (0 = posuw).
 struct KwPick { const char* label; const char* sub; long du; long diaDu; };
@@ -140,6 +145,12 @@ struct KwUiState {
   bool progNeedsSpindle;    // program kreci wrzecionem
   int progRpm;          // pierwsze S programu, 0 = nie ma
   bool needReset;       // brak zezwolenia maszyny: PROGRAM nie ruszy bez RESET
+  int tapFwd, tapBack;  // TAP: obroty w przod i w tyl, setne
+  int tapRpm;
+  long tapLenDu;        // dlugosc gwintu, -1 = bez: do BACK OUT
+  int tapTurns, tapAt;  // wszystkie obroty (0 = bez dlugosci) i zrobione, setne
+  int tapPhase;         // 0 nic, 1 w glab, 2 w tyl (lamie wior), 3 wyjazd; tapHold: ta faza czeka na START
+  bool tapHold, tapLeft, tapAsk;     // tapAsk: START zacznie wyjazd
 };
 
 struct KwTouch { int code; bool press; };

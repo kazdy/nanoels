@@ -88,27 +88,29 @@ export function mount(el, app, part) {
     if (!run || !run.segs.length) return; t = Math.max(0, Math.min(run.stats.time, tt)); const p = posed = poseAt(run, t); if (!p) return;
     if (!live || p.i < liveSeg) { live = run.fresh(); liveSeg = -1; }
     for (let k = liveSeg + 1; k < p.i; k++) live.apply(run.segs[k].ap); if (p.i > liveSeg) liveSeg = p.i - 1;
-    const s = p.seg; if (s.k !== 'pause' && s.k !== 'C') live.apply({ ...s.ap, d: -2 * p.x, z: p.z }); else if (p.f >= 1) { live.apply(s.ap); liveSeg = p.i; }
+    const s = p.seg; if (s.k === 'TAP') { live.apply({ ...s.ap, part: p.f }); if (p.f >= 1) liveSeg = p.i; } else if (s.k !== 'pause' && s.k !== 'C') live.apply({ ...s.ap, d: -2 * p.x, z: p.z }); else if (p.f >= 1) { live.apply(s.ap); liveSeg = p.i; }
     const key = `${s.tool}|${s.live}|${s.y || 0}|${(run.toolOf(s.tool) || {}).ang}`; if (key !== toolKey && m3.ok) { toolKey = key; m3.setTool({ ...run.toolOf(s.tool), y: s.y || 0 }, s.live); } if (s.live) angle = (180 + (s.c || 0)) % 360;          // the place that is cut looks at the operator
     const nowT = performance.now(); if (view !== 'side' && m3.ok && (nowT - meshAt > 140 || !playing)) { meshAt = nowT; m3.setStock(live, playing ? 420 : 1600); }
-    if (m3.ok) { m3.setTail?.(s.tail ? 'support' : s.tailTool ? { ...s.tailTool, z: s.info && s.info.z } : null); m3.setUpto(p.i); m3.setPose({ x: p.x, z: p.z, angle }); } if (view === 'side') paintSide(p);
+    if (m3.ok) { m3.setTail?.(s.tail ? 'support' : s.tailTool ? { ...s.tailTool, z: tailAt(s, p.f) } : null); m3.setUpto(p.i); m3.setPose({ x: p.x, z: p.z, angle }); } if (view === 'side') paintSide(p);
     scrub.value = Math.round(t / Math.max(run.stats.time, 1e-9) * 1000); timeL.textContent = `${mmss(t)} / ${mmss(run.stats.time)}`; paintNow(s);
   }
   // the program waits for the operator: the picture stands still and the text is shown for a moment
   function stopAt(k) {
-    const s = run.segs[k]; if (k > liveSeg) { for (let i = liveSeg + 1; i < k; i++) live.apply(run.segs[i].ap); liveSeg = k - 1; } if (m3.ok) { m3.setStock(live); m3.setPose({ x: s.x0, z: s.z0, angle }); m3.setTail?.(s.tail ? 'support' : s.tailTool ? { ...s.tailTool, z: s.info && s.info.z } : null); }
+    const s = run.segs[k]; if (k > liveSeg) { for (let i = liveSeg + 1; i < k; i++) live.apply(run.segs[i].ap); liveSeg = k - 1; } if (m3.ok) { m3.setStock(live); m3.setPose({ x: s.x0, z: s.z0, angle }); m3.setTail?.(s.tail ? 'support' : s.tailTool ? { ...s.tailTool, z: tailAt(s, 0) } : null); }
     t = s.t0; posed = { i: k, seg: s, x: s.x0, z: s.z0, f: 0 }; if (view === 'side') paintSide(posed); paintNow(s); timeL.textContent = `${mmss(t)} / ${mmss(run.stats.time)}`; scrub.value = Math.round(t / Math.max(run.stats.time, 1e-9) * 1000);
   }
+  // how deep the tool of the tailstock is now: a tap that the ELS turns waits in front, goes in turn by turn and stays until it is backed out
+  const tailAt = (s, f) => { const z = (s.info && Number(s.info.z)) || 0; return s.k === 'TAP' ? z * f : s.info && s.info.els ? 0 : z; };
   function paintNow(s) {
     const op = s.op, tl = run.toolOf(s.tool); clear(now); now.classList.toggle('pause', s.k === 'pause');
     if (s.k === 'pause') { now.append(h('b', {}, 'Pause'), h('span', {}, s.text)); if (s.info && s.info.what === 'height') { const cv = h('canvas', { style: { width: '300px', height: '170px' } }); now.append(cv); requestAnimationFrame(() => heightPicture(cv, { d: s.op && rd ? 2 * live.rAt((run.segs.find((q) => q.op === s.op && q.k === 'G1') || { z1: 5 }).z1) || setup.stockD : setup.stockD, y: Number(s.info.y) || 0, tool: run.toolOf(s.tool), shape: 'flat' })); } return; }
-    now.append(h('b', {}, op ? op.name : tl ? tl.name || tl.kind : 'Program'), tl && op ? h('span', {}, tl.name || tl.id) : null, h('em' + (s.spin || s.live ? '.on' : ''), {}, s.live ? 'spindle locked' : s.spin ? `spindle ${Math.round(s.rpm)} rpm` : 'spindle off'), h('span', {}, `line ${s.line}`));
+    now.append(h('b', {}, op ? op.name : tl ? tl.name || tl.kind : 'Program'), s.tailTool ? h('span', {}, `${s.turns} turns`) : tl && op ? h('span', {}, tl.name || tl.id) : null, h('em' + (s.spin || s.live ? '.on' : ''), {}, s.live ? 'spindle locked' : s.spin ? `spindle ${Math.round(s.rpm)} rpm` : 'spindle off'), h('span', {}, `line ${s.line}`));
   }
   function paintSide(p = posed || poseAt(run, t)) {
     if (!p || !rd) return; const s = p.seg, S = run.setup, tl = run.toolOf(s.tool) || { kind: 'turn' }, blade = tl.kind === 'groove' ? tl.width || 2 : 0;
     if (!sideReady) { sideReady = true; pv.clear().set({ bar: { d: setup.stockD, len: S.stickOut - S.allow, z0: -S.allow, bore: rd.bar.bore }, chuck: { jawZ: S.stickOut - S.allow }, room: { z0: -S.allow - 8, z1: S.stickOut - S.allow, r: setup.stockD / 2 + 4 }, final: rd.final, finalIn: rd.bore, zeroMark: true, limits: part.limits(), view: 'side' }); }
-    const tail = s.tail ? { ...(app.tool(setup.tailTool) || (rd.support && app.tool(rd.support)) || { kind: 'livecentre' }), z: 0 } : s.tailTool && s.info ? { ...s.tailTool, z: (s.info.z || 0) + (s.tailTool.kind === 'drill' ? 0.3 * s.tailTool.d : 0) } : null;
-    pv.set({ model: live, threads: live.threads.map((q) => ({ z0: Math.max(0, Math.min(q.zStart, q.zEnd)), z1: Math.max(q.zStart, q.zEnd), d: q.dMajor, root: q.dMinor, pitch: q.pitch, inside: !!q.inside })), path: rd.path.filter((q) => q.src === (s.op ? s.op.i : -1) && Math.abs(q.x0) < setup.stockD / 2 + 8 && Math.abs(q.x1) < setup.stockD / 2 + 8 && q.z0 > -10 && q.z1 > -10), tool: s.k === 'pause' ? null : { x: Math.abs(p.x), z: p.z - blade, shape: tl, live: s.live || undefined, ang: tl.ang }, tailstock: tail });
+    const tail = s.tail ? { ...(app.tool(setup.tailTool) || (rd.support && app.tool(rd.support)) || { kind: 'livecentre' }), z: 0 } : s.tailTool && s.info ? { ...s.tailTool, z: tailAt(s, p.f) + (s.tailTool.kind === 'drill' ? 0.3 * s.tailTool.d : 0) } : null;
+    pv.set({ model: live, threads: live.threads.map((q) => ({ z0: Math.max(0, Math.min(q.zStart, q.zEnd)), z1: Math.max(q.zStart, q.zEnd), d: q.dMajor, root: q.dMinor, pitch: q.pitch, inside: !!q.inside, left: !!q.left })), path: rd.path.filter((q) => q.kind !== 'tap' && q.src === (s.op ? s.op.i : -1) && Math.abs(q.x0) < setup.stockD / 2 + 8 && Math.abs(q.x1) < setup.stockD / 2 + 8 && q.z0 > -10 && q.z1 > -10), tool: s.k === 'pause' || s.k === 'TAP' ? null : { x: Math.abs(p.x), z: p.z - blade, shape: tl, live: s.live || undefined, ang: tl.ang }, tailstock: tail });
   }
   function play() {
     if (!run) return; if (t >= run.stats.time - 1e-6) { live = null; seek(0); } playing = true; playBtn.replaceChildren(icon('pause', 30)); lastT = performance.now();

@@ -40,6 +40,12 @@ s.setSpindleAuto(false); assert.equal(spin(), 0); assert.match(s.prompt().text, 
 s.setEstop(true); assert.equal(s.on, false); assert.equal(s.end, 'estop'); w(50); reset(); w(50); reset(); assert.ok(spin() > 300);
 s.spindleStop(); w(500); load('G21 G90 G94\nM5\nG1 Z500 F300\nM2'); s.panel(B.ON); s.panel(B.ON); w(300); assert.equal(s.rpm, 0); near(speed(), 300, 'live tool, no permit needed');
 s.stopAll(); load('G21 G90 G95\nG1 Z500 F0.2\nM2'); s.panel(B.ON); assert.match(s.prompt().text, /Machine is off: press RESET/); reset(); s.panel(B.ON); assert.match(s.prompt().text, /No speed in the program/);
+
+// TAP / DIE with the 20 ms steps of the demo: turns and phases (kw/sim/fw_scenarios.txt compares them with the firmware)
+s.stopAll(); s.setSpindleSwitch(0); w(300); reset(); s.screenAction(290); s.screenAction(416); s.send('{"t":"setup","tapLen":7.5}');
+s.panel(B.ON); assert.match(s.prompt().text, /The chuck will turn 2 forward, 0.5 back at 60/); assert.equal(spin(), 0); s.panel(B.ON);
+{ const log = []; let last = ''; for (let i = 0; i < 3000 && s.on; i++) { s.step(20); const t = s.st.tap; if (t.phase !== last) log.push([last = t.phase, Math.round(t.at * 2) / 2]); }
+  assert.deepEqual(log.slice(0, 8), [['in', 0], ['back', 2], ['in', 1.5], ['back', 3.5], ['in', 3], ['back', 5], ['in', 4.5], ['out', 6]]); assert.equal(s.end, 'done'); near(s.st.tap.at, -2, 'two turns past the start'); }
 console.log('spindle panel and program spindle OK');
 
 // thread table and pass law, the same numbers as in the firmware

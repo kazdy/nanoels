@@ -7,6 +7,8 @@ import { geoIcon, insertIcon, geoShape } from '../toolgeo.js';
 import { LIB, JOBS, ISO_GROUP, readCode, seatOf, insertsFor, useInsert, sayInsert, makeTool, GROUPS_OF, minDepth, formName, whyNot } from '../toollib.js';
 import { cutting } from '../cutting.js';
 import { numpad, clean, matName, put } from './create.js';
+import { pickThreadTool } from './threadpick.js';
+import { tapTool } from '../tapdie.js';
 
 const canvas = (w, hh, draw) => { const cv = h('canvas', { style: { width: `${w}px`, height: `${hh}px` } }); requestAnimationFrame(() => { try { draw(cv); } catch (e) { console.warn('picture', e); } }); return cv; };
 export const toolPicture = (t, w, hh, opts = {}) => canvas(w, hh, (cv) => (geoShape(t) ? geoIcon(cv, t, opts) : toolIcon(cv, t, opts)));
@@ -46,9 +48,8 @@ export async function pickInsert(app, t, save) {
 }
 
 // ------------------------------------------------------------------ the wizard
-const KINDS = [['insert', 'Changeable insert', 'one screw, a new edge in a minute', () => LIB.tools.find((q) => q.id === 'SCLCR')], ['brazed', 'Brazed carbide', 'ISO 1 to ISO 10, ground when it is blunt', () => LIB.tools.find((q) => q.id === 'ISO6')], ['hss', 'HSS', 'DIN shapes, or a blank you grind', () => LIB.tools.find((q) => q.id === 'BLANK')], ['tail', 'Tailstock tool', 'drill, reamer, tap, centre'], ['live', 'Cutter for the live tool', 'end mill or drill']];
-const LIVE = [['End mill', 'mill', [3, 4, 5, 6, 8, 10]], ['Drill', 'drill', [2, 2.5, 3.3, 4.2, 5, 6]]], TAIL = [['Drill', 'drill', [5, 6.8, 8.5, 10, 12, 14]], ['Centre drill', 'centredrill', [1.6, 2, 2.5, 3.15, 4]], ['Reamer', 'reamer', [6, 8, 10, 12]], ['Tap', 'tap', [4, 5, 6, 8, 10, 12]], ['End mill', 'endmill', [6, 8, 10, 12, 16]], ['Live centre', 'livecentre', null], ['Dead centre', 'deadcentre', null]];
-const PITCH = { 3: 0.5, 4: 0.7, 5: 0.8, 6: 1, 8: 1.25, 10: 1.5, 12: 1.75, 14: 2, 16: 2 };
+const KINDS = [['insert', 'Changeable insert', 'one screw, a new edge in a minute', () => LIB.tools.find((q) => q.id === 'SCLCR')], ['brazed', 'Brazed carbide', 'ISO 1 to ISO 10, ground when it is blunt', () => LIB.tools.find((q) => q.id === 'ISO6')], ['hss', 'HSS', 'DIN shapes, or a blank you grind', () => LIB.tools.find((q) => q.id === 'BLANK')], ['tail', 'Tailstock tool', 'drill, reamer, tap, die, centre'], ['live', 'Cutter for the live tool', 'end mill or drill']];
+const LIVE = [['End mill', 'mill', [3, 4, 5, 6, 8, 10]], ['Drill', 'drill', [2, 2.5, 3.3, 4.2, 5, 6]]], TAIL = [['Drill', 'drill', [5, 6.8, 8.5, 10, 12, 14]], ['Centre drill', 'centredrill', [1.6, 2, 2.5, 3.15, 4]], ['Reamer', 'reamer', [6, 8, 10, 12]], ['Tap', 'tap', [8]], ['Die', 'die', [8]], ['End mill', 'endmill', [6, 8, 10, 12, 16]], ['Live centre', 'livecentre', null], ['Dead centre', 'deadcentre', null]];
 const firstShank = (it, s) => (it.shanks[s] || it.shanks[Object.keys(it.shanks).at(-1)])[0], bars = (job) => job === 'bore' || job === 'threadin';
 const SOLID_SAMPLE = (it, s) => { const q = makeTool(it, firstShank(it, s)); return q; };
 
@@ -84,7 +85,7 @@ export function toolWizard(app, { slot = 'post' } = {}) {
     const P = {
       1: () => [head('What kind of tool?'), h('div.w-kinds', {}, KINDS.map(([k, l, s, it]) => h('button', { onclick: () => { W.kind = k; go(2); } }, it ? toolPicture(sample(it()), 210, 210) : toolPicture(k === 'tail' ? { slot: 'tail', kind: 'drill', d: 10, len: 60, out: 62 } : { slot: 'post', kind: 'mill', dia: 6 }, 210, 210, { live: k === 'live' ? 'radial' : undefined }), h('b', {}, l), h('span', {}, s)))), foot(h('button.big.w-know', { onclick: iKnow }, 'I KNOW THE CODE'))],
       2: () => {
-        if (W.kind === 'tail' || W.kind === 'live') { const L = W.kind === 'tail' ? TAIL : LIVE; return [head(W.kind === 'tail' ? 'What goes into the tailstock?' : 'Which cutter?'), h('div.w-tiles', {}, L.map(([l, k, chips]) => h('button', { onclick: () => round(k, l, chips) }, toolPicture({ slot: W.kind === 'tail' ? 'tail' : 'post', kind: k, d: chips ? 10 : k === 'livecentre' ? 44 : 17.8, dia: 6, out: 60, pitch: 1.25 }, 190, 128, { pad: 4, live: W.kind === 'live' ? 'radial' : undefined }), h('b', {}, l)))), foot()]; }
+        if (W.kind === 'tail' || W.kind === 'live') { const L = W.kind === 'tail' ? TAIL : LIVE; return [head(W.kind === 'tail' ? 'What goes into the tailstock?' : 'Which cutter?'), h('div.w-tiles', {}, L.map(([l, k, chips]) => h('button', { onclick: () => round(k, l, chips) }, toolPicture({ slot: W.kind === 'tail' ? 'tail' : 'post', kind: k, ...(k === 'die' ? { od: 25, h: 9 } : {}), d: k === 'die' ? 8 : chips ? 10 : k === 'livecentre' ? 44 : 17.8, dia: 6, out: 60, pitch: 1.25 }, 190, 128, { pad: 4, live: W.kind === 'live' ? 'radial' : undefined }), h('b', {}, l)))), foot()]; }
         const have = new Set(items().flatMap((q) => q.jobs)); return [head('What is it for?'), h('div.w-tiles', {}, Object.entries(JOBS).filter(([k]) => have.has(k)).map(([k, l]) => { const it = items().find((q) => q.jobs[0] === k) || items().find((q) => q.jobs.includes(k)); return h('button', { onclick: () => { W.job = k; go(3); } }, toolPicture(sample(it), 190, 128, { pad: 4 }), h('b', {}, l)); })), foot()];
       },
       3: () => { const S = [...new Set(items().filter((q) => q.jobs.includes(W.job)).flatMap((q) => Object.keys(q.shanks)))].sort((a, b) => a - b), bar = bars(W.job); return [head(bar ? 'How thick is the bar?' : 'How high is the shank?', bar ? 'as thick as the hole allows' : 'the side that lies in the holder'), h('div.w-shanks', {}, S.map((s) => h('button.w-size' + (s === '12' && !bar ? '.usual' : ''), { onclick: () => { W.shank = s; go(4); } }, h('b', {}, bar ? `Ø ${s} mm` : `${s} × ${s} mm`), sizePic(Number(s), bar), h('span', {}, s === '12' && !bar ? 'the usual one here' : bar ? `holes from Ø ${fmt(Math.min(...items().filter((q) => q.jobs.includes(W.job)).flatMap((q) => (q.shanks[s] || []).map((z) => z.minD || 99))))}` : '')))), foot()]; },
@@ -109,9 +110,10 @@ export function toolWizard(app, { slot = 'post' } = {}) {
         foot(h('button.big', { onclick: () => finish({ tool: t, mount: false }) }, 'SAVE'), h('button.big.primary', { onclick: () => finish({ tool: t, mount: true }) }, 'SAVE, IT IS IN THE HOLDER'))];
     }
     async function round(kind, label, chips) {
+      if (kind === 'tap' || kind === 'die') { const q = await pickThreadTool(app, { kind }); if (q) finish({ tool: tapTool(kind, q.d, q.pitch, { left: q.left }), mount: true, edit: true }); return; }
       const tail = W.kind === 'tail', t = { slot: tail ? 'tail' : 'post', kind, material: kind === 'livecentre' ? 'steel' : kind === 'deadcentre' || kind === 'mill' ? 'carbide' : 'hss' };
-      if (chips) { const d = await numpad({ title: kind === 'tap' ? 'Which tap? M' : `${label} Ø`, unit: kind === 'tap' ? '' : 'mm', chips, check: (q) => (q > 0 && q < 60 ? null : 'from 0 to 60') }); if (d === null) return; t[tail ? 'd' : 'dia'] = d;
-        if (tail) Object.assign(t, { len: Math.round(kind === 'drill' ? 4 * d + 40 : kind === 'centredrill' ? 20 : 3.5 * d), out: Math.round(kind === 'drill' ? 4.5 * d + 50 : 3 * d + 30) }); else t.flutes = kind === 'mill' ? 3 : undefined; if (kind === 'tap') t.pitch = PITCH[d] || Math.round(d * 0.15 * 100) / 100; t.name = `${label} ${kind === 'tap' ? `M${fmt(d)}` : `${fmt(d)} mm`}${tail ? '' : ' (live tool)'}`.replace('Tap M', 'Tap M'); } else Object.assign(t, kind === 'livecentre' ? { d: 44, len: 45, out: 25, name: 'Live centre MT2' } : { d: 17.8, len: 30, out: 30, name: 'Dead centre MT2' });
+      if (chips) { const d = await numpad({ title: `${label} Ø`, unit: 'mm', chips, check: (q) => (q > 0 && q < 60 ? null : 'from 0 to 60') }); if (d === null) return; t[tail ? 'd' : 'dia'] = d;
+        if (tail) Object.assign(t, { len: Math.round(kind === 'drill' ? 4 * d + 40 : kind === 'centredrill' ? 20 : 3.5 * d), out: Math.round(kind === 'drill' ? 4.5 * d + 50 : 3 * d + 30) }); else t.flutes = kind === 'mill' ? 3 : undefined; t.name = `${label} ${fmt(d)} mm${tail ? '' : ' (live tool)'}`; } else Object.assign(t, kind === 'livecentre' ? { d: 44, len: 45, out: 25, name: 'Live centre MT2' } : { d: 17.8, len: 30, out: 30, name: 'Dead centre MT2' });
       finish({ tool: t, mount: true, edit: true });
     }
     const paint = () => { clear(box); put(box, P[W.page]()); };

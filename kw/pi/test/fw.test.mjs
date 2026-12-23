@@ -57,6 +57,8 @@ async function play(sc) {
     const i = l.indexOf(' '), c = i < 0 ? l : l.slice(0, i), a = i < 0 ? '' : l.slice(i + 1).trim(), v = parseFloat(a) || 0;
     if (c === 'expect') { a.split(' ; ').forEach((e) => e && expect(e)); return false; }
     switch (c) {
+      case 'spin': s.spinScale = v; break;
+      case 'phase': if (!until(() => (s.st.tap || {}).phase === a, 60000)) fail(`tapping never got to ${a}`); status = s.st; return true;
       case 'start': if (!s.locked) s.trace = [[s.x, s.z]]; tap(() => s.panel(B.ON)); break;
       case 'stop': s.panel(B.OFF); step(60); s.panel(B.OFF, false); step(60); break;
       case 'pause': tap(() => s.feedHold()); break;
@@ -92,7 +94,7 @@ async function play(sc) {
   for (const [n, l] of sc.cmds) {
     line = n;
     const done = await command(l), f = fw.get(`${sc.title}|${n}`);
-    if (done && f && !/^(cut|zabove)/.test(l)) { compared++; for (const d of compare(f, status, pathText(), loose, l)) fail(`after "${l}" ${d}`); }
+    if (done && f && !/^(cut|zabove|phase)/.test(l)) { compared++; for (const d of compare(f, status, pathText(), loose, l)) fail(`after "${l}" ${d}`); }
   }
   return fails;
 }
@@ -130,12 +132,13 @@ function compare(f, st, path, loose, cmd) {
   for (const k of ['x', 'z']) if (a.zero[k] !== st.zero[k]) dif(`zero.${k}`, a.zero[k], st.zero[k]);
   for (const k of ['spindle', 'rpm']) if (a.prg[k] !== st.prg[k]) dif(`prg.${k}`, a.prg[k], st.prg[k]);
   for (const k of ['auto', 'run', 'perm', 'wait']) if (a.sp[k] !== st.sp[k]) dif(`sp.${k}`, a.sp[k], st.sp[k]);
+  if (!!a.tap !== !!st.tap) dif('tap', a.tap, st.tap); else if (a.tap) { for (const k of ['fwd', 'back', 'rpm', 'left', 'stuck', 'ask']) if (a.tap[k] !== st.tap[k]) dif(`tap.${k}`, a.tap[k], st.tap[k]); for (const k of ['len', 'turns']) if (!near(a.tap[k], st.tap[k])) dif(`tap.${k}`, a.tap[k], st.tap[k]); if (!near(a.tap.at, st.tap.at, running ? 0.6 : 0.35)) dif('tap.at', a.tap.at, st.tap.at); if (!running) for (const k of ['phase', 'go']) if (a.tap[k] !== st.tap[k]) dif(`tap.${k}`, a.tap[k], st.tap[k]); }
   if (!!a.gc !== !!st.gc || (a.gc && (a.gc.prog !== st.gc.prog || a.gc.count !== st.gc.count))) dif('gc', a.gc, st.gc);
   if (!!a.guide !== !!st.guide || (a.guide && !near(a.guide.target, st.guide.target))) dif('guide', a.guide, st.guide);
   if (/^wait [6-9]/.test(cmd) && Math.abs(a.rpm - st.rpm) > 45) dif('rpm', a.rpm, st.rpm);
   // prompt: the same words; in the middle of a run the command line or the pass may be one ahead
   if (a.prompt !== st.prompt && !running) dif('prompt', a.prompt, st.prompt);
-  if (cmd.startsWith('run') && a.end === 'done' && st.end === 'done') { const g = pts(f.path), w = pts(path); if (Math.max(off(g, w), off(w, g)) > (a.gc ? 0.16 : 0.035)) dif('path', f.path, path); }
+  if (cmd.startsWith('run') && a.end === 'done' && st.end === 'done' && f.path) { const g = pts(f.path), w = pts(path); if (Math.max(off(g, w), off(w, g)) > (a.gc ? 0.16 : 0.035)) dif('path', f.path, path); }
   return o;
 }
 

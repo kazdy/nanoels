@@ -109,6 +109,8 @@ def refused(tool, why):
 refused({"id": "T30", "kind": "drill", "dia": 5}, "tailstock")
 refused({"id": "T30", "kind": "drill", "slot": "tail"}, "needs d")
 refused({"id": "T30", "kind": "tap", "d": 8}, "needs pitch")
+refused({"id": "T30", "kind": "die", "d": 8, "pitch": 1.25}, "needs od")
+assert agent.check_tool({"id": "T31", "kind": "die", "d": 8, "pitch": 1.25, "od": 25}) is None
 refused({"id": "T30", "kind": "bore", "slot": "tail", "dia": 8}, "one of")
 run("save_tool", {"tool": {"id": "T30", "kind": "drill", "slot": "tail", "d": 9, "len": 80, "out": 90, "name": "Drill 9 mm", "material": "hss"}})
 lib = store.tools(); n = len(lib["tools"]); at = [x["id"] for x in lib["tools"]].index("T1")

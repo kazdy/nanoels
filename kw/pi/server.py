@@ -55,7 +55,7 @@ def write_json(fp, obj, private=False):
     os.replace(tmp, fp)
 
 
-TAIL_KINDS = ("centredrill", "reamer", "tap", "endmill", "livecentre", "deadcentre")
+TAIL_KINDS = ("centredrill", "reamer", "tap", "die", "endmill", "livecentre", "deadcentre")
 TOOLS_VERSION = 2
 
 

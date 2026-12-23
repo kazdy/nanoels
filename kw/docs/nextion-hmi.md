@@ -67,9 +67,10 @@ Policzone z komend symulatora (10 bitów na bajt). To sam przesył; czas malowan
 | TURN, w pracy | 71 | 2350 | 204 ms | 25 ms |
 | THREAD, gotowe | 129 | 4073 | 354 ms | 44 ms |
 | TAPER, gotowe | 136 | 4464 | 388 ms | 48 ms |
-| lista trybów | 117 | 3799 | 330 ms | 41 ms |
+| TAP / DIE, w pracy | 93 | 2991 | 260 ms | 32 ms |
+| lista trybów | 119 | 3862 | 335 ms | 42 ms |
 | pauza programu | 47 | 1819 | 158 ms | 20 ms |
-| średnio (213 ekranów) | | 2978 | 259 ms | 32 ms |
+| średnio (244 ekrany) | | 3000 | 260 ms | 33 ms |
 | najwięcej (stożek za granicą maszyny) | | 4720 | 410 ms | 51 ms |
 
 Cały ekran rysuje się tylko przy zmianie układu. W pracy idą same zmiany:
@@ -79,6 +80,7 @@ Cały ekran rysuje się tylko przy zmianie układu. W pracy idą same zmiany:
 | Z przesunęło się o 0,02 mm | 50 | 4 ms | 0,5 ms |
 | Z przesunęło się o 5 mm (liczby i pasek przejść) | 123 | 11 ms | 1 ms |
 | następne przejście | 384 | 33 ms | 4 ms |
+| TAP: licznik obrotów | 100 | 9 ms | 1 ms |
 | następna linia programu | 183 | 16 ms | 2 ms |
 | następna strona komunikatu | 339 | 29 ms | 4 ms |
 

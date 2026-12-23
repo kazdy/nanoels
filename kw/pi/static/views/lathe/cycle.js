@@ -63,7 +63,7 @@ export function cyclePanel(L) {
   return {
     key: (st) => JSON.stringify([st.mode, st.pitch, st.starts, st.passes, st.aux, st.pick, st.cone, st.thick, st.setup, st.done, st.take, st.end, st.finish, st.sharp, st.left, st.ratioSet, st.rough, st.maxRpm, st.lim && st.lim.ok, st.x.stopA, st.x.stopB, st.z.stopA, st.z.stopB, st.sp && st.sp.wait, Math.round((st.rpm || 0) / 25), app.active, app.workMaterial]),
     paint(side, st) {
-      const step = jobStep(st), T = tiles(st), t = h('div.ltiles', {}, T, T.length > 4 ? toolTiles(L, st)[0] : toolTiles(L, st)), w = !step || step.role !== undefined ? hint(L, st) : '';
+      const step = jobStep(st), T = tiles(st), t = h('div.ltiles', {}, T, T.length > 4 ? toolTiles(L, st)[0] : st.mode === MODE.THREAD ? [toolTiles(L, st)[0], L.panels.tap.wayTile('tap')] : toolTiles(L, st)), w = !step || step.role !== undefined ? hint(L, st) : '';
       if (!step && st.done > 0) { side.append(h('div.ltiles', {}, T.slice(0, 2))); done(side, st); return; }
       side.append(t);
       if (step) { side.append(h('div.lsay', {}, h('span', {}, `step ${step.n} of ${step.of}`), h('b', {}, stepShort(st, step)), w ? h('i.warn', {}, w) : null), h('div.lact', {}, act(st, step))); return; }
