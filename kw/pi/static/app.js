@@ -9,6 +9,7 @@ import { h, $, clear, toast, undoToast, confirmBox, fmt, keySource, closeDialogs
 import { TEMPLATES, fromTemplate } from './templates.js';
 import { generate, DEFAULT_MACHINE } from './gen.js';
 import { icon } from './icons.js';
+import { watchKeys } from './keyjoy.js';
 import { describe, short, num } from './views/lathe/model.js';
 import { programInLimits } from './views/lathe/zeros.js';
 import { parseGcode } from './stock.js';
@@ -314,6 +315,7 @@ function embedCommands() {
     const f = cmds[e.data.kwCmd]; if (f) f(e.data);
   });
   window.parent.postMessage({ kwReady: true }, '*');
+  watchKeys(document, (m) => window.parent.postMessage({ kwKey: m }, '*'));      // arrows = the joystick of the mockup, which holds the lathe
 }
 
 // simulated machine panel (demo only): what the physical panel does. Stays open beside the work.

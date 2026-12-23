@@ -4,7 +4,7 @@
 import { h, clear, numpad, toast, undoToast } from '../ui.js';
 import { B } from '../els.js';
 import { PartView } from '../draw.js';
-import { MAX_DIA } from '../threads.js';
+import { MAX_DIA, checkSize } from '../threads.js';
 import { MODE, TABS, TAB_MODE, tabOf, passMode, MODE_WORD, num, short, dia, stopOf, KEYS, SIDE, roles, names, nameOf, farName, jobStep, check, taperInfo, outside, cycleMinutes } from './lathe/model.js';
 import { CycleStock, geometry, geometryKey, cycleScene, plainScene, toolFor } from './lathe/scene.js';
 import { cyclePanel, runPanel, feedPanel } from './lathe/cycle.js';
@@ -60,7 +60,8 @@ export function mount(el, app) {
   }
   // targets { x: Ø, z }: the ELS stops the axis that is being moved there; free: only the countdown; one: over when it is reached
   L.goTo = (t) => { L.go = t; L.from = {}; L.arrived = 0; const k = t.x !== undefined && (t.z === undefined || Math.abs(toGo('x')) > ARRIVE * 2) ? 'x' : 'z'; guard(k); numbers(); draw(); };
-  L.cancelGo = () => { L.go = null; L.point = -1; app.els.clearGuide().catch(() => {}); L.repaint(); };
+  L.cancelGo = () => { L.go = null; L.point = -1; L.goOff = performance.now(); app.els.clearGuide().catch(() => {}); L.repaint(); };
+  const dropGo = (any) => { if (!L.go && !any) return; L.go = null; L.point = -1; L.goOff = performance.now(); app.els.clearGuide().catch(() => {}); };      // the screen lets go of its target: the ELS must not keep the line
   const guard = (k) => { L.axis = k; L.from[k] = null; const t = L.go; if (t.free) return; (k === 'x' ? app.els.guideXPos(-t.x / 2) : app.els.guideZ(t.z)).catch(L.err); };
   const toGo = (k) => (k === 'x' ? L.go.x - dia(L.st.x.pos) : L.go.z - L.st.z.pos);
 
@@ -92,7 +93,7 @@ export function mount(el, app) {
     const st = L.st; if (!st || st.on || st.paused) return; if (L.steps && t !== L.tab) { if (t !== 'points') L.endSteps(); }
     if (L.zerosOpen) L.zeros(false);
     L.busy = true; app.ui.line.say({ done: true });
-    const was = L.tab, cham = L.chamfer; L.tab = t; L.chamfer = t === 'chamfer'; L.quick = t === 'points' ? L.quick : false; L.repaint();
+    const was = L.tab, cham = L.chamfer; if (t !== was && !L.steps) dropGo(!!st.guide); L.tab = t; L.chamfer = t === 'chamfer'; L.quick = t === 'points' ? L.quick : false; L.repaint();
     try {
       if (t === 'points') return;
       const m = TAB_MODE[t];
@@ -125,7 +126,12 @@ export function mount(el, app) {
   // wait for a status that shows something, or for the time to pass
   L.until = (f, ms = 600) => new Promise((resolve) => { const w = { f, done: (v) => { clearTimeout(w.t); L.waits.delete(w); resolve(v); } }; w.t = setTimeout(() => w.done(false), ms); L.waits.add(w); });
 
-  L.set = (k, v, here = false) => app.els.stopSet(SIDE[k][0], SIDE[k][1], v, here).catch(L.err);
+  // a new start size clears an end size that makes no sense (the rule of the ELS): say so, and undo puts both back
+  L.set = async (k, v, here = false) => {
+    const st = L.st, c = v === null || !st ? null : checkSize(k, v, (q) => stopOf(st, q), st.mode, st.pitch, outside(st)), o = c && c.clear, was = stopOf(st, k), gone = o ? stopOf(st, o) : null; let ok = true;
+    await app.els.stopSet(SIDE[k][0], SIDE[k][1], v, here).catch((e) => { ok = false; L.err(e); });
+    if (ok && o && gone !== null) { const f = (q, w) => (q[0] === 'x' ? short(dia(w)) : short(w)); undoToast(`${nameOf(st, o)} ${f(o, gone)} is cleared: ${nameOf(st, k)} is now ${f(k, v)}`, async () => { await L.set(k, was); await L.set(o, gone); }); }
+  };
   L.setFeed = (v) => app.els.setup({ ...(L.st.mode === MODE.THREAD ? { mode: MODE.TURN } : {}), pitch: v * (L.st.pitch < 0 ? -1 : 1), aux: outside(L.st), ...(passMode(L.st.mode) ? { passes: L.st.passes } : {}) }).catch(L.err);
   L.setPasses = (n) => app.els.setup({ passes: Math.max(1, Math.round(n)), aux: outside(L.st), pick: L.st.pick, starts: L.st.starts || 1 }).catch(L.err);
   L.setHere = async (step) => { const st = L.st, r = roles(st); if (step.k === 'start') { await L.set(r[0], st.z.pos, true); await L.set(r[2], st.x.pos, true); } else await L.set(step.k, step.k[0] === 'x' ? st.x.pos : st.z.pos, true); };
@@ -176,7 +182,7 @@ export function mount(el, app) {
   let jobWas = null; const jobSign = (st) => JSON.stringify([st.passes, st.pick, st.len ?? null, ...KEYS.map((k) => stopOf(st, k) !== null)]);
   function follow(st) {
     if (st.mode !== MODE.TAPER) L.chamfer = false; const t = tabOf(st, L.chamfer), j = jobSign(st), was = jobWas; jobWas = { t, j };
-    if (!t || L.steps || L.busy || !was) return; if (L.tab === 'points' ? was.t !== t || was.j !== j && !L.zerosOpen : t !== L.tab) { L.tab = t; L.askWay = false; if (L.go) { L.go = null; L.point = -1; } }
+    if (!t || L.steps || L.busy || !was) return; if (L.tab === 'points' ? was.t !== t || was.j !== j && !L.zerosOpen : t !== L.tab) { L.tab = t; L.askWay = false; dropGo(!!st.guide); }
   }
   L.sameJob = (st) => { if (tabOf(L.st || {}, L.chamfer) === tabOf(st, L.chamfer)) return true; toast(`The lathe is in ${MODE_WORD(L.st)} now: nothing was set`, 'warn', 5000); return false; };
   L.repaint = () => { sig = ''; overSig = ''; if (L.st) paint(); };
@@ -234,10 +240,13 @@ export function mount(el, app) {
     if (st.on && L.zerosOpen) L.zeros(false);
     follow(st); track(st);
     if (L.go) {                                                          // the other axis is being moved: guard that one
-      if (st.on) { L.go = null; } else {
+      if (st.on) { dropGo(); } else {
         for (const k of ['x', 'z']) if (L.go[k] !== undefined && k !== L.axis && last && Math.abs(st[k].pos - last[k]) > 0.004) { guard(k); break; }
         const ks = ['x', 'z'].filter((k) => L.go[k] !== undefined), all = ks.every((k) => Math.abs(toGo(k)) <= ARRIVE * 2); if (!all) L.arrived = 0; else if (!L.arrived) L.arrived = performance.now(); else if (L.go.one && performance.now() - L.arrived > 2500) L.cancelGo();
       }
+    }
+    else if (st.guide && !L.steps && !st.on && !st.paused && performance.now() - (L.goOff || 0) > 600) {      // a target this screen did not set (page reloaded, the tour): show it, count down, CANCEL
+      const g = st.guide; L.go = g.axis === 'x' ? { x: dia(g.target), one: true } : { z: g.target, one: true }; L.from = {}; L.arrived = 0; L.axis = g.axis;
     }
     last = { x: st.x.pos, z: st.z.pos };
     P.tap.track(st); P.program.track(st); P.steps.track(st);

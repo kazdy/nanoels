@@ -4,6 +4,7 @@ import { H5Sim, B } from 'kw/h5sim.js';
 import { KwUi, NextionCanvas, stateFromStatus, KW } from './kwui.js';
 import { Machine3D } from 'kw/machine3d.js';
 import { StockModel } from 'kw/stock.js';
+import { watchKeys, joyKeys } from 'kw/keyjoy.js';
 
 {
   const $ = (s) => document.querySelector(s);
@@ -17,6 +18,7 @@ import { StockModel } from 'kw/stock.js';
     if (e.source !== frame.contentWindow || !e.data) return;
     if (e.data.kwReady) { piReady = true; if (lastText) frame.contentWindow.postMessage({ kwH5: lastText }, '*'); flushPi(); }
     if (e.data.kwPi && piOn) sim.send(e.data.kwPi);
+    if (e.data.kwKey) keyJoy(e.data.kwKey);                       // an arrow or Shift seen inside the Pi app
   });
   let piQueue = [];
   const piCmd = (cmd, args = {}) => { piQueue.push({ kwCmd: cmd, ...args }); flushPi(); };
@@ -86,6 +88,7 @@ import { StockModel } from 'kw/stock.js';
   // ---------------------------------------------------------------- simulator
   function boot() {
     if (sim) sim.close();
+    keyJoy({ release: true });
     sim = new H5Sim({ speed: +$('#speedSel').value, programs: [] });
     sim.setSpindleSwitch(0); sim.setPot(0.35);
     sim.fieldFor = () => { const s = nxState(); return s ? ui.field(s) : 0; };   // # on the keypad: into the field the Nextion asks for
@@ -130,6 +133,16 @@ import { StockModel } from 'kw/stock.js';
   const setAuto = (on) => { sim.setSpindleAuto(on); $('#mode').classList.toggle('on', on); $('#mode').setAttribute('aria-checked', on); $('#modeA').classList.toggle('on', on); $('#modeM').classList.toggle('on', !on); };
   $('#mode').addEventListener('click', () => setAuto(!sim.spAuto));
   document.querySelectorAll('#joy [data-k]').forEach((b) => hold(b, () => sim.panel(+b.dataset.k, true), () => sim.panel(+b.dataset.k, false)));
+  // arrow keys = the joystick, Shift = 4x (the Pi app sends what it sees in its frame); the last arrow wins, a release gives back the one still held
+  const keyJoy = joyKeys((code, mul, prev) => {
+    if (code !== prev) {
+      if (prev) sim.panel(prev, false);
+      document.querySelectorAll('#joy [data-k]').forEach((b) => b.classList.toggle('held', +b.dataset.k === code));
+      if (!code) { sim.jogMul = 1; return; }
+      sim.jogMul = mul; sim.panel(code, true);
+    } else if (code) sim.jogMul = mul;
+  });
+  watchKeys(document, keyJoy);
   const tg6 = $('#tg6');
   for (const name of ['Carriage Lock', 'MQL', 'spare', 'spare', 'spare', 'spare']) {
     const w = document.createElement('div'); w.className = 'ctl';

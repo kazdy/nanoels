@@ -1,0 +1,334 @@
+[
+ {
+  "url": "/index.html",
+  "wait": 3500
+ },
+ {
+  "js": "\nconst w=(ms)=>new Promise(r=>setTimeout(r,ms)), F=document.querySelector('#piFrame');\nconst T=window.T={ w, F, ok:(c,t)=>{ if(!c) throw new Error(t); }, A:()=>F.contentWindow.kwApp, D:()=>F.contentDocument,\n until:async(f,ms=4000)=>{ for(let i=0;i<ms/25;i++){ if(f()) return true; await w(25); } return false; },\n joy:(k)=>document.querySelector('#joy [data-k=\"'+k+'\"]').classList.contains('held'),\n rate:(a)=>Math.abs(kwMock.sim[a]-T.p0)/((kwMock.sim.clock-T.t0)/1000), mark:(a)=>{ T.p0=kwMock.sim[a]; T.t0=kwMock.sim.clock; },\n where:(el)=>{ const r=el.getBoundingClientRect(), f=F.getBoundingClientRect(); const k=f.width/1280; return el.ownerDocument===document?[r.x+r.width/2,r.y+r.height/2]:[f.left+(r.x+r.width/2)*k,f.top+(r.y+r.height/2)*k]; } };\nawait T.until(()=>T.A()&&T.A().lathe&&T.A().lathe.st&&T.A().els.connected!==false);\nconst S=kwMock.sim; kwMock.piCmd('go',{view:'lathe'}); S.screenAction(330); S.x=-15; S.z=5; await w(600);\nT.ok(S.held===null&&S.jogMul===1,'start: nothing held');\n",
+  "wait": 200,
+  "shot": "k1-label"
+ },
+ {
+  "key": "down ArrowLeft",
+  "wait": 500
+ },
+ {
+  "js": "const T=window.T, S=()=>kwMock.sim, ok=T.ok;ok(S().held===21,'Left = code 21, held='+S().held); ok(T.joy(21),'#joy Left lit'); ok(S().z>5.8,'Z went to the chuck: '+S().z); T.zz=S().z;"
+ },
+ {
+  "key": "up ArrowLeft",
+  "wait": 150
+ },
+ {
+  "js": "const T=window.T, S=()=>kwMock.sim, ok=T.ok;ok(S().held===null,'released'); ok(!T.joy(21),'#joy dark'); T.zz=S().z; await T.w(300); ok(S().z===T.zz,'stopped: '+T.zz+' '+S().z);"
+ },
+ {
+  "key": "down ArrowRight",
+  "wait": 150
+ },
+ {
+  "js": "const T=window.T, S=()=>kwMock.sim, ok=T.ok;T.mark('z');",
+  "wait": 600
+ },
+ {
+  "js": "const T=window.T, S=()=>kwMock.sim, ok=T.ok;T.r1=T.rate('z'); ok(T.r1>3&&T.r1<5,'moving at the joystick speed (sim time): '+T.r1);"
+ },
+ {
+  "key": "down Shift",
+  "wait": 100
+ },
+ {
+  "js": "const T=window.T, S=()=>kwMock.sim, ok=T.ok;T.mark('z'); ok(S().jogMul===4,'multiplier 4: '+S().jogMul);",
+  "wait": 600
+ },
+ {
+  "js": "const T=window.T, S=()=>kwMock.sim, ok=T.ok;T.r2=T.rate('z'); ok(T.r2/T.r1>3&&T.r2/T.r1<5,'Shift = 4x: '+T.r2+' / '+T.r1);"
+ },
+ {
+  "key": "up Shift",
+  "wait": 100
+ },
+ {
+  "js": "const T=window.T, S=()=>kwMock.sim, ok=T.ok;T.mark('z'); ok(S().jogMul===1,'back to 1: '+S().jogMul);",
+  "wait": 600
+ },
+ {
+  "js": "const T=window.T, S=()=>kwMock.sim, ok=T.ok;T.r3=T.rate('z'); ok(T.r3/T.r1>.7&&T.r3/T.r1<1.4,'1x again: '+[T.r1,T.r2,T.r3,S().z,S().prompt&&S().prompt()]);"
+ },
+ {
+  "key": "up ArrowRight",
+  "wait": 100
+ },
+ {
+  "js": "const T=window.T, S=()=>kwMock.sim, ok=T.ok;ok(S().held===null&&S().jogMul===1,'released, factor 1'); T.zz=S().z; await T.w(250); ok(S().z===T.zz,'stopped');"
+ },
+ {
+  "key": "down Shift",
+  "wait": 50
+ },
+ {
+  "key": "down ArrowLeft",
+  "wait": 100
+ },
+ {
+  "js": "const T=window.T, S=()=>kwMock.sim, ok=T.ok;ok(S().held===21&&S().jogMul===4,'Shift then arrow: '+S().jogMul);"
+ },
+ {
+  "key": "up ArrowLeft",
+  "wait": 100
+ },
+ {
+  "key": "up Shift",
+  "wait": 100
+ },
+ {
+  "js": "const T=window.T, S=()=>kwMock.sim, ok=T.ok;ok(S().held===null&&S().jogMul===1,'all released');"
+ },
+ {
+  "key": "down ArrowLeft",
+  "wait": 100
+ },
+ {
+  "key": "down ArrowUp",
+  "wait": 100
+ },
+ {
+  "js": "const T=window.T, S=()=>kwMock.sim, ok=T.ok;ok(S().held===23&&T.joy(23)&&!T.joy(21),'last wins: '+S().held);"
+ },
+ {
+  "key": "up ArrowUp",
+  "wait": 100
+ },
+ {
+  "js": "const T=window.T, S=()=>kwMock.sim, ok=T.ok;ok(S().held===21&&T.joy(21),'back to Left: '+S().held);"
+ },
+ {
+  "key": "up ArrowLeft",
+  "wait": 100
+ },
+ {
+  "js": "const T=window.T, S=()=>kwMock.sim, ok=T.ok;ok(S().held===null,'none');"
+ },
+ {
+  "key": [
+   "down Control",
+   "down ArrowLeft"
+  ],
+  "wait": 150
+ },
+ {
+  "js": "const T=window.T, S=()=>kwMock.sim, ok=T.ok;ok(S().held===null,'Ctrl+arrow ignored');"
+ },
+ {
+  "key": [
+   "up ArrowLeft",
+   "up Control"
+  ],
+  "wait": 100
+ },
+ {
+  "clickJs": "const T=window.T; return T.where(T.D().querySelector('#line')||T.D().body);",
+  "wait": 300
+ },
+ {
+  "js": "const T=window.T, S=()=>kwMock.sim, ok=T.ok;ok(document.activeElement===T.F,'the frame has the focus'); ok(T.D().hasFocus(),'frame document focused');"
+ },
+ {
+  "key": "down ArrowUp",
+  "wait": 400
+ },
+ {
+  "js": "const T=window.T, S=()=>kwMock.sim, ok=T.ok;ok(S().held===23,'arrow in the frame: '+S().held); ok(T.joy(23),'#joy lit from the frame'); T.xx=S().x;"
+ },
+ {
+  "key": "up ArrowUp",
+  "wait": 150
+ },
+ {
+  "js": "const T=window.T, S=()=>kwMock.sim, ok=T.ok;ok(S().held===null,'frame: released'); T.xx=S().x; await T.w(250); ok(S().x===T.xx,'frame: stopped');"
+ },
+ {
+  "key": [
+   "down Shift",
+   "down ArrowDown"
+  ],
+  "wait": 100
+ },
+ {
+  "js": "const T=window.T, S=()=>kwMock.sim, ok=T.ok;ok(S().held===24&&S().jogMul===4,'frame: Shift + Down: '+S().jogMul);"
+ },
+ {
+  "key": [
+   "up Shift",
+   "up ArrowDown"
+  ],
+  "wait": 100
+ },
+ {
+  "js": "const T=window.T, S=()=>kwMock.sim, ok=T.ok;ok(S().held===null&&S().jogMul===1,'frame: all released');"
+ },
+ {
+  "js": "const T=window.T, S=()=>kwMock.sim, ok=T.ok;T.np=T.A().lathe.measured(); await T.until(()=>T.D().querySelector('.np-value'));"
+ },
+ {
+  "key": [
+   "press 4",
+   "press 2"
+  ],
+  "wait": 150
+ },
+ {
+  "js": "const T=window.T, S=()=>kwMock.sim, ok=T.ok;const v=T.D().querySelector('.np-value').textContent; ok(v==='42','digits typed: '+v);"
+ },
+ {
+  "key": "down ArrowRight",
+  "wait": 400
+ },
+ {
+  "js": "const T=window.T, S=()=>kwMock.sim, ok=T.ok;ok(S().held===22,'arrow with the numpad open: '+S().held); T.zz=S().z;"
+ },
+ {
+  "key": "up ArrowRight",
+  "wait": 100
+ },
+ {
+  "js": "const T=window.T, S=()=>kwMock.sim, ok=T.ok;ok(S().held===null,'numpad: released'); ok(T.D().querySelector('.np-value').textContent==='42','still 42');"
+ },
+ {
+  "key": "press Escape",
+  "wait": 200
+ },
+ {
+  "js": "const T=window.T, S=()=>kwMock.sim, ok=T.ok;ok(!T.D().querySelector('.np-value'),'numpad closed'); await T.np;"
+ },
+ {
+  "key": "down ArrowUp",
+  "wait": 200
+ },
+ {
+  "clickJs": "const T=window.T; return T.where(document.querySelector('h1'));",
+  "wait": 300
+ },
+ {
+  "js": "const T=window.T, S=()=>kwMock.sim, ok=T.ok;ok(S().held===null,'frame -> page: nothing runs on');"
+ },
+ {
+  "key": "up ArrowUp",
+  "wait": 100
+ },
+ {
+  "key": "down ArrowLeft",
+  "wait": 200
+ },
+ {
+  "clickJs": "const T=window.T; return T.where(T.D().querySelector('#line')||T.D().body);",
+  "wait": 300
+ },
+ {
+  "js": "const T=window.T, S=()=>kwMock.sim, ok=T.ok;ok(S().held===null,'page -> frame: nothing runs on');"
+ },
+ {
+  "key": "up ArrowLeft",
+  "wait": 100
+ },
+ {
+  "clickJs": "const T=window.T; return T.where(document.querySelector('h1'));",
+  "wait": 200
+ },
+ {
+  "js": "const T=window.T, S=()=>kwMock.sim, ok=T.ok;document.querySelector('#knob').focus(); T.pot=S().pot;"
+ },
+ {
+  "key": "down ArrowUp",
+  "wait": 200
+ },
+ {
+  "js": "const T=window.T, S=()=>kwMock.sim, ok=T.ok;ok(S().pot>T.pot,'knob took the arrow: '+S().pot); ok(S().held===null,'joystick stayed');"
+ },
+ {
+  "key": "up ArrowUp",
+  "wait": 100
+ },
+ {
+  "clickJs": "const T=window.T; return T.where(document.querySelector('#knob'));",
+  "wait": 300
+ },
+ {
+  "js": "const T=window.T, S=()=>kwMock.sim, ok=T.ok;ok(document.activeElement!==document.querySelector('#knob'),'knob blurred after the mouse: '+document.activeElement.tagName);"
+ },
+ {
+  "key": "down ArrowLeft",
+  "wait": 200
+ },
+ {
+  "js": "const T=window.T, S=()=>kwMock.sim, ok=T.ok;ok(S().held===21,'arrows are the joystick again: '+S().held);"
+ },
+ {
+  "key": "up ArrowLeft",
+  "wait": 100
+ },
+ {
+  "js": "const T=window.T, S=()=>kwMock.sim, ok=T.ok;const sel=document.querySelector('#speedSel'); sel.focus();"
+ },
+ {
+  "key": "down ArrowLeft",
+  "wait": 150
+ },
+ {
+  "js": "const T=window.T, S=()=>kwMock.sim, ok=T.ok;ok(S().held===null,'select keeps its arrows');"
+ },
+ {
+  "key": "up ArrowLeft",
+  "wait": 100
+ },
+ {
+  "js": "const T=window.T, S=()=>kwMock.sim, ok=T.ok;const sel=document.querySelector('#speedSel'); sel.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true})); sel.value=sel.options[sel.options.length-1].value; sel.dispatchEvent(new Event('change',{bubbles:true})); await T.w(60); ok(document.activeElement!==sel,'select blurred after a mouse change'); sel.value=sel.options[0].value; sel.dispatchEvent(new Event('change',{bubbles:true}));"
+ },
+ {
+  "key": "down ArrowLeft",
+  "wait": 200
+ },
+ {
+  "js": "const T=window.T, S=()=>kwMock.sim, ok=T.ok;ok(S().held===21,'after the select: joystick'); "
+ },
+ {
+  "key": "up ArrowLeft",
+  "wait": 100
+ },
+ {
+  "js": "const T=window.T, S=()=>kwMock.sim, ok=T.ok;const D=T.D(), i=D.createElement('input'); i.id='kt'; i.type='text'; D.body.append(i); T.F.contentWindow.focus(); i.focus();"
+ },
+ {
+  "key": "down ArrowLeft",
+  "wait": 200
+ },
+ {
+  "js": "const T=window.T, S=()=>kwMock.sim, ok=T.ok;ok(T.D().activeElement.id==='kt','focus is in the field'); ok(S().held===null,'text field keeps the arrows'); T.D().getElementById('kt').remove();"
+ },
+ {
+  "key": "up ArrowLeft",
+  "wait": 100
+ },
+ {
+  "js": "const T=window.T, S=()=>kwMock.sim, ok=T.ok;const A=T.A(), L=A.lathe, s=S(); T.F.contentWindow.focus(); s.screenAction(330); s.guide=null; s.x=-14.791; s.z=10.32; await L.openTab('points'); await T.w(300);\nL.goTo({x:20,one:true}); ok(await T.until(()=>s.guide&&s.guide.axis==='x'),'GO TO sets the guide'); await T.w(200);\nconst cb=()=>[...T.D().querySelectorAll('.ax[data-axis=x] .axk button')].map(b=>b.textContent); ok(cb().includes('CANCEL'),'CANCEL while the target is on: '+cb());\n// the sizes are set like the Nextion does: from outside, the screen is not asked\ns.setStop('xi',-15); s.setStop('zr',0); s.setStop('zl',10.32); s.x=-14.791; s.z=10.32;\nok(await T.until(()=>L.tab==='turn',3000),'the screen follows to Turn: '+L.tab); await T.w(400);\nok(L.go===null,'the screen dropped the target'); ok(s.guide===null,'and the ELS guide with it: '+JSON.stringify(s.guide)); ok(!cb().includes('CANCEL'),'no CANCEL left');\nconst txt=T.D().querySelector('.side').textContent; ok(/step 1 of 3/.test(txt),'step 1 of 3: '+txt); ok(/SET START Ø HERE/.test(txt),'asks for start Ø only: '+txt); ok(!/SET START HERE/.test(txt),'not the whole corner');\nok(!/Drive X: it stops/.test(T.D().querySelector('#line').textContent),'the top line has no target: '+T.D().querySelector('#line').textContent);\nok(s.getStop('zr')===0&&s.getStop('zl')===10.32,'start Z and end Z are set');",
+  "wait": 400,
+  "shot": "k2-start-d-missing"
+ },
+ {
+  "js": "const T=window.T, S=()=>kwMock.sim, ok=T.ok;const L=T.A().lathe, s=S(); [...T.D().querySelectorAll('.lact button')].find(b=>/SET START Ø HERE/.test(b.textContent)).click(); await T.w(600);\nok(Math.abs(s.getStop('xo')+14.791)<.002,'start Ø is here: '+s.getStop('xo')); ok(s.getStop('zr')===0,'start Z stayed: '+s.getStop('zr')); ok(s.getStop('zl')===10.32,'end Z stayed');\nconst body=T.D().body.textContent; ok(/end Ø 30 is cleared: start Ø is now 29\\.582/.test(body),'said what was cleared: '+(body.match(/[^.]{0,40}cleared[^.]{0,60}/)||[''])[0]); ok(s.getStop('xi')===null,'end Ø is cleared by the ELS rule');",
+  "wait": 300,
+  "shot": "k3-cleared"
+ },
+ {
+  "js": "const T=window.T, S=()=>kwMock.sim, ok=T.ok;const s=S(); [...T.D().querySelectorAll('button')].find(b=>b.textContent==='UNDO').click(); await T.w(700);\nok(s.getStop('xo')===null,'undo: start Ø as it was: '+s.getStop('xo')); ok(s.getStop('xi')===-15,'undo: end Ø 30 is back: '+s.getStop('xi')); ok(s.getStop('zr')===0&&s.getStop('zl')===10.32,'undo: Z sizes untouched');"
+ },
+ {
+  "js": "const T=window.T, S=()=>kwMock.sim, ok=T.ok;const L=T.A().lathe, s=S(); kwMock.piCmd('target',{axis:'x',value:20}); ok(await T.until(()=>L.go&&L.go.x===20,3000),'foreign target adopted: '+JSON.stringify(L.go));\nconst cb=()=>[...T.D().querySelectorAll('.ax[data-axis=x] .axk button')].map(b=>b.textContent); ok(cb().includes('CANCEL'),'shows CANCEL');\n[...T.D().querySelectorAll('.ax[data-axis=x] .axk button')].find(b=>b.textContent==='CANCEL').click(); await T.w(1200);\nok(L.go===null&&s.guide===null,'cancelled for good, not adopted again: '+JSON.stringify(s.guide));"
+ },
+ {
+  "js": "const T=window.T, S=()=>kwMock.sim, ok=T.ok;const L=T.A().lathe, s=S(); await L.openTab('turn'); L.goTo({z:3,one:true}); await T.until(()=>s.guide); await L.openTab('face'); await T.w(500); ok(s.guide===null&&L.go===null,'other tab: target gone from the screen and the ELS'); await L.openTab('turn');\nL.goTo({z:3,one:true}); await T.until(()=>s.guide); await T.w(300); ok(L.go&&s.guide,'GO TO inside the tab stays');"
+ },
+ {
+  "js": "kwMock.sim.guide=null; return 'keys OK';"
+ }
+]

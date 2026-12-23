@@ -61,7 +61,8 @@ export function cycleScene(st, { tool, tail, stock, typed = '', only = null }) {
   const ask = (i) => step && (step.role === i || (step.k === 'start' && v[i] === null && (i === 0 || i === 2))), xs = v[2] === null ? null : Math.abs(v[2]), xe = v[3] === null ? null : Math.abs(v[3]);
   const s = { noTool: false, bar: null, model: null, final: null, finalIn: null, threads: null, path: null, pass: null, upto: null, finish: 0, guide: null, marks: null, lens: null, title: '', time: '', view: 'side', section: !out, points: null, chuck: chuckOf(st), limits: limitsOf(st), rays: null, tint: null, dims: [] };
   const bw = m === MODE.CUT ? g_w(toolFor(st, tool)) : 0, g = geometry(st, toolFor(st, tool)), liveR = Math.min(xt, 125), big = Math.max(xs ?? 0, xe ?? 0, xs === null || xe === null ? liveR : 0) || 12;
-  let R = out ? Math.max(xs ?? 0, xe ?? 0) || Math.max(5, Math.ceil(liveR)) : Math.max(big * 1.35, big + 6), bore = out ? 0 : xs ?? (m === MODE.THREAD ? xe : null) ?? Math.max(2, Math.min(liveR, 20));
+  const ti = m === MODE.TAPER ? taperInfo(st) : null, tiR = ti && ti.d ? ti.d / 2 : 0;
+  let R = out ? (xs === null ? Math.max(xe ?? 0, liveR, tiR) : Math.max(xs, xe ?? 0)) || Math.max(5, Math.ceil(liveR)) : Math.max(big * 1.35, big + 6), bore = out ? 0 : xs ?? Math.max(1, liveR);
   if (g) { R = g.R; bore = g.bore; }
   const room = roomFor(st, v[0], m === MODE.CUT ? Math.max(zt, 0) + 4 : v[1], R);
   if (m === MODE.FACE) { room.z1 = Math.max(room.z0 + 8, (v[1] ?? 0) + Math.max(8, R * 1.1)); }
@@ -69,7 +70,6 @@ export function cycleScene(st, { tool, tail, stock, typed = '', only = null }) {
   s.bar = { d: 2 * R, bore: 2 * bore, z0: face }; s.room = { ...room, r: R };
   if (g && stock) s.model = stock;
   // finished shape
-  const ti = m === MODE.TAPER ? taperInfo(st) : null;
   if (g) {
     if (m === MODE.TURN || (m === MODE.TAPER && out)) s.final = m === MODE.TAPER ? [{ z: Math.max(0, zs(g)), r: rTaper(g, Math.max(0, g.zs)) }, { z: ti.z, r: ti.d / 2 }] : g.out ? [{ z: Math.max(0, g.zs), r: g.xe }, { z: g.ze, r: g.xe }] : null;
     if (m === MODE.TURN && !out) s.finalIn = [{ z: Math.max(0, g.zs), r: g.xe }, { z: g.ze, r: g.xe }];
@@ -78,7 +78,7 @@ export function cycleScene(st, { tool, tail, stock, typed = '', only = null }) {
     if (m === MODE.TURN && s.final && g.zs > 0) s.final.unshift({ z: 0, r: g.xs }, { z: g.zs, r: g.xs });
     if (m === MODE.FACE) s.final = g.xe > 0.01 ? [{ z: Math.min(g.zs, g.ze), r: g.xe }, { z: Math.max(g.zs, g.ze), r: g.xe }, { z: Math.max(g.zs, g.ze) + 1e-3, r: g.R }] : [{ z: Math.max(g.zs, g.ze), r: 0 }, { z: Math.max(g.zs, g.ze) + 1e-3, r: g.R }];
     if (m === MODE.CUT) { const a = Math.max(0, zt - g.w); s.final = zt <= 0 ? null : [{ z: 0, r: g.xs }, { z: a, r: g.xs }, { z: a, r: g.xe }, { z: zt, r: g.xe }, { z: zt, r: g.xs }, { z: zt + 1, r: g.xs }]; }
-    if (m === MODE.THREAD) { const depth = stock && (on || st.done) ? stock.depth : 1; s.threads = [{ z0: Math.max(0, g.zs), z1: g.ze, d: 2 * Math.max(g.xs, g.xe), root: 2 * Math.min(g.xs, g.xe), pitch: Math.abs(st.pitch), starts: st.starts || 1, inside: !out, left: st.pitch < 0, depth: out ? depth : 1 }]; }
+    if (m === MODE.THREAD) { const depth = stock && (on || st.done) ? stock.depth : 1; s.threads = [{ z0: Math.max(0, Math.min(g.zs, g.ze)), z1: Math.max(g.zs, g.ze), d: 2 * Math.max(g.xs, g.xe), root: 2 * Math.min(g.xs, g.xe), pitch: Math.abs(st.pitch), starts: st.starts || 1, inside: !out, left: st.pitch < 0, depth: out ? depth : 1 }]; }
     s.finish = finishOf(st, g.D);
     if (st.done) { s.final = s.finalIn = null; }
     if (!st.done) s.path = paths(st, g, on);
@@ -97,8 +97,9 @@ export function cycleScene(st, { tool, tail, stock, typed = '', only = null }) {
   } else if (m === MODE.FACE) {
     D.push(asked(set(2, { type: 'dia', z: (v[1] ?? 0) + (room.z1 - (v[1] ?? 0)) * 0.5, r: xs ?? xt }), 2), asked(set(3, { type: 'dia', z: (zSt + (v[1] ?? 0)) / 2, r: xe ?? 0 }), 3), asked(set(1, { type: 'z', z: v[1] ?? 0 }), 1), asked(set(0, { type: 'z', z: v[0] ?? -1 }), 0));
   } else if (m === MODE.THREAD) {
-    const big2 = out ? 2 : 3, small = out ? 3 : 2; D.push(set(big2, { type: 'dia', z: Math.max(0, zSt) + (zEnd - Math.max(0, zSt)) * 0.72, r: big2 === 2 ? xs ?? R : xe ?? R }), set(small, { type: 'dia', z: Math.max(0, zSt) + (zEnd - Math.max(0, zSt)) * 0.28, r: small === 3 ? xe ?? R * 0.8 : xs ?? R * 0.8 }));
-    D.push(asked(set(1, { type: 'z', z: zEnd }), 1), asked(set(0, { type: 'z', z: v[0] ?? -4 }), 0));
+    const big2 = out ? 2 : 3, small = out ? 3 : 2, lh = st.pitch < 0, ends = [lh ? v[1] ?? 0 : v[0] ?? 0, lh ? v[0] ?? room.z1 * 0.8 : v[1] ?? room.z1 * 0.8], lo = Math.max(0, Math.min(...ends)), hi = Math.max(...ends);    // left hand: start Z is the larger one, at the chuck side
+    D.push(set(big2, { type: 'dia', z: lo + (hi - lo) * 0.72, r: big2 === 2 ? xs ?? R : xe ?? R }), set(small, { type: 'dia', z: lo + (hi - lo) * 0.28, r: small === 3 ? xe ?? R * 0.8 : xs ?? R * 0.8 }));
+    D.push(asked(set(1, { type: 'z', z: v[1] ?? (lh ? -4 : room.z1 * 0.8) }), 1), asked(set(0, { type: 'z', z: v[0] ?? (lh ? room.z1 * 0.8 : -4) }), 0));
   } else {
     D.push(asked(set(2, { type: 'dia', z: un, r: xs ?? xt }), 2));
     if (m === MODE.TAPER) {

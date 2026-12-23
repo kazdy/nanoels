@@ -2,7 +2,7 @@
 // runPanel = the same place while a cycle cuts: four numbers and what still works. feedPanel = plain feeding.
 import { h, numpad, toast } from '../../ui.js';
 import { B } from '../../els.js';
-import { MODE, num, short, dia, stopOf, roles, names, outside, jobStep, stepWords, depthOf, deepest, finishOf, leftAfter, cycleMinutes, minutes, clock, taperInfo, threadName, pickOf, prepDia, halfAngle, taperName } from './model.js';
+import { MODE, num, short, dia, stopOf, roles, names, outside, jobStep, stepWords, depthOf, deepest, finishOf, leftAfter, cycleMinutes, minutes, clock, taperInfo, threadName, pickOf, prepDia, halfAngle, taperName, whyNot } from './model.js';
 import { advice, pickFeed, pickThread, pickTaper, pickPasses, pickFinish, pickMaterial, pickTool, pickTail, pickRough, roughPic, threadSetup } from './pickers.js';
 import { fits } from './scene.js';
 import { toolIcon, isLive } from '../../tooldraw.js';
@@ -10,6 +10,8 @@ import { toolIcon, isLive } from '../../tooldraw.js';
 export const zeros = (t) => { const m = String(t).match(/^(.*?)(\.?0*)$/); return String(t).includes('.') && m[2] ? [m[1], h('s', {}, m[2])] : [t]; };
 export const tile = (label, value, sub, fn, cls = '') => h('button.lt' + cls, { onclick: fn }, h('span', {}, label), h('b', {}, zeros(value)), sub ? h('i', {}, sub) : null);
 export const row = (label, value, live) => { const b = h('b', {}, value ?? ''); return { el: h('div.lr', {}, h('span', {}, label), b), b, live }; };
+// a live amber line in a .lsay: it follows the tool, hides the other amber lines and the step count while it speaks; then(text) is called at every status
+export function liveWarn(L, say, f, then) { const c = h('i.warn'), o = [...say.querySelectorAll('i.warn'), ...say.querySelectorAll('span')]; c.hidden = true; say.append(c); L.live((s) => { const t = f(s) || ''; if (c.textContent !== t) c.textContent = t; c.hidden = !t; o.forEach((e) => { e.hidden = !!t; }); if (then) then(t); }); }
 export const cap = (color, title, sub) => h('div.lcap', {}, h(`div.knob.${color}`), h('div', {}, h('b', {}, title), h('span', {}, sub)));
 export const main = (label, value, fn, cls = '') => h('button.lmain.primary' + cls, { onclick: fn }, h('span', {}, label), value !== null && value !== undefined ? h('b', { 'data-main': 1 }, value) : null);
 
@@ -51,13 +53,14 @@ export function cyclePanel(L) {
     if (m === MODE.CUT) { const t = app.tool(app.active.tool); return [feed(st), passes(st), tile('blade', `${short(fits(st, t) ? Number(t.width) || 2 : 2)} mm`, fits(st, t) ? 'from the tool' : 'choose the tool', () => pickTool(L)), mat(st)]; }
     return [feed(st), passes(st), last(st), mat(st)];
   }
-  function act(st, step) {
+  function act(st, step, say) {
     const r = roles(st), nm = step.role !== undefined ? names(st)[step.role] : '', type = (fn, l = 'TYPE') => h('button.ltype', { onclick: fn }, l);
     if (step.k === 'thread') return [main('PICK THE THREAD', 'M, UN, G', () => pickThread(L))];
     if (step.k === 'ratio') return [main('PICK THE TAPER', 'Morse, 1 : N, angle', () => pickTaper(L))];
     if (step.k === 'thick') { const bar = dia(stopOf(st, r[2]) || 0), t = taperInfo(st); return [type(() => L.typeSize('thick')), main(outside(st) ? 'UP TO THE BAR' : 'DOWN TO THE HOLE', `Ø${short(bar)}, ${num(t.toBar || 0, 2)} long`, () => L.setFar(bar), '.two')]; }
     if (step.k === 'start') { const b = main('SET START HERE', '', () => L.setHere(step), '.two'); L.live((s) => { b.lastChild.textContent = `Ø${num(dia(s.x.pos))}  Z ${num(s.z.pos)}`; }); return [b]; }
     const x = step.k[0] === 'x', b = main(`SET ${nm.toUpperCase()} HERE`, '', () => L.setHere(step)); L.live((s) => { b.lastChild.textContent = x ? `Ø${num(dia(s.x.pos))}` : num(s.z.pos); });
+    liveWarn(L, say, (s) => whyNot(s, step.k), (t) => { b.disabled = !!t; });
     return [st.mode === MODE.FACE && step.role === 3 ? h('div.lcol', {}, type(() => L.typeSize(step.k)), type(() => L.set(step.k, 0), 'CENTRE')) : type(() => L.typeSize(step.k)), b];
   }
   return {
@@ -66,9 +69,11 @@ export function cyclePanel(L) {
       const step = jobStep(st), T = tiles(st), t = h('div.ltiles', {}, T, T.length > 4 ? toolTiles(L, st)[0] : st.mode === MODE.THREAD ? [toolTiles(L, st)[0], L.panels.tap.wayTile('tap')] : toolTiles(L, st)), w = !step || step.role !== undefined ? hint(L, st) : '';
       if (!step && st.done > 0) { side.append(h('div.ltiles', {}, T.slice(0, 2))); done(side, st); return; }
       side.append(t);
-      if (step) { side.append(h('div.lsay', {}, h('span', {}, `step ${step.n} of ${step.of}`), h('b', {}, stepShort(st, step)), w ? h('i.warn', {}, w) : null), h('div.lact', {}, act(st, step))); return; }
+      if (step) { const say = h('div.lsay', {}, h('span', {}, `step ${step.n} of ${step.of}`), h('b', {}, stepShort(st, step)), w ? h('i.warn', {}, w) : null); side.append(say, h('div.lact', {}, act(st, step, say))); return; }
       const ti = cycleMinutes(st, st.rpm || (advice(app, st) || {}).rpm), stopped = ['stopped', 'estop', 'error'].includes(st.end), th = st.mode === MODE.TURN ? pickOf(st) : null;
-      side.append(h('div.lsay', {}, h('b.time', {}, ti ? minutes(ti) : ''), stopped ? h('i.warn', {}, 'Stopped. All passes begin again') : w ? h('i.warn', {}, w) : null),
+      const say = h('div.lsay', {}, h('b.time', {}, ti ? minutes(ti) : ''), stopped ? h('i.warn', {}, 'Stopped. All passes begin again') : w ? h('i.warn', {}, w) : null);
+      if (st.mode === MODE.CUT) liveWarn(L, say, (s) => (s.z.pos <= 0 ? 'The blade is in front of the face: drive it to the groove' : ''));
+      side.append(say,
         h('div.lact', {}, th ? h('button.ltype', { onclick: () => app.els.setup(threadSetup(th, { aux: outside(st), left: !!st.left, sharp: !!st.sharp })).catch(L.err) }, h('span', {}, 'then cut'), th.label) : h('button.ltype', { onclick: () => L.clearSizes() }, 'CLEAR', h('span', {}, 'sizes')), startCap(st)));
     },
     scene: (st) => L.cycleScene(st),

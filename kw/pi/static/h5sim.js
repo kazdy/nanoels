@@ -33,7 +33,7 @@ export class H5Sim {
     this.c = 0; this.cZero = 0; this.angle = 0; this.turns = 0;
     this.on = false; this.m0 = false; this.hold = false; this.held2 = false; this.mode = 4; this.measure = 0; this.pitch = 0.1; this.starts = 1;
     this.stops = { x: [null, null], z: [null, null] }; this.typed = { zr: true, zl: true, xo: true, xi: true }; this.ena = { x: true, z: true };
-    this.held = null; this.jogStopped = false; this.guide = null; this.guideHit = 0; this.moveTo = null;
+    this.held = null; this.jogMul = 1; this.jogStopped = false; this.guide = null; this.guideHit = 0; this.moveTo = null;
     this.pick = -1; this.pickLeft = false; this.sharp = true; this.finish = 0.1; this.cone = 1; this.ratioSet = false; this.rough = true; this.thick = null; this.num = null;
     this.setup = 0; this.passes = 3; this.once = 0; this.take = 0; this.done = 0; this.end = ''; this.errText = ''; this.op = 0; this.aux = true;
     this.cutoff = false; this.blade = 2; this.peck = 0; this.len = null; this.edgeTail = false;
@@ -675,7 +675,8 @@ export class H5Sim {
       return !has[0] ? id(r[0]) : !has[1] ? id(r[1]) : 0;
     }
     if (m === 3 && !this.ratioSet) return 0;
-    if (!has[0] || !has[2]) return 0;
+    if (!has[0] && !has[2]) return 0;
+    if (!has[0] || !has[2]) return id(r[has[0] ? 2 : 0]);      // only the start size that is missing
     if (m === 3) return !has[3] ? id(r[3]) : !has[1] ? 9 : 0;
     const a = m === 5 ? 3 : 1, b = m === 5 ? 1 : 3;
     return !has[a] ? id(r[a]) : !has[b] ? id(r[b]) : 0;
@@ -774,10 +775,10 @@ export class H5Sim {
       if (!this.locked && at !== this.jobAt) { this.cutoff = at === 26; this.jobAt = at; }   // the mockup sets the mode directly: take it as it is
       this.progCheck(); this.thickFollow();
       if (!this.estop) {
-        if (!this.held) { this.jogStopped = false; this.guideHit = 0; }
+        if (!this.held) { this.jogStopped = false; this.guideHit = 0; this.jogMul = 1; }
         else if (!this.on || [0, 1].includes(this.mode)) {
           const ax = this.held <= B.RIGHT ? 'z' : 'x', sign = this.held === B.LEFT || this.held === B.UP ? 1 : -1;
-          if (this.ena[ax]) this[ax] = this.clampJog(ax, this[ax], this[ax] + sign * JOG_MM_S * dt, sign);
+          if (this.ena[ax]) this[ax] = this.clampJog(ax, this[ax], this[ax] + sign * JOG_MM_S * this.jogMul * dt, sign);
         }
         if (this.run) this.runTick(dt * this.speed);
         else if (this.on && [0, 1].includes(this.mode)) this.feedTick(dt * this.speed);

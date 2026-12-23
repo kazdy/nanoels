@@ -29,6 +29,24 @@ expect on=true ; done=0 ; end=
 run
 expect on=false ; end=done ; done=1 ; prompt~Measure ; d=40 ; z=1 ; dmin=30 ; zmax=40
 still 500
+== turn: only start Ø is missing: the keypad goes into it, start Z and the end sizes stay
+go 40 7
+ws {"t":"setup","id":1,"mode":4,"pitch":0.1,"passes":2,"aux":true,"zr":0,"zl":10,"xi":-15}
+expect xo=null ; zr=0 ; zl=10 ; xi=30
+key 45#
+expect xo=45 ; zr=0 ; zl=10 ; xi=30 ; num.active=false
+== turn: only start Ø is missing: SET HERE takes the Ø of the tool and leaves start Z alone
+go 44 7
+ws {"t":"setup","id":1,"mode":4,"pitch":0.1,"passes":2,"aux":true,"zr":0,"zl":10,"xi":-15}
+expect xo=null ; zr=0 ; zl=10 ; xi=30
+nx 323
+expect xo=44 ; zr=0 ; zl=10 ; xi=30
+== turn: only start Z is missing: SET HERE takes the Z of the tool and leaves the Ø sizes alone
+go 44 3
+ws {"t":"setup","id":1,"mode":4,"pitch":0.1,"passes":2,"aux":true,"zl":10,"xo":-22,"xi":-15}
+expect zr=null ; zl=10 ; xo=44 ; xi=30
+nx 321
+expect zr=3 ; zl=10 ; xo=44 ; xi=30
 == turn: approach goes X out, along Z, X in, never across
 go 34 20
 ws {"t":"setup","id":1,"mode":4,"pitch":0.2,"passes":1,"aux":true,"zr":0,"zl":10,"xo":36,"xi":30}

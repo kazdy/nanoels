@@ -114,8 +114,9 @@ export function nextStep(s) {
     if (!has[2] || !has[3]) return { f: tab ? KW_FD_THREAD : has[2] ? ro[3] : ro[2], n: tab ? 1 : has[2] ? 3 : 2, of };
     return !has[0] ? { f: ro[0], n: of - 1, of } : !has[1] ? { f: ro[1], n: of, of } : { f: 0 };
   }
-  if (s.mode === 3) return !s.ratioSet ? { f: KW_FD_RATIO, n: 1, of: 4 } : !has[0] || !has[2] ? { f: KW_FD_START, n: 2, of: 4 } : !has[3] ? { f: ro[3], n: 3, of: 4 } : !has[1] ? { f: KW_FD_THICK, n: 4, of: 4 } : { f: 0 };
-  if (!has[0] || !has[2]) return { f: KW_FD_START, n: 1, of: 3 };
+  if (s.mode === 3) return !s.ratioSet ? { f: KW_FD_RATIO, n: 1, of: 4 } : !has[0] && !has[2] ? { f: KW_FD_START, n: 2, of: 4 } : !has[0] || !has[2] ? { f: has[0] ? ro[2] : ro[0], n: 2, of: 4 } : !has[3] ? { f: ro[3], n: 3, of: 4 } : !has[1] ? { f: KW_FD_THICK, n: 4, of: 4 } : { f: 0 };
+  if (!has[0] && !has[2]) return { f: KW_FD_START, n: 1, of: 3 };
+  if (!has[0] || !has[2]) return { f: has[0] ? ro[2] : ro[0], n: 1, of: 3 };
   const b = s.mode === 5 ? 3 : 1, c = s.mode === 5 ? 1 : 3;
   return !has[b] ? { f: ro[b], n: 2, of: 3 } : !has[c] ? { f: ro[c], n: 3, of: 3 } : { f: 0 };
 }
@@ -1062,6 +1063,7 @@ class Core {
     else if (step === KW_FD_PARTLEN) { go = 'How long is the part?'; tip = 'type it, or drive there'; }
     else if (step === KW_FD_BLADE) { go = 'How wide is the blade?'; tip = 'measure it'; }
     else if (s.mode === 6 && s.cutoff) { let d1 = step === j.ro[2]; go = d1 ? 'Which bar Ø?' : 'Cut to which Ø?'; tip = d1 ? 'or drive to it' : '0 = the centre, tube: hole Ø'; }
+    else if (step === j.ro[0] && s.mode === 3) { go = 'Drive to where the taper starts'; tip = 'level with the face'; }
     else if (step === j.ro[0]) {
       a = kwFmtLen(2 * leadDu(s), s.measure, 1);      // rozbieg: Z musi nadazyc, zanim noz dotknie
       b = F('%s or more', a);

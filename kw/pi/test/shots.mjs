@@ -34,12 +34,25 @@ const evalJs = async (expr) => { const r = await send('Runtime.evaluate', { expr
 const shot = async (name) => { const r = await send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: !!process.env.FULL }); fs.writeFileSync(path.join(OUT, name + '.png'), Buffer.from(r.result.data, 'base64')); console.log('shot', name); };
 const go = async (url) => { await send('Page.navigate', { url: BASE + url }); await sleep(1800); };
 
+// real keys: "down ArrowLeft", "up ArrowLeft", "press 4" (a digit or a letter key), "press Escape"; Shift/Control are remembered as modifiers
+const VK = { ArrowLeft: 37, ArrowUp: 38, ArrowRight: 39, ArrowDown: 40, Shift: 16, Control: 17, Escape: 27, Enter: 13, Backspace: 8 }, mods = { Shift: 8, Control: 2 };
+let modState = 0;
+const key = async (spec) => {
+  const [act, k] = spec.split(' '), vk = VK[k] || k.toUpperCase().charCodeAt(0), one = k.length === 1, base = { key: k, code: one ? (/\d/.test(k) ? 'Digit' + k : 'Key' + k.toUpperCase()) : k, windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk };
+  if (act === 'down' && mods[k]) modState |= mods[k];
+  if (act === 'down' || act === 'press') await send('Input.dispatchKeyEvent', { type: one ? 'keyDown' : 'rawKeyDown', ...base, ...(one ? { text: k } : {}), modifiers: modState });
+  if (act === 'up' || act === 'press') await send('Input.dispatchKeyEvent', { type: 'keyUp', ...base, modifiers: act === 'up' && mods[k] ? modState & ~mods[k] : modState });
+  if (act === 'up' && mods[k]) modState &= ~mods[k];
+};
 const steps = JSON.parse(fs.readFileSync(process.argv[4] || new URL('./tour.json', import.meta.url)));
+if (steps.some((s) => s.key || s.clickJs)) { await send('Emulation.setFocusEmulationEnabled', { enabled: true }); await send('Page.bringToFront'); }      // a headless page counts as hidden: keys and focus need a visible one
 try {
   for (const s of steps) {
     if (s.url) await go(s.url);
     if (s.js) { const v = await evalJs(s.js); if (v !== undefined) console.log(JSON.stringify(v)); }
     if (s.click) for (const type of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, x: s.click[0], y: s.click[1], button: 'left', clickCount: 1 });      // a real click, also inside a frame
+    if (s.clickJs) { const [x, y] = await evalJs(s.clickJs); for (const type of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 }); }       // where to click comes from the page
+    if (s.key) for (const k of [].concat(s.key)) await key(k);
     if (s.wait) await sleep(s.wait);
     if (s.shot) await shot(s.shot);
   }

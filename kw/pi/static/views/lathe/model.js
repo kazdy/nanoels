@@ -37,9 +37,10 @@ export function jobStep(st) {
   if (st.mode === MODE.THREAD) return !has[2] || !has[3] || st.pick < 0 && Math.abs(st.pitch) < 0.2 ? S('thread', 1, 3) : !has[0] ? S(r[0], 2, 3, 0) : !has[1] ? S(r[1], 3, 3, 1) : null;
   if (st.mode === MODE.TAPER) {
     if (st.ratioSet === false) return S('ratio', 1, 4);
-    return !has[0] || !has[2] ? S('start', 2, 4) : !has[3] ? S(r[3], 3, 4, 3) : !has[1] ? S('thick', 4, 4) : null;
+    return !has[0] && !has[2] ? S('start', 2, 4) : !has[0] ? S(r[0], 2, 4, 0) : !has[2] ? S(r[2], 2, 4, 2) : !has[3] ? S(r[3], 3, 4, 3) : !has[1] ? S('thick', 4, 4) : null;
   }
-  if (!has[0] || !has[2]) return S('start', 1, 3);
+  if (!has[0] && !has[2]) return S('start', 1, 3);      // only the start size that is missing is asked for
+  if (!has[0] || !has[2]) return has[0] ? S(r[2], 1, 3, 2) : S(r[0], 1, 3, 0);
   const a = st.mode === MODE.FACE ? 3 : 1, b = st.mode === MODE.FACE ? 1 : 3;
   return !has[a] ? S(r[a], 2, 3, a) : !has[b] ? S(r[b], 3, 3, b) : null;
 }
@@ -51,15 +52,23 @@ export function stepWords(st, step) {
   if (st.cutoff && step.role === 3) return 'How deep? 0 = to the centre';
   if (step.k === 'thick') return `Which ${farName(st)}? The length follows from the angle`;
   if (M === MODE.THREAD && st.pitch < 0 && step.role < 2) return step.role ? 'Left hand: drive to the end, off the face' : 'Left hand: drive to the start, in the relief at the chuck side';
+  if (step.role === 0 && M === MODE.TAPER) return 'Drive to where the taper starts, level with the face';
   if (step.role === 0) return `Drive ${M === MODE.THREAD ? `${short(Math.max(2, 2 * Math.abs(st.pitch)), 1)} mm or more ` : ''}off the face`;
   if (step.role === 1) return M === MODE.FACE ? 'How far does the face go? Drive there' : 'Drive to the end of the cut';
-  if (step.role === 2) return 'Drive to the outside of the bar';
+  if (step.role === 2) return o ? 'Drive to the outside of the bar' : 'Drive to the wall of the hole';
   return M === MODE.FACE ? 'Drive to where facing stops (0 = centre)' : M === MODE.CUT ? 'How deep? Drive to the bottom or type it' : M === MODE.TAPER ? `Which ${names(st)[3]}? It is at start Z` : 'Which end Ø?';
 }
 // a sentence when the number makes no sense
 export function check(st, k, v) {
   const lab = Object.fromEntries(roles(st).map((q, i) => [q, names(st)[i]])), c = checkSize(k, k[0] === 'x' ? -Math.abs(v) / 2 : v, (q) => stopOf(st, q), st.mode, st.pitch, outside(st), (q) => lab[q] || q);
   return c && c.error ? c.error : null;
+}
+// the sentence for a button that would set a size where the tool stands now, '' when the place is good
+export function whyNot(st, k) {
+  if (!st) return ''; const x = k[0] === 'x', e = check(st, k, x ? dia(st.x.pos) : st.z.pos); if (!e) return '';
+  const here = `The tool is at ${x ? `Ø${short(dia(st.x.pos))}` : `Z ${short(st.z.pos)}`}`, m = e.match(/^(.*): (more|less) than (.*)$/); if (!m) return `${here}: ${e}`;
+  const nm = names(st), i = nm.indexOf(m[3]), o = i < 0 ? null : stopOf(st, roles(st)[i]);
+  return `${here}: ${m[1]} must be ${m[2]} than ${m[3]}${o === null ? '' : ` ${short(i < 2 ? o : dia(o))}`}`;
 }
 
 // ---------------------------------------------------------------- passes

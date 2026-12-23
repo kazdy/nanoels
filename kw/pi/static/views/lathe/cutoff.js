@@ -1,7 +1,7 @@
 // CUTOFF: part length from the face, the ELS drives the blade there, cuts in steps, takes it out. Own sizes, apart from Groove.
 import { h, numpad } from '../../ui.js';
 import { MODE, num, short, dia, stopOf, jobStep, roles } from './model.js';
-import { tile, main, startCap, toolTiles } from './cycle.js';
+import { tile, main, startCap, toolTiles, liveWarn } from './cycle.js';
 import { pickFeed, pickMaterial, advice } from './pickers.js';
 import { toolFor, limitsOf, chuckOf } from './scene.js';
 
@@ -27,7 +27,7 @@ export function cutoffPanel(L) {
         toolTiles(L, st)[0], tile('material', m ? m.name.split(' ')[0] : 'choose', a ? `${Math.min(a.rpm, 800)} rpm` : 'for the speed', () => pickMaterial(L), m ? '.word' : '.word.none')));
       const type = (fn, l = 'TYPE') => h('button.ltype', { onclick: fn }, l), say = (t2, x) => h('div.lsay', {}, h('span', {}, `step ${step.n} of ${step.of}`), h('b', {}, t2), x ? h('i.warn', {}, x) : null);
       if (step) {
-        if (step.k === 'len') { const b = main('THE PART ENDS HERE', '', () => app.els.code(322).catch(L.err)); L.live((s) => { b.lastChild.textContent = `Z ${num(s.z.pos)}`; }); side.append(say('How long is the part?', w), h('div.lact', {}, type(askLen), b)); }
+        if (step.k === 'len') { const b = main('THE PART ENDS HERE', '', () => app.els.code(322).catch(L.err)); L.live((s) => { b.lastChild.textContent = `Z ${num(s.z.pos)}`; }); const sy = say('How long is the part?', w); liveWarn(L, sy, (s) => (s.z.pos <= 0 ? 'The blade is in front of the face: drive it to where the part ends' : ''), (t) => { b.disabled = !!t; }); side.append(sy, h('div.lact', {}, type(askLen), b)); }
         else if (step.role === 2) { const b = main('BAR Ø IS HERE', '', () => L.setHere(step)); L.live((s) => { b.lastChild.textContent = `Ø${num(dia(s.x.pos))}`; }); side.append(say('Touch the bar', w), h('div.lact', {}, type(() => L.typeSize(step.k)), b)); }
         else side.append(say('How deep?', w), h('div.lact', {}, type(() => L.typeSize(step.k)), main('TO THE CENTRE', 'the part falls off', () => L.set(step.k, 0), '.two')));
         return;

@@ -189,13 +189,15 @@ int kwNextStep(const KwUiState& s, int* n, int* of) {
   if (s.mode == 3) {          // stozek: ktory, naroznik, Ø przy start Z, potem Ø drugiego konca albo end Z
     *of = 4;
     if (!s.ratioSet) { *n = 1; return KW_FD_RATIO; }
-    if (!has[0] || !has[2]) { *n = 2; return KW_FD_START; }
+    if (!has[0] && !has[2]) { *n = 2; return KW_FD_START; }
+    if (!has[0] || !has[2]) { *n = 2; return has[0] ? ro[2] : ro[0]; }      // brakuje jednego rozmiaru startu: pytaj tylko o niego
     if (!has[3]) { *n = 3; return ro[3]; }
     if (!has[1]) { *n = 4; return KW_FD_THICK; }
     return 0;
   }
   *of = 3;
-  if (!has[0] || !has[2]) { *n = 1; return KW_FD_START; }
+  if (!has[0] && !has[2]) { *n = 1; return KW_FD_START; }
+  if (!has[0] || !has[2]) { *n = 1; return has[0] ? ro[2] : ro[0]; }
   int second = s.mode == 5 ? ro[3] : ro[1], third = s.mode == 5 ? ro[1] : ro[3];   // planowanie: najpierw Ø, potem Z
   if (!fieldStop(s, second, 0)) { *n = 2; return second; }
   if (!fieldStop(s, third, 0)) { *n = 3; return third; }
@@ -1391,6 +1393,7 @@ void KwUi::drawAction(const KwUiState& s) {
     else if (step == KW_FD_PARTLEN) { go = "How long is the part?"; tip = "type it, or drive there"; }
     else if (step == KW_FD_BLADE) { go = "How wide is the blade?"; tip = "measure it"; }
     else if (s.mode == 6 && s.cutoff) { bool d1 = step == j.ro[2]; go = d1 ? "Which bar Ø?" : "Cut to which Ø?"; tip = d1 ? "or drive to it" : "0 = the centre, tube: hole Ø"; }
+    else if (step == j.ro[0] && s.mode == 3) { go = "Drive to where the taper starts"; tip = "level with the face"; }
     else if (step == j.ro[0]) {
       kwFmtLen(a, sizeof(a), 2 * leadDu(s), s.measure, 1);      // rozbieg: Z musi nadazyc, zanim noz dotknie
       snprintf(b, sizeof(b), "%s or more", a);
