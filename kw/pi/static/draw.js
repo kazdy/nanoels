@@ -136,7 +136,7 @@ export class PartView {
     if (s.tool) this.drawToolAt(c, s.tool);
     if (s.front && s.final && s.final.length) this.contour(c, s.final);
     if (s.points && this.onContour) this.drawPoints(c, s.points);
-    this.lines = []; this.drawDims(c, s.dims || []);
+    this.lines = []; this.drawDims(c, s.dims || []); if (s.lit) this.drawLitSizes(c);
     if (s.icons) this.drawIcons(c, s.icons);
     if (s.hot) this.drawHot(c, s.hot);
     if (s.marks) this.drawMarks(c, s.marks);
@@ -466,10 +466,19 @@ export class PartView {
       c.lineWidth = 2.4; c.strokeStyle = P.txt; c.beginPath(); if (q.kind === 'slope') { c.moveTo(x + 7, y - 5); c.lineTo(x - 7, y + 5); } else { c.moveTo(x + 7, y - 5); c.lineTo(x, y - 5); c.lineTo(x, y + 5); c.lineTo(x - 7, y + 5); } c.stroke();
     }
   }
+  // its sizes stand on the drawing: the length under it between two arrows, the Ø on it. They can be tapped (onSize)
+  drawLitSizes(c) {
+    const L = this.litSizes; if (!L) return; const { q, x0, x1 } = L, P = this.P, W = this.w - this.right, R = Math.max((this.s.bar && this.s.bar.d / 2) || 0, q.d0 / 2, q.d1 / 2), y = Math.min(this.h - this.botBand - 26, this.Y(R) + 30), f = (v) => (Math.round(v * 1000) / 1000).toFixed(3).replace(/0+$/, '').replace(/\.$/, '');
+    c.strokeStyle = P.ask; c.fillStyle = P.ask; c.lineWidth = 2; c.beginPath(); for (const [x, d] of [[x0, q.d0], [x1, q.d1]]) { c.moveTo(x, this.Y(d / 2)); c.lineTo(x, y + 8); } c.moveTo(x1, y); c.lineTo(x0, y); c.stroke();
+    if (x0 - x1 > 30) for (const [x, s] of [[x0, 1], [x1, -1]]) { c.beginPath(); c.moveTo(x, y); c.lineTo(x - 11 * s, y - 5); c.lineTo(x - 11 * s, y + 5); c.closePath(); c.fill(); }
+    const chip = (id, t, cx, cy) => { c.font = `600 30px ${FONT}`; const w = Math.max(64, c.measureText(t).width + 22), x = Math.max(4, Math.min(W - w - 4, cx - w / 2)); c.beginPath(); c.roundRect(x, cy - 21, w, 42, 8); c.fillStyle = P.askbg; c.fill(); c.strokeStyle = P.ask; c.lineWidth = 2; c.stroke(); c.fillStyle = P.txt; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(t, x + w / 2, cy + 1); this.tags.push({ id, x, y: cy - 21, w, h: 42, state: 'set' }); return [x, w]; };
+    chip('sec-len', f(q.z1 - q.z0), (x0 + x1) / 2, y); const wide = x0 - x1, yy = (d) => Math.max(this.oy + 26, Math.min(this.Y(d / 2) - 26, this.oy + 60));
+    if (q.kind === 'flat') chip('sec-d0', `Ø${f(q.d0)}`, (x0 + x1) / 2, yy(q.d0)); else if (wide > 190) { chip('sec-d1', `Ø${f(q.d1)}`, x1 + 50, yy(q.d1)); chip('sec-d0', `Ø${f(q.d0)}`, x0 - 50, yy(q.d1)); }
+  }
   // the chosen section of the part: lit from the axis to its surface
   drawLit(c, q) {
     const x0 = this.X(q.z0), x1 = q.z1 === null ? 0 : Math.max(0, this.X(q.z1)); c.beginPath(); c.moveTo(x0, this.oy); c.lineTo(x0, this.Y(q.d0 / 2)); c.lineTo(x1, this.Y(q.d1 / 2)); c.lineTo(x1, this.oy); c.closePath();
-    c.fillStyle = 'rgba(82,174,255,.42)'; c.fill(); c.strokeStyle = this.P.ask; c.lineWidth = 4; c.lineJoin = 'round'; c.stroke();
+    c.fillStyle = 'rgba(82,174,255,.42)'; c.fill(); c.strokeStyle = this.P.ask; c.lineWidth = 4; c.lineJoin = 'round'; c.stroke(); this.litSizes = q.z1 === null ? null : { q, x0, x1 };
   }
   // the line that a finger holds, and its size in large digits beside it
   drawHot(c, q) {

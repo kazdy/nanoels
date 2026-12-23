@@ -1,6 +1,6 @@
 // POINTS: the shared list of points (pointlist.js) as the way into the cycles: tap a row and the readouts count down to it, "Cut this
 // shape" makes a normal part out of it. The DRO shows the same list for driving by hand.
-import { sectionPanel } from '../../editor/sections.js';
+import { sectionPanel, askSection } from '../../editor/sections.js';
 import { undoButtons } from '../../history.js';
 import { h, numpad, sheet, toast } from '../../ui.js';
 import { MODE, MODE_WORD, num, short, dia, jobStep, passMode } from './model.js';
@@ -45,7 +45,7 @@ export function pointsPanel(L) {
       const prog = st.mode === MODE.PROGRAM && !P.pts.length ? L.panels.program.scene(st, true) : null; if (prog) return prog;
       return P.sceneOf(L.plainScene(st, { bar: Math.max(P.barAt(P.shape.end || 0), P.shape.max) }), L.point);
     },
-    onDim(id) { const i = Number(id.slice(1)); if (P.pts[i]) P.askInto(i, id[0]); },
+    onDim(id) { if (id.startsWith('sec-')) { askSection(app, P.section, id.slice(4)); return; } const i = Number(id.slice(1)); if (P.pts[i]) P.askInto(i, id[0]); },
     onMark: (n, to, how) => P.onMark(n, to, how, { tap: L.goPoint }),
     onTap: (q) => P.tap(q, L.view),
     onLine: (q, how, by) => (L.st && L.st.on ? false : P.onLine(q, how, by, L.view.k)),

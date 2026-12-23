@@ -176,8 +176,19 @@ for (const where of ['points', 'dro']) test(`a tap lights a section up and its c
   const open = async () => { if (where === 'dro') await page.evaluate(() => kwApp.go('dro')); else await page.evaluate(async () => { kwApp.go('lathe'); await kwApp.lathe.openTab('points'); }); await page.waitForTimeout(250); };
   const tap = async (z, d) => { const p = await page.evaluate(([z, d, w]) => { const V = w === 'dro' ? kwApp.views.dro.view : kwApp.lathe.view, r = V.cv.getBoundingClientRect(); return [r.left + V.X(z), r.top + V.Y(d / 2)]; }, [z, d, where]); await page.mouse.click(...p); }, panel = page.locator('.view.on [data-k="section"]'), sizes = () => page.evaluate(() => { const S = kwApp.sim, r = (v) => v === null ? null : Math.round(v * 1000) / 1000; return ['zr', 'zl', 'xo', 'xi'].map((k) => r(S.getStop(k))); });
   await open(); await tap(10, 6); await expect(panel).toContainText('Ø14'); await expect(panel).toContainText('20 long'); await expect(panel.locator('[data-cut="taper"]')).toBeDisabled(); await info.attach('lit', { body: await page.screenshot(), contentType: 'image/png' });
-  await tap(10, 6); await expect(panel).toHaveCount(0); await tap(10, 6);
+  await tap(2, 5); await expect(panel).toHaveCount(0); await page.waitForTimeout(200); await tap(10, 6);
   await panel.locator('[data-cut="turn"]').click(); await expect(page.locator('.ltabs .on')).toHaveText('Turn'); await expect.poll(sizes).toEqual([-2, 20, -12.5, -7]); expect(await page.evaluate(() => kwApp.sim.passes)).toBe(6);
   await open(); await tap(26, 8); await expect(panel).toContainText('Slope'); await panel.locator('[data-cut="taper"]').click(); await expect(page.locator('.ltabs .on')).toHaveText('Taper'); await expect.poll(sizes).toEqual([20, 32, -12.5, -7]); expect(await page.evaluate(() => kwApp.sim.cone)).toBeCloseTo(8 / 12, 3);
   await open(); await tap(10, 6); await panel.locator('[data-cut="chamfer"]').click(); await expect(page.locator('.ltabs .on')).toHaveText('Chamfer'); await expect.poll(() => page.evaluate(() => { const c = kwApp.lathe.panels.chamfer.value; return [c.d, c.z, c.c]; })).toEqual([14, 0, null]);
+});
+
+for (const where of ['points', 'dro']) test(`the sizes of a lit section are on the drawing and can be changed, in ${where}`, async ({ app: page }, info) => {
+  await quiet(page); await page.evaluate(async (w) => { kwApp.points.change([[14, 0], [14, 20], [22, 32], [22, 40]].map(([d, z], i) => ({ name: `P${i + 1}`, d, z })), '', 25, 0); kwApp.sim.x = -30; kwApp.sim.z = -25; if (w === 'dro') kwApp.go('dro'); else await kwApp.lathe.openTab('points'); kwApp.points.light(0); }, where); await page.waitForTimeout(250);
+  const pts = () => page.evaluate(() => kwApp.points.pts.map((p) => [p.d, p.z])), type = async (v) => { for (const k of String(v)) await page.locator(`#layer .np-key[data-k="${k}"]`).click(); await page.locator('#layer .row.end button').last().click(); }, panel = page.locator('.view.on [data-k="section"]');
+  const chip = async (id) => { const p = await page.evaluate(([id, w]) => { const V = w === 'dro' ? kwApp.views.dro.view : kwApp.lathe.view; V.draw(); const t = V.tags.find((q) => q.id === id), r = V.cv.getBoundingClientRect(); return t && [r.left + t.x + t.w / 2, r.top + t.y + t.h / 2]; }, [id, where]); expect(p, id).toBeTruthy(); await page.mouse.click(...p); };
+  await info.attach('sizes', { body: await page.screenshot(), contentType: 'image/png' });
+  await chip('sec-len'); await type(25); expect(await pts()).toEqual([[14, 0], [14, 25], [22, 37], [22, 45]]);           // longer: all behind it moves along
+  await chip('sec-d0'); await type(16); expect(await pts()).toEqual([[16, 0], [16, 25], [22, 37], [22, 45]]);
+  await page.evaluate(() => kwApp.points.light(1)); await panel.locator('[data-size="angle"]').click(); await type(45); expect(await pts()).toEqual([[16, 0], [16, 25], [22, 28], [22, 36]]);
+  await panel.locator('[data-size="d1"]').click(); await type(24); expect(await pts()).toEqual([[16, 0], [16, 25], [24, 28], [22, 36]]); await expect(panel).toContainText('Slope');
 });
