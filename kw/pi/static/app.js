@@ -15,6 +15,7 @@ import { parseGcode } from './stock.js';
 import * as assist from './views/assist.js';
 import { withWear } from './rerun.js';
 import { pointList } from './views/lathe/pointlist.js';
+import { toggleHelp, closeHelp } from './help.js';
 
 export const VIEWS = [['dro', 'DRO'], ['lathe', 'Lathe'], ['part', 'Part'], ['library', 'Library'], ['tools', 'Tools'], ['settings', 'Settings']];
 const FILES = { dro: ['dro'], lathe: ['lathe'], part: ['part'], library: ['library'], tools: ['tools'], settings: ['machine'] };
@@ -102,7 +103,7 @@ async function buildShell() {
     stop: h('button#stopbtn', { onclick: () => app.els.stop().catch((e) => toast(e.message, 'err')) }, h('b', {}, 'STOP CYCLE'), h('span', {}, 'the spindle keeps turning')),
   };
   u.sp = h('div#rpm', {}, h('div', {}, u.rpm, u.dir), h('i', {}));
-  $('#top').append(u.state, u.line.el, u.sp, u.stop);
+  $('#top').append(u.state, u.line.el, h('button#helpbtn', { 'aria-label': 'Help: what is this page?', onclick: () => toggleHelp(app) }, '?'), u.sp, u.stop);
   setNotifier((m) => u.line.say(m));
 
   const main = $('#main');
@@ -127,6 +128,7 @@ async function buildShell() {
 }
 
 export function go(id, sub) {
+  closeHelp();
   const a = ALIAS[id]; if (a) { sub = sub ?? a[1]; id = a[0]; }
   if (id === 'assist') { assist.toggle(true); return; }
   if (!app.views[id]) id = 'lathe';
