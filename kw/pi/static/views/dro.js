@@ -1,6 +1,7 @@
 // DRO: nothing but where the tool is and what the part should look like. Huge X and Z with a near-zero bar, the part from the shared list of
 // points, the real tool, the material going away while the operator drives by hand. A point is a target: the readouts count down to it.
 // Zeros, INC, the count down and the tool offsets are the ones of Lathe (lathe.js: L), the points come from lathe/pointlist.js.
+import { undoButtons } from '../history.js';
 import { h, clear, numpad, sheet, toast } from '../ui.js';
 import { icon } from '../icons.js';
 import { PartView } from '../draw.js';
@@ -82,7 +83,7 @@ export function mount(el, app) {
   // ---------------------------------------------------------------- side: the list, or measuring between two places
   function paintSide() {
     clear(side); if (M) { measurePanel(); return; } if (!O.list) return;
-    side.append(h('div.lhead', {}, h('div.sp'), h('button', { onclick: P.addTyped }, 'TYPE')));
+    side.append(h('div.lhead', {}, undoButtons(P.hist, () => { if (L().point >= 0) L().cancelGo(); }), h('div.sp'), h('button', { onclick: P.addTyped }, 'TYPE')));
     const list = h('div.lpts.scroll'), sel = L().point; if (!P.pts.length) list.append(h('div.lempty', {}, h('b', {}, 'No points yet.'), h('span', {}, 'Drive to a corner of the part and press POINT HERE, or type its Ø and Z.')));
     P.pts.forEach((p, i) => list.append(P.row(i, { on: i === sel, go: target, gone: () => L().point >= 0 && L().cancelGo() }))); side.append(list);
     requestAnimationFrame(() => { const e = list.querySelector('.on'); if (e) list.scrollTop = Math.max(0, e.offsetTop - list.offsetTop - 70); });
@@ -111,7 +112,7 @@ export function mount(el, app) {
   // ---------------------------------------------------------------- painting
   function paintAlarm(s) { const t = !app.els.connected ? 'NO LINK' : s && (s.alarm || (s.estop ? 'E-STOP' : '')) || ''; if (t === alarmOn) return; alarmOn = t; clear(over); over.classList.toggle('on', !!t); if (t) alarm.paint(over, t); }
   function paint() {
-    if (!shown || !app.lathe) return; const s = st(), q = L(); numbers(s); again.paint(s); barb.paint(s); paintAlarm(s); const t = app.tool(app.active.tool), k = JSON.stringify([P.pts, P.bar, P.face, P.turned, O, auto, q.point, !!q.go, M && [M.a, M.b], app.active.tool, P.name]); if (M && M.live && k === sig) M.live();
+    if (!shown || !app.lathe) return; const s = st(), q = L(); numbers(s); again.paint(s); barb.paint(s); paintAlarm(s); const t = app.tool(app.active.tool), k = JSON.stringify([P.hist.size, P.pts, P.bar, P.face, P.turned, O, auto, q.point, !!q.go, M && [M.a, M.b], app.active.tool, P.name]); if (M && M.live && k === sig) M.live();
     if (k !== sig) {
       sig = k; paintSide(); work.classList.toggle('wide', !O.list && !M); listBtn.classList.toggle('on', O.list && !M); for (const b of scaleBar.children) b.classList.toggle('on', b.dataset.s === O.scale); autoBtn.classList.toggle('on', auto); step.lastChild.style.display = q.go || auto ? '' : 'none'; step.style.display = P.pts.length ? '' : 'none';
       toolName.textContent = t ? t.id : 'TOOL'; toolIcon(pic, t || { kind: 'turn' }, { pad: 2, live: t && isLive(t) ? t.live || 'radial' : null }); requestAnimationFrame(() => view.resize());

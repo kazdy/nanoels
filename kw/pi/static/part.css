@@ -124,3 +124,4 @@
 
 .p-opw { position: relative; flex: none; } .p-opw .p-op { padding-right: 58px; } .p-del { position: absolute; right: 0; top: 0; bottom: 0; width: 54px; min-height: 0; padding: 0; border: 0; background: transparent; font-size: 24px; color: var(--lab); } .p-opw .p-op.on + .p-del { color: #37444F; } :root[data-theme="light"] .p-opw .p-op.on + .p-del { color: #C5D0DB; }
 .p-stepx { flex: none; min-height: 60px; width: 48px; padding: 0; margin-left: -8px; border-left: 0; border-top-left-radius: 0; border-bottom-left-radius: 0; font-size: 22px; color: var(--lab); }
+.p-undo { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; flex: none; } .p-undo button { min-height: 48px; font-size: 19px; padding: 0; }

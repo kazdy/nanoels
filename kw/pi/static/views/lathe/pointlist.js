@@ -3,6 +3,7 @@
 import { h, numpad, sheet, toast, undoToast, textInput, clear } from '../../ui.js';
 import { num, short, dia } from './model.js';
 import { shapeOf, makeEven, complete } from './shape.js';
+import { history } from '../../history.js';
 import { MAX_DIA } from '../../threads.js';
 
 const KEY = 'kw-dro-points', BAR = 'kw-shape-bar', FACE = 'kw-shape-face', SAVED = 'kw-shapes';
@@ -13,13 +14,13 @@ const val = (v, here) => (v === 'here' ? +here.toFixed(3) : typeof v === 'number
 
 export function pointList(app) {
   if (app.points) return app.points;
-  const fns = new Set(), past = [], P = app.points = { pts: load(KEY, []).map((p) => ({ ...p })), bar: load(BAR, 0), name: load('kw-shape-name', ''), face: load(FACE, null), turned: load('kw-shape-turned', []), shown: [], on(f) { fns.add(f); } };
+  const fns = new Set(), P = app.points = { pts: load(KEY, []).map((p) => ({ ...p })), bar: load(BAR, 0), name: load('kw-shape-name', ''), face: load(FACE, null), turned: load('kw-shape-turned', []), shown: [], on(f) { fns.add(f); } };
   const st = () => app.els.st, hereD = () => dia(st().x.pos), hereZ = () => st().z.pos, tell = () => { for (const f of fns) f(); };
   const store = () => { save(KEY, P.pts); save(BAR, P.bar); save(FACE, P.face); save('kw-shape-turned', P.turned); save('kw-shape-name', P.name); P.shape = shapeOf(P.pts, P.bar, P.face); }; P.shape = shapeOf(P.pts, P.bar, P.face);
-  const keep = () => { past.push([P.pts, P.bar, P.name, P.face, P.turned]); if (past.length > 40) past.shift(); };
+  P.hist = history(() => [P.pts, P.bar, P.name, P.face, P.turned], (q) => { [P.pts, P.bar, P.name, P.face, P.turned] = q; store(); tell(); }); const keep = P.hist.keep;
   // bar Ø or the start of the bar changed: what was turned is no longer known
   P.change = (next, text = '', bar = P.bar, face = P.face) => { keep(); if (bar !== P.bar || face !== P.face) P.turned = []; P.pts = next; P.bar = bar; P.face = face; store(); tell(); if (text) undoToast(text, P.undo); };
-  P.undo = () => { const q = past.pop(); if (!q) return; [P.pts, P.bar, P.name, P.face, P.turned] = q; store(); tell(); };
+  P.undo = P.hist.undo;
   P.set = (list, bar = 0) => P.change(list.map((p, i) => ({ name: `P${i + 1}`, ...p })), '', bar);
   // where the bar starts in Z: the given place, otherwise Z 0 or the first point when that lies further out. The only source for every drawing and hint.
   P.faceZ = () => { if (P.face !== null && Number.isFinite(Number(P.face))) return Number(P.face); const z = P.pts.filter(complete).map((p) => Number(p.z)); return z.length ? Math.min(0, ...z) : 0; };
@@ -30,9 +31,9 @@ export function pointList(app) {
   // Returns what puts it back.
   P.shifted = () => {};      // the DRO moves its own metal with it
   P.shiftZero = (d) => {
-    if (!Number.isFinite(d) || Math.abs(d) < 1e-9) return () => {}; const was = P.face, mv = (z) => r3(Number(z) + d), back = (z) => r3(Number(z) - d);
+    if (!Number.isFinite(d) || Math.abs(d) < 1e-9) return () => {}; const moved = (e) => P.hist.each(([p, b, n, f, t]) => [p.map((q) => (q.z === null || q.z === undefined || q.z === '' || !Number.isFinite(Number(q.z)) ? q : { ...q, z: r3(Number(q.z) + e) })), b, n, f === null ? null : r3(f + e), t.map((q) => ({ ...q, z: r3(q.z + e) }))]); moved(d); const was = P.face, mv = (z) => r3(Number(z) + d), back = (z) => r3(Number(z) - d);
     P.face = mv(P.faceZ()); P.turned = P.turned.map((t) => ({ ...t, z: mv(t.z) })); P.pts = P.pts.map((p) => (p.z === null || p.z === undefined || p.z === '' || !Number.isFinite(Number(p.z)) ? p : { ...p, z: mv(p.z) })); P.shifted(d); store(); tell();
-    return () => { P.face = was === null ? null : back(P.face); P.turned = P.turned.map((t) => ({ ...t, z: back(t.z) })); P.pts = P.pts.map((p) => (p.z === null || p.z === undefined || p.z === '' || !Number.isFinite(Number(p.z)) ? p : { ...p, z: back(p.z) })); P.shifted(-d); store(); tell(); };
+    return () => { P.face = was === null ? null : back(P.face); P.turned = P.turned.map((t) => ({ ...t, z: back(t.z) })); P.pts = P.pts.map((p) => (p.z === null || p.z === undefined || p.z === '' || !Number.isFinite(Number(p.z)) ? p : { ...p, z: back(p.z) })); P.shifted(-d); moved(-d); store(); tell(); };
   };
   // the bar starts at this Z (the tool touched its face); returns what puts it back
   P.setFace = (z) => { const was = [P.face, P.turned]; if (P.face !== r3(z)) P.turned = []; P.face = r3(z); store(); tell(); return () => { [P.face, P.turned] = was; store(); tell(); }; };
@@ -43,7 +44,7 @@ export function pointList(app) {
     return () => { [P.face, P.turned] = was; store(); tell(); };
   };
   const name = () => { let n = 1; while (P.pts.some((p) => p.name === `P${n}`)) n++; return `P${n}`; };
-  P.canUndo = () => past.length > 0;
+  P.canUndo = P.hist.canUndo;
   P.addHere = () => { if (st()) P.change([...P.pts, { name: name(), d: +hereD().toFixed(3), z: +hereZ().toFixed(3) }]); };
   P.askD = (v = '', extra = {}) => numpad({ title: 'Ø of the point', unit: 'mm', value: v ?? '', check: (q) => (q > MAX_DIA ? `The lathe swings ${MAX_DIA} mm at most` : q <= 0 ? 'More than 0, please' : null), here: { label: 'Ø HERE', pos: () => `Ø${num(hereD())}` }, ...extra }).then((q) => val(q, hereD()));
   P.askZ = (v = '', extra = {}) => numpad({ title: 'Z of the point', unit: 'mm', allowNeg: true, value: v ?? '', hint: 'from the face, + towards the chuck', check: (q) => (Math.abs(q) > 600 ? 'Z is outside the lathe' : null), here: { label: 'Z HERE', pos: () => `Z ${num(hereZ())}` }, ...extra }).then((q) => val(q, hereZ()));

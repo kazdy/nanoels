@@ -89,7 +89,7 @@ test('a tap on Chamfer opens Chamfer, also when a status of the old mode comes i
 
 test('MODE lever: MANUAL shows the DRO and feeding, AUTO the cycles; nothing changes while it cuts', async ({ app: page }) => {
   await quiet(page); const lever = (v) => page.evaluate((v) => kwApp.sim.setMode(v), v), rail = (n) => page.locator('#rail').getByRole('button', { name: n, exact: true }), mode = () => page.evaluate(() => kwApp.els.st.mode);
-  await lever('auto'); await expect(rail('Lathe')).toBeVisible(); await expect(rail('DRO')).toBeHidden(); await expect(page.locator('#modebadge')).toHaveText('AUTO');
+  await lever('auto'); await expect(rail('Lathe')).toBeVisible(); await expect(rail('DRO')).toBeVisible(); await expect(page.locator('#modebadge')).toHaveText('AUTO');
   await page.getByRole('button', { name: 'Turn', exact: true }).click(); await page.evaluate(() => { const S = kwApp.sim; S.x = -31; S.z = -2; for (const [k, v] of [['zr', 0], ['zl', 25], ['xo', -30], ['xi', -29]]) S.setStop(k, v); });
   await lever('manual'); await expect(rail('DRO')).toBeVisible(); await expect(rail('Lathe')).toBeHidden(); await expect(rail('Part')).toBeHidden(); await expect(page.locator('.view.on')).toHaveAttribute('data-v', 'dro'); await expect.poll(mode).toBe(0);
   // feeding along Z: the screen stays, the lever has to wait for STOP
@@ -154,4 +154,19 @@ test('Part and Tools: blocks change their order by pulling them, a short tap sti
   await page.locator('.p-op').nth(1).click(); await expect(page.locator('.p-op').nth(1)).toHaveClass(/\bon\b/); expect(await ops()).toBe('face,groove,contour');
   await page.evaluate(() => kwApp.go('tools')); const ids = () => page.locator('.t-tool:not(.add)').evaluateAll((q) => q.map((b) => b.dataset.id)); const was = await ids(), T = page.locator('.t-tool:not(.add)'), a = await T.nth(0).boundingBox(), b = await T.nth(1).boundingBox();
   await page.mouse.move(a.x + a.width / 2, a.y + 60); await page.mouse.down(); await page.waitForTimeout(320); await page.mouse.move(b.x + b.width / 2 + 8, a.y + 60, { steps: 8 }); await page.mouse.up(); await expect.poll(ids).toEqual([was[1], was[0], ...was.slice(2)]);
+});
+
+test('UNDO and REDO: Points and Part, buttons and keyboard; a new zero in between keeps the old states true', async ({ app: page }, info) => {
+  await quiet(page); await page.getByRole('button', { name: 'Points', exact: true }).click(); await page.evaluate(() => { kwApp.points.hist.clear(); kwApp.sim.x = -15; kwApp.sim.z = 5; }); await here(page, 5);
+  const side = page.locator('.lathe .side'), U = side.getByRole('button', { name: 'UNDO', exact: true }), R = side.getByRole('button', { name: 'REDO', exact: true }), z = () => page.evaluate(() => kwApp.points.pts.map((p) => p.z).join()); await expect(R).toBeDisabled();
+  await page.getByRole('button', { name: /ADD POINT HERE/ }).click(); await drive(page, null, 12); await here(page, 12); await page.getByRole('button', { name: /ADD POINT HERE/ }).click(); expect(await z()).toBe('5,12');
+  await U.click(); expect(await z()).toBe('5'); await R.click(); expect(await z()).toBe('5,12'); await U.click();
+  await page.evaluate(() => kwApp.touchOff('z', 2, { scope: 'all' })); await here(page, 2); expect(await z()).toBe('-5');       // Z 12 is Z 2 now
+  await R.click(); expect(await z()).toBe('-5,2'); await page.keyboard.press('Control+z'); expect(await z()).toBe('-5'); await page.keyboard.press('Control+Shift+z'); expect(await z()).toBe('-5,2');
+  await U.click(); await page.getByRole('button', { name: /ADD POINT HERE/ }).click(); await expect(R).toBeDisabled();                    // a new change: nothing to do again
+  await page.evaluate(() => { kwApp.setProgram({ name: 'x', title: 'New part', kind: 'wizard', material: 'c45', stock: { d: 30, len: 60 }, ops: [{ op: 'face', p: {} }, { op: 'contour', tool: 'T1', p: {}, points: [{ d: 24, z: 0 }, { d: 24, z: 40 }] }] }); kwApp.go('part', 'shape'); });
+  const ops = () => page.evaluate(() => kwApp.program.ops.map((o) => o.op).join()), pu = page.locator('.p-undo').getByRole('button', { name: 'UNDO' }), pr = page.locator('.p-undo').getByRole('button', { name: 'REDO' }); await expect(page.locator('.p-opw')).toHaveCount(2); await expect(pu).toBeDisabled();
+  await page.getByRole('button', { name: 'Delete Turn' }).click(); expect(await ops()).toBe('face'); await page.getByRole('button', { name: 'Delete Face' }).click(); expect(await ops()).toBe('');
+  await pu.click(); expect(await ops()).toBe('face'); await pu.click(); expect(await ops()).toBe('face,contour'); await expect(pu).toBeDisabled(); await pr.click(); expect(await ops()).toBe('face'); await expect(page.locator('.p-opw')).toHaveCount(1);
+  await info.attach('undo', { body: await page.screenshot(), contentType: 'image/png' });
 });

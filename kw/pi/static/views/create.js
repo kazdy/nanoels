@@ -1,5 +1,6 @@
 // PART, step 1 SHAPE: the list of operations, a big drawing with sizes that can be tapped, a few main fields, the rest under
 // "More". The drawing shows what the chosen operation takes off (hatched), its passes and the tool where it works.
+import { undoButtons } from '../history.js';
 import { h, clear, fmt, numpad as pad, sheet, toast, undoToast, sortable } from '../ui.js';
 import { icon } from '../icons.js';
 import { OPS, generate, stepsOf, pointsOf, angleOfStep, threadBar, MOUNT, high } from '../gen.js';
@@ -62,7 +63,8 @@ export function mount(el, app, part) {
   const prog = () => part.prog;
 
   const list = h('div.p-ops.scroll'); sortable(list, '.p-opw', (a, b) => moveOp(a, b)); const addBtn = h('button.big.p-add', { onclick: palette }, '+ ADD');
-  const left = h('div.p-left', {}, h('div.p-order1', {}, 'Cuts, one after another'), list, addBtn);
+  const undoRow = h('div.p-undo');
+  const left = h('div.p-left', {}, undoRow, list, addBtn);
   const cv = h('canvas'), pv = new PartView(cv, { onDim: (id) => edit(id) });
   const views = h('div.p-seg', {}, ...[['cut', 'This cut'], ['done', 'Finished'], ['3d', '3D']].map(([k, l]) => h('button', { 'data-k': k, onclick: () => { view = k; draw(); } }, l)));
   const front = h('canvas.p-front'), frontBox = h('div.p-frontbox', {}, front, h('span', {}, 'from the tailstock'));
@@ -106,7 +108,7 @@ export function mount(el, app, part) {
     o.points = pointsOf(Q); step = Math.max(0, Math.min(step > n ? step - 1 : step, Q.steps.length - 1)); changed(); undoToast('Step deleted', () => { o.points = was; step = n; changed(); });
   }
   function renderList() {
-    clear(list);
+    clear(list); if (part.hist) clear(undoRow).append(...undoButtons(part.hist));
     prog().ops.forEach((o, i) => {
       const e = errOf(i), w = warnOf(i), b = h('button.p-op' + (i === sel ? '.on' : '') + (e ? '.bad' : w.length ? '.warn' : ''), { onclick: () => { sel = i; step = 0; more = false; paint(); } }, opIcon(o.op), h('span', {}, h('b', {}, OPS[o.op].name), h('i', {}, e ? bare(e) : summary(o)), o.corr && (o.corr.dia || o.corr.len) ? h('em.p-corr', {}, `${o.corr.dia ? `Ø ${sg(o.corr.dia)}` : ''}${o.corr.dia && o.corr.len ? ', ' : ''}${o.corr.len ? `Z ${sg(o.corr.len)}` : ''}`) : null));
       list.append(h('div.p-opw', {}, b, h('button.p-del', { 'data-nodrag': 1, 'aria-label': `Delete ${OPS[o.op].name}`, onclick: () => dropOp(i) }, '✕'))); if (i === sel) requestAnimationFrame(() => b.scrollIntoView({ block: 'nearest' }));

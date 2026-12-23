@@ -1,5 +1,6 @@
 // POINTS: the shared list of points (pointlist.js) as the way into the cycles: tap a row and the readouts count down to it, "Cut this
 // shape" makes a normal part out of it. The DRO shows the same list for driving by hand.
+import { undoButtons } from '../../history.js';
 import { h, numpad, sheet, toast } from '../../ui.js';
 import { MODE, MODE_WORD, num, short, dia, jobStep, passMode } from './model.js';
 import { programOf, problem } from './shape.js';
@@ -27,12 +28,12 @@ export function pointsPanel(L) {
 
   return {
     get points() { return P.pts; }, get shape() { return P.shape; }, set: P.set,
-    key: (st) => JSON.stringify([P.pts, P.bar, P.face, P.turned, L.point, P.canUndo(), st.on, P.shape.even]),
+    key: (st) => JSON.stringify([P.pts, P.bar, P.face, P.turned, L.point, P.hist.size, st.on, P.shape.even]),
     paint(side) {
       const list = h('div.lpts.scroll'), sel = L.point, S = P.shape, even = S.even;
       if (!P.pts.length) list.append(h('div.lempty', {}, h('b', {}, 'Drive somewhere and add the point.'), h('span', {}, 'Points with Ø and Z are joined to the line of your part. Tap a point to go back to it.')));
       P.pts.forEach((p, i) => list.append(P.row(i, { on: i === sel, go: L.goPoint, gone: drop })));
-      const head = h('div.lhead', {}, h('div.sp'), h('button', { disabled: P.canUndo() ? null : true, onclick: () => { L.point = -1; P.undo(); } }, 'UNDO'), h('button', { disabled: P.pts.length ? null : true, onclick: () => { drop(); P.clear(); } }, 'CLEAR ALL'));
+      const head = h('div.lhead', {}, h('div.sp'), undoButtons(P.hist, () => { L.point = -1; }), h('button', { disabled: P.pts.length ? null : true, onclick: () => { drop(); P.clear(); } }, 'CLEAR ALL'));
       side.append(head, list); if (even) side.append(h('button.hintbtn', { onclick: P.even }, h('b', {}, `Make them Ø${short(even.to)}`), h('span', {}, even.points.map((i) => P.pts[i].name).join(', '))));
       side.append(h('button.cutit', { disabled: S.nodes.length ? null : true, onclick: () => cut().catch(L.err) }, 'CUT THIS SHAPE'));
       const b = main('ADD POINT HERE', '', P.addHere, '.two'); L.live((s) => { b.lastChild.textContent = `Ø${num(dia(s.x.pos))}  Z ${num(s.z.pos)}`; }); side.append(h('div.lact', {}, h('button.ltype', { onclick: P.addTyped }, 'TYPE', h('span', {}, 'a point')), b));

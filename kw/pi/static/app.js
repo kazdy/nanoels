@@ -124,13 +124,15 @@ async function buildShell() {
     was = !!st.on; modeLever(st);
     paintTop(st); for (const [id] of VIEWS) app.views[id].status?.(st); assist.status(st);
   });
+  // a keyboard, when there is one: Ctrl / Cmd + Z, with Shift = again
+  document.addEventListener('keydown', (e) => { if (!(e.ctrlKey || e.metaKey) || e.key.toLowerCase() !== 'z' || /INPUT|TEXTAREA/.test(e.target.tagName) || $('#layer').childElementCount) return; const H = app.current === 'part' ? app.views.part.hist : ['dro', 'lathe'].includes(app.current) && app.points ? app.points.hist : null; if (H) { e.preventDefault(); (e.shiftKey ? H.redo : H.undo)(); } });
   document.body.classList.toggle('noels', !app.els.connected);
   paintTop();
 }
 
 // The MODE lever on the panel chooses what the screen offers: MANUAL = the DRO and feeding by hand, AUTO = cycles, parts and programs. The lever is the
 // only master, so the screen can never say something else than the panel. A machine without the lever (st.md missing) shows everything.
-const ONLY = { manual: ['dro', 'tools', 'settings'], auto: ['lathe', 'part', 'library', 'tools', 'settings'] };
+const ONLY = { manual: ['dro', 'tools', 'settings'], auto: ['dro', 'lathe', 'part', 'library', 'tools', 'settings'] };      // the DRO starts nothing by itself: it is there in both
 let leverSaid = '';
 function modeLever(st) {
   const now = st.md ? st.mdNow : null, badge = $('#modebadge'); if (st.md && st.md !== st.mdNow) { if (leverSaid !== st.md) toast(`MODE goes to ${st.md.toUpperCase()} when this is over. STOP ends it`, 'warn', 6000); leverSaid = st.md; } else leverSaid = '';

@@ -1,6 +1,7 @@
 // PART: the open part in three steps. 1 Shape (operations and sizes), 2 Check (dry run), 3 Send (the whole part, or cut by cut).
 // One blue button at the bottom right always means the next step. The open part is saved as a draft by itself; "Save" puts it
 // into Library. A program from CAM has no shape to edit: it starts with Check.
+import { history } from '../history.js';
 import { h, clear, fmt, sheet, textInput, toast, confirmBox, undoToast } from '../ui.js';
 import { icon } from '../icons.js';
 import { programOf } from './lathe/shape.js';
@@ -51,7 +52,9 @@ export function mount(el, app) {
     if (part.cam) return { ...part.cam }; const r = part.result, p = part.prog;
     return { name: p.name || slug(p.title), title: p.title, gcode: r ? r.gcode : '', stock: { d: p.stock.d, len: p.stock.len, bore: p.stock.bore }, face: r ? r.stock.face : 0, setup: p.setup || check.savedSetup(p.name) };
   }
-  function changed() { dirty = true; app.program = part.prog; app.programChanged(); S.regen(); S.paint(); paintTop(); paintBar(); }
+  // every change of the part, also of material and bar, can be taken back and done again
+  part.hist = history(() => JSON.stringify(part.prog), (s) => { part.prog = JSON.parse(s); app.ui.line.say({ done: true }); S.select(Math.min(S.sel, part.prog.ops.length - 1)); changed(); }); part.hist.clear();
+  function changed() { part.hist.note(); dirty = true; app.program = part.prog; app.programChanged(); S.regen(); S.paint(); paintTop(); paintBar(); }
   function runCheck() { if (dirty) { C.open(sourceOf()); dirty = false; } }
   function go(n) {
     if (n === 0) { C.pause(); step = 0; paintAll(); return; }
@@ -127,11 +130,12 @@ export function mount(el, app) {
     const p = part.prog, body = h('div.p-col'), row = (l, k, chips, hint) => h('button.p-field', { onclick: async () => { const v = await numpad({ title: l, unit: 'mm', value: fmt(p.stock[k] || 0), chips, hint, check: (q) => (k === 'd' && q > 250 ? 'The lathe swings 250 mm' : k === 'bore' && q >= p.stock.d ? 'smaller than the bar' : k !== 'bore' && !(q > 0) ? 'more than 0' : null) }); if (v !== null) { p.stock[k] = v; changed(); draw(); } } }, h('span', {}, l.toLowerCase().replace('ø', 'Ø')), h('b', {}, k === 'bore' && !p.stock.bore ? 'solid' : shape.n3(p.stock[k])));
     const draw = () => body.replaceChildren(row('Bar Ø', 'd', [10, 12, 16, 20, 25, 30, 40, 50, 60], ''), row('Out of the chuck', 'len', [20, 30, 40, 50, 60, 80, 100], 'from the jaws to the finished face'), row('Hole Ø of a tube', 'bore', [0], '0 = a solid bar')); draw(); sheet({ title: 'The bar', width: 560, body: () => body });
   }
-  function load(p, n = 1) { C.pause(); part.cam = null; part.prog = p; app.program = p; app.programChanged(); saved = p.inLibrary || ''; dirty = true; part.check = null; S.load(); S.regen(); S.paint(); step = n; paintAll(); }
+  function load(p, n = 1) { C.pause(); part.cam = null; part.prog = p; part.hist.clear(); app.program = p; app.programChanged(); saved = p.inLibrary || ''; dirty = true; part.check = null; S.load(); S.regen(); S.paint(); step = n; paintAll(); }
   function openCam(s) { part.cam = { name: s.name, title: s.title || s.name, gcode: s.gcode, stock: s.stock, setup: s.setup }; dirty = true; part.check = null; }
 
   S.regen(); S.paint(); paintAll();
   return {
+    get hist() { return part.hist; },
     load, get program() { return part.prog; }, get result() { return part.result; }, setMode(m) { if (m === 'sim') { go(2); return; } S.view = m === '3d' ? '3d' : 'cut'; S.paint(); },
     start: () => go(0), openWizard(p) { if (p && p !== part.prog) load(p, 2); part.cam = null; go(2); }, open(s) { openCam(s); go(2); }, check(s) { return s.ops ? this.openWizard(s) : this.open(s); }, change: (o) => C.change(o),
     show(sub) { if (sub === 'shape' && part.cam && app.program) { part.cam = null; dirty = true; } if (sub === 'shape') go(1); else if (sub === 'check') go(2); else if (sub === 'send') go(3); else if (sub === 'start') go(0); else go(step); if (app.tools !== part.toolsAt) { part.toolsAt = app.tools; dirty = true; S.regen(); S.paint(); paintBar(); } },
