@@ -11,7 +11,7 @@ API
   GET/PUT    /api/machine                lathe properties (defaults: static/data/machine-default.json)
   GET/PUT    /api/tools                  tool library (defaults: static/data/tools-default.json)
   GET        /api/programs               [{name, title, kind, material, updated}]
-  GET/PUT/DELETE /api/programs/<name>    wizard program (JSON) or G-code program ({kind:"gcode", gcode})
+  GET/PUT/DELETE /api/programs/<name>    (PUT ?new=1 refuses to replace an existing one) wizard program (JSON) or G-code program ({kind:"gcode", gcode})
   GET        /api/usb                    G-code files on USB sticks under --media and uploaded files
   GET        /api/file?path=...          read one of those files
   POST       /api/upload?name=...        upload a G-code file from the browser (body = text)
@@ -55,6 +55,43 @@ def write_json(fp, obj, private=False):
     os.replace(tmp, fp)
 
 
+TAIL_KINDS = ("centredrill", "reamer", "tap", "endmill", "livecentre", "deadcentre")
+TOOLS_VERSION = 2
+
+
+def migrate_tools(t, defaults):
+    """tools.json of an older version -> version 2. Nothing the owner typed is lost.
+
+    Added: slot (post | tail), sharp for threading inserts (60 degree partial profile = sharp tip), and the example tools of the
+    tailstock when there is none. An old kind "drill" or "mill" was always a live tool, so it stays in the tool post.
+    Same rules as migrateTools() in static/api.js.
+    """
+    if not isinstance(t, dict) or not isinstance(t.get("tools"), list) or t.get("version", 1) >= TOOLS_VERSION:
+        return t
+    out = []
+    for x in t["tools"]:
+        x = dict(x)
+        x.setdefault("slot", "tail" if x.get("kind") in TAIL_KINDS else "post")
+        if x.get("kind") == "thread" and "sharp" not in x:
+            code = f"{x.get('insert', '')} {x.get('name', '')}"
+            x["sharp"] = bool(re.search(r"A[G]?\s?60|60\s?°|ground|HSS", code, re.I)) or not re.search(r"\d(\.\d+)?\s?ISO", code, re.I)
+        for k in ("offX", "offZ"):
+            if k in x and not isinstance(x[k], (int, float)):
+                del x[k]
+        out.append(x)
+    ids = {x.get("id") for x in out}
+    if not any(x["slot"] == "tail" for x in out):
+        for d in defaults.get("tools", []):
+            if d.get("slot") != "tail":
+                continue
+            d, n = dict(d), 20
+            while d["id"] in ids:
+                d["id"], n = f"T{n}", n + 1
+            ids.add(d["id"])
+            out.append(d)
+    return {**t, "version": TOOLS_VERSION, "tools": out}
+
+
 class Store:
     """Files on the SD card. Shared by the HTTP handler and the assistant's server-side tools."""
 
@@ -96,8 +133,16 @@ class Store:
         return m
 
     def tools(self):
-        t = read_json(os.path.join(self.data, "tools.json"))
-        return t if t is not None else read_json(os.path.join(STATIC, "data", "tools-default.json"), {"tools": []})
+        fp = os.path.join(self.data, "tools.json")
+        t, defaults = read_json(fp), read_json(os.path.join(STATIC, "data", "tools-default.json"), {"tools": []})
+        if t is None:
+            return defaults
+        new = migrate_tools(t, defaults)
+        if new is not t:                      # keep the old file once, then write the new one
+            if not os.path.exists(fp + ".v1"):
+                shutil.copyfile(fp, fp + ".v1")
+            write_json(fp, new)
+        return new
 
     def save_tools(self, t):
         if not isinstance(t, dict) or not isinstance(t.get("tools"), list):
@@ -105,6 +150,7 @@ class Store:
         ids = [x.get("id") for x in t["tools"]]
         if len(ids) != len(set(ids)) or not all(isinstance(i, str) and i for i in ids):
             raise ValueError("every tool needs a unique id")
+        t = {**migrate_tools(t, {}), "version": TOOLS_VERSION}
         write_json(os.path.join(self.data, "tools.json"), t)
         return t
 
@@ -132,8 +178,10 @@ class Store:
         fp = self.prog_path(name)
         return read_json(fp) if fp and os.path.exists(fp) else None
 
-    def save_program(self, name, body):
+    def save_program(self, name, body, new=False):
         fp = self.prog_path(name)
+        if fp and new and os.path.exists(fp):
+            raise ValueError("name exists")   # the app asks: replace, or save under another name
         if not fp:
             raise ValueError("name: 2-40 characters a-z 0-9 - _")
         if not isinstance(body, dict):
@@ -270,7 +318,7 @@ class Handler(SimpleHTTPRequestHandler):
         return super().do_GET()
 
     def do_PUT(self):
-        path, _ = self._route()
+        path, q = self._route()
         s = self.store
         try:
             body = self._body()
@@ -281,7 +329,7 @@ class Handler(SimpleHTTPRequestHandler):
             if path == "/api/tools":
                 return self._json(200, s.save_tools(body))
             if path.startswith("/api/programs/"):
-                return self._json(200, s.save_program(path[len("/api/programs/"):], body))
+                return self._json(200, s.save_program(path[len("/api/programs/"):], body, new=q.get("new") == "1"))
         except ValueError as e:
             return self._json(400, {"error": str(e)})
         return self._json(404, {"error": "unknown endpoint"})

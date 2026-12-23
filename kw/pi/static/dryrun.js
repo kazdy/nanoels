@@ -13,7 +13,8 @@
 // collar Ø46 x 10, Multifix head Ø48 x 37, holder 31.4 x 29.6 x 60, 12 mm tool; the tip sits 1.6 mm ahead of
 // the cross slide's chuck-side edge. Simplified on purpose: boxes and cylinders, checked against the rotating
 // envelope (chuck, jaws, part) and the tailstock as solids of revolution.
-import { StockModel } from './stock.js';
+import { StockModel, parseGcode, timeMoves, toolOf as findTool, applyOf, holeOf, START_POS } from './stock.js';
+export { parseGcode };
 
 export const CENTRE_Z = 296;           // world height of the spindle axis
 export const NOSE_X = 132;             // spindle nose (front of the headstock)
@@ -25,7 +26,8 @@ export const HOLD_DEFAULTS = {
   faceplate: { name: 'Faceplate Ø200 (measure yours)', plateD: 200, plateT: 20, clampH: 30, clampReach: 25, maxRpm: 600 },
   centers: { name: 'Drive plate + lathe dog', plateD: 160, plateT: 15, dogL: 20, dogOut: 28, centreOut: 10, maxRpm: 1200 },
 };
-export const TAILSTOCK_DEFAULT = { liveCentreD: 44, liveCentreL: 45, quillD: 32, quillOut: 40 };
+export const TAILSTOCK_DEFAULT = { liveCentreD: 44, liveCentreL: 45, quillD: 32, quillOut: 75 };
+export const liveOut = (t) => Number(t && t.out) || Math.max(14, Math.min(26, 2.4 * ((t && t.dia) || 6)));   // cutter out of the collet, same as the drawing (tooldraw.js)
 export const HOLD_NAMES = { '3jaw': '3-jaw chuck', '4jaw': '4-jaw chuck', faceplate: 'Faceplate', centers: 'Between centres' };
 
 // ---------------------------------------------------------------- carriage bodies (tool frame)
@@ -36,7 +38,7 @@ const POST = { a: -44.1, c: 48 };      // Multifix post axis relative to the tip
 const BASE = { a: -64.1, c: 48 };      // axis of the Ø124 flange (= cross slide centre)
 
 export function carriageBodies(tool, live = null) {
-  const kind = live ? 'live-' + live : (tool && tool.kind) || 'turn';
+  const kind = live ? 'live-' + live : tool && tool.kind === 'thread' && tool.inside ? 'bore' : (tool && tool.kind) || 'turn', lo = live ? liveOut(tool) : 0;
   const tw = (tool && tool.width) || 2, td = (tool && tool.dia) || 6, reach = (tool && tool.reach) || 12;
   let d = { a: 0, c: 0 }, cut = [], shank = [];
   if (kind === 'groove') {
@@ -47,13 +49,19 @@ export function carriageBodies(tool, live = null) {
     cut = [{ t: 'box', a: [-4, 4], c: [0, 9], h: [-4, 0] }];
     shank = [{ t: 'box', a: [-10, 2], c: [9, 88], h: [-12, 0] }];
   } else if (kind === 'live-radial') {
-    cut = [{ t: 'ccyl', a: 0, h: 0, r: td / 2, c: [0, 14] }];
-    shank = [{ t: 'ccyl', a: 0, h: 0, r: 8, c: [14, 30] }, { t: 'ccyl', a: 0, h: 0, r: 17, c: [30, 112] }];
+    cut = [{ t: 'ccyl', a: 0, h: 0, r: td / 2, c: [0, lo] }];
+    shank = [{ t: 'ccyl', a: 0, h: 0, r: 9, c: [lo, lo + 17] }, { t: 'ccyl', a: 0, h: 0, r: 17, c: [lo + 17, lo + 86] }];
     d = { a: 0, c: 40 };
   } else if (kind === 'live-axial') {
-    cut = [{ t: 'acyl', c: 0, h: 0, r: td / 2, a: [-14, 0] }];
-    shank = [{ t: 'acyl', c: 0, h: 0, r: 8, a: [-30, -14] }, { t: 'acyl', c: 0, h: 0, r: 17, a: [-112, -30] }];
+    cut = [{ t: 'acyl', c: 0, h: 0, r: td / 2, a: [-lo, 0] }];
+    shank = [{ t: 'acyl', c: 0, h: 0, r: 9, a: [-lo - 17, -lo] }, { t: 'acyl', c: 0, h: 0, r: 17, a: [-lo - 86, -lo - 17] }];
     d = { a: -70, c: 30 };
+  } else if (kind === 'bore') {
+    // a round bar parallel to the axis, the tip cuts the wall on the operator's side; the holder grips it behind the reach
+    const bd = (tool && tool.dia) || 8, len = (tool && tool.reach) || 40;
+    cut = [{ t: 'box', a: [-3, 0], c: [-2.5, 0], h: [-3, 0] }];
+    shank = [{ t: 'acyl', c: -bd / 2 - 0.3, h: 0, r: bd / 2, a: [-len - 50, -1] }];
+    d = { a: -(len + 6.5), c: -28 - bd / 2 };
   } else {
     // 95° holder (SCLCR / SVJCR): the insert corner stands about 2 mm proud of the shank side
     cut = [{ t: 'box', a: [-9, 0], c: [0, 8], h: [-4, 0] }];
@@ -89,10 +97,11 @@ function shift(p, d) {
   return q;
 }
 
+const ROUND = [8, 30, 60, 82].map((q) => [Math.cos(q * Math.PI / 180), Math.sin(q * Math.PI / 180)]);   // a circle as boxes with their corners on it
 // cross-section of a primitive at axial position a: rectangles [c0, c1, h0, h1]
 function primRects(p, a, out) {
   if (p.t === 'box') { if (a >= p.a[0] && a <= p.a[1]) out.push([p.c[0], p.c[1], p.h[0], p.h[1]]); return; }
-  if (p.t === 'acyl') { if (a >= p.a[0] && a <= p.a[1]) { const r = p.r, s = r * 0.71; out.push([p.c - r, p.c + r, p.h - s, p.h + s], [p.c - s, p.c + s, p.h - r, p.h + r]); } return; }
+  if (p.t === 'acyl') { if (a >= p.a[0] && a <= p.a[1]) { for (const [u, v] of ROUND) out.push([p.c - p.r * u, p.c + p.r * u, p.h - p.r * v, p.h + p.r * v]); } return; }
   if (p.t === 'ccyl') { const da = a - p.a; if (Math.abs(da) < p.r) { const w = Math.sqrt(p.r * p.r - da * da); out.push([p.c[0], p.c[1], p.h - w, p.h + w]); } return; }
   // vcyl / cone, sliced in height
   const n = p.r1 !== undefined ? 8 : 1, dh = (p.h[1] - p.h[0]) / n;
@@ -134,10 +143,25 @@ export function prepareBodies(bodies) {
 // distance from the spindle axis (at c = axisC, h = 0) to a rectangle
 const rectDist = (r, axisC) => { const dc = Math.max(r[0] - axisC, 0, axisC - r[1]), dh = Math.max(r[2], 0, -r[3]); return Math.hypot(dc, dh); };
 
+const rectFar = (r, axisC) => Math.hypot(Math.max(Math.abs(r[0] - axisC), Math.abs(r[1] - axisC)), Math.max(Math.abs(r[2]), Math.abs(r[3])));
+
 // ---------------------------------------------------------------- setup -> rotating and static obstacles
 export function defaultSetup(stock = { d: 30, len: 60 }, opts = {}) {
   const d = stock.d || 30, stickOut = Math.ceil(((opts.needZ || stock.len || 40) + 8) / 5) * 5;
   return { hold: '3jaw', stockD: d, stockLen: stickOut + Math.max(20, Math.round(d * 0.8)), stickOut, allowance: opts.allowance ?? 1, tailstock: false, start: null };
+}
+
+// the tailstock with a tool in it, tip (or face of the centre hole) at world X = x: solids of revolution, then the block
+// on the bed (Fusion bodies "Korpus" and "Podstawa": the body overhangs the foot by 42 mm toward the chuck)
+export function tailBodies(T, tool, x) {
+  const L = [], k = tool.kind; let e = x;
+  const add = (len, rad, name) => { L.push({ x0: e, x1: e + len, r: rad, name }); e += len; };
+  if (k === 'livecentre') { for (let q = 0; q < 4; q++) add(2.4, 5 + 1.35 * q, 'tailstock centre'); add(6, 9, 'tailstock centre'); add(tool.len || T.liveCentreL, (tool.d || T.liveCentreD) / 2, 'live centre'); }
+  else if (k === 'deadcentre') { for (let q = 0; q < 4; q++) add(2, 5 + 1.2 * q, 'tailstock centre'); add(tool.len || 30, (tool.d || 17.8) / 2, 'tailstock centre'); }
+  else { add(tool.out || 60, (tool.d || 8) / 2, 'drill'); add(40, Math.max(18, (tool.d || 8) / 2 + 6), 'drill chuck'); }
+  add(T.quillOut, T.quillD / 2, 'tailstock quill');
+  L.push({ x0: e, x1: e + 152, box: { y: [-45, 45], h: [-84, 26] }, name: 'tailstock' }, { x0: e + 42, x1: e + 152, box: { y: [-60, 60], h: [-125, -84] }, name: 'tailstock' });
+  return L;
 }
 
 export function resolveSetup(setup, machine = {}) {
@@ -166,66 +190,10 @@ export function resolveSetup(setup, machine = {}) {
   const rawFaceX = holdFace + stickOut;                   // world X of the raw end of the bar
   const faceX = rawFaceX - allow;                         // world X of program Z0
   const stat = [];
-  const tail = setup.tailstock || hold === 'centers';
-  if (tail) {
-    const x = rawFaceX;
-    stat.push({ x0: x, x1: x + 6, r: 6, name: 'tailstock centre' }, { x0: x + 6, x1: x + 18, r: 14, name: 'tailstock centre' },
-      { x0: x + 18, x1: x + 18 + T.liveCentreL, r: T.liveCentreD / 2, name: 'live centre' },
-      { x0: x + 18 + T.liveCentreL, x1: x + 18 + T.liveCentreL + T.quillOut, r: T.quillD / 2, name: 'tailstock quill' });
-    // the tailstock itself is a block on the bed (Fusion bodies "Korpus" and "Podstawa"): the body overhangs the
-    // foot by 42 mm toward the chuck
-    const tx = x + 18 + T.liveCentreL + T.quillOut;
-    stat.push({ x0: tx, x1: tx + 152, box: { y: [-45, 45], h: [-84, 26] }, name: 'tailstock' }, { x0: tx + 42, x1: tx + 152, box: { y: [-60, 60], h: [-125, -84] }, name: 'tailstock' });
-  }
+  const tail = setup.tailstock || hold === 'centers', tailTool = setup.tailTool && /centre$/.test(setup.tailTool.kind) ? setup.tailTool : { kind: 'livecentre' };
+  if (tail) stat.push(...tailBodies(T, tailTool, rawFaceX));
   return { hold, H, T, rot, stat, faceX, rawFaceX, holdFace, partEnd: partEnd ?? (holdFace - (setup.stockLen - stickOut)), stickOut, gripR, allow, tail,
     stockModelLen: stickOut - allow + (hold === '3jaw' || hold === '4jaw' ? H.jawL : 10) };
-}
-
-// ---------------------------------------------------------------- G-code (H5 subset) -> moves
-export function parseGcode(text) {
-  const moves = [];
-  const st = { abs: true, inch: false, perRev: true, mode: 0, x: null, z: null, c: 0, f: 0, s: 0, css: false, vmax: 0, spin: false, tool: null, live: null, lastTool: null };
-  const lines = text.split(/\r?\n/);
-  for (let n = 0; n < lines.length; n++) {
-    let raw = lines[n];
-    const cm = raw.match(/\(([^)]*)\)/); const comment = cm ? cm[1] : '';
-    const code = raw.replace(/\([^)]*\)/g, ' ').replace(/;.*$/, '').toUpperCase();
-    const words = [...code.matchAll(/([A-Z])\s*([-+]?\d*\.?\d+)/g)].map((m) => [m[1], Number(m[2])]);
-    if (!words.length) continue;
-    let tx = null, tz = null, tc = null, motion = null;
-    for (const [L, v] of words) {
-      if (L === 'G') {
-        if (v === 0 || v === 1 || v === 32 || v === 33) motion = v === 33 ? 32 : v;
-        else if (v === 90) st.abs = true; else if (v === 91) st.abs = false;
-        else if (v === 20) st.inch = true; else if (v === 21) st.inch = false;
-        else if (v === 94) st.perRev = false; else if (v === 95) st.perRev = true;
-        else if (v === 96) st.css = true; else if (v === 97) st.css = false;
-      } else if (L === 'M') {
-        if (v === 3 || v === 4) st.spin = true; else if (v === 5) st.spin = false;
-        else if (v === 0 || v === 1) {
-          const t = comment.match(/\bKW\s+T(\d+)/i), lv = comment.match(/live tool\s+(AXIAL|RADIAL)/i);
-          if (lv) { st.live = lv[1].toLowerCase(); const lt = comment.match(/\bT(\d+)\b/); if (lt) st.tool = 'T' + Number(lt[1]); }
-          else if (/live tool done/i.test(comment)) { st.live = null; st.tool = st.lastTool; }
-          else if (t) { st.tool = 'T' + Number(t[1]); st.lastTool = st.tool; st.live = null; }
-          moves.push({ k: 'pause', line: n + 1, text: comment, tool: st.tool, live: st.live });
-        }
-      } else if (L === 'T') { st.tool = 'T' + Math.floor(v >= 100 ? v / 100 : v); st.lastTool = st.tool; }
-      else if (L === 'S') { if (st.css) st.vc = v; else if (words.some(([a, b]) => a === 'G' && b === 50)) st.vmax = v; else st.s = v; }
-      else if (L === 'F') st.f = st.inch ? v * 25.4 : v;
-      else if (L === 'X') tx = st.inch ? v * 25.4 : v;
-      else if (L === 'Z') tz = st.inch ? v * 25.4 : v;
-      else if (L === 'Y' || L === 'C') tc = v;
-    }
-    if (motion !== null) st.mode = motion;
-    if (tc !== null) st.c = st.abs ? tc : st.c + tc;
-    if (tx === null && tz === null) continue;
-    const x = tx === null ? st.x : (st.abs || st.x === null ? tx : st.x + tx);
-    const z = tz === null ? st.z : (st.abs || st.z === null ? tz : st.z + tz);
-    st.x = x; st.z = z;
-    const k = st.mode === 0 ? 'G0' : st.mode === 32 ? 'G32' : 'G1';
-    moves.push({ k, x, z, c: st.c, f: st.f, perRev: st.perRev, s: st.s, css: st.css ? st.vc : 0, vmax: st.vmax, spin: st.spin, tool: st.tool, live: st.live, line: n + 1 });
-  }
-  return moves;
 }
 
 // ---------------------------------------------------------------- the run
@@ -234,7 +202,8 @@ const fmt = (v) => { const s = (Math.round(v * 100) / 100).toFixed(2).replace(/\
 export function dryRun(gcode, setup, { machine = {}, tools = [] } = {}) {
   const S = resolveSetup(setup, machine);
   const moves = parseGcode(gcode);
-  const toolOf = (id) => tools.find((t) => t.id === id) || null;
+  const known = new Map();                                     // tool as the program describes it (its tag), completed from Tools
+  const toolOf = (id) => known.get(id) || tools.find((t) => t.id === id) || null;
   const bodyCache = new Map();
   const bodiesFor = (toolId, live) => {
     const key = `${toolId}|${live}`;
@@ -243,9 +212,6 @@ export function dryRun(gcode, setup, { machine = {}, tools = [] } = {}) {
   };
   const stock = new StockModel({ d: setup.stockD, len: S.stockModelLen }, { faceStock: S.allow });
   const events = [], segs = [];
-  const vx = ((machine.axes && machine.axes.x && machine.axes.x.maxFeedMmMin) || 2000) / 60;
-  const vz = ((machine.axes && machine.axes.z && machine.axes.z.maxFeedMmMin) || 4500) / 60;
-  const maxRpm = Math.min((machine.spindle && machine.spindle.maxRpm) || 2000, S.H.maxRpm || 1e9);
   const ev = (level, code, text, seg, extra = {}) => {
     const same = seg && events.find((e) => e.code === code && e.key === (extra.key ?? text) && e.seg !== undefined);
     if (same) { if (seg.i - same.segLast > 1) same.count++; same.segLast = seg.i; if (same.lines.length < 6 && !same.lines.includes(seg.line)) same.lines.push(seg.line); return; }
@@ -263,57 +229,63 @@ export function dryRun(gcode, setup, { machine = {}, tools = [] } = {}) {
   }
   if (S.hold === 'faceplate') ev('info', 'faceplate', `Faceplate: balance the part, ${S.H.maxRpm} rpm max for this setup`);
 
-  let pos = setup.start || { x: -(d / 2 + 5), z: -S.allow - 5 };
-  let t = 0, rpmNow = 0, spinSeen = false, overRpm = false, cutWithoutSpin = false, zDeep = -Infinity;
-  const rpmOf = (m, dia) => {
-    if (m.css) { let r = 1000 * m.css / (Math.PI * Math.max(dia, 1)); if (m.vmax) r = Math.min(r, m.vmax); return Math.min(r, maxRpm); }
-    return m.s;
-  };
+  const start = setup.start || START_POS(d, S.allow), time = timeMoves(moves, machine, start);   // the same clock as in Part and Lathe
+  let pos = start, spinSeen = false, overRpm = false, cutWithoutSpin = false, zDeep = -Infinity, text = '', tailIn = S.tail;
+  const baseStat = S.stat;
 
   for (let i = 0; i < moves.length; i++) {
-    const m = moves[i];
-    if (m.k === 'pause') { segs.push({ i: segs.length, k: 'pause', line: m.line, text: m.text, x0: pos.x, z0: pos.z, x1: pos.x, z1: pos.z, t0: t, t1: t, tool: m.tool, live: m.live }); stock.apply({ k: 'pause' }); continue; }
-    const x0 = pos.x, z0 = pos.z, x1 = m.x ?? x0, z1 = m.z ?? z0;
-    const len = Math.hypot(x1 - x0, z1 - z0);
-    const rpm = m.spin ? rpmOf(m, 2 * Math.abs(x1)) : 0;
-    if (m.spin) spinSeen = true;
-    if (rpm > (S.H.maxRpm || 1e9) && !overRpm) { overRpm = true; ev('warn', 'rpm', `S${Math.round(rpm)} is over the ${S.H.maxRpm} rpm limit of the ${HOLD_NAMES[S.hold].toLowerCase()} setup`, { i: segs.length, line: m.line, t0: t }); }
-    let dt;
-    if (m.k === 'G0') dt = Math.max(Math.abs(x1 - x0) / vx, Math.abs(z1 - z0) / vz);
-    else {
-      const r = rpm || rpmNow || 300;
-      const v = m.k === 'G32' ? m.f * r / 60 : m.perRev ? m.f * r / 60 : m.f / 60;
-      dt = len / Math.max(v, 0.05);
+    const m = moves[i], t = m.t0;
+    if (m.k === 'pause') {
+      const o = m.info || {}, seg = { i: segs.length, k: 'pause', line: m.line, text: m.text, info: o, x0: pos.x, z0: pos.z, x1: pos.x, z1: pos.z, t0: t, t1: t, tool: m.tool, live: m.live, op: m.op, tail: tailIn, ap: { k: 'pause', hole: holeOf(o) } };
+      text = m.text;
+      if ((o.what === 'tool' || o.what === 'live') && o.id) known.set(o.id, findTool(o.id, tools, o.kind ? o : null, m.text));
+      if (o.what === 'support') { const tl = tools.find((q) => q.id === o.id) || { kind: o.kind || 'livecentre' }; tailIn = true; seg.tail = true; seg.tailTool = tl; S.stat = tailBodies(S.T, tl, S.faceX); }
+      if (o.what === 'tailout') { tailIn = false; S.stat = []; }
+      if (o.what === 'tail' && o.kind !== 'tap') {           // room for the drill: the tailstock comes to the depth while the carriage waits beside the part
+        const tl = { ...(tools.find((q) => q.id === o.id) || {}), kind: o.kind, d: o.d, ...(o.out ? { out: o.out } : {}) }, keep = S.stat;
+        seg.tailTool = tl; S.stat = tailBodies(S.T, tl, S.faceX - o.z).filter((q) => q.name !== 'drill');
+        const hitT = collide(bodiesFor(seg.tool, null).filter((b) => b.part), { ...S, rot: [] }, stock, pos.x, pos.z);
+        if (hitT) ev('warn', 'room', `${hitT.body} is in the way of the ${hitT.obstacle} when you ${o.kind === 'reamer' ? 'ream' : 'drill'}: more quill out, or move the carriage towards the chuck`, seg, { key: 'room' });
+        if (o.z > S.stickOut - S.allow + S.H.jawL && (S.hold === '3jaw' || S.hold === '4jaw') && o.z > setup.stockLen) ev('info', 'through', 'The drill goes right through the bar', seg);
+        S.stat = keep;
+      }
+      segs.push(seg); stock.apply(seg.ap); continue;
     }
-    rpmNow = rpm || rpmNow;
-    const seg = { i: segs.length, k: m.k, line: m.line, x0, z0, x1, z1, t0: t, t1: t + dt, tool: m.tool, live: m.live, rpm, c: m.c };
+    if (m.k === 'C') { const seg = { i: segs.length, k: 'C', line: m.line, x0: pos.x, z0: pos.z, x1: pos.x, z1: pos.z, t0: t, t1: m.t1, tool: m.tool, live: m.live, rpm: 0, c: m.c, op: m.op, tail: tailIn, ap: { k: 'C', c: m.c } }; segs.push(seg); stock.apply(seg.ap); continue; }
+    if (!known.has(m.tool) && m.tool) known.set(m.tool, findTool(m.tool, tools, m.td, text));
+    const x0 = m.x0, z0 = m.z0, x1 = m.x1, z1 = m.z1;
+    const len = Math.hypot(x1 - x0, z1 - z0);
+    const rpm = m.rpm;
+    if (m.spin) spinSeen = true;
+    if (rpm > (S.H.maxRpm || 1e9) && !overRpm) { overRpm = true; ev('warn', 'rpm', `S${Math.round(rpm)} is over the ${S.H.maxRpm} rpm limit of the ${HOLD_NAMES[S.hold].toLowerCase()}`, { i: segs.length, line: m.line, t0: t }); }
+    const seg = { i: segs.length, k: m.k, line: m.line, x0, z0, x1, z1, t0: t, t1: m.t1, tool: m.tool, live: m.live, rpm, c: m.c, op: m.op, tail: tailIn, ap: applyOf(m, toolOf(m.tool) || { kind: 'turn' }) };
     segs.push(seg);
-    t += dt;
 
     // samples along the move, checked against the stock as it was before this move
     const bodies = bodiesFor(m.tool, m.live);
     const n = Math.max(1, Math.ceil(len / 0.5));
     let hit = null, rapidIn = false, maxAp = 0, heavy = 0, sideLoad = false, pastCentre = false;
     const kind = m.live ? 'live' : ((toolOf(m.tool) || {}).kind || 'turn');
-    const tk = kind === 'groove' ? 'groove' : 'turn', tl = toolOf(m.tool) || {};
+    const tl = toolOf(m.tool) || {}, inside = kind === 'bore' || (kind === 'thread' && tl.inside);
     const cutting = m.k !== 'G0' && m.k !== 'G32' && !m.live;
     const lim = kind === 'groove' ? 25 : 3;   // mm on radius
     for (let s = 1; s <= n && !hit; s++) {
       const f = s / n, x = x0 + (x1 - x0) * f, z = z0 + (z1 - z0) * f;
-      const rTip = Math.abs(x), rPart = Math.min(stock.rAt(z - 0.06), stock.rAt(z + 0.06));
-      if (m.k === 'G0' && !m.live && rTip < rPart - 0.05 && !inThread(stock, z, rTip)) rapidIn = { x, z };
+      const rTip = Math.abs(x), rPart = Math.min(stock.rAt(z - 0.06), stock.rAt(z + 0.06)), rHole = Math.max(stock.riAt(z - 0.06), stock.riAt(z + 0.06));
+      if (m.k === 'G0' && !m.live && rTip < rPart - 0.05 && rTip > rHole - (rHole > 0 ? -0.05 : 1) && !inThread(stock, z, rTip)) rapidIn = { x, z };
       if (m.k !== 'G0' && !m.live) {
-        const ap = rPart - rTip; if (m.k === 'G1' && Math.abs(z1 - z0) >= Math.abs(x1 - x0) && ap > 0.02) { maxAp = Math.max(maxAp, ap); if (ap > lim) heavy += len / n; }
+        const ap = rPart <= 0 ? 0 : inside ? rTip - rHole : rPart - rTip; if (m.k === 'G1' && Math.abs(z1 - z0) >= Math.abs(x1 - x0) && ap > 0.02) { maxAp = Math.max(maxAp, ap); if (ap > lim) heavy += len / n; }
+        if (inside && ap > 4 && rPart > 0) ev('crash', 'solid', `The boring bar runs into solid material at Z${fmt(z)}: the hole ends there`, seg, { key: 'solid', x, z });
         if (kind === 'groove' && Math.abs(z1 - z0) > 0.05 && ap > 0.5) sideLoad = true;
-        if (x > 0.3 && rPart > 0) pastCentre = true;
+        if (x > 0.9 + (tl.noseR || 0) && rPart > 0) pastCentre = true;
       }
       hit = collide(bodies, S, stock, x, z);
       // the cut happens as the tool goes: remove material up to this sample before checking the next one
-      if (cutting) stock.apply({ k: m.k, d: 2 * rTip, z, f: m.f, tk, tw: tl.width, c: m.c });
+      if (cutting) stock.apply({ ...seg.ap, d: -2 * x, z });
     }
     if (hit) {
       const tl2 = toolOf(m.tool) || {};
-      const why = hit.obstacle === 'part' && hit.bodyId === 'shank' && kind === 'groove' ? ` (blade reach ${tl2.reach || 12} mm: set "reach" in Tools if yours is longer)` : '';
+      const why = hit.obstacle === 'part' && hit.bodyId === 'shank' && kind === 'groove' ? ` (blade reach ${tl2.reach || 12} mm: change it in Tools if yours is longer)` : '';
       const why2 = /tailstock|quill|live centre/.test(hit.obstacle) && hit.bodyId !== 'insert' ? ' (more quill out, or a shorter live centre)' : '';
       ev('crash', 'hit', `${hit.body} hits the ${hit.obstacle}${why}${why2}`, seg, { key: hit.body + hit.obstacle, x: hit.x, z: hit.z, body: hit.bodyId });
     }
@@ -327,16 +299,17 @@ export function dryRun(gcode, setup, { machine = {}, tools = [] } = {}) {
       zDeep = Math.max(zDeep, Math.max(z0, z1));
     }
     if (Math.abs(x1) > ((machine.swingMm || 250) / 2)) ev('warn', 'travel', `X beyond the swing (Ø${fmt(2 * Math.abs(x1))})`, seg, { key: 'travel' });
-    if (!cutting || hit) stock.apply({ k: m.k, d: 2 * Math.abs(x1), z: z1, f: m.f, live: m.live, tk, tw: tl.width, td: tl.dia, c: m.c });
+    if (!cutting || hit) stock.apply(seg.ap);
     pos = { x: x1, z: z1 };
   }
   if (zDeep > S.stickOut - S.allow) ev('crash', 'reach', `The program cuts to Z${fmt(zDeep)} but only ${fmt(S.stickOut - S.allow)} mm stick out past Z0`, null);
+  S.stat = baseStat;
   const crashes = events.filter((e) => e.level === 'crash').length, warns = events.filter((e) => e.level === 'warn').length;
-  return { setup: S, segs, events, stats: { time: t, crashes, warns, moves: segs.length }, tools: [...new Set(moves.map((m) => m.tool).filter(Boolean))], bodiesFor };
+  return { setup: S, segs, events, stats: { time, crashes, warns, moves: segs.length }, tools: [...new Set(moves.map((m) => m.tool).filter(Boolean))], bodiesFor, toolOf, model: stock };
 }
 
 // the tool sits in a thread groove it has cut (G32 passes are not removed from the model, only recorded)
-const inThread = (stock, z, r) => stock.threads.some((t) => z >= Math.min(t.zStart, t.zEnd) - 0.1 && z <= Math.max(t.zStart, t.zEnd) + 0.1 && r >= t.dMinor / 2 - 0.05);
+const inThread = (stock, z, r) => stock.threads.some((t) => z >= Math.min(t.zStart, t.zEnd) - 0.1 && z <= Math.max(t.zStart, t.zEnd) + 0.1 && (t.inside ? r <= t.dMajor / 2 + 0.05 : r >= t.dMinor / 2 - 0.05));
 
 // first collision of any carriage body with the rotating envelope, the tailstock or (except the cutting edge) the part
 export function collide(bodies, S, stock, x, z) {
@@ -362,8 +335,8 @@ export function collide(bodies, S, stock, x, z) {
     }
     if (b.part && bnd < stock.d / 2) {
       for (let a = b.a0; a <= b.a1; a++) {
-        const rp = stock.rAt(z + a); if (rp <= 0) continue;
-        for (const r of b.slices[a - b.a0]) if (rectDist(r, axisC) < rp - 0.05) return { body: b.name, bodyId: b.id, obstacle: 'part', x, z };
+        const rp = stock.rAt(z + a), ri = stock.riAt(z + a); if (rp <= 0) continue;
+        for (const r of b.slices[a - b.a0]) if (rectDist(r, axisC) < rp - 0.05 && (ri <= 0 || rectFar(r, axisC) > ri + 0.05)) return { body: b.name, bodyId: b.id, obstacle: 'part', x, z };
       }
     }
   }
@@ -381,15 +354,8 @@ export function poseAt(run, t) {
 }
 
 // stock state after segment index i (inclusive), for playback
-export function stockAt(run, setupIn, i, toolsList = []) {
-  const S = run.setup;
-  const st = new StockModel({ d: setupIn.stockD, len: S.stockModelLen }, { faceStock: S.allow });
-  const toolOf = (id) => toolsList.find((t) => t.id === id) || {};
-  for (let k = 0; k <= i && k < run.segs.length; k++) {
-    const s = run.segs[k];
-    if (s.k === 'pause') { st.apply({ k: 'pause' }); continue; }
-    const tl = toolOf(s.tool);
-    st.apply({ k: s.k, d: 2 * Math.abs(s.x1), z: s.z1, live: s.live, tk: tl.kind === 'groove' ? 'groove' : 'turn', tw: tl.width, td: tl.dia, c: s.c });
-  }
+export function stockAt(run, setupIn, i) {
+  const S = run.setup, st = new StockModel({ d: setupIn.stockD, len: S.stockModelLen }, { faceStock: S.allow });
+  for (let k = 0; k <= i && k < run.segs.length; k++) st.apply(run.segs[k].ap);
   return st;
 }

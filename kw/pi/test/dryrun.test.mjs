@@ -19,11 +19,11 @@ for (const t of TEMPLATES) {
   const g = generate(p, ctx);
   assert.equal(g.errors.length, 0, `${t.id}: ${g.errors[0]}`);
   const needZ = Math.max(...g.moves.filter((m) => m.z !== undefined && m.k === 'G1').map((m) => m.z));
-  const setup = defaultSetup(p.stock, { needZ, allowance: 1 });
+  const setup = defaultSetup(p.stock, { needZ, allowance: g.stock.face });
   if (p.stock.d > 60) setup.hold = '4jaw';
   const r = dryRun(g.gcode, setup, { machine, tools });
   assert.deepEqual(crashes(r).map((e) => `${e.text} (line ${e.line})`), [], `${t.id} should run clean`);
-  assert.ok(r.stats.time > 10, `${t.id}: time ${r.stats.time}`);
+  assert.ok(Math.abs(r.stats.time - g.stats.time) < 1e-6, `${t.id}: Part says ${g.stats.time}, Check says ${r.stats.time}`);
   n++;
 }
 
@@ -65,10 +65,21 @@ const cen = (o) => dryRun('G21 G90 G95\nG97 S500 M3\nG0 X-16 Z5\nG1 X-14 Z30 F0.
 assert.ok(crashes(cen({ quillOut: 5 })).some((e) => /tailstock/.test(e.text)), 'short quill');
 assert.equal(crashes(cen({ quillOut: 90 })).length, 0, 'long quill is clear: ' + JSON.stringify(crashes(cen({ quillOut: 90 }))));
 
+// 8. tailstock tools and boring bars
+const two = (gc, x = {}) => dryRun(gc, { hold: '3jaw', stockD: 40, stockLen: 90, stickOut: 50, allowance: 0, ...x }, { machine, tools });
+const boreG = (d, z) => `G21 G90 G95\n(@pause tail id=T24 kind=drill d=14 z=30 out=120)\nM0 (Drill)\n(@pause tool id=T9 kind=bore d=10 nr=0.4)\nM0 (Mount T9)\nG97 S800 M3\nG0 Z-2\nG0 X-6.5\nG0 X-${d / 2}\nG1 X-${d / 2} Z${z} F0.05\nG0 X-6.5 Z${z}\nG0 Z-2\nM5\n`;
+assert.deepEqual(crashes(two(boreG(16, 25))), [], 'the bar fits into the drilled hole');
+assert.ok(crashes(two(boreG(16, 40))).length, 'deeper than the hole: the bar hits the bottom');
+r = two('G21 G90 G95\n(@pause support id=T28 kind=livecentre)\nM0 (Put the centre in)\nG97 S500 M3\nG0 X-21 Z0\nG1 X-1 Z0 F0.1\nG0 X-21 Z0\nM5\n'); assert.ok(crashes(r).some((e) => /centre/.test(e.text)), 'facing into the centre that was put in during the program');
+// 9. the live tool has a body: from the side it must not reach into a big shoulder, from the front not into the bar
+r = two('G21 G90 G94\n(@pause live pos=axial side=front id=T6 kind=mill d=4)\nM0 (Mount the live tool from the front)\nG0 X-10 Z-2\nG1 X-10 Z25 F100\nG0 X-10 Z-2\n'); assert.ok(crashes(r).some((e) => /Live spindle hits the part/.test(e.text)), 'live spindle into the face: ' + JSON.stringify(r.events));
+r = two('G21 G90 G94\n(@pause live pos=radial side=side id=T8 kind=mill d=6)\nM0 (Mount the live tool from the side)\nG0 X-22 Z45\nG1 X-17 Z45 F100\nG0 X-22 Z45\n'); assert.ok(crashes(r).some((e) => /jaws|chuck/.test(e.text)), 'live spindle beside the jaws');
+
 // parser and bodies
 const mv = parseGcode('G20 G90\nG0 X-0.5 Z0.1\nM0 (KW T3 Grooving: mount)\nG1 X-0.4 F0.004\n');
 assert.equal(mv[0].x, -12.7); assert.equal(mv[2].tool, 'T3'); assert.ok(Math.abs(mv[2].f - 0.1016) < 1e-9);
-assert.equal(parseGcode('M0 (KW T01 OD ROUGH: mount tool)')[0].tool, 'T1', 'CAM T01 is library T1');
+assert.equal(parseGcode('M0 (KW T01 OD ROUGH: mount tool)')[0].tool, 'T1', 'older programs: CAM T01 is library T1');
+assert.equal(parseGcode('(@pause tool id=T3 kind=groove w=2)\nM0 (Mount T3: grooving 2 mm)')[0].info.w, 2);
 const b = prepareBodies(carriageBodies(tools[0]));
 const slide = b.find((x) => x.id === 'slide');
 assert.equal(slide.a1, -1, 'cross slide edge 1.6 mm behind the tip');

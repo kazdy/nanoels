@@ -1,6 +1,8 @@
 // node kw/pi/test/gen.test.mjs : testy generatora i danych skrawania
-import { generate, guidePlan, expandContour, OPS } from '../static/gen.js';
-import { cutting } from '../static/cutting.js';
+import { generate, guidePlan, expandContour, noseShift, stepsOf, pointsOf, threadEnd, threadBar, threadHole, OPS } from '../static/gen.js';
+import { cutting, evenPasses, threadDepths, undercutFor, UNDERCUT, powerAt } from '../static/cutting.js';
+import { readProgram, parseTag } from '../static/stock.js';
+import { TEMPLATES, fromTemplate } from '../static/templates.js';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 
@@ -9,7 +11,7 @@ const materials = rd('materials.json').materials, machine = rd('machine-default.
 const ctx = { machine, materials, tools };
 
 // podzbiór, który wykonuje firmware KW
-const OK = /^(\(.*\)|G21 G90 G18|G9[45]|G97 S\d+ M3|M[025]( \(.*\))?|G0 X-?[\d.]+ Z-?[\d.]+|G1 X-?[\d.]+ Z-?[\d.]+ F[\d.]+|G32 Z-?[\d.]+ F[\d.]+|G0 Y[\d.]+ F\d+)$/;
+const OK = /^(\(.*\)|G21 G90 G18|G9[45]|G97 S\d+ M3|M[025]( \(.*\))?|G0 X-?[\d.]+ Z-?[\d.]+|G0 [XZ]-?[\d.]+|G1 X-?[\d.]+ Z-?[\d.]+ F[\d.]+|G32 Z-?[\d.]+ F[\d.]+|G0 Y[\d.]+ F\d+)$/;
 const check = (g) => { for (const l of g.trim().split('\n')) assert.match(l, OK, `linia spoza podzbioru H5: ${l}`); };
 
 // 1. wałek stopniowany z fazką i promieniem
@@ -23,8 +25,8 @@ let r = generate(shaft, ctx);
 assert.deepEqual(r.errors, []); check(r.gcode);
 assert.ok(r.gcode.includes('G95'), 'toczenie w G95');
 assert.ok(/G97 S\d+ M3/.test(r.gcode));
-// X zawsze <= 0 w toczeniu
-for (const l of r.gcode.split('\n')) { const m = l.match(/^G[01] X(-?[\d.]+)/); if (m) assert.ok(Number(m[1]) <= 0, l); }
+// X zawsze <= 0 w toczeniu; tylko planowanie przechodzi za oś o promień płytki (R 0,4), inaczej zostaje czop
+for (const l of r.gcode.split('\n')) { const m = l.match(/^G[01] X(-?[\d.]+)/); if (m) assert.ok(Number(m[1]) <= 0.4 + 1e-9, l); }
 // najmniejsza średnica wykańczania = 16
 const g1x = r.gcode.split('\n').filter((l) => l.startsWith('G1')).map((l) => -2 * Number(l.match(/X(-?[\d.]+)/)[1]));
 assert.ok(Math.abs(Math.min(...g1x.filter((d) => d > 10)) - 16) < 1e-6 || g1x.includes(16));
@@ -32,6 +34,7 @@ assert.ok(Math.abs(Math.min(...g1x.filter((d) => d > 10)) - 16) < 1e-6 || g1x.in
 const cd = cutting({ material: materials.find((m) => m.id === 'c45'), kind: 'rough', dia: 125, machine });
 assert.ok(cd.powerKw <= machine.spindle.powerKw * machine.spindle.efficiency * 0.75 + 0.01);
 assert.ok(cd.rpm > 200 && cd.rpm < 500, `C45 Ø125 obroty ${cd.rpm}`);
+assert.ok(cd.powerKw <= powerAt(machine, cd.rpm) + 0.011 && powerAt(machine, cd.rpm) < 0.2, 'constant torque: at 360 rpm 4.8 Nm is less than 0.2 kW');
 // zaokrąglenie: punkty łuku między (16,15-) a (24,15)
 const ex = expandContour(shaft.ops[1].points);
 assert.ok(ex.length > shaft.ops[1].points.length + 2);
@@ -51,7 +54,7 @@ assert.equal(r.errors.length, 1); assert.match(r.errors[0], /too narrow/);
 const holes = { name: 'kolnierz', material: 'pa4', stock: { d: 60 }, ops: [{ op: 'drillFace', tool: 'T7', p: { pcd: 40, n: 4, depth: 6 } }] };
 r = generate(holes, { ...ctx, machine: { ...machine, cAxis: { mode: 'manual' } } });
 assert.deepEqual(r.errors, []); check(r.gcode);
-assert.equal((r.gcode.match(/M0 \(KW C/g) || []).length, 4);
+assert.equal((r.gcode.match(/M0 \(Turn the chuck to C/g) || []).length, 4);
 // wpust i nacięcie
 r = generate({ name: 'w', material: 'c45', stock: { d: 20 }, ops: [{ op: 'keyway', tool: 'T6', p: {} }, { op: 'slotFace', tool: 'T6', p: { d: 10, cross: 1 } }] }, ctx);
 assert.deepEqual(r.errors, []); check(r.gcode);
@@ -59,7 +62,11 @@ assert.deepEqual(r.errors, []); check(r.gcode);
 r = generate({ name: 'x', material: 'c45', stock: { d: 30 }, ops: [{ op: 'contour', p: {}, points: [{ d: 20, z: 0 }, { d: 18, z: 10 }] }] }, ctx);
 assert.match(r.errors[0], /undercut/);
 // wszystkie operacje mają budowniczego
-for (const k of Object.keys(OPS)) assert.ok(generate({ name: 't', material: 'c45', stock: { d: 30 }, ops: [{ op: k, tool: { turn: 'T1', groove: 'T3', thread: 'T4', drill: 'T7', mill: 'T6' }[OPS[k].toolKinds[0]], p: {}, points: [{ d: 20, z: 0 }, { d: 20, z: 10 }, { d: 30, z: 10 }] }] }, ctx).moves.length > 0, k);
+for (const k of Object.keys(OPS)) {
+  const tool = OPS[k].tail ? { centredrill: 'T20', drill: 'T22', ream: 'T25', tap: 'T26', support: 'T28' }[k] : { turn: 'T1', bore: 'T9', groove: 'T3', thread: 'T4', drill: 'T7', mill: k === 'flats' ? 'T12' : 'T6' }[OPS[k].toolKinds[0]];
+  const points = k === 'bore' ? [{ d: 20, z: 0 }, { d: 20, z: 10 }] : [{ d: 20, z: 0 }, { d: 20, z: 10 }, { d: 50, z: 10 }];
+  assert.ok(generate({ name: 't', material: 'c45', stock: { d: 50, bore: { bore: 15, ream: 9.8, tap: 6.8 }[k] || 0 }, ops: [{ op: k, tool, p: {}, points }] }, { ...ctx, tools: [...tools, { id: 'T12', name: 'mill 12', kind: 'mill', material: 'carbide', dia: 12, flutes: 3 }] }).moves.length > 0, k);
+}
 // guided steps: every step that waits for the tool has one reachable target, cycles have all four stops
 const steps = guidePlan(shaft, ctx), hand = guidePlan(shaft, ctx, { style: 'hand' });
 for (const st of [steps, hand]) for (const s of st) {
@@ -69,4 +76,71 @@ for (const st of [steps, hand]) for (const s of st) {
 }
 assert.ok(steps.some((s) => s.phase === 'cycle' && s.setup.xi === -8), 'finishing cycle ends at Ø16');
 assert.ok(hand.some((s) => s.axis === 'x' && s.dia === 16) && hand.length > steps.length);
+
+// ---------------------------------------------------------------- numbers from the machinist review (T/review/reports/machinist.md)
+const near = (a, b, t = 0.002, m = '') => assert.ok(Math.abs(a - b) <= t, `${m} ${a} vs ${b}`);
+// 6. thread depth: sharp 60 degree tip R 0.05 = 0.7578 P - 0.05 per side, full form 0.6134 P. Same formula as kwThreadRootDu() in h5/kw_ui.cpp;
+//    the table at cgtk.co.uk/metalwork/data/threadinfeed gives 1.52 for a sharp point at P 2, minus the nose = 1.47
+near((16 - threadEnd(16, 2, { sharp: true })) / 2, 1.4656, 0.001, 'M16 sharp'); near((16 - threadEnd(16, 2, { sharp: false })) / 2, 1.2269, 0.001, 'M16 full form');
+near(threadEnd(10, 1.5, { sharp: true, inside: true }), threadHole(10, 1.5) + 2 * (0.6495 * 1.5 - 0.05), 0.01, 'M10 nut'); near(threadEnd(10, 1.5, { sharp: false, inside: true }), 10, 1e-6);
+// bar before the thread inside 6g (Ganter technical data: M10 9.732-9.968, M16 15.682-15.962, M24 23.577-23.952; M6 5.794-5.974 from the same rule es = -(15 + 11 P) um)
+for (const [d, p, lo, hi] of [[6, 1, 5.794, 5.974], [10, 1.5, 9.732, 9.968], [16, 2, 15.682, 15.962], [24, 3, 23.577, 23.952]]) assert.ok(threadBar(d, p) > lo && threadBar(d, p) < hi, `bar for M${d}: ${threadBar(d, p)}`);
+near(threadBar(16, 2), 15.9);
+// 11. passes: get thinner, never under 0.05 mm (Sandvik, infeed method in thread turning), full depth at the end
+for (const h of [0.33, 0.61, 1.09, 1.47, 2.2]) { const q = threadDepths(h, { spring: 1 }); for (let i = 1; i < q.length - 1; i++) { assert.ok(q[i] - q[i - 1] >= 0.05 - 1e-9, `h ${h} pass ${i + 1}: ${q[i] - q[i - 1]}`); assert.ok(i < 2 || q[i] - q[i - 1] <= q[i - 1] - q[i - 2] + 1e-9); } near(q[q.length - 1], h, 1e-9); near(q[q.length - 2], h, 1e-9); }
+assert.deepEqual(evenPasses(1, 0.48).map((v) => Math.round(v * 1000)), [333, 667, 1000], 'no thin last facing pass');
+// 12. thread speed: 600 mm/min along Z at most (M16x2 at 300 rpm: run-in 1.2 mm)
+const th = (d, pitch) => cutting({ material: materials.find((m) => m.id === 'c45'), kind: 'thread', dia: d, pitch, machine }).rpm;
+assert.ok(th(16, 2) <= 300 && th(24, 3) <= 200 && th(6, 1) <= 600 && th(16, 2) >= 250);
+// 15. HSS and boring bars
+const c45 = materials.find((m) => m.id === 'c45'), hss = cutting({ material: c45, toolMat: 'hss', kind: 'rough', dia: 30, machine }), out1 = cutting({ material: c45, kind: 'finish', dia: 30, machine }), in1 = cutting({ material: c45, kind: 'finish', dia: 30, machine, inside: true });
+assert.ok(hss.rpm >= 200 && hss.rpm <= 300, `HSS ${hss.rpm}`); near(in1.f, out1.f / 2, 0.001); near(in1.ap, out1.ap / 2, 0.011);
+near(cutting({ material: c45, toolMat: 'hss', kind: 'drill', dia: 10, toolDia: 10, machine }).rpm, 640, 1, 'drill 10 C45 HSS');
+
+// 7, 8. safe moves: every pause starts with single axes, the spindle is off and the tool away before a tool change
+const shaft2 = fromTemplate(TEMPLATES.find((t) => t.id === 'shaft-thread'));
+for (const t of TEMPLATES) {
+  const g = generate(fromTemplate(t), ctx); assert.deepEqual(g.errors, [], t.id); assert.deepEqual(g.warnings, [], t.id); check(g.gcode);
+  const L = g.gcode.split('\n'); let spin = false;
+  L.forEach((l, i) => {
+    if (/M3$/.test(l)) spin = true; if (l === 'M5') spin = false;
+    if (!l.startsWith('M0')) return;
+    const text = l.slice(4, -1), tg = parseTag(L[i - 1].slice(1, -1));
+    assert.ok(text.length <= 120 && new TextEncoder().encode(text).length <= 126, `${text.length}: ${text}`); assert.ok(!/KW|[()]/.test(text), text); assert.match(text, /START$/); assert.ok(tg && tg.tag === 'pause' && tg.what, L[i - 1]);
+    if (['tool', 'live', 'tailtool', 'support'].includes(tg.what)) assert.equal(spin, false, `${t.id}: the spindle is off for "${text}"`);
+    const mv = L.slice(i + 1).filter((q) => /^G(0|1|32) [XZ]/.test(q)).slice(0, 2);
+    const stop = L.slice(i + 1).findIndex((q) => q.startsWith('M0')), first = L.slice(i + 1).findIndex((q) => /^G(0|1|32) [XZ]/.test(q));
+    if (first >= 0 && (stop < 0 || first < stop)) for (const q of mv.slice(0, 2)) assert.match(q, /^G0 [XZ]-?[\d.]+$/, `${t.id}: after "${text}" comes ${q}`);
+    if (tg.kind === 'bore') assert.match(mv[0], /^G0 Z-/, 'a boring bar leaves the hole first');
+  });
+}
+// right zero in the text: the first tool touches the raw face, later ones the finished face, a blade its left edge
+const P = generate(shaft2, ctx).pauses.map((p) => p.text);
+assert.match(P[0], /raw face: type Z -1\./); assert.match(P[1], /^Mount T3: grooving 2 mm\. .*left edge on the face: type Z -2/i); assert.match(P[2], /Z 0\./);
+// 16. the template: Ø15.9, the thread ends inside the undercut, which is wider than 2 pitches and deeper than the thread
+const G2 = generate(shaft2, ctx), R2 = readProgram(G2.gcode, { tools, machine }), T0 = R2.threads[0], u = undercutFor(16, 2);
+near(T0.d, 15.9, 0.01); near(T0.root, 16 - 2 * 1.4656, 0.01); assert.ok(T0.z1 > 28 - u.w + 1 && T0.z1 < 28 - 1, `thread ends at ${T0.z1}`);
+for (const [p2, x, w] of UNDERCUT) { assert.ok(w >= 2 * p2, `undercut P${p2} is wide enough`); assert.ok(x >= 1.2269 * p2, `undercut P${p2} is below a full form thread`); }
+{ const q = fromTemplate(TEMPLATES.find((t) => t.id === 'shaft-thread')); q.stock.d = 40; q.ops[1].points = [{ d: 23.85, z: 0 }, { d: 23.85, z: 30 }, { d: 40, z: 30 }]; q.ops[2].p = { d: 24, p: 3, z: 30 }; q.ops[3].p = { d: 24, p: 3 }; const g = generate(q, ctx); assert.deepEqual([...g.errors, ...g.warnings], []); assert.ok(q.ops[2]._resolved.dg < threadEnd(24, 3, { sharp: true }), 'with a sharp tip the undercut goes a little deeper than the table'); }
+// chamfer at the face comes out at its real size, nose radius allowed for (0.5 x 45 used to come out 0.27 with R0.4)
+near(G2.moves.length ? R2.model().rAt(0.5) : 0, 15.9 / 2 - 1, 0.06, 'chamfer 1.5 at Z 0.5');
+const ns = noseShift([{ d: 14, z: 0 }, { d: 16, z: 1 }, { d: 16, z: 20 }, { d: 20, z: 20 }], 0.4); near(ns[0].z, 0.4 * (1 - Math.SQRT1_2), 0.001); near(ns[2].d, 16, 1e-6); near(ns[2].z, 20, 1e-6);
+// 14. parting: back to just above the bottom at rapid, a quarter of the feed in the last 2 mm, 0.5 mm before the centre
+const pin = generate(fromTemplate(TEMPLATES.find((t) => t.id === 'pin-ss')), ctx), off = pin.moves.filter((m) => m.op === 2 && m.k === 'G1'), bottom = off[off.length - 1];
+near(bottom.d, 1, 1e-6); assert.ok(bottom.f <= off[0].f / 4 + 1e-9);
+let air = 0, prevD = 12; for (const m of pin.moves.filter((q) => q.op === 2)) { if (m.k === 'G1' && prevD > m.d) air += Math.max(0, prevD - Math.min(prevD, 12)); if (m.d !== undefined) prevD = m.d; } assert.ok(air < 3);
+// bore: guards
+const bore = (x) => generate({ name: 'b', material: 'c45', stock: { d: 40, len: 40 }, ops: [{ op: 'centredrill', tool: 'T20' }, { op: 'drill', tool: 'T24', p: { z: 20 } }, { op: 'bore', tool: 'T9', p: {}, points: [{ d: 20, z: 0 }, { d: 20, z: x }] }] }, ctx);
+assert.deepEqual(bore(18).errors, []); assert.match(bore(25).errors[0], /only 20 deep/); assert.match(generate({ name: 'b', material: 'c45', stock: { d: 40 }, ops: [{ op: 'bore', tool: 'T9', points: [{ d: 20, z: 0 }, { d: 20, z: 5 }] }] }, ctx).errors[0], /no hole/);
+{ const g = bore(18), rd2 = readProgram(g.gcode, { tools, machine }); near(rd2.model().riAt(9), 10, 0.01); near(rd2.model().riAt(19.5), 7, 0.01); }
+// a centre in: facing to the centre warns
+assert.ok(generate({ name: 'c', material: 'c45', stock: { d: 30 }, ops: [{ op: 'centredrill', tool: 'T20' }, { op: 'support', tool: 'T28' }, { op: 'face', tool: 'T1', p: {} }] }, ctx).warnings.some((w) => /centre is in/.test(w)));
+// live tool: orientation in the tag and in the text
+const fl = generate(fromTemplate(TEMPLATES.find((t) => t.id === 'keyed-shaft')), ctx), lp = fl.pauses.find((p) => p.info.what === 'live');
+assert.equal(lp.info.pos, 'radial'); assert.equal(lp.info.side, 'side'); assert.match(lp.text, /^Mount the live tool from the side: 6 mm end mill, \d+ rpm\. Tip on centre, then START$/);
+// steps <-> points keeps the shape
+const pts = [{ d: 16, z: 0, c: 1 }, { d: 16, z: 15, r: 1 }, { d: 24, z: 15, c: 0.5 }, { d: 28, z: 40 }, { d: 30, z: 40 }]; assert.deepEqual(pointsOf(stepsOf(pts)), pts);
+// a program with a warning can say how to fix it
+const wr = generate({ name: 'w', material: 'c45', stock: { d: 30 }, ops: [{ op: 'contour', tool: 'T1', points: [{ d: 16, z: 0 }, { d: 16, z: 20 }, { d: 30, z: 20 }] }, { op: 'thread', tool: 'T4', p: { d: 16, p: 2, len: 12 } }] }, ctx); assert.ok(wr.fixes.some((f) => f.to === 15.9), JSON.stringify(wr.warnings));
+
 console.log(`OK: ${Object.keys(OPS).length} operations, shaft ${generate(shaft, ctx).stats.lines} lines ~${generate(shaft, ctx).stats.timeMin.toFixed(1)} min, guide ${steps.length} steps (by hand ${hand.length}), C45 Ø125: ${cd.rpm} rpm ap ${cd.ap}`);

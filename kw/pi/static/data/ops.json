@@ -9,13 +9,13 @@
   "params": [
    [
     "depth",
-    "Stock to remove from face",
+    "Take off the face",
     "mm",
     1.0
    ],
    [
     "di",
-    "Inner Ø (0 = to center)",
+    "End Ø (0 = centre)",
     "mm",
     0
    ],
@@ -32,10 +32,14 @@
     "auto"
    ]
   ],
-  "help": "After facing the face is Z0. Passes run from outside to center."
+  "help": "After facing, the face is Z 0. The passes run from the outside to the centre, all equally deep.",
+  "main": [
+   "depth",
+   "di"
+  ]
  },
  "contour": {
-  "name": "Outer contour",
+  "name": "Turn",
   "group": "turning",
   "kind": "rough",
   "toolKinds": [
@@ -44,40 +48,152 @@
   "params": [
    [
     "allow",
-    "Finish allowance (radial)",
+    "Left for the finish cut, on the radius",
     "mm",
     0.2
    ],
    [
     "doc",
-    "Roughing depth (radial)",
+    "Depth per pass, on the radius",
     "mm",
     "auto"
    ],
    [
     "f",
-    "Roughing feed",
+    "Feed, rough",
     "mm/rev",
     "auto"
    ],
    [
     "ff",
-    "Finishing feed",
+    "Feed, finish",
     "mm/rev",
     "auto"
    ],
    [
+    "measure",
+    "Stop and measure before the finish cut",
+    "yes",
+    0
+   ],
+   [
     "finishOnly",
-    "Finish only (0/1)",
-    "",
+    "Only the finish cut",
+    "yes",
     0
    ]
   ],
   "points": true,
-  "help": "Points from the face toward the chuck: Ø and Z (distance from face). Corner: chamfer c or radius r. Diameter must not shrink toward the chuck (cut undercuts with Groove)."
+  "help": "Steps from the face to the chuck: end Ø and end Z. Ø can only grow towards the chuck; use Groove for anything lower.",
+  "main": []
+ },
+ "bore": {
+  "name": "Bore",
+  "group": "turning",
+  "kind": "rough",
+  "toolKinds": [
+   "bore"
+  ],
+  "points": true,
+  "main": [
+   "d0"
+  ],
+  "params": [
+   [
+    "d0",
+    "Hole Ø before boring",
+    "mm",
+    "auto"
+   ],
+   [
+    "allow",
+    "Left for the finish cut, on the radius",
+    "mm",
+    0.15
+   ],
+   [
+    "doc",
+    "Depth per pass, on the radius",
+    "mm",
+    "auto"
+   ],
+   [
+    "f",
+    "Feed, rough",
+    "mm/rev",
+    "auto"
+   ],
+   [
+    "ff",
+    "Feed, finish",
+    "mm/rev",
+    "auto"
+   ],
+   [
+    "measure",
+    "Stop and measure before the finish cut",
+    "yes",
+    0
+   ]
+  ],
+  "help": "Steps from the face into the hole: end Ø and end Z. Ø can only shrink towards the chuck. Needs a hole that lets the bar in."
+ },
+ "chamfer": {
+  "name": "Chamfer",
+  "group": "turning",
+  "kind": "finish",
+  "toolKinds": [
+   "turn",
+   "bore",
+   "chamfer"
+  ],
+  "main": [
+   "d",
+   "z",
+   "c"
+  ],
+  "params": [
+   [
+    "d",
+    "Ø at the edge",
+    "mm",
+    24
+   ],
+   [
+    "z",
+    "Z of the edge",
+    "mm",
+    0
+   ],
+   [
+    "c",
+    "Size",
+    "mm",
+    1
+   ],
+   [
+    "a",
+    "Angle",
+    "°",
+    45
+   ],
+   [
+    "inside",
+    "Edge of a hole",
+    "yes",
+    0
+   ],
+   [
+    "f",
+    "Feed",
+    "mm/rev",
+    "auto"
+   ]
+  ],
+  "help": "Breaks one edge. For steps made with Turn it is faster to set the chamfer there."
  },
  "groove": {
-  "name": "Groove / undercut",
+  "name": "Groove",
   "group": "turning",
   "kind": "groove",
   "toolKinds": [
@@ -92,13 +208,13 @@
    ],
    [
     "dg",
-    "Groove bottom Ø",
+    "Bottom Ø",
     "mm",
     20
    ],
    [
     "z",
-    "Left wall from face",
+    "Wall at the chuck side, Z",
     "mm",
     30
    ],
@@ -110,18 +226,133 @@
    ],
    [
     "peck",
-    "Peck depth (radial, 0 = full)",
+    "Depth per plunge (0 = in one go)",
     "mm",
     0.5
    ],
    [
     "f",
-    "Plunge feed",
+    "Feed",
     "mm/rev",
     "auto"
    ]
   ],
-  "help": "Tool width comes from the tool library. Tool referenced by its right edge (face side)."
+  "help": "The blade width comes from Tools. Z of the blade is its right edge.",
+  "main": [
+   "dg",
+   "z",
+   "w"
+  ]
+ },
+ "undercut": {
+  "name": "Thread undercut",
+  "group": "turning",
+  "kind": "groove",
+  "toolKinds": [
+   "groove"
+  ],
+  "main": [
+   "d",
+   "p",
+   "z"
+  ],
+  "params": [
+   [
+    "d",
+    "Thread Ø",
+    "mm",
+    12
+   ],
+   [
+    "p",
+    "Pitch",
+    "mm",
+    1.75
+   ],
+   [
+    "z",
+    "Shoulder, Z",
+    "mm",
+    20
+   ],
+   [
+    "dg",
+    "Bottom Ø",
+    "mm",
+    "auto"
+   ],
+   [
+    "w",
+    "Width",
+    "mm",
+    "auto"
+   ],
+   [
+    "peck",
+    "Depth per plunge (0 = in one go)",
+    "mm",
+    0.5
+   ],
+   [
+    "f",
+    "Feed",
+    "mm/rev",
+    "auto"
+   ]
+  ],
+  "help": "Room for the thread to end in front of a shoulder. Sizes follow the pitch. They are assumed values, compare them with DIN 76 when a drawing asks for it."
+ },
+ "thread": {
+  "name": "Thread",
+  "group": "turning",
+  "kind": "thread",
+  "toolKinds": [
+   "thread"
+  ],
+  "params": [
+   [
+    "d",
+    "Thread Ø",
+    "mm",
+    12
+   ],
+   [
+    "p",
+    "Pitch",
+    "mm",
+    1.75
+   ],
+   [
+    "len",
+    "End Z",
+    "mm",
+    "auto"
+   ],
+   [
+    "inside",
+    "Inside thread (nut)",
+    "yes",
+    0
+   ],
+   [
+    "passes",
+    "Passes",
+    "",
+    "auto"
+   ],
+   [
+    "spring",
+    "Passes again at full depth",
+    "",
+    1
+   ]
+  ],
+  "help": "Depth follows the insert in Tools: full form or sharp 60 degree tip. The last pass takes at least 0.05 mm.",
+  "main": [
+   "d",
+   "p",
+   "len"
+  ]
  },
  "cutoff": {
   "name": "Part off",
@@ -139,19 +370,19 @@
    ],
    [
     "z",
-    "Part length (left edge of cut)",
+    "Part length (the blade goes behind it)",
     "mm",
     40
    ],
    [
     "dEnd",
-    "End Ø (0 = to center)",
+    "Stop at Ø",
     "mm",
-    0
+    1
    ],
    [
     "peck",
-    "Retract every (radial, 0 = none)",
+    "Out of the cut every (0 = never)",
     "mm",
     2
    ],
@@ -162,57 +393,136 @@
     "auto"
    ]
   ],
-  "help": "Last operation. Lower speed; catch the part by hand or in a basket."
+  "help": "Always last. Feed drops to a quarter for the last 2 mm. At Ø1 the part breaks off by its own weight.",
+  "main": [
+   "z",
+   "dEnd"
+  ]
  },
- "thread": {
-  "name": "External metric thread",
-  "group": "turning",
-  "kind": "thread",
+ "centredrill": {
+  "name": "Centre drill",
+  "group": "tailstock",
+  "kind": "tail",
+  "tail": true,
   "toolKinds": [
-   "thread"
+   "centredrill"
+  ],
+  "main": [
+   "z"
   ],
   "params": [
    [
-    "d",
-    "Nominal Ø",
+    "z",
+    "Depth",
     "mm",
-    12
+    "auto"
    ],
    [
-    "p",
-    "Pitch",
+    "rpm",
+    "Speed",
+    "rpm",
+    "auto"
+   ]
+  ],
+  "help": "The program stops, you drill with the tailstock. Depth auto = two thirds of the cone."
+ },
+ "drill": {
+  "name": "Drill",
+  "group": "tailstock",
+  "kind": "tail",
+  "tail": true,
+  "toolKinds": [
+   "drill"
+  ],
+  "main": [
+   "z",
+   "peck"
+  ],
+  "params": [
+   [
+    "z",
+    "Depth (full Ø)",
     "mm",
-    1.75
+    25
    ],
    [
-    "len",
-    "Thread length",
+    "peck",
+    "Clear the chips every",
+    "mm",
+    "auto"
+   ],
+   [
+    "rpm",
+    "Speed",
+    "rpm",
+    "auto"
+   ]
+  ],
+  "help": "The program stops with the spindle at the right speed, you drill with the tailstock."
+ },
+ "ream": {
+  "name": "Ream",
+  "group": "tailstock",
+  "kind": "tail",
+  "tail": true,
+  "toolKinds": [
+   "reamer"
+  ],
+  "main": [
+   "z"
+  ],
+  "params": [
+   [
+    "z",
+    "Depth",
     "mm",
     20
    ],
    [
-    "first",
-    "First pass (radial)",
-    "mm",
-    0.25
-   ],
-   [
-    "minDoc",
-    "Smallest pass",
-    "mm",
-    0.05
-   ],
-   [
-    "spring",
-    "Spring passes",
-    "",
-    1
+    "rpm",
+    "Speed",
+    "rpm",
+    "auto"
    ]
   ],
-  "help": "G32, radial infeed, √n degression. Depth 0.6134·P."
+  "help": "Slow, with oil. Never turn the spindle back."
+ },
+ "tap": {
+  "name": "Tap by hand",
+  "group": "tailstock",
+  "kind": "tail",
+  "tail": true,
+  "toolKinds": [
+   "tap"
+  ],
+  "main": [
+   "z"
+  ],
+  "params": [
+   [
+    "z",
+    "Depth",
+    "mm",
+    15
+   ]
+  ],
+  "help": "Spindle off. Turn the tap by hand, guided by the tailstock."
+ },
+ "support": {
+  "name": "Centre in",
+  "group": "tailstock",
+  "kind": "tail",
+  "tail": true,
+  "toolKinds": [
+   "livecentre",
+   "deadcentre"
+  ],
+  "main": [],
+  "params": [],
+  "help": "From here on the tailstock centre holds the part. Needs a centre hole."
  },
  "drillFace": {
-  "name": "Holes on a bolt circle (face)",
+  "name": "Holes in the face",
   "group": "live tool",
   "kind": "drill",
   "toolKinds": [
@@ -223,19 +533,19 @@
   "params": [
    [
     "pcd",
-    "Bolt circle Ø",
+    "Circle Ø (0 = one in the centre)",
     "mm",
     40
    ],
    [
     "n",
-    "Number of holes",
+    "How many",
     "",
     6
    ],
    [
     "a0",
-    "First hole angle",
+    "First at C",
     "°",
     0
    ],
@@ -247,15 +557,23 @@
    ],
    [
     "peck",
-    "Peck depth (0 = full)",
+    "Depth per plunge (0 = in one go)",
     "mm",
     2
    ]
   ],
-  "help": "Tool in the axial position (axis along Z). C indexes every 360°/n."
+  "help": "The cutter points at the chuck. The chuck turns to every hole and locks.",
+  "main": [
+   "pcd",
+   "n",
+   "depth"
+  ],
+  "mount": "front",
+  "shape": "hole",
+  "other": "drillRadial"
  },
  "drillRadial": {
-  "name": "Cross holes (radial)",
+  "name": "Holes in the side",
   "group": "live tool",
   "kind": "drill",
   "toolKinds": [
@@ -272,19 +590,19 @@
    ],
    [
     "z",
-    "Position from face",
+    "Z of the holes",
     "mm",
     15
    ],
    [
     "n",
-    "Number of holes",
+    "How many",
     "",
     2
    ],
    [
     "a0",
-    "First hole angle",
+    "First at C",
     "°",
     0
    ],
@@ -296,123 +614,23 @@
    ],
    [
     "peck",
-    "Peck depth (0 = full)",
+    "Depth per plunge (0 = in one go)",
     "mm",
     2
    ]
   ],
-  "help": "Tool in the radial position (axis along X). Through = past center by part of the drill Ø."
- },
- "keyway": {
-  "name": "Keyway",
-  "group": "live tool",
-  "kind": "mill",
-  "toolKinds": [
-   "mill"
+  "help": "The cutter points at the part from your side. Depth 0 = right through.",
+  "main": [
+   "z",
+   "n",
+   "depth"
   ],
-  "live": "radial",
-  "params": [
-   [
-    "d",
-    "Shaft Ø",
-    "mm",
-    20
-   ],
-   [
-    "z0",
-    "Start from face",
-    "mm",
-    5
-   ],
-   [
-    "z1",
-    "End from face",
-    "mm",
-    30
-   ],
-   [
-    "t",
-    "Depth t1 (shaft)",
-    "mm",
-    3.5
-   ],
-   [
-    "n",
-    "Number of keyways",
-    "",
-    1
-   ],
-   [
-    "a0",
-    "Angle",
-    "°",
-    0
-   ],
-   [
-    "doc",
-    "Depth per pass",
-    "mm",
-    0.5
-   ]
-  ],
-  "help": "Keyway width = end mill Ø from the library (round-ended, form A). 6×6 key on Ø20: 6 mm mill, t1 = 3.5."
- },
- "flats": {
-  "name": "Flats / hex head",
-  "group": "live tool",
-  "kind": "mill",
-  "toolKinds": [
-   "mill"
-  ],
-  "live": "radial",
-  "params": [
-   [
-    "d",
-    "Stock Ø",
-    "mm",
-    19
-   ],
-   [
-    "af",
-    "Across flats",
-    "mm",
-    17
-   ],
-   [
-    "n",
-    "Number of flats (6 = hex, 4, 2, 1)",
-    "",
-    6
-   ],
-   [
-    "z0",
-    "Start from face",
-    "mm",
-    0
-   ],
-   [
-    "z1",
-    "End from face",
-    "mm",
-    8
-   ],
-   [
-    "a0",
-    "First flat angle",
-    "°",
-    0
-   ],
-   [
-    "doc",
-    "Depth per pass",
-    "mm",
-    0.5
-   ]
-  ],
-  "help": "End face of the mill in the radial position. The mill must be wider than the flat (no Y axis, so no sideways step)."
+  "mount": "side",
+  "shape": "hole",
+  "other": "drillFace"
  },
  "slotFace": {
-  "name": "Face slot (screw head)",
+  "name": "Slot across the face",
   "group": "live tool",
   "kind": "mill",
   "toolKinds": [
@@ -434,14 +652,14 @@
    ],
    [
     "a0",
-    "Angle",
+    "First at C",
     "°",
     0
    ],
    [
     "cross",
-    "Cross slot (0/1)",
-    "",
+    "Cross slot",
+    "yes",
     0
    ],
    [
@@ -451,6 +669,136 @@
     0.3
    ]
   ],
-  "help": "Mill in the axial position travels in X through the center (slot width = mill Ø)."
+  "help": "The mill points at the chuck and moves across the centre. Width = Ø of the mill.",
+  "main": [
+   "d",
+   "depth"
+  ],
+  "mount": "front",
+  "shape": "slot",
+  "other": "keyway"
+ },
+ "keyway": {
+  "name": "Keyway in the side",
+  "group": "live tool",
+  "kind": "mill",
+  "toolKinds": [
+   "mill"
+  ],
+  "live": "radial",
+  "params": [
+   [
+    "d",
+    "Shaft Ø",
+    "mm",
+    20
+   ],
+   [
+    "z0",
+    "Start Z",
+    "mm",
+    5
+   ],
+   [
+    "z1",
+    "End Z",
+    "mm",
+    30
+   ],
+   [
+    "t",
+    "Depth in the shaft",
+    "mm",
+    3.5
+   ],
+   [
+    "n",
+    "How many",
+    "",
+    1
+   ],
+   [
+    "a0",
+    "First at C",
+    "°",
+    0
+   ],
+   [
+    "doc",
+    "Depth per pass",
+    "mm",
+    0.5
+   ]
+  ],
+  "help": "Width = Ø of the end mill, round ends. For a 6 x 6 key on Ø20: 6 mm mill, 3.5 deep.",
+  "main": [
+   "z0",
+   "z1",
+   "t"
+  ],
+  "mount": "side",
+  "shape": "slot",
+  "other": "slotFace"
+ },
+ "flats": {
+  "name": "Flats, hexagon",
+  "group": "live tool",
+  "kind": "mill",
+  "toolKinds": [
+   "mill"
+  ],
+  "live": "radial",
+  "params": [
+   [
+    "d",
+    "Part Ø",
+    "mm",
+    19
+   ],
+   [
+    "af",
+    "Across the flats",
+    "mm",
+    17
+   ],
+   [
+    "n",
+    "How many",
+    "",
+    6
+   ],
+   [
+    "z0",
+    "Start Z",
+    "mm",
+    0
+   ],
+   [
+    "z1",
+    "End Z",
+    "mm",
+    8
+   ],
+   [
+    "a0",
+    "First at C",
+    "°",
+    0
+   ],
+   [
+    "doc",
+    "Depth per pass",
+    "mm",
+    0.5
+   ]
+  ],
+  "help": "Cut with the end of the mill, so the mill must be wider than the flat (there is no Y axis).",
+  "main": [
+   "af",
+   "z0",
+   "z1"
+  ],
+  "mount": "side",
+  "shape": "flat"
  }
 }

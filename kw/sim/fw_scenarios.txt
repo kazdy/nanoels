@@ -1,0 +1,1099 @@
+# Scenarios played on the firmware (kw/sim/fw_test.cpp) and on the simulator (kw/pi/static/h5sim.js, by kw/pi/test/fw.test.mjs).
+# Every scenario starts on a machine that is on: mode TURN, feed 0.1, no sizes, tool at Ø 60 Z 5, Pi connected, spindle running F.
+#
+# Panel:  start  stop  pause  reset  redstop  lock  estop 1|0  alarm 1|0  dir F|0|R  auto 1|0  pot 0..1  key 12.5# (. = key D)
+#         joy in|out|left|right MS [keep]  joy0  hold MS (cycle STOP held)
+# Nextion: nx CODE...        Pi: ws {json}  prog NAME text with \n  pi 0|1 (connection)  ping 0|1
+# Tool:   go Ø Z (moved by hand)  zero Ø Z (this place is called)      Time: wait MS  run [S] (until it stops or holds)
+#         cut PASS POS (until the tool is there: Z, in FACE and GROOVE the Ø)  zabove Z (program)  still MS  moves MS
+# expect KEY=VALUE ; KEY~part of the text ; KEY!~part ; KEY>n ; KEY<n     (=n+-tolerance)
+# keys: the status JSON (num.text, gc.prog, x.pos ...) and d z (tool: Ø, Z), xo xi zr zl (sizes, Ø and Z), dmin dmax zmin zmax and
+# path (where the tool was since START), err (last refusal sent to the Pi)
+
+# ------------------------------------------------------------------ turning, the way it is done every day
+== turn: corner here, two numbers, two STARTs
+go 40 1
+nx 327
+expect xo=40 ; zr=1 ; zl=null ; xi=null ; prompt~Set the sizes
+key 40#
+expect zl=40
+key 30#
+expect xi=30 ; prompt=Ready ; num.active=false ; pitch=0.1
+start
+expect on=false ; setup=3 ; prompt~Way clear
+still 300
+start
+expect on=true ; done=0 ; end=
+run
+expect on=false ; end=done ; done=1 ; prompt~Measure ; d=40 ; z=1 ; dmin=30 ; zmax=40
+still 500
+== turn: approach goes X out, along Z, X in, never across
+go 34 20
+ws {"t":"setup","id":1,"mode":4,"pitch":0.2,"passes":1,"aux":true,"zr":0,"zl":10,"xo":36,"xi":30}
+expect err~operator
+ws {"t":"setup","id":1,"mode":4,"pitch":0.2,"passes":1,"aux":true,"zr":0,"zl":10,"xo":-18,"xi":-15}
+expect xo=36 ; xi=30 ; prompt=Ready
+start
+expect prompt~To Ø36 Z0
+start
+run
+expect path~34.00/20.00 37.00/20.00 37.00/-0.01 30.00/0.00 30.00/10.00 31.00/10.00 31.00/-0.01 36.00/0.00 ; dmax=37 ; end=done
+== turn: allowance of the last pass
+go 41 0
+ws {"t":"setup","mode":4,"pitch":0.2,"passes":4,"aux":true,"zr":0,"zl":3,"xo":-20,"xi":-17}
+expect finish=0.1
+start
+start
+cut 1 1
+expect d=38.06+-0.03
+cut 2 1
+expect d=36.12+-0.03
+cut 3 1
+expect d=34.2+-0.03
+cut 4 1
+expect d=34
+run
+expect end=done
+nx 349
+expect finish=0.2
+nx 349
+expect finish=0
+nx 349
+expect finish=0.05
+start
+start
+cut 3 1
+expect d=34.1+-0.02
+== turn: typed Ø and Z are refused when they contradict
+go 40 1
+nx 327
+key 0.5#
+expect zl=null ; prompt~more than start Z ; promptKind=2
+key 20#
+key 45#
+expect xi=null ; prompt~less than start Ø
+key 30#
+expect xi=30
+key 300
+nx 313
+expect prompt~250 is the maximum ; xo=40
+nx 327
+expect xi=30
+key 25
+nx 313
+expect xo=25 ; xi=null
+== a number without a place never becomes the feed
+go 40 1
+key 23.98#
+expect pitch=0.1 ; num.active=true ; num.text=23.98 ; prompt~What is this number ; on=false
+start
+expect pitch=0.1 ; on=false ; num.active=true
+still 200
+nx 301
+expect num.active=false
+ws {"t":"setup","mode":4,"passes":3,"zr":0,"zl":10,"xo":-20,"xi":-15}
+key 23.98#
+expect pitch=0.1 ; num.active=true ; on=false
+start
+still 300
+expect on=false ; pitch=0.1
+== feed above 1 mm per rev is refused, passes are whole numbers
+key 20
+nx 316
+expect pitch=0.1 ; prompt~Too much ; num.active=false
+key 0.25
+nx 316
+expect pitch=0.25
+key 5
+nx 315
+expect passes=5
+key 2.4
+nx 315
+expect passes=2
+== deleting the last digit closes the number, an empty number is not zero
+go 40 1
+nx 327
+key 40#
+key 3*
+expect num.active=false ; num.text=
+key #
+expect xi=null ; on=false
+key 12345678
+expect num.text=1234567
+key *******
+expect num.active=false
+key .
+expect num.text=0.
+key *
+expect num.active=false
+== START in the middle of a cut does nothing
+go 40 0
+ws {"t":"setup","mode":4,"pitch":0.2,"passes":5,"zr":0,"zl":20,"xo":-20,"xi":-15}
+start
+start
+cut 2 8
+start
+expect on=true ; prompt~Already running ; op=2
+cut 2 15
+expect d=35.1+-0.03
+stop
+expect on=false ; end=stopped ; done=0 ; prompt~START begins again ; op=2
+still 500
+start
+expect on=false ; setup=3
+start
+expect on=true ; op=0 ; end=
+== PAUSE holds at once, START goes on in the same pass
+go 40 0
+ws {"t":"setup","mode":4,"pitch":0.2,"passes":3,"zr":0,"zl":20,"xo":-20,"xi":-15}
+start
+start
+cut 1 5
+pause
+expect hold=2 ; on=true ; prompt=Paused ; paused=true
+still 400
+start
+expect hold=0
+moves 300
+run
+expect end=done ; dmin=30 ; zmax=20
+== PAUSE on the approach and on the way back
+go 60 30
+ws {"t":"setup","mode":4,"pitch":0.2,"passes":2,"zr":0,"zl":10,"xo":-20,"xi":-15}
+start
+start
+pause
+expect hold=2 ; op=0
+still 400
+start
+moves 300
+run
+expect end=done
+== red STOP in a cut: RESET alone moves nothing
+go 40 0
+ws {"t":"setup","mode":4,"pitch":0.2,"passes":3,"zr":0,"zl":20,"xo":-20,"xi":-15}
+start
+start
+cut 2 5
+redstop
+expect hold=2 ; prompt~press RESET ; on=true
+wait 400
+still 300
+start
+expect hold=2 ; prompt~press RESET
+still 200
+reset
+wait 500
+expect hold=2 ; prompt=Paused
+still 500
+start
+expect hold=0
+moves 400
+run
+expect end=done ; dmin=30
+== STOP ends, joystick backs off with the sizes still there
+go 40 0
+ws {"t":"setup","mode":4,"pitch":0.2,"passes":3,"zr":0,"zl":20,"xo":-20,"xi":-15}
+start
+start
+run
+expect d=40 ; z=0
+joy out 400
+expect d>40.5
+joy right 400
+expect z<-0.3 ; xo=40 ; xi=30 ; zr=0 ; zl=20
+== joystick: outside the sizes it never turns round
+go 60 -5
+ws {"t":"setup","mode":4,"pitch":0.2,"passes":3,"zr":0,"zl":20,"xo":-20,"xi":-15}
+joy out 300
+expect d>60.2
+joy right 300
+expect z<-5.1
+go 60 0
+joy in 300
+expect d<59.8 ; d>50
+== joystick in a cycle does nothing
+go 40 0
+ws {"t":"setup","mode":4,"pitch":0.2,"passes":3,"zr":0,"zl":20,"xo":-20,"xi":-15}
+start
+start
+cut 1 5
+joy out 300
+expect on=true
+cut 1 15
+expect d=35.1+-0.03
+== STOP while the joystick moves only stops the axis
+joy out 300 keep
+stop
+still 300
+expect alarm=null ; on=false
+joy0
+wait 200
+joy out 200
+expect d>60.5
+== STOP held: the joystick is blocked and nothing is erased
+go 40 1
+nx 327
+joy out 200 keep
+hold 3500
+expect xo=40 ; zr=1 ; mode=4 ; pitch=0.1
+still 200
+joy0
+== retyped size after one more pass: all passes again
+go 40 0
+ws {"t":"setup","mode":4,"pitch":0.2,"passes":3,"zr":0,"zl":3,"xo":-20,"xi":-15}
+start
+start
+run
+expect done=1
+nx 343
+expect done=2 ; passes=1 ; take=0
+key 25
+nx 314
+expect done=0 ; passes=3 ; xi=25
+== NEW PART after one more pass
+go 40 0
+ws {"t":"setup","mode":4,"pitch":0.2,"passes":3,"zr":0,"zl":3,"xo":-20,"xi":-15}
+start
+start
+run
+nx 343
+nx 342
+expect done=0 ; passes=3
+nx 343
+expect done=0 ; passes=3
+start
+start
+run
+expect done=1 ; passes=3
+nx 343
+start
+expect prompt~Way clear
+start
+expect on=true
+stop
+expect on=false ; passes=3 ; done=0 ; end=stopped
+# ------------------------------------------------------------------ measured Ø
+== measured after turning: X is corrected, the size stays, one pass is left
+go 40 0
+ws {"t":"setup","mode":4,"pitch":0.2,"passes":3,"zr":0,"zl":3,"xo":-20,"xi":-15}
+start
+start
+run
+expect done=1 ; d=40
+key 30.12C
+expect xi=30 ; xo=40 ; done=2 ; take=0.12 ; passes=1 ; d=40.12+-0.012
+start
+start
+run
+expect done=1 ; passes=3 ; end=done ; dmin=30
+key 29.9C
+expect prompt~Too much came off ; done=1 ; passes=3
+key 30C
+expect prompt~On size
+key 34
+nx 348
+expect prompt~More than 2 mm off ; xi=30
+== measured in a bore: smaller means more to take
+go 14 0
+ws {"t":"setup","mode":4,"aux":false,"pitch":0.2,"passes":3,"zr":0,"zl":3,"xo":-10,"xi":-8}
+expect aux=false ; xo=20 ; xi=16
+start
+start
+run
+expect done=1 ; dmax=20 ; d=16
+key 19.9C
+expect xo=20 ; done=2 ; take=0.1
+key 20.04C
+expect prompt~Too much came off ; done=1
+== measured while setting up: the Ø under the tool, typed sizes keep their numbers
+go 40 0
+key 40
+nx 313
+key 30
+nx 314
+key 39C
+expect d=39 ; xo=40 ; xi=30
+go 45 2
+nx 323
+expect xo=45
+key 46C
+expect d=46 ; xo=46 ; xi=30
+key 0C
+expect prompt~not possible ; d=46
+== measured after facing says touch first
+go 40 0
+ws {"t":"setup","mode":5,"pitch":0.2,"passes":1,"zr":0,"zl":0.5,"xo":-5,"xi":0}
+start
+start
+run
+expect done=1
+key 10.1C
+expect prompt~Touch the Ø ; d=10
+joy out 200
+key 12C
+expect d=12
+# ------------------------------------------------------------------ sizes per mode
+== FACE after TURN asks for its own end
+go 40 1
+ws {"t":"setup","mode":4,"passes":4,"pitch":0.15,"zr":1,"zl":40,"xo":-20,"xi":-15}
+nx 99
+expect mode=5 ; xo=40 ; zr=1 ; zl=null ; xi=null ; prompt~Set the sizes ; pitch=0.1 ; passes=3
+start
+start
+still 300
+expect on=false
+nx 98
+expect mode=4 ; xi=30 ; zl=40 ; passes=4 ; pitch=0.15 ; prompt=Ready
+nx 101
+expect mode=6 ; pitch=0.04 ; passes=5 ; xo=40 ; xi=null
+nx 102
+expect mode=7 ; xo=null ; xi=null ; pick=-1 ; prompt~Set the sizes
+nx 97
+expect mode=0 ; zr=null ; zl=null ; pitch=0.1
+nx 99 98
+expect xi=30 ; prompt=Ready
+== SET HERE keeps its place through a new zero in another mode
+go 40 1
+nx 327
+go 40 20
+nx 322
+expect zl=20
+nx 99
+zero 40 0
+nx 98
+expect zl=0 ; zr=-19
+key 5
+nx 311
+expect zr=5 ; zl=null ; prompt!~Ready
+== bore and turn are two jobs
+go 40 0
+ws {"t":"setup","mode":4,"passes":4,"zr":0,"zl":20,"xo":-20,"xi":-15}
+nx 340
+expect aux=false ; xo=null ; xi=null ; zl=null ; prompt~Set the sizes ; passes=3
+start
+start
+still 200
+ws {"t":"setup","mode":4,"aux":false,"zr":0,"zl":5,"xo":-10,"xi":-8}
+expect aux=false ; xo=20 ; xi=16 ; prompt=Ready
+nx 99 98
+expect aux=true ; xo=40 ; xi=30 ; passes=4 ; zl=20
+nx 340
+expect aux=false ; xo=20 ; xi=16
+ws {"t":"act","id":3,"code":340}
+expect aux=true ; xo=40
+== TURN never starts at the chuck after a left-hand thread
+go 40 0
+ws {"t":"setup","mode":4,"passes":4,"zr":0,"zl":20,"xo":-20,"xi":-15}
+nx 516
+expect mode=7 ; pitch=-1.25 ; left=true ; pick=16
+nx 98
+expect mode=4 ; pitch=0.1
+nx 82
+expect pitch=0.1
+key B
+expect pitch=0.1
+== prepare the bar for a left-hand thread and come back
+go 20 0
+nx 516
+nx 322
+expect mode=7 ; xo=8 ; zl=0
+nx 346
+expect mode=4 ; pitch=0.1 ; xi=7.88+-0.012 ; xo=null ; passes=3 ; pick=16 ; left=true ; on=false
+nx 102
+expect mode=7 ; pitch=-1.25 ; xo=8 ; zl=0 ; pick=16 ; left=true
+== insert changed while in another mode
+go 20 0
+nx 416
+expect xi=6.21+-0.012 ; passes=10 ; sharp=true
+nx 98
+nx 345
+expect sharp=false
+nx 102
+expect xi=6.47+-0.012
+nx 345
+expect xi=6.21+-0.012
+# ------------------------------------------------------------------ facing, grooving
+== face: Z clear, X, then Z in, ends at the corner
+go 42 0.5
+ws {"t":"setup","mode":5,"pitch":0.3,"passes":2,"zr":0,"zl":1,"xo":-6,"xi":0}
+start
+start
+run
+expect end=done ; d=12 ; z=0 ; dmin=0 ; zmax=1 ; zmin=-0.5
+== groove: passes and corner
+go 32 5
+nx 101
+nx 323
+key 28#
+expect xi=28 ; prompt=Ready
+start
+start
+run
+expect end=done ; dmin=28 ; d=32 ; z=5 ; done=1
+key 28.1C
+expect xi=28 ; done=2 ; take=0.1
+nx 82
+expect aux=true ; pitch=-0.04 ; xo=null ; xi=null
+nx 82
+expect pitch=0.04 ; xi=28 ; xo=32
+== X past the centre is refused
+zero 1 0
+go -6 0
+nx 323
+expect xo=null ; prompt~past the centre
+go 6 0
+nx 323
+go -1 0
+nx 324
+expect xi<0.01
+# ------------------------------------------------------------------ taper
+== taper picked from another mode stays picked
+go 30 0
+nx 366
+expect mode=3 ; cone=0.1 ; ratioSet=true
+nx 327
+key 20#
+key 30#
+expect xi=20 ; zl=100 ; thick=30 ; prompt=Ready
+nx 98 100
+expect cone=0.1 ; ratioSet=true ; zl=100 ; thick=30
+nx 371
+expect zl=5
+key 25
+nx 319
+expect zl=2.5
+== taper without a choice refuses START
+go 30 0
+ws {"t":"setup","mode":3,"zr":0,"zl":10,"xo":-15,"xi":-10}
+expect ratioSet=false
+start
+expect prompt~Which taper ; on=false ; setup=0
+nx 371
+start
+expect setup=3
+start
+run
+expect end=done ; dmin=20
+== taper after a thread keeps its angle
+go 30 0
+nx 366 327
+key 20#
+key 25#
+nx 416
+nx 321 322
+go 30 10
+nx 322
+start
+nx 100
+expect cone=0.1 ; ratioSet=true ; xi=20 ; zl=50
+# ------------------------------------------------------------------ threads
+== thread: STOP pulls the tool out first
+go 20 -3
+nx 416
+nx 321
+key 20#
+expect xo=8 ; zr=-3 ; zl=20 ; maxRpm=1536+-3 ; prompt=Ready
+start
+start
+cut 2 5
+stop
+expect on=false ; end=stopped ; d=9 ; z>5 ; done=0
+still 500
+== thread: PAUSE waits outside the thread
+go 20 -3
+nx 416
+nx 321
+key 20#
+start
+start
+cut 1 5
+pause
+expect hold=1 ; prompt~Pause after this pass ; on=true
+run
+expect hold=2 ; d=9 ; prompt=Paused
+still 400
+start
+cut 2 10
+expect op=2
+stop
+expect end=stopped
+== thread: red STOP half way, the pass is repeated after RESET and START
+go 20 -3
+nx 416
+nx 321
+key 20#
+start
+start
+cut 2 5
+redstop
+wait 600
+expect hold=2 ; d=9 ; prompt~press RESET
+still 300
+reset
+wait 600
+still 500
+expect prompt=Paused ; on=true
+start
+cut 2 15
+expect op=2 ; hold=0
+stop
+== thread: passes get smaller, one more pass, deeper
+go 10 -2
+ws {"t":"setup","mode":7,"pitch":1,"passes":4,"starts":1,"zr":-2,"zl":3,"xo":-3,"xi":-2.4}
+start
+start
+cut 1 1
+expect d=5.64+-0.02
+cut 2 1
+expect d=5.3+-0.02
+cut 3 1
+expect d=5.01+-0.02
+cut 4 1
+expect d=4.8+-0.011
+run
+expect done=1 ; prompt~Try it ; d=6 ; z=-2
+nx 344
+expect done=2 ; xi=4.7 ; passes=1 ; take=0.1
+start
+start
+run
+expect done=1 ; dmin=4.7 ; passes=4
+nx 344
+expect xi=4.6
+nx 342
+expect done=0 ; passes=4 ; xi=4.6
+== thread: more starts, STOP and one more pass
+go 10 -2
+ws {"t":"setup","mode":7,"pitch":1,"passes":2,"starts":2,"zr":-2,"zl":3,"xo":-3,"xi":-2.5}
+expect starts=2
+start
+start
+cut 3 1
+stop
+expect d=7 ; end=stopped ; starts=2
+start
+start
+run
+expect done=1 ; op=5
+nx 343
+start
+start
+run
+expect op=3 ; done=1 ; passes=2
+nx 98 102
+expect starts=2 ; passes=2
+== internal thread: tip of the insert, deeper goes out
+go 5 -2
+nx 416
+nx 340
+expect aux=false ; xi=6.65+-0.012 ; xo=8.17+-0.012 ; pick=16
+nx 321
+key 3#
+start
+start
+run
+expect dmax=8.17+-0.012 ; end=done
+nx 344
+expect xo=8.27+-0.012
+nx 340
+expect aux=true ; xo=8 ; pick=16
+== thread is asked for, a feed is not a pitch
+nx 102
+expect pick=-1 ; prompt~Set the sizes
+start
+start
+still 200
+expect on=false
+nx 405
+expect mode=4 ; pitch=0.15
+# ------------------------------------------------------------------ feed
+== FEED: the direction stays, no way through zero
+nx 97
+nx 60 60 60 60 60 60
+expect pitch=0.03
+nx 95
+expect pitch=0.05
+key B
+expect pitch=-0.05
+nx 95
+expect pitch=-0.08
+nx 403
+expect pitch=-0.1
+== FEED ends with the spindle
+nx 97
+start
+expect on=true
+moves 300
+start
+expect prompt~Already running ; on=true
+redstop
+wait 300
+expect on=false ; end=stopped ; prompt~the spindle stopped
+start
+expect on=false ; prompt~press RESET
+reset
+wait 500
+still 500
+start
+moves 300
+pause
+still 300
+expect on=false ; prompt~Feed stopped
+start
+stop
+still 200
+== FEED stops at its limits, the joystick too, and can leave them
+go 40 0
+nx 97
+nx 321
+key 3
+nx 312
+nx 411
+start
+wait 2500
+expect z=3 ; on=true
+stop
+joy left 400
+expect z=3
+joy right 1500
+expect z=0
+go 40 6
+joy left 300
+expect z>6.1
+go 40 6
+joy right 300
+expect z<5.9
+# ------------------------------------------------------------------ spindle, E-STOP, alarm
+== cycles need the spindle, and F
+go 40 0
+ws {"t":"setup","mode":4,"pitch":0.2,"passes":3,"zr":0,"zl":20,"xo":-20,"xi":-15}
+redstop
+wait 300
+start
+expect setup=0 ; prompt~press RESET
+start
+still 200
+dir 0
+expect prompt~Set F ; sp.wait=2
+dir R
+reset
+wait 600
+start
+expect prompt~F, not R ; on=false ; setup=0
+dir F
+reset
+wait 500
+start
+start
+expect on=true
+== direction switched to R in a held cycle: START refuses
+go 40 0
+ws {"t":"setup","mode":4,"pitch":0.2,"passes":3,"zr":0,"zl":20,"xo":-20,"xi":-15}
+start
+start
+cut 1 3
+dir R
+wait 400
+expect hold=2
+reset
+wait 600
+start
+expect hold=2 ; prompt~F, not R
+still 300
+== Spindle Lock is named
+go 40 0
+ws {"t":"setup","mode":4,"pitch":0.2,"passes":3,"zr":0,"zl":20,"xo":-20,"xi":-15}
+redstop
+wait 300
+reset
+wait 300
+redstop
+wait 300
+dir 0
+reset
+lock
+dir F
+expect prompt~Spindle Lock is on
+start
+expect on=false ; prompt~Spindle Lock is on
+lock
+expect prompt~press RESET
+== E-STOP in a cut
+go 40 0
+ws {"t":"setup","mode":4,"pitch":0.2,"passes":3,"zr":0,"zl":20,"xo":-20,"xi":-15}
+start
+start
+cut 1 3
+estop 1
+expect on=false ; end=estop ; alarm~E-STOP: release it ; promptKind=3 ; done=0
+still 200
+start
+start
+expect on=false
+estop 0
+expect alarm~press RESET
+reset
+expect alarm=null ; on=false ; prompt~press RESET
+still 300
+reset
+wait 600
+still 300
+expect prompt~E-STOP: check
+== E-STOP while idle, joystick dead
+estop 1
+expect alarm~E-STOP ; end=
+joy out 300
+expect d=60
+start
+expect on=false
+estop 0
+reset
+expect alarm=null
+joy out 300
+expect d>60.2
+== servo alarm
+alarm 1
+expect alarm~Servo alarm ; promptKind=3
+alarm 0
+expect alarm=null
+# ------------------------------------------------------------------ programs
+== program: chosen by name, started twice
+prog cap G21 G90 G94\nG97 S600 M3\nG0 X-20 Z0\nG1 Z10 F1200\nM2
+prog bolt G21 G90 G94\nG0 X-25 Z0\nM2
+nx 105
+expect mode=9 ; gc.prog= ; gc.count=2 ; prompt~Choose a program
+start
+expect prompt~Choose a program first ; on=false
+start
+still 200
+ws {"t":"select","id":4,"name":"cap"}
+expect gc.prog=cap ; prompt=Ready
+prog axle G21 G90 G94\nG0 X-30 Z0\nM2
+expect gc.prog=cap ; gc.count=3
+start
+expect prompt=Run cap? ; on=false ; setup=2
+start
+expect on=true ; gc.prog=cap
+run
+expect end=done ; on=false ; d=40 ; z=10 ; prompt=Finished ; gc.prog=cap
+ws {"t":"progdel","id":5,"name":"cap"}
+expect gc.prog= ; prompt~deleted
+start
+expect on=false ; setup=0
+ws {"t":"select","id":6,"name":"cap"}
+expect err~no such program
+== program: deleting and adding with the same count does not swap it
+prog cap G0 X-20 Z0\nM2
+prog bolt G0 X-25 Z0\nM2
+ws {"t":"select","name":"cap"}
+ws {"t":"progdel","name":"bolt"}
+prog aaa G0 X-30 Z0\nM2
+expect gc.prog=cap
+start
+start
+run
+expect d=40
+== program names of 40 characters
+prog abcdefghijabcdefghijabcdefghijabcdefghij G0 X-20 Z0\nM2
+ws {"t":"select","name":"abcdefghijabcdefghijabcdefghijabcdefghij"}
+expect gc.prog=abcdefghijabcdefghijabcdefghijabcdefghij
+start
+start
+run
+expect end=done ; d=40
+== program: an unsupported line ends it, nothing after it runs
+prog bad G21 G90 G94\nG0 X-20 Z0\nG71 U1 R0.5\nG0 X-10 Z20\nM2
+ws {"t":"select","name":"bad"}
+start
+start
+run
+wait 500
+expect end=error ; on=false ; d=40 ; z=0 ; prompt~line 3: G71 U1 R0.5 is not supported ; promptKind=2
+start
+expect prompt=Run bad?
+== program: error in the first line, and again
+prog bad1 G28\nG0 X-10 Z20\nM2
+ws {"t":"select","name":"bad1"}
+start
+start
+wait 300
+expect end=error ; prompt~line 1: G28 ; on=false ; d=60 ; z=5
+start
+start
+wait 300
+expect end=error ; d=60 ; z=5
+prog good G0 X-20 Z0\nM2
+ws {"t":"select","name":"good"}
+expect end= ; prompt=Ready
+start
+start
+run
+expect end=done
+== program: error in the last line is not Finished
+prog bad2 G0 X-20 Z0\nG4 P1
+ws {"t":"select","name":"bad2"}
+start
+start
+run
+expect end=error ; prompt~line 2: G4 P1
+prog bad3 G0 X-20 Z0\nG32 Z5\nG0 X-10
+ws {"t":"select","name":"bad3"}
+start
+start
+run
+expect end=error ; prompt~line 2: G32 requires ; d=40
+== program: a comment that never closes
+prog brace G0 X-20 Z0\n(rough\nG0 X-10 Z0\nM2
+ws {"t":"select","name":"brace"}
+start
+start
+run
+expect end=error ; prompt~line 2 ; d=40
+== program: M0 pause, message in full, START goes on, all is locked
+prog tool G21 G90 G94\nG0 X-20 Z0\nM0 (KW T02 turning insert VCMT 110304: mount it, touch the Ø and the face, then set X and Z; next: finish Ø 24.000 h7)\nG0 X-18\nG0 Z2\nM2
+ws {"t":"select","name":"tool"}
+start
+start
+run
+expect on=true ; paused=true ; hold=2 ; gc.prog=tool ; prompt=KW T02 turning insert VCMT 110304: mount it, touch the Ø and the face, then set X and Z; next: finish Ø 24.000 h7 ; promptKind=1
+nx 98 77 600 416 366 340
+expect mode=9 ; measure=0 ; on=true ; gc.prog=tool ; pick=-1
+nx 327
+expect zr=null
+ws {"t":"setup","id":8,"mode":4,"passes":2}
+expect err~mode is on ; mode=9
+still 300
+start
+run
+expect end=done ; d=36 ; z=2 ; on=false
+== program: touching off in the pause, the next line uses the new zero
+prog offs G21 G90 G94\nG0 X-20 Z0\nM0 (new tool)\nG0 X-22\nZ1\nG1 X-18 F600\nM2
+ws {"t":"select","name":"offs"}
+start
+start
+run
+joy out 500
+expect d>42 ; paused=true
+go 44 3
+key 30C
+expect d=30 ; paused=true ; on=true
+key 7
+nx 347
+expect z=7
+ws {"t":"pos","id":9,"axis":"z","pos":4}
+expect z=4 ; err=null
+start
+run
+expect end=done ; d=36 ; z=1
+== program: zeros are locked while it runs or is held
+prog lock G21 G90 G94\nG0 X-20 Z0\nG1 Z60 F300\nM2
+ws {"t":"select","name":"lock"}
+go 41 -1
+start
+start
+zabove 2
+ws {"t":"pos","id":9,"axis":"x","pos":-4}
+expect err~mode is on
+pause
+expect hold=2
+ws {"t":"pos","id":9,"axis":"x","pos":-4}
+expect err~mode is on ; d=40
+nx 88
+expect d=40
+start
+stop
+expect end=stopped ; prompt~Stopped before the end
+== program: G91 goes on from the programmed place after a touch-off
+prog incr G21 G90 G94\nG0 X-20 Z0\nG91\nG0 Z5\nM0 (measure)\nG0 X-1\nZ2\nM2
+ws {"t":"select","name":"incr"}
+start
+start
+run
+expect d=40 ; z=5
+go 50 9
+start
+run
+expect end=done ; d=42 ; z=7
+== program: the first rapid after a pause is never diagonal
+prog diag G21 G90 G94\nG0 X-20 Z0\nM0 (new tool)\nG0 X-15 Z-1\nM2
+ws {"t":"select","name":"diag"}
+start
+start
+run
+go 50 20
+start
+run
+expect end=done ; path~50.00/20.00 50.00/-1.00 30.00/-1.00
+== program: STOP in the pause ends it, E-STOP too
+prog paus G21 G90 G94\nG0 X-20 Z0\nM0\nG0 X-10 Z20\nM2
+ws {"t":"select","name":"paus"}
+start
+start
+run
+expect prompt~Pause in the program
+stop
+expect on=false ; paused=false ; end=stopped
+start
+expect prompt=Run paus?
+start
+run
+expect paused=true
+estop 1
+expect on=false ; end=estop ; paused=false
+estop 0
+reset
+reset
+wait 600
+still 400
+expect prompt~Ended by E-STOP
+start
+expect prompt=Run paus?
+== program: only the comment of the pause is its text
+prog text G21 G90 G94 (rough the bar)\nG0 X-20 Z0\nM0\nG0 X-21\n(turn the part round)\nM0\nM2
+ws {"t":"select","name":"text"}
+start
+start
+run
+expect prompt=Pause in the program
+start
+run
+expect prompt=turn the part round ; d=42
+start
+run
+expect end=done
+== program: inch code does not touch the screen, G95 follows the spindle
+prog inch G20 G90 G94\nG0 X-1 Z0\nM2
+nx 77
+expect measure=1
+ws {"t":"select","name":"inch"}
+expect measure=1
+start
+start
+run
+expect d=50.8 ; measure=1
+nx 77
+expect measure=0
+prog metr G0 X-20 Z0\nM2
+ws {"t":"select","name":"metr"}
+start
+start
+run
+expect d=40
+== program: spindle stopped, RESET, START
+prog spin G21 G90 G95\nG97 S600 M3\nG0 X-20 Z0\nG1 Z30 F0.2\nM2
+ws {"t":"select","name":"spin"}
+go 41 -1
+start
+start
+zabove 5
+redstop
+expect hold=2 ; prompt~press RESET ; on=true
+still 300
+reset
+wait 600
+still 300
+expect prompt=Paused
+start
+moves 300
+run
+expect end=done ; z=30
+== program: PAUSE in a thread waits for the retract
+prog g32 G21 G90 G94\nG97 S300 M3\nG0 X-20 Z0\nG0 X-9\nG32 Z6 F1\nG0 X-12\nG0 Z0\nG0 X-13\nM2
+ws {"t":"select","name":"g32"}
+go 41 -1
+start
+start
+zabove 2
+pause
+expect hold=1 ; prompt~Pause after
+run
+wait 1500
+expect hold=2 ; d=24 ; z=6
+still 300
+start
+run
+expect end=done ; d=26 ; z=0
+== program: nothing is left from the last one
+prog s600 G97 S600 M3\nG0 X-20 Z0\nM2
+prog plain G0 X-21 Z0\nM2
+ws {"t":"select","name":"s600"}
+start
+start
+run
+expect end=done
+redstop
+wait 300
+ws {"t":"select","name":"plain"}
+start
+start
+run
+expect end=done ; d=42
+# ------------------------------------------------------------------ inch
+== inch: typed sizes, measured, feed
+nx 77
+expect measure=1
+go 25.4 0
+nx 327
+key 2#
+key 0.9#
+expect zl=50.8 ; xi=22.86 ; xo=25.4
+key 0.005
+nx 316
+expect pitch=0.127
+key 0.98C
+expect d=24.892 ; xi=22.86
+key D
+expect num.text=0. ; measure=1
+# ------------------------------------------------------------------ Pi
+== Pi: START and axes only on the machine
+ws {"t":"act","id":2,"code":30}
+expect err~only on the machine
+ws {"t":"act","id":2,"code":21}
+expect err~only on the machine
+still 300
+ws {"t":"act","id":2,"code":305}
+expect err~unknown
+ws {"t":"act","id":2,"code":349}
+expect err=null ; finish=0.2
+== Pi: sizes answer what really happened, here keeps the place
+go 40 1
+ws {"t":"stopset","id":1,"axis":"x","side":"b","pos":-20,"here":true}
+ws {"t":"stopset","id":2,"axis":"x","side":"a","pos":-15}
+expect err=null ; xo=40 ; xi=30
+ws {"t":"pos","id":3,"axis":"x","pos":-19}
+expect d=38 ; xo=38 ; xi=30
+ws {"t":"stopset","id":4,"axis":"x","side":"a","pos":-25}
+expect err~less than ; xi=30
+ws {"t":"stopset","id":5,"axis":"x","side":"a"}
+expect xi=null
+== Pi: a guide target survives a change of the feed
+go 40 1
+ws {"t":"guide","axis":"x","dia":44}
+expect guide.target=-22
+nx 407
+expect guide.target=-22
+joy out 1500
+expect d=44
+joy out 300
+expect d>44.2
+nx 304
+expect guide=null
+== Pi: keypad capture, renewal and D
+ws {"t":"kbd","capture":true}
+expect kbd=pi
+key 25.4
+expect num.active=false ; measure=0 ; pitch=0.1
+wait 25000
+ws {"t":"kbd","capture":true}
+wait 25000
+expect kbd=pi
+wait 6000
+expect kbd=els
+key 7
+expect num.text=7
+== Pi: units change does not touch a number from the Pi
+ws {"t":"num","value":30}
+expect num.text=30.000
+nx 348
+expect d=30

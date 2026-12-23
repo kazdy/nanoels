@@ -29,6 +29,7 @@ enum KwAdapterCode {
   KW_DOT = 341,          // kropka dziesietna we wpisywanej liczbie
   KW_TAPER_HALF = 350, KW_TAPER_FULL, KW_TAPER_RATIO,   // wpisana liczba to pol kata, caly kat albo n w 1 : n
   KW_TAPER = 360,        // 360 + n: gotowy stozek kwTapers[n]
+  KW_THEME = 380,        // ekran jasny / ciemny (adapter moze zapamietac KwUi::light())
   KW_PICK = 400,         // 400 + n: szybki wybor kwPicks[n]; 500 + n: ten sam gwint, lewy
 };
 
@@ -39,7 +40,8 @@ enum KwCtx { KW_CTX_PITCH = 0, KW_CTX_PASSES = 1, KW_CTX_STARTS = 2, KW_CTX_DIRE
 
 // Pola trybu. Ograniczniki H5: Z prawy / lewy, X- (na zewnatrz) / X+ (do osi).
 enum KwField { KW_FD_NONE = 0, KW_FD_ZR = 1, KW_FD_ZL = 2, KW_FD_XOUT = 3, KW_FD_XIN = 4, KW_FD_PASSES = 5, KW_FD_FEED = 6,
-               KW_FD_START = 7 /* punkt startowy: X i Z naraz */, KW_FD_THREAD = 8 /* wybierz gwint */, KW_FD_THICK = 9 /* TAPER: Ø drugiego konca, z niej wychodzi end Z */ };
+               KW_FD_START = 7 /* punkt startowy: X i Z naraz */, KW_FD_THREAD = 8 /* wybierz gwint */, KW_FD_THICK = 9 /* TAPER: Ø drugiego konca, z niej wychodzi end Z */, KW_FD_RATIO = 10 /* TAPER: ktory stozek */,
+               KW_FD_MEAS = 11 /* strona Measured Ø */, KW_FD_ZIS = 12 /* strona Z is */ };
 
 // Szybki wybor posuwow i gwintow. du: 0,1 um / obrot; diaDu: srednica gwintu (0 = posuw).
 struct KwPick { const char* label; const char* sub; long du; long diaDu; };
@@ -116,6 +118,9 @@ struct KwUiState {
   bool sharp;           // plytka do gwintu z ostrym czubkiem 60 stopni
   long finishDu;        // naddatek na ostatnie przejscie (glebokosc)
   int maxRpm;           // THREAD: przy tylu obrotach Z jeszcze nadazy (0 = nie dotyczy)
+  uint32_t nowMs;       // zegar (millis): strony dlugich komunikatow, czas programu; 0 = brak zegara
+  int progPm;           // program: postep 0..1000
+  int end;              // jak skonczyla sie ostatnia praca: 0 -, 1 done, 2 stopped, 3 estop, 4 error
 };
 
 struct KwTouch { int code; bool press; };
@@ -126,6 +131,17 @@ class KwUiSink {
   virtual ~KwUiSink() {}
 };
 
+// Pamiec ekranu, ktorej nie ma w KwUiState (symulator zapisuje ja razem ze stanem, zeby makieta JS mogla narysowac to samo).
+struct KwUiMem {
+  int field;            // strona FIELD: ktore pole
+  int pickTab;          // 1 metryczne, 2 calowe / G
+  bool pickLeft, more, dro, light;
+  int progPage;
+  uint32_t msgAt;       // od kiedy widac komunikat (strony co 3 s)
+  uint32_t runAt, runMs;    // program: poczatek i czas ostatniego przebiegu
+  int m0;               // pauza M0: 4 = trwa, 1 = Ø ustawiona, 2 = Z ustawione
+};
+
 class KwUi {
  public:
   enum Page { MAIN = 0, MODES, NUM, AXIS_X, AXIS_Z, SETTINGS, PICK, FIELD, TAPER, PROGS };
@@ -133,70 +149,84 @@ class KwUi {
   void begin(KwUiSink* sink, bool rounded);
   void render(const KwUiState& s);                  // rysuje tylko to, co sie zmienilo
   KwTouch touch(int x, int y, bool press);          // dotyk z sendxy; zwraca akcje do wykonania
+  int takeAction();                                 // druga czynnosc po jednym dotknieciu (BORE, CHAMFER); 0 = nic
   void forceRedraw() { full_ = true; }
-  void setXDiameter(bool on) { xDia_ = on; full_ = true; }
-  bool xDiameter() const { return xDia_; }
+  void setXDiameter(bool) {}                        // X jest zawsze srednica; zostaje dla adaptera
+  bool xDiameter() const { return true; }
+  void setLight(bool on) { m_.light = on; full_ = true; }
+  bool light() const { return m_.light; }
   Page page() const { return page_; }
-  int progPage() const { return page_ == PROGS ? progPage_ : -1; }
+  int progPage() const { return page_ == PROGS ? m_.progPage : -1; }
   int field(const KwUiState& s) const;   // pole, do ktorego trafi wpisana liczba po # (0 = zwykle potwierdzenie)
+  const KwUiMem& mem() const { return m_; }
 
  private:
   struct Hit { int16_t x, y, w, h; int code; int slot; };
-  enum { MAX_HITS = 48, MAX_SLOTS = 96 };
+  struct Sk;                             // geometria szkicu
+  enum { MAX_HITS = 48, MAX_SLOTS = 100 };
 
   KwUiSink* sink_ = 0;
-  bool rounded_ = true;
-  bool full_ = true;
-  bool xDia_ = true;
-  int field_ = 0;
-  int lastMode_ = 0;
-  int pickTab_ = 0;         // 0 posuwy, 1 gwinty metryczne, 2 calowe / G
-  bool pickLeft_ = false;   // gwint lewy
-  bool lastNumActive_ = false;
-  bool lastAlarm_ = false;
-  uint32_t ctxSig_ = 0xFFFFFFFFu;
-  Page page_ = MAIN;
-  int progPage_ = 0;
-  bool more_ = false;          // lista trybow: rzadkie
-  bool dro_ = false;           // glowny ekran: false = wymiary zadania, true = duze X i Z
-  Page drawnPage_ = MAIN;
+  bool rounded_ = true, full_ = true;
+  KwUiMem m_ = {0, 1, false, false, false, false, 0, 0, 0, 0, 0};
+  bool lastNumActive_ = false, lastOn_ = false, lastAux_ = true, lastChamfer_ = false;
+  int lastMode_ = 0, modeSeen_ = 0, lastNumLen_ = 0;
+  uint32_t lastSizes_ = 0, bodySig_ = 0, actSig_ = 0, msgHash_ = 0, now_ = 0, startAt_ = 0;
+  bool startShown_ = false;
+  int wantSide_ = 0;                     // 1 zewnatrz, 2 wewnatrz: czeka na tryb TURN
+  bool wantClear_ = false, wantChamfer_ = false;
+  Page page_ = MAIN, drawnPage_ = MAIN;
   uint32_t cache_[MAX_SLOTS];
   Hit hits_[MAX_HITS];
-  int hitCount_ = 0;
-  int pressedSlot_ = -1;
-  int pressedCode_ = 0;
+  int hitCount_ = 0, pressedSlot_ = -1, pressedCode_ = 0;
+  Hit pressedHit_;
+  int pageN_ = 1, pageI_ = 0;            // ostatni komunikat: ile stron, ktora
+  int skX_ = -1, skY_ = -1, segPx_ = 0;  // szkic: gdzie ostatnio narysowany noz; pasek przejsc
 
   void go(Page p);
   void out(const char* fmt, ...);
-  void rrect(int x, int y, int w, int h, int r, uint16_t c);
+  void fill(int x, int y, int w, int h, uint16_t c);
+  void box(int x, int y, int w, int h, uint16_t c);
+  void ring(int x, int y, int w, int h, uint16_t c, uint16_t in);
   bool dirty(int slot, uint32_t h);
+  uint16_t pressable(int slot, uint16_t bg) const;
   void hit(int x, int y, int w, int h, int code, int slot);
+  void put(int x, int y, int w, int h, int font, uint16_t fg, uint16_t bg, int align, const char* t, int sta = 1);
+  void message(int x, int y, int w, int h, uint16_t fg, uint16_t bg, int align, const char* t, int f1, int f2);
   void text(int slot, int x, int y, int w, int h, int font, uint16_t fg, uint16_t bg, int align, const char* t);
-  void button(int slot, int x, int y, int w, int h, uint16_t bg, uint16_t fg, int font, const char* label,
-              const char* sub, int code);
-  void panel(int slot, int x, int y, int w, int h, uint16_t bg, int font, uint16_t fg, const char* label,
-             int vfont, uint16_t vfg, const char* value, int code);
+  void button(int slot, int x, int y, int w, int h, uint16_t bg, uint16_t fg, int font, const char* label, const char* sub, int code);
+  void mainButton(int slot, int x, int w, uint16_t bg, uint16_t fg, const char* label, const char* sub, const char* big, int code);
+  void value(int x, int y, int w, int h, int font, uint16_t fg, uint16_t bg, bool split, const char* v, int rim = 0);
+  void cell(int slot, int x, int y, int w, int h, const char* label, const char* v, int font, int st, int code);
+  void row(int slot, int i, const char* label, const char* v, int st, int code);
+  void header(const char* title, int w, int back);
 
   void drawMain(const KwUiState& s);
   void drawTopBar(const KwUiState& s);
-  void drawTiles(const KwUiState& s);
-  void drawTaper(const KwUiState& s);
-  void drawProgs(const KwUiState& s);
-  void drawAxisRow(const KwUiState& s, bool isX, int y);
-  void drawModeArea(const KwUiState& s);
-  void drawContextBar(const KwUiState& s);
+  void drawDro(const KwUiState& s);
+  void drawSketch(const KwUiState& s);
+  void drawRows(const KwUiState& s);
+  void drawCells(const KwUiState& s);
+  void drawAction(const KwUiState& s);
+  void drawProgram(const KwUiState& s);
+  void info(int w, const char* lab, const char* txt, uint16_t fg, int n, int of);
+  void progress(const KwUiState& s, int x, int y, int w, int h, uint16_t c);
+  void sizeField(const KwUiState& s, int slot, int i, int f);
+  void steel(int xr, int xl, int rf, int rs);
+  void cutter(int kind, int x, int y, bool in, int w);
+  void arrowV(int x, int y1, int y2, uint16_t c);
+  void arrowH(int x1, int x2, int y, uint16_t c);
+  void sketch(const Sk& k);
+  void sketchMove(const Sk& k);
+
   void drawModes(const KwUiState& s);
-  void drawNum(const KwUiState& s);
   void drawPick(const KwUiState& s);
-  void drawField(const KwUiState& s);
-  void drawAxisPage(const KwUiState& s, bool isX);
+  void drawProgs(const KwUiState& s);
   void drawSettings(const KwUiState& s);
-  void drawHeader(int slot, const char* title, int back = 0);
-  void tile(int slot, int x, int y, int w, int h, const char* label, const char* value, int vfont, int code, int st);
-  void sizeTile(const KwUiState& s, int slot, int x, int y, int w, int f, int big);
-  void drawTaperTiles(const KwUiState& s);
-  void nowTile(const KwUiState& s, int slot, int x, int y, int w, bool isX, int font);
-  void entry(const KwUiState& s, const char* title, const char* label, const char* value, int back);
+  void drawAxisPage(const KwUiState& s, bool isX);
+  void entry(const KwUiState& s, const char* title, const char* label, const char* v, int st, int back);
+  void drawTaper(const KwUiState& s);
+  void drawField(const KwUiState& s);
+  void drawNum(const KwUiState& s);
 };
 
 // Formatowanie (uzywa tez adapter i Pi-protokol).
@@ -209,5 +239,7 @@ bool kwPassMode(int mode);
 const char* kwFieldName(const KwUiState& s, int field);
 // Nastepny krok ustawiania cyklu: "dojedz tu i nacisnij SET" (0 = komplet). n z of.
 int kwNextStep(const KwUiState& s, int* n, int* of);
+// Szerokosc napisu w czcionkach HMI (Roboto Condensed Medium), px.
+int kwTextW(int font, const char* t);
 // Pola startu / konca cyklu: out[0..3] = Z start, Z koniec, X start, X koniec.
 void kwCycleFields(const KwUiState& s, int out[4]);

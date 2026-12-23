@@ -4041,6 +4041,7 @@ bool bufferAvailable(CircleBuffer* b) {
 }
 
 bool writeBuffer(CircleBuffer* b, char c) {
+  if (b->size == 0) return false; // KW fork: bez WiFi bufora nie ma (dzielenie przez 0)
   if ((b->head + 1) % b->size == b->tail) {
     return false;
   }
@@ -5166,6 +5167,7 @@ void handleClientRequests() {
 }
 
 int getGcodeProgramCount() {
+  kwProgsChanged(); // KW fork: wolane po kazdym zapisie i kasowaniu
   File root = LittleFS.open("/");
   if (!root || !root.isDirectory()) {
     writeBuffer(&outBuffer, "error: failed to open directory\n");
@@ -5966,6 +5968,7 @@ void markAxisOrigin(Axis* a) {
   }
   a->motorPos -= a->pos;
   a->originPos += a->pos;
+  kwAxisMarked(a, a->pos); // KW fork
   a->pos = 0;
   a->fractionalPos = 0;
   a->pendingPos = 0;
@@ -6006,6 +6009,7 @@ void setIsOnFromLoop(bool on) {
     return;
   }
   bool joystickMode = mode == MODE_JOYSTICK;
+  bool wasOn = isOn; // KW fork
   if (!on) {
     isOn = false;
     setupIndex = 0;
@@ -6031,6 +6035,7 @@ void setIsOnFromLoop(bool on) {
     opSubIndex = 0;
     setupIndex = 0;
   }
+  kwOnOff(on, wasOn); // KW fork: jak skonczyla sie praca
 }
 
 int getApproxRpm() {
@@ -6765,7 +6770,7 @@ void resetGcodeState() {
   gcodeAbsolutePositioning = true;
   gcodeInBrace = false;
   gcodeInSemicolon = false;
-  setMeasure(MEASURE_METRIC);
+  kwGcodeUnits(false); // KW fork: jednostki programu nie zmieniaja jednostek ekranu
 }
 
 void waitForPendingPosNear0(Axis* a) {
@@ -7637,7 +7642,7 @@ int getInt(const String& command, char letter) {
 }
 
 float gcodeUnitScaleDu() {
-  return measure == MEASURE_METRIC ? 10000.0 : 254000.0;
+  return kwInchCode() ? 254000.0 : 10000.0; // KW fork
 }
 
 long gcodeUnitToDu(float value) {
@@ -7731,6 +7736,7 @@ void G00_01(const String& command) {
 }
 
 bool gcodeError(const String& message, const String& command) {
+  kwGcodeError("", message.c_str()); // KW fork
   setIsOnFromTask(false);
   writeBuffer(&outBuffer, "error: ");
   writeBuffer(&outBuffer, message);
@@ -7866,14 +7872,14 @@ bool handleGcode(const String& command) {
   int op = getInt(command, 'G');
   if (op == 0 || op == 1) { // 0 also covers X and Z commands without G.
     kwBeforeMove(command, op); // KW fork: G95 i ruch modalny
-    G00_01(command);
+    if (!kwSplitMove(command)) G00_01(command); // KW fork
   } else if (op == 32) {
     kwG32Mark(); // KW fork: override obrotow zamrozony w gwincie
     return G32(command);
   } else if (op == 96 || op == 97 || op == 50) {
     /* KW fork: G96 / G97 / G50 obsluzone w kwGcodeWords() */
   } else if (op == 20 || op == 21) {
-    setMeasure(op == 20 ? MEASURE_INCH : MEASURE_METRIC);
+    kwGcodeUnits(op == 20); // KW fork
   } else if (op == 90 || op == 91) {
     gcodeAbsolutePositioning = op == 90;
   } else if (op == 94 || op == 95) {
@@ -7899,6 +7905,7 @@ bool handleMcode(const String& command) {
   } else if (op == 2 || op == 30) {
     kwCycleEnd(); // KW fork
     setIsOnFromTask(false);
+    while (isOn && nextIsOnFlag) taskYIELD(); // KW fork: nic po M2 nie rusza
   } else {
     kwGcodeError(command); // KW fork
     setIsOnFromTask(false);
@@ -7924,8 +7931,8 @@ bool handleGcodeCommand(String command) {
   }
 
   // Update position for relative calculations right before performing them.
-  z.gcodeRelativePos = gcodeAbsolutePositioning ? -z.originPos : z.pos;
-  x.gcodeRelativePos = gcodeAbsolutePositioning ? -x.originPos : x.pos;
+  z.gcodeRelativePos = gcodeAbsolutePositioning ? -z.originPos : kwRelPos(&z, command); // KW fork
+  x.gcodeRelativePos = gcodeAbsolutePositioning ? -x.originPos : kwRelPos(&x, command);
   y.gcodeRelativePos = gcodeAbsolutePositioning ? -y.originPos : y.pos;
 
   if (!(code == 'G' && getInt(command, 'G') == 32)) {
@@ -7968,6 +7975,7 @@ void taskGcode(void *param) {
     if (charCode > 0) {
       if (gcodeInBrace) {
         if (receivedChar == ')') gcodeInBrace = false;
+        else if (!isWebSocket && charCode < 32) { gcodeInBrace = false; kwGcodeError("a comment without )", "is not closed"); } // KW fork: inaczej polknalby reszte programu
         else if (!isWebSocket) kwCommentChar(receivedChar); // KW fork: tekst komentarza dla pauzy M0
       } else if (wsInKeycode) {
         if (charCode < 32) {
@@ -8402,7 +8410,7 @@ void buttonOnOffPress(bool on) {
   } else if (!isOn && on && mode == MODE_GCODE && gcodeProgramIndex >= gcodeProgramCount) {
     beep();
   } else if (!isOn && on && mode == MODE_GCODE) {
-    String name = getCurrentGcodeProgramName();
+    String name = kwRunName(); // KW fork: wybrana nazwa, nie numer
     if (name.length() == 0) {
       beep();
     } else {
@@ -8738,7 +8746,8 @@ bool processNumpad(int keyCode) {
     inNumpad = true;
   } else if (keyCode == B_BACKSPACE) {
     numpadBackspace();
-    inNumpad = true;
+    inNumpad = !kwNumEmpty(); // KW fork: pusta liczba to nie zero
+    return true;
   } else if (inNumpad && (keyCode == B_PLUS || keyCode == B_MINUS)) {
     numpadPlusMinus(keyCode == B_PLUS);
     return true;
@@ -8847,6 +8856,7 @@ int processNextionMessage() {
 }
 
 void setModeFromUi(int modeToSet, bool eventFromNextion) {
+  if (kwModeKey(modeToSet)) return; // KW fork
   if (kwModeLocked()) { beep(); return; } // KW fork
   setModeFromTask(modeToSet);
   if (eventFromNextion && lastNextionPageId == 1) toScreen("page 0");
@@ -8927,7 +8937,8 @@ void processKeypadEvent() {
 
   if (mode == MODE_GCODE && isOn) {
     // Not allowed to interfere other than turn off.
-    if (isPress && keyCode != B_OFF) beep();
+    if (isPress && keyCode == B_ON) buttonOnOffPress(true); // KW fork: START po PAUZIE i po zatrzymanym wrzecionie, inaczej program stalby na zawsze
+    else if (isPress && keyCode != B_OFF) beep();
     return;
   }
 
@@ -9000,11 +9011,11 @@ void processKeypadEvent() {
   } else if (keyCode == B_DISPL) {
     buttonDisplayPress();
   } else if (keyCode == B_X) {
-    if (kwModeLocked()) { beep(); return; } // KW fork
+    if (kwZeroLocked()) { beep(); return; } // KW fork
     markAxis0(&x);
     kwOriginSet(0); // KW fork
   } else if (keyCode == B_Z) {
-    if (kwModeLocked()) { beep(); return; } // KW fork
+    if (kwZeroLocked()) { beep(); return; } // KW fork
     markAxis0(&z);
     kwOriginSet(1); // KW fork
   } else if (keyCode == B_Y && ACTIVE_Y) {
@@ -9290,6 +9301,7 @@ void modeTurn(Axis* main, Axis* aux) {
   // opIndex 0 is only executed once, do setup calculations here.
   auxSafeDistance = (auxForward ? -1 : 1) * SAFE_DISTANCE_DU * aux->motorSteps / aux->screwPitch;
   if (opIndex == 0) {
+    if (kwCycleHold()) { stepToFinal(main, main->pos); stepToFinal(aux, aux->pos); return; } // KW fork: PAUZA na podjezdzie
     startOffset = starts == 1 ? 0 : round(ENCODER_STEPS_FLOAT / starts);
 
     // Move to right-bottom limit.
@@ -9328,7 +9340,7 @@ void modeTurn(Axis* main, Axis* aux) {
     float coneEffectRatio = cone ? -coneRatio / 2 / main->motorSteps * aux->motorSteps / aux->screwPitch * main->screwPitch * (auxForward ? 1 : -1) : 0;
     // Bringing X to starting position.
     if (opSubIndex == 0) {
-      if (kwCycleHold()) return; // KW fork: PAUZA, noz wycofany
+      if (kwCycleHold()) { stepToFinal(aux, aux->pos); return; } // KW fork: PAUZA
       if (cone) auxPos = min(aux->leftStop, max(aux->rightStop, auxPos + lround((main->pos - mainStartStop) * coneEffectRatio)));
       // KW fork: szybko tylko do glebokosci poprzedniego przejscia, dalej posuwem (stozek i toczenie od srodka preta wjezdzaja w pelny material)
       if (mode != MODE_THREAD && kwUiActive()) {
@@ -9348,6 +9360,7 @@ void modeTurn(Axis* main, Axis* aux) {
     }
     // spindlePosSync counted down to 0, start thread from here.
     if (opSubIndex == 1) {
+      if (kwCycleHold()) { opSubIndex = 0; return; } // KW fork: PAUZA albo STOP wrzeciona, gdy cykl czekal na znak
       markOrigin();
       main->speedMax = LONG_MAX;
       opSubIndex = 2;
@@ -9360,6 +9373,7 @@ void modeTurn(Axis* main, Axis* aux) {
         opSubIndex = 0;
         return;
       }
+      if (mode == MODE_THREAD && kwThreadStalled()) { opSubIndex = 3; return; } // KW fork: wrzeciono stanelo w zwoju
       // In case we were pushed to the next opIndex before finishing the current one.
       long mainTargetPos = posFromSpindle(main, spindlePosAvg, true);
       long auxTargetPos = auxPos;
@@ -9390,6 +9404,8 @@ void modeTurn(Axis* main, Axis* aux) {
     }
     // Returning to start of main.
     if (opSubIndex == 4) {
+      if (mode == MODE_THREAD && kwThreadLeaving(true)) { setIsOnFromLoop(false); return; } // KW fork: STOP przyszedl juz po odjezdzie
+      if (kwCycleHold()) { stepToFinal(main, main->pos); return; } // KW fork: PAUZA, noz wycofany
       main->speedMax = main->speedManualMove;
       // Overstep by 1 so that "main" backlash is taken out before "opSubIndex == 2".
       long mainPos = mainStartStop + (opDuprSign > 0 ? -1 : 1);
@@ -9397,10 +9413,11 @@ void modeTurn(Axis* main, Axis* aux) {
       if (main->pos == mainPos) {
         stepToFinal(main, mainStartStop);
         opSubIndex = 0;
-        opIndex++;
+        if (!kwPassRedo()) opIndex++; // KW fork: przerwane przejscie gwintu od poczatku
       }
     }
   } else {
+    if (kwCycleHold()) { stepToFinal(main, main->pos); stepToFinal(aux, aux->pos); return; } // KW fork
     // Move to right-bottom limit.
     main->speedMax = main->speedManualMove;
     long auxPos = auxStartStop;
@@ -9475,6 +9492,7 @@ void modeCut() {
   long endStop = opDuprSign > 0 ? x.leftStop : x.rightStop;
 
   if (opIndex == 0) {
+    if (kwCycleHold()) { stepToFinal(&x, x.pos); return; } // KW fork
     // Move to back limit.
     x.speedMax = x.speedManualMove;
     long xPos = startStop;
@@ -9508,6 +9526,7 @@ void modeCut() {
     }
     // Returning to start.
     if (opSubIndex == 2) {
+      if (kwCycleHold()) { stepToFinal(&x, x.pos); return; } // KW fork
       x.speedMax = x.speedManualMove;
       stepToFinal(&x, startStop);
       if (x.pos == startStop) {

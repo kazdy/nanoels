@@ -1,5 +1,11 @@
 // Line icons (24x24 viewBox), drawn for this app.
 const P = {
+  lathe: '<path d="M2 6h5v12H2z"/><path d="M7 9h9v3h4"/><path d="M7 15h13"/><path d="M13 21v-4l3-2 3 2v4"/>',
+  part: '<path d="M3 18v-5h5V9h6V5h7"/><path d="M3 18h18"/><path d="M6 21v-1M12 21v-1M18 21v-1"/>',
+  library: '<path d="M4 4h5v16H4zM9 4h4v16H9z"/><path d="M14.5 5.2l4-1 3.2 15-4 1z"/>',
+  settings: '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2.2"/><circle cx="9" cy="17" r="2.2"/>',
+  panel: '<rect x="4" y="3" width="16" height="18" rx="2"/><circle cx="9" cy="8" r="1.6"/><circle cx="15" cy="8" r="1.6"/><path d="M8 14h8M8 17h8"/>',
+  check: '<path d="M4 12.5l5.5 5.5L20 7"/>', undo: '<path d="M4 9h10a6 6 0 010 12H9"/><path d="M8 4L3.5 9 8 14"/>',
   dro: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 9v2M7 13v2M11 9h3v6h-3zM17.5 15v.01"/>',
   run: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
   create: '<path d="M3 17h4v-5h5V8h5v9h4"/><path d="M3 20h18"/>',

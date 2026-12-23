@@ -10,7 +10,9 @@
   "maxRpm": 2000,
   "minRpm": 50,
   "control": "SPEED pot + program override (with the KW-IO DAC); without it the operator sets the speed",
-  "note": "max rpm to be confirmed (servo + belt ratio)"
+  "note": "max rpm to be confirmed (servo + belt ratio)",
+  "torqueNm": 4.8,
+  "torqueNote": "1 kW at 2000 rpm; assumes the belt gives the full servo power at the top speed, not measured"
  },
  "chuck": {
   "name": "SANOU K11-125 (3-jaw)",
@@ -97,7 +99,12 @@
   "liveCentreD": 44,
   "liveCentreL": 45,
   "quillD": 32,
-  "quillOut": 40,
-  "note": "for the Dry run; live centre is an assumption, measure yours"
+  "quillOut": 75,
+  "note": "for the check; live centre and quill are assumptions, measure yours. The cross slide reaches 126 mm to the right of the tool tip, so the quill has to be far out"
+ },
+ "toolChange": {
+  "clearD": 80,
+  "z": 60,
+  "note": "where the tool stands for a tool change: X at the bar Ø + clearD, Z this far in front of the face"
  }
 }

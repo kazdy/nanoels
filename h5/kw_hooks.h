@@ -23,7 +23,20 @@ bool kwThreadLeaving(bool done = false);                // modeTurn: trwa odjazd
 bool kwStopThread();                                   // STOP w gwincie: najpierw odjazd z rowka
 bool kwModeLocked();                                   // praca albo pauza programu: bez zmiany trybu, zer i jednostek
 void kwCycleEnd();                                     // cykl albo program doszedl do konca sam
-void kwGcodeError(const String& what);                 // program przerwany bledem: tekst zostaje na ekranach
+void kwGcodeError(const String& what, const char* why = NULL);   // program przerwany bledem: tekst z numerem linii zostaje na ekranach
+void kwOnOff(bool on, bool was);                       // setIsOnFromLoop(): poczatek i koniec pracy
+void kwAxisMarked(Axis* a, long pos);                  // markAxisOrigin(): cel prowadzenia liczony w tym samym ukladzie
+void kwProgsChanged();                                 // getGcodeProgramCount(): pliki sie zmienily
+String kwRunName();                                    // START programu: po nazwie, nie po numerze
+bool kwModeKey(int m);                                 // wybor trybu: kazda robota ma swoje wymiary
+bool kwNumEmpty();                                     // skasowana ostatnia cyfra zamyka wpisywanie
+bool kwThreadStalled();                                // modeTurn: wrzeciono stanelo w srodku zwoju
+bool kwPassRedo();                                     // modeTurn: to przejscie od poczatku
+bool kwZeroLocked();                                   // praca: zera zablokowane (w pauzie M0 wolno)
+long kwRelPos(Axis* a, const String& command);          // G91 po pauzie M0: od miejsca z programu
+bool kwSplitMove(const String& command);               // pierwszy szybki ruch po pauzie M0: nigdy po skosie
+bool kwInchCode();                                     // G20 / G21 niezaleznie od jednostek ekranu
+void kwGcodeUnits(bool inch);
 void kwOriginSet(int axis);                            // nowe zero osi (0 X, 1 Z): wpisane wymiary zostaja liczbami
 bool kwPitchStep(bool plus);                           // + / -: nastepny posuw z listy, nigdy przez zero
 float kwPassLeft(int pass, int passes, long depthDu, float stock);  // ile glebokosci zostaje po tym przejsciu (1..0)

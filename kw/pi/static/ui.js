@@ -21,28 +21,40 @@ export const $ = (sel, root = document) => root.querySelector(sel);
 export const clear = (el) => { while (el.firstChild) el.firstChild.remove(); return el; };
 export const fmt = (v, d = 3) => { if (v === null || v === undefined || Number.isNaN(Number(v))) return '—'; const s = Number(v).toFixed(d).replace(/\.?0+$/, ''); return s === '-0' ? '0' : s; };
 
-let layer;
-function overlay(cls = '') {
-  layer = layer || document.getElementById('layer');
+// Dialogs open under the top bar: STOP CYCLE is never covered. When the machine starts, closeDialogs() cancels them all.
+const cancels = new Set();
+function overlay(cls = '', cancel = null) {
   const back = h('div.overlay' + (cls ? '.' + cls : ''));
-  layer.append(back);
-  return { back, close: () => back.remove() };
+  document.getElementById('layer').append(back);
+  if (cancel) cancels.add(cancel);
+  return { back, close: () => { back.remove(); cancels.delete(cancel); } };
+}
+export function closeDialogs() { for (const f of [...cancels]) f(); cancels.clear(); clear(document.getElementById('layer')); }
+
+// a plain dialog: body(close) gives the content
+export function sheet({ title, sub = '', width = 760, cls = '', body, onClose = null }) {
+  const done = () => { o.close(); if (onClose) onClose(); }, o = overlay('', done);
+  o.back.addEventListener('pointerdown', (e) => { if (e.target === o.back) done(); });
+  o.back.append(h('div.dialog.sheet' + (cls ? '.' + cls : ''), { style: { width: `${width}px`, maxWidth: `${width}px` } }, h('div.np-head', {}, h('div', {}, h('h2', {}, title), sub ? h('div.dim.small', {}, sub) : null), h('button.ghost.x', { 'aria-label': 'Close', onclick: done }, '✕')), body(done)));
+  return done;
 }
 
-export function toast(text, kind = 'info', ms = 2600) {
-  const t = h('div.toast.' + kind, {}, text);
-  const box = document.getElementById('toasts');
-  while (box.children.length > 1) box.firstChild.remove();      // at most two: they must not cover the readouts
-  box.append(t);
-  setTimeout(() => t.classList.add('out'), ms);
-  setTimeout(() => t.remove(), ms + 400);
+// Messages appear in the top line (app.js takes them over with setNotifier), so they never cover the numbers or the main button.
+// action: { label, fn } puts a button next to the text, e.g. UNDO.
+let notifier = null;
+export const setNotifier = (f) => { notifier = f; };
+export function toast(text, kind = 'info', ms = 0, action = null) {
+  ms = Math.max(ms, 2600, String(text).length * 60);
+  if (notifier) { notifier({ text: String(text), kind, ms, action }); return; }
+  const t = h('div.toast.' + kind, {}, text), box = document.getElementById('toasts');
+  box.append(t); setTimeout(() => t.remove(), ms);
 }
+export const undoToast = (text, fn, ms = 10000) => toast(text, 'info', ms, { label: 'UNDO', fn });
 
 export function confirmBox({ title, text, ok = 'OK', cancel = 'Cancel', danger = false, extra = null }) {
   return new Promise((resolve) => {
-    const o = overlay();
-    const done = (v) => { o.close(); resolve(v); };
-    o.back.append(h('div.dialog', {},
+    const done = (v) => { o.close(); resolve(v); }, o = overlay('', () => done(false));
+    o.back.append(h('div.dialog.ask', {},
       h('h2', {}, title), text ? h('p.dim', {}, text) : null, extra,
       h('div.row.end', {}, h('button.big.ghost', { onclick: () => done(false) }, cancel),
         h('button.big' + (danger ? '.danger-fill' : '.primary'), { onclick: () => done(true) }, ok))));
@@ -58,50 +70,52 @@ export const keySource = { els: null };
 // check(v): a sentence when the number makes no sense; it is shown and OK does nothing.
 export function numpad({ title, value = '', unit = '', auto = null, chips = [], allowNeg = false, int = false, hint = '', here = null, clearLabel = '', check = null }) {
   return new Promise((resolve) => {
-    const o = overlay();
+    const o = overlay('', () => done(null));
     const els = keySource.els && keySource.els.connected ? keySource.els : null;
-    let offKey = null;
+    let offKey = null, renew = 0;
     if (els) {
       els.kbd(true).catch(() => {});
-      offKey = els.on('key', (k) => { if (/^[0-9.]$/.test(k)) press(k); else if (k === '-') press('±'); else if (k === 'bksp') press('del'); else if (k === 'enter') ok(); else if (k === 'esc') done(null); });
+      renew = setInterval(() => { if (els.connected) els.kbd(true).catch(() => {}); }, 5000);      // the ELS lets the keypad go after a while: ask again
+      offKey = els.on('key', (k) => { if (/^[0-9]$/.test(k)) press(k); else if (k === '.' || k === 'D' || k === 'dot') press('.'); else if (k === '-') press('±'); else if (k === 'bksp') press('del'); else if (k === 'enter') ok(); else if (k === 'esc') done(null); });
     }
     let txt = value === 'auto' || value === null || value === undefined ? '' : String(value);
-    let fresh = true;
-    const disp = h('div.np-value.mono', {}, txt || '0');
-    const warn = h('div.np-warn', {}, '');
-    const bad = () => (check && txt !== '' && !Number.isNaN(Number(txt)) ? check(Number(txt)) : null);
-    const show = () => { disp.textContent = txt || '0'; const b = fresh ? null : bad(); warn.textContent = b || ''; disp.classList.toggle('bad', !!b); };
-    let tick = 0;
-    const done = (v) => { clearInterval(tick); o.close(); document.removeEventListener('keydown', onKey); if (offKey) { offKey(); els.kbd(false).catch(() => {}); } resolve(v); };
+    let fresh = true, tick = 0;
+    const empty = () => txt === '' || txt === '-' || Number.isNaN(Number(txt));
+    const disp = h('div.np-value', {}), warn = h('div.np-warn', {}, ''), okBtn = h('button.big.primary.wide', { onclick: () => ok() }, here ? 'SET TYPED' : 'OK');
+    const bad = () => (check && !empty() ? check(Number(txt)) : null);
+    const show = () => { disp.textContent = txt.replace('-', '−') || 'type a number'; disp.classList.toggle('none', !txt); disp.classList.toggle('old', fresh && !!txt); const b = fresh ? null : bad(); warn.textContent = b || ''; disp.classList.toggle('bad', !!b); okBtn.disabled = empty(); };
+    const done = (v) => { clearInterval(tick); clearInterval(renew); o.close(); document.removeEventListener('keydown', onKey); if (offKey) { offKey(); els.kbd(false).catch(() => {}); } resolve(v); };
     const press = (k) => {
       if (fresh && /[\d.]/.test(k)) { txt = ''; fresh = false; }
       fresh = false;
       if (k === 'del') txt = txt.slice(0, -1);
       else if (k === '±') txt = txt.startsWith('-') ? txt.slice(1) : '-' + txt;
-      else if (k === '.') { if (!int && !txt.includes('.')) txt = (txt || '0') + '.'; }
-      else if (txt.replace(/[-.]/g, '').length < 9) txt += k;
+      else if (k === '.') { if (!int && !txt.includes('.')) txt = (txt === '-' || !txt ? txt + '0' : txt) + '.'; }
+      else if (txt.replace(/[-.]/g, '').length < 9 && !/\.\d{4}$/.test(txt)) txt = (txt === '0' ? '' : txt === '-0' ? '-' : txt) + k;
       show();
     };
-    const ok = () => { const v = Number(txt); if (txt === '' || Number.isNaN(v)) return done(null); const b = bad(); if (b) { warn.textContent = b; disp.classList.add('bad'); return; } done(v); };
+    const ok = () => { if (empty()) return; const b = bad(); if (b) { warn.textContent = b; disp.classList.add('bad'); return; } done(Number(txt)); };
     const onKey = (e) => {
-      if (/^[\d.]$/.test(e.key)) press(e.key); else if (e.key === 'Backspace') press('del');
+      if (/^[\d.]$/.test(e.key)) press(e.key); else if (e.key === ',') press('.'); else if (e.key === '-' && allowNeg) press('±'); else if (e.key === 'Backspace') press('del');
       else if (e.key === 'Enter') ok(); else if (e.key === 'Escape') done(null);
     };
     document.addEventListener('keydown', onKey);
-    const keys = ['7', '8', '9', '4', '5', '6', '1', '2', '3', int ? '' : '.', '0', 'del'];
-    const where = here ? h('span.mono', {}, here.pos()) : null;
+    const keys = ['1', '2', '3', '4', '5', '6', '7', '8', '9', 'del', '0', int ? '' : '.'];                    // the order of the panel keypad: * is delete, D the point
+    const where = here ? h('span', {}, here.pos()) : null;
     if (here) tick = setInterval(() => { where.textContent = here.pos(); }, 100);
     const side = here ? h('div.np-side', {},
-      h('button.np-here', { onclick: () => done('here') }, h('i', {}, 'the tool stands here'), where, h('b', {}, here.label)),
+      h('button.np-here', { onclick: () => done('here') }, h('b', {}, here.label), where, h('i', {}, 'where the tool stands now')),
       clearLabel ? h('button.np-clear', { onclick: () => done('clear') }, clearLabel) : null) : null;
     o.back.append(h('div.dialog.np' + (here ? '.wide' : ''), {}, side, h('div.np-main', {},
-      h('div.np-head', {}, h('div', {}, h('h2', {}, title), hint || els ? h('div.dim.small', {}, [hint, els ? 'or type on the panel keypad (* delete, # OK)' : ''].filter(Boolean).join(' · ')) : null), h('button.ghost', { onclick: () => done(null) }, '✕')),
-      h('div.np-show', {}, allowNeg ? h('button.np-sign', { onclick: () => press('±') }, '±') : null, disp, h('span.np-unit', {}, unit)), check ? warn : null,
+      h('div.np-head', {}, h('div', {}, h('h2', {}, title), hint ? h('div.dim.small', {}, hint) : null), h('button.ghost.x', { 'aria-label': 'Close', onclick: () => done(null) }, '✕')),
+      h('div.np-show', {}, allowNeg ? h('button.np-sign', { onclick: () => press('±') }, '±') : null, disp, h('span.np-unit', {}, unit)), warn,
       chips.length || auto !== null ? h('div.np-chips', {},
-        auto !== null ? h('button.chip.auto', { onclick: () => done('auto') }, `auto  ${auto}`) : null,
-        chips.map((c) => h('button.chip', { onclick: () => done(c) }, String(c)))) : null,
-      h('div.np-grid', {}, keys.map((k) => k ? h('button.np-key' + (k === 'del' ? '.fn' : ''), { onclick: () => press(k) }, k === 'del' ? '⌫' : k) : h('span'))),
-      h('div.row.end', {}, h('button.big.ghost', { onclick: () => done(null) }, 'Cancel'), h('button.big.primary.wide', { onclick: ok }, here ? 'Set typed' : 'OK')))));
+        auto !== null ? h('button.chip.auto', { onclick: () => done('auto') }, `auto ${auto}`) : null,
+        chips.map((c) => (c && typeof c === 'object' ? h('button.chip', { onclick: () => done(c.value) }, c.label) : h('button.chip', { onclick: () => done(c) }, String(c))))) : null,
+      h('div.np-grid', {}, keys.map((k) => k ? h('button.np-key' + (k === 'del' ? '.fn' : ''), { 'data-k': k, onclick: () => press(k) }, k === 'del' ? '⌫' : k) : h('span'))),
+      els ? h('div.dim.small.np-panel', {}, 'The panel keypad works too: D = point, * = delete, # = OK') : null,
+      h('div.row.end', {}, !here && clearLabel ? h('button.big.ghost', { onclick: () => done('clear') }, clearLabel) : null, h('button.big.ghost', { onclick: () => done(null) }, 'Cancel'), okBtn))));
+    show();
   });
 }
 
@@ -133,7 +147,7 @@ export function keyboard(host, { onKey, onEnter } = {}) {
 
 export function textInput({ title, value = '', placeholder = '' }) {
   return new Promise((resolve) => {
-    const o = overlay();
+    const o = overlay('', () => done(null));
     let txt = value;
     const field = h('div.ti-field', {}, txt || h('span.dim', {}, placeholder));
     const show = () => { clear(field); field.append(txt || h('span.dim', {}, placeholder), h('span.caret')); };
@@ -146,8 +160,7 @@ export function textInput({ title, value = '', placeholder = '' }) {
 
 export function pick({ title, items, value }) {
   return new Promise((resolve) => {
-    const o = overlay();
-    const done = (v) => { o.close(); resolve(v); };
+    const done = (v) => { o.close(); resolve(v); }, o = overlay('', () => done(null));
     o.back.append(h('div.dialog.pick', {}, h('div.np-head', {}, h('h2', {}, title), h('button.ghost', { onclick: () => done(null) }, '✕')),
       h('div.pick-list', {}, items.map((it) => h('button.pick-item' + (it.value === value ? '.on' : ''), { onclick: () => done(it.value) },
         h('div', {}, it.label), it.sub ? h('div.dim.small', {}, it.sub) : null)))));

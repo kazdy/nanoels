@@ -1,0 +1,224 @@
+// LATHE: one screen for all work at the machine. X and Z always on top, below them the job tabs and the drawing with the sizes on
+// it, on the right what belongs to the job and the one big button. While something runs, only what works stays touchable.
+// Panels live in lathe/*.js; each one is { key(st), paint(side), scene(st), onDim(id), live(st) }.
+import { h, clear, numpad, toast, undoToast } from '../ui.js';
+import { B } from '../els.js';
+import { PartView } from '../draw.js';
+import { MAX_DIA } from '../threads.js';
+import { MODE, TABS, TAB_MODE, tabOf, passMode, num, short, dia, stopOf, KEYS, SIDE, roles, names, nameOf, farName, jobStep, check, taperInfo, outside, clock, cycleMinutes, depthOf } from './lathe/model.js';
+import { CycleStock, geometry, geometryKey, cycleScene, plainScene, toolFor } from './lathe/scene.js';
+import { cyclePanel, runPanel, feedPanel } from './lathe/cycle.js';
+import { chamferPanel } from './lathe/chamfer.js';
+import { pointsPanel } from './lathe/points.js';
+import { programPanel } from './lathe/program.js';
+import { stepsPanel } from './lathe/steps.js';
+import { pauseCard, alarmCard } from './lathe/cards.js';
+import { prepSetup } from './lathe/pickers.js';
+
+const ARRIVE = 0.0051;
+
+export function mount(el, app) {
+  const L = { app, el, st: null, tab: 'points', chamfer: false, shown: false, mode: { x: 'abs', z: 'abs' }, inc: { x: 0, z: 0 }, go: null, from: {}, stock: null, stockKey: '', runs: null, waits: new Set() };
+  L.err = (e) => toast(e.message || String(e), 'err', 4000);
+  app.lathe = L;
+
+  // ---------------------------------------------------------------- readouts
+  const axis = (k) => {
+    const m = h('i', {}, 'ABS'), lab = h('button.axl', { 'aria-label': `${k.toUpperCase()}: absolute or from here`, onclick: () => toggleInc(k) }, h('b', {}, k.toUpperCase()), h('span', {}, k === 'x' ? 'Ø mm' : 'mm'), m);
+    const top = h('div.axt', {}, h('span'), h('span')), n = h('div.axn', {}, '—'), bar = h('i');
+    const b1 = h('button', { onclick: () => first(k) }, ''), b2 = h('button', { onclick: () => (L.go && L.go[k] !== undefined ? L.cancelGo() : askGo(k)) }, 'GO TO');
+    const val = h('div.axv', {}, top, n, h('div.axb', {}, bar));
+    return { root: h('div.ax', { 'data-axis': k }, lab, val, h('div.axk', {}, b1, b2)), lab, m, top, n, bar, val, b1, b2 };
+  };
+  const ax = { x: axis('x'), z: axis('z') };
+  const dro = h('div.ldro', {}, ax.x.root, ax.z.root);
+  const tabs = h('div.ltabs', {}, TABS.map(([k, l]) => h('button', { 'data-t': k, onclick: () => openTab(k) }, l)));
+  const strip = h('div.lstrip', {}, h('b', {}, ''), h('div.segs'));
+  const cv = h('canvas'), tools2 = h('div.stagebtns'), stage = h('div.stage', {}, cv, tools2), side = h('div.side');
+  const body = h('div.lbody', {}, stage, side), over = h('div.lover');
+  const root = h('div.lathe', {}, dro, tabs, strip, body, over);
+  el.append(root);
+  L.view = new PartView(cv, { onDim: (id) => (id === 'steps' ? null : L.panel && L.panel.onDim ? L.panel.onDim(id) : L.typeSize(id)) });
+  L.stageBtns = tools2;
+
+  function toggleInc(k) { if (!L.st) return; L.mode[k] = L.mode[k] === 'abs' ? 'inc' : 'abs'; if (L.mode[k] === 'inc') L.inc[k] = L.st[k].pos; numbers(); }
+  function first(k) { if (L.mode[k] === 'inc') { L.inc[k] = L.st[k].pos; numbers(); } else if (k === 'x') L.measured(); else app.touchOff('z', 0); }
+  L.measured = async (title = 'Which Ø is here?', hint = 'touch the part with the tool, measure it, type the Ø') => {
+    if (locked()) return; const v = await numpad({ title, unit: 'mm', hint, check: (q) => (q > MAX_DIA ? `The lathe swings ${MAX_DIA} mm at most` : q <= 0 ? 'The Ø must be more than 0' : null) });
+    if (v > 0) return app.touchOff('x', v); return false;
+  };
+  const locked = () => { const s = L.st; return !s || (s.on || s.paused) && !(s.mode === MODE.PROGRAM && s.paused); };
+  async function askGo(k) {
+    if (locked()) return; const v = await numpad(k === 'x' ? { title: 'Stop at which Ø?', unit: 'mm', hint: 'drive X with the joystick: it stops there', check: (q) => (q > MAX_DIA ? `The lathe swings ${MAX_DIA} mm at most` : null) } : { title: 'Stop at which Z?', unit: 'mm', allowNeg: true, hint: 'drive Z with the joystick: it stops there', check: (q) => (Math.abs(q) > 600 ? 'Z is outside the lathe' : null) });
+    if (typeof v === 'number') L.goTo({ [k]: k === 'x' ? Math.abs(v) : v, one: true });
+  }
+  // targets { x: Ø, z }: the ELS guards the axis that is being moved
+  L.goTo = (t) => { L.go = t; L.from = {}; L.arrived = 0; const k = t.x !== undefined && (t.z === undefined || Math.abs(toGo('x')) > ARRIVE * 2) ? 'x' : 'z'; guard(k); numbers(); draw(); };
+  L.cancelGo = () => { L.go = null; L.point = -1; app.els.clearGuide().catch(() => {}); L.repaint(); };
+  const guard = (k) => { L.axis = k; L.from[k] = null; const t = L.go; (k === 'x' ? app.els.guideXPos(-t.x / 2) : app.els.guideZ(t.z)).catch(L.err); };
+  const toGo = (k) => (k === 'x' ? L.go.x - dia(L.st.x.pos) : L.go.z - L.st.z.pos);
+
+  function numbers() {
+    const st = L.st;
+    for (const k of ['x', 'z']) {
+      const A = ax[k], has = st && L.go && L.go[k] !== undefined, inc = L.mode[k] === 'inc'; A.root.classList.toggle('inc', inc); A.m.textContent = inc ? 'INC' : 'ABS';
+      const lab1 = inc ? 'ZERO' : k === 'x' ? 'MEASURED Ø' : 'Z = 0'; if (A.b1.textContent !== lab1) A.b1.textContent = lab1;
+      const lab2 = has ? 'CANCEL' : 'GO TO'; if (A.b2.textContent !== lab2) A.b2.textContent = lab2;
+      if (!st) { A.n.textContent = '—'; A.root.classList.remove('go', 'hit'); A.top.firstChild.textContent = A.top.lastChild.textContent = ''; A.bar.style.width = 0; continue; }
+      const abs = k === 'x' ? dia(st.x.pos) : st.z.pos; let v = inc ? (k === 'x' ? 2 * (Math.abs(st.x.pos) - Math.abs(L.inc.x)) : st.z.pos - L.inc.z) : abs, hit = false;
+      if (has) {
+        v = toGo(k); hit = Math.abs(v) <= ARRIVE * (k === 'x' ? 2 : 1); if (hit) v = 0; if (!L.from[k]) L.from[k] = Math.max(Math.abs(v), 0.5);
+        A.bar.style.width = `${Math.round(100 * (1 - Math.min(1, Math.abs(v) / L.from[k])))}%`;
+        A.top.firstChild.textContent = hit ? 'on target' : `to go to ${k === 'x' ? `Ø${num(L.go.x)}` : `Z ${num(L.go.z)}`}`; A.top.lastChild.textContent = `now ${k === 'x' ? 'Ø' : 'Z '}${num(abs)}`;
+      } else { A.top.firstChild.textContent = inc ? 'from here' : ''; A.top.lastChild.textContent = inc ? `now ${k === 'x' ? 'Ø' : 'Z '}${num(abs)}` : st[k].ena === false ? 'axis is off' : ''; A.bar.style.width = '0%'; }
+      A.root.classList.toggle('go', !!has && !hit); A.root.classList.toggle('hit', hit); A.root.classList.toggle('top', has || inc || st[k].ena === false);
+      const t = num(v); if (A.n.textContent !== t) A.n.textContent = t; A.n.classList.toggle('long', t.length > 7);
+    }
+  }
+
+  // ---------------------------------------------------------------- jobs
+  async function openTab(t) {
+    const st = L.st; if (!st || st.on || st.paused) return; if (L.steps && t !== L.tab) { if (t !== 'points') L.endSteps(); }
+    const was = L.tab; L.tab = t; L.chamfer = t === 'chamfer'; L.quick = t === 'points' ? L.quick : false; L.repaint();
+    try {
+      if (t === 'points') return;
+      const m = TAB_MODE[t];
+      if (t === 'turn' || t === 'bore') { const aux = t === 'turn'; if (st.mode !== m || outside(st) !== aux) await enterSide(m, aux); }
+      else if (t === 'feed') { if (![MODE.FEED, MODE.XFEED].includes(st.mode)) await app.els.tap(B.MODE_GEARS); }
+      else if (st.mode !== m) await app.els.tap({ [MODE.FACE]: B.MODE_FACE, [MODE.CUT]: B.MODE_CUT, [MODE.THREAD]: B.MODE_THREAD, [MODE.TAPER]: B.MODE_CONE, [MODE.PROGRAM]: B.MODE_GCODE }[m]);
+    } catch (e) { L.tab = was; L.err(e); L.repaint(); }
+  }
+  // Turn and Bore are the same cycle seen from two sides: the sizes of one mean nothing to the other
+  async function enterSide(m, aux) {
+    const st = L.st; if (st.mode !== m) { await app.els.tap(B.MODE_TURN); await L.until((s) => s.mode === m, 700); }
+    if (outside(L.st) === aux) return; const old = KEYS.map((k) => stopOf(L.st, k)); await app.els.setup({ mode: m, aux }); await L.until((s) => outside(s) === aux, 700); await L.until(() => false, 90);
+    for (const [i, k] of KEYS.entries()) if (k !== 'zr' && old[i] !== null && stopOf(L.st, k) === old[i]) await app.els.stopSet(SIDE[k][0], SIDE[k][1], null);
+  }
+  L.openTab = openTab;
+  // wait for a status that shows something, or for the time to pass
+  L.until = (f, ms = 600) => new Promise((resolve) => { const w = { f, done: (v) => { clearTimeout(w.t); L.waits.delete(w); resolve(v); } }; w.t = setTimeout(() => w.done(false), ms); L.waits.add(w); });
+
+  L.set = (k, v, here = false) => app.els.stopSet(SIDE[k][0], SIDE[k][1], v, here).catch(L.err);
+  L.setFeed = (v) => app.els.setup({ ...(L.st.mode === MODE.THREAD ? { mode: MODE.TURN } : {}), pitch: v * (L.st.pitch < 0 ? -1 : 1), aux: outside(L.st), ...(passMode(L.st.mode) ? { passes: L.st.passes } : {}) }).catch(L.err);
+  L.setPasses = (n) => app.els.setup({ passes: Math.max(1, Math.round(n)), aux: outside(L.st), pick: L.st.pick, starts: L.st.starts || 1 }).catch(L.err);
+  L.setHere = async (step) => { const st = L.st, r = roles(st); if (step.k === 'start') { await L.set(r[0], st.z.pos, true); await L.set(r[2], st.x.pos, true); } else await L.set(step.k, step.k[0] === 'x' ? st.x.pos : st.z.pos, true); };
+  L.clearSizes = async () => {
+    const st = L.st, old = KEYS.map((k) => stopOf(st, k)), thick = st.thick; for (const k of KEYS) if (stopOf(st, k) !== null) await L.set(k, null);
+    undoToast('All sizes of this job are cleared', async () => { const o = {}; KEYS.forEach((k, i) => { if (old[i] !== null) o[k] = old[i]; }); if (thick !== undefined && thick !== null) o.thick = thick; app.els.setup({ mode: st.mode, aux: outside(st), passes: st.passes, pick: st.pick, ...o }).catch(L.err); });
+  };
+  // tap a size on the drawing: type it, take it from the tool, or clear it
+  L.typeSize = async (k) => {
+    const st = L.st; if (!st || st.on || st.paused) return; if (k === 'thick') return typeFar();
+    const isX = k[0] === 'x', cur = stopOf(st, k), name = passMode(st.mode) ? nameOf(st, k) : { zr: 'start Z', zl: 'end Z', xo: 'start Ø', xi: 'end Ø' }[k];
+    const v = await numpad({ check: (q) => (isX && q < 0 ? 'A Ø is never negative' : check(L.st, k, q)), title: name, unit: 'mm', value: cur === null ? '' : short(isX ? dia(cur) : cur), allowNeg: !isX, hint: isX ? 'type the Ø' : 'measured from the face, + towards the chuck',
+      chips: k === roles(st)[3] && st.mode === MODE.FACE ? [{ label: 'to the centre', value: 0 }] : [], here: { label: `SET ${name.toUpperCase()} HERE`, pos: () => (isX ? `Ø${num(dia(L.st.x.pos))}` : `Z ${num(L.st.z.pos)}`) }, clearLabel: cur === null ? '' : `Clear ${name}` });
+    if (v === 'here') L.set(k, isX ? L.st.x.pos : L.st.z.pos, true);
+    else if (v === 'clear') { await L.set(k, null); undoToast(`${name} is cleared`, () => L.set(k, cur)); }
+    else if (typeof v === 'number') L.set(k, isX ? -Math.abs(v) / 2 : v);
+  };
+  async function typeFar() {
+    const st = L.st, o = outside(st), [, , xs, xe] = roles(st).map((k) => stopOf(st, k)); if (xe === null) { toast(`Set the ${names(st)[3]} first`, 'warn'); return; }
+    const near = dia(xe), bar = xs === null ? null : dia(xs), t = taperInfo(st), name = farName(st);
+    const v = await numpad({ title: name, unit: 'mm', value: t.d === undefined ? '' : short(t.d), hint: 'the length follows from the angle', chips: bar ? [{ label: `up to the ${o ? 'bar' : 'hole'}, Ø${short(bar)}`, value: bar }] : [], clearLabel: t.d === undefined ? '' : 'Clear',
+      check: (q) => ((o ? q <= near : q >= near) ? `Must be ${o ? 'more' : 'less'} than Ø${short(near)}` : bar && (o ? q > bar : q < bar) ? `The ${o ? 'bar' : 'hole'} is Ø${short(bar)}` : null) });
+    if (v === 'clear') L.set('zl', null); else if (typeof v === 'number') L.setFar(v);
+  }
+  L.setFar = (d) => app.els.setup({ thick: d, aux: outside(L.st), passes: L.st.passes }).catch(L.err);
+  L.thread = (p) => app.els.setup(prepSetup(p, outside(L.st))).catch(L.err);
+
+  // ---------------------------------------------------------------- what is on the screen now
+  const P = { cycle: cyclePanel(L), run: runPanel(L), feed: feedPanel(L), chamfer: chamferPanel(L), points: pointsPanel(L), program: programPanel(L), steps: stepsPanel(L) };
+  L.panels = P;
+  const card = pauseCard(L), alarm = alarmCard(L);
+  const running = (st) => st.on || st.paused;
+  function choose(st) {
+    if (st.mode === MODE.PROGRAM && (running(st) || L.tab === 'program')) return P.program;
+    if (running(st)) return passMode(st.mode) ? P.run : P.feed;
+    if (L.steps) return P.steps; if (L.tab === 'points') return P.points;
+    if (L.tab === 'chamfer') return P.chamfer; if (st.mode === MODE.FEED || st.mode === MODE.XFEED) return P.feed;
+    return passMode(st.mode) ? P.cycle : P.points;
+  }
+  let sig = '', overSig = '';
+  function follow(st) {                                                 // the panel, the Nextion or a program changed the job
+    if (st.mode !== MODE.TAPER) L.chamfer = false;
+    if (L.tab !== 'points' && !L.steps) { const t = tabOf(st, L.chamfer); if (t && t !== L.tab && !(L.switching > performance.now())) L.tab = t; }
+  }
+  L.repaint = () => { sig = ''; overSig = ''; if (L.st) paint(); };
+  function paint() {
+    const st = L.st, p = choose(st); if (p !== L.panel) { L.panel && L.panel.leave && L.panel.leave(); L.panel = p; sig = ''; clear(tools2); L.view.clear(); L.view.touch(); }
+    // cards over the work: alarm, or a program that waits for the operator
+    const al = st.alarm || (st.estop ? 'E-STOP' : ''), cardOn = !al && st.mode === MODE.PROGRAM && st.paused && P.program.pause(st);
+    const os = al ? `a${al}${st.prompt}` : cardOn ? card.key(st, cardOn) : ''; if (os !== overSig) { overSig = os; clear(over); if (al) alarm.paint(over, al); else if (cardOn) card.paint(over, st, cardOn); }
+    over.classList.toggle('on', !!os); over.classList.toggle('full', !!al); if (cardOn) card.live(st);
+    // tabs, or how far the work is
+    const k = p.key(st), busy = running(st); tabs.style.display = busy ? 'none' : ''; strip.style.display = busy ? '' : 'none';
+    root.classList.toggle('busy', busy && !(st.mode === MODE.PROGRAM && st.paused));
+    for (const b of tabs.children) b.classList.toggle('on', b.dataset.t === (L.steps ? 'points' : L.tab)); if (busy) progress(st, p);
+    if (k !== sig) { sig = k; clear(side); L.lives = []; p.paint(side, st); }
+    for (const f of L.lives || []) f(st);
+  }
+  L.live = (f) => { L.lives.push(f); f(L.st); return f; };
+  function progress(st, p) {
+    const s = p.strip ? p.strip(st) : passMode(st.mode) ? { text: `Pass ${Math.max(1, st.op)} of ${st.passes * (st.starts || 1)}`, n: st.passes * (st.starts || 1), i: Math.max(1, st.op) - 1, f: L.runs ? L.runs.f : 0 } : { text: 'Feeding', n: 0 };
+    strip.firstChild.textContent = s.text; const box = strip.lastChild, w = s.w || Array(Math.min(60, s.n)).fill(1);
+    if (box.childElementCount !== w.length) { clear(box); w.forEach((g) => box.append(h('div', { style: { flex: `${Math.max(0.05, g)} 1 0` } }, h('i')))); }
+    [...box.children].forEach((e, i) => { e.firstChild.style.width = `${i < s.i ? 100 : i === s.i ? Math.round(100 * Math.max(0.02, s.f || 0)) : 0}%`; });
+  }
+
+  // material that is still there, and the time left, while a cycle runs
+  function track(st) {
+    if (!passMode(st.mode)) { L.stock = null; L.runs = null; return; }
+    const g = geometry(st, toolFor(st, app.tool(app.active.tool))); if (!g) { L.stock = null; L.runs = null; return; }
+    const key = geometryKey(st), kept = ['stopped', 'estop', 'error'].includes(st.end), side = st.mode === MODE.CUT || st.mode === MODE.FACE;
+    const fresh = (n) => { L.stock = new CycleStock(st, g); L.stockKey = key; L.stock.passes(st, n); };
+    if (L.stock && !st.on && (L.stockKey !== key || st.mode === MODE.CUT && Math.abs(L.stock.g.zs - st.z.pos) > 0.03)) L.stock = null;
+    if (st.on && !L.was && !L.again) L.stock = null;
+    if (st.on && !L.stock) fresh((st.op || 1) - 1); else if (!st.on && st.done && !L.stock) fresh(st.passes); else if (!st.on && !st.done && !kept) L.stock = null;
+    L.again = !st.on && (st.done === 2 || kept);
+    if (!st.on) { L.runs = null; return; }
+    if (!st.paused) L.stock.follow(st);
+    const a = side ? g.xs : g.zs, b = side ? g.xe : g.ze, p = side ? Math.abs(st.x.pos) : st.z.pos, f = Math.max(0, Math.min(1, (p - a) / (b - a || 1))), n = st.passes * (st.starts || 1);
+    const r = L.runs = L.runs && L.runs.op === st.op ? L.runs : { op: st.op, f: 0, rpm: L.runs ? L.runs.rpm : 0 }; r.f = Math.max(r.f, f); r.rpm = st.rpm || r.rpm; r.toGo = Math.abs(b - p);
+    const all = cycleMinutes(st, r.rpm); r.left = all === null ? null : all * (1 - (Math.max(1, st.op) - 1 + r.f) / n);
+  }
+
+  function draw() {
+    if (!L.shown || !L.st || !L.panel) return; const s = L.panel.scene ? L.panel.scene(L.st) : null; if (s) L.view.set(s);
+  }
+  L.draw = draw;
+  L.cycleScene = (st, x = {}) => cycleScene(st, { tool: app.tool(app.active.tool), tail: app.tool(app.active.tail), stock: L.stock, typed: st.num && st.num.active ? st.num.text : '', ...x });
+  L.plainScene = (st, x = {}) => plainScene(st, { tool: app.tool(app.active.tool), tail: app.tool(app.active.tail), target: L.go ? { ...(L.go.x !== undefined ? { x: L.go.x / 2 } : {}), ...(L.go.z !== undefined ? { z: L.go.z } : {}) } : null, ...x });
+
+  // ---------------------------------------------------------------- status
+  let last = null;
+  function status(st) {
+    L.st = st; for (const w of [...L.waits]) if (w.f(st)) w.done(true);
+    follow(st); track(st);
+    if (L.go) {                                                          // the other axis is being moved: guard that one
+      if (st.on) { L.go = null; } else {
+        for (const k of ['x', 'z']) if (L.go[k] !== undefined && k !== L.axis && last && Math.abs(st[k].pos - last[k]) > 0.004) { guard(k); break; }
+        const ks = ['x', 'z'].filter((k) => L.go[k] !== undefined), all = ks.every((k) => Math.abs(toGo(k)) <= ARRIVE * 2); if (!all) L.arrived = 0; else if (!L.arrived) L.arrived = performance.now(); else if (L.go.one && performance.now() - L.arrived > 2500) L.cancelGo();
+      }
+    }
+    last = { x: st.x.pos, z: st.z.pos };
+    P.program.track(st); P.steps.track(st);
+    if (L.shown) { numbers(); paint(); draw(); }
+    L.was = !!st.on;
+  }
+
+  void depthOf; void clock;
+  return {
+    status,
+    conn(ok) { if (!ok) { L.st = null; numbers(); clear(over); overSig = ''; over.classList.add('on', 'full'); alarm.paint(over, 'NO LINK'); } else { overSig = '?'; } },
+    show(sub) { L.shown = true; if (sub === 'points') { L.tab = 'points'; } requestAnimationFrame(() => { L.view.resize(); if (L.st) status(L.st); }); },
+    hide() { L.shown = false; },
+    started(st) { L.quick = false; const t = tabOf(st, L.chamfer); if (t && !L.steps) L.tab = t; },
+    line(st) { const s = L.panel, x = { asked: null }; if (st.num && st.num.active) { const q = jobStep(st); x.asked = q ? nameOf(st, q.k) : null; } if (st.mode === MODE.PROGRAM) Object.assign(x, P.program.line(st)); else if (L.steps && !st.on && !st.alarm && !st.estop) Object.assign(x, P.steps.line(st)); else if (s && s.line && !st.on) Object.assign(x, s.line(st) || {}); return x; },
+    active() { L.repaint(); draw(); },
+    theme() { L.view.touch(); },
+    steps(p, o) { P.steps.load(p, o); },
+    get L() { return L; },
+  };
+}
+export { fmtTime };
+const fmtTime = clock;

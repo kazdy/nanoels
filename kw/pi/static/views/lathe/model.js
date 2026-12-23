@@ -1,0 +1,133 @@
+// What the machine is doing and what comes next, in the operator's words. Pure functions of the ELS status, no DOM:
+// the top line, the state word, the steps of a cycle, the names of the sizes, pass depths, times and the scene of the drawing.
+import { MODE, PICKS, passMode, cycleFields, halfAngle, taperName, taperEnd, taperLen, checkSize, prepDia } from '../../threads.js';
+
+export { MODE, passMode, cycleFields };
+export const num = (v, d = 3) => (Number.isFinite(v) ? (Math.abs(v) < 0.5 * 10 ** -d ? 0 : v).toFixed(d).replace('-', '−') : '');
+export const short = (v, d = 3) => (Number.isFinite(v) ? num(v, d).replace(/\.?0+$/, '') || '0' : '');
+export const dia = (r) => 2 * Math.abs(r);
+export const stopOf = (st, k) => { const a = st && st[k[0]], v = a ? a[k === 'zl' || k === 'xi' ? 'stopA' : 'stopB'] : null; return v === undefined ? null : v; };
+export const SIDE = { zr: ['z', 'b'], zl: ['z', 'a'], xo: ['x', 'b'], xi: ['x', 'a'] };
+export const KEYS = ['zr', 'zl', 'xo', 'xi'];
+export const outside = (st) => st.aux !== false;
+
+export const TABS = [['points', 'Points'], ['turn', 'Turn'], ['bore', 'Bore'], ['face', 'Face'], ['groove', 'Groove'], ['thread', 'Thread'], ['taper', 'Taper'], ['chamfer', 'Chamfer'], ['feed', 'Feed'], ['program', 'Program']];
+export const TAB_MODE = { turn: MODE.TURN, bore: MODE.TURN, face: MODE.FACE, groove: MODE.CUT, thread: MODE.THREAD, taper: MODE.TAPER, chamfer: MODE.TAPER, feed: MODE.FEED, program: MODE.PROGRAM };
+export const tabOf = (st, chamfer = false) => ({ [MODE.TURN]: outside(st) ? 'turn' : 'bore', [MODE.FACE]: 'face', [MODE.CUT]: 'groove', [MODE.THREAD]: 'thread', [MODE.TAPER]: chamfer ? 'chamfer' : 'taper', [MODE.FEED]: 'feed', [MODE.XFEED]: 'feed', [MODE.PROGRAM]: 'program' }[st.mode] || null);
+export const MODE_WORD = (st) => ({ [MODE.TURN]: outside(st) ? 'TURN' : 'BORE', [MODE.FACE]: 'FACE', [MODE.CUT]: 'GROOVE', [MODE.THREAD]: 'THREAD', [MODE.TAPER]: 'TAPER', [MODE.FEED]: 'FEED', [MODE.XFEED]: 'FEED', [MODE.PROGRAM]: 'PROGRAM' }[st.mode] || st.modeName || '');
+
+// names of [Z start, Z end, X start, X end] in the present mode
+export function names(st) {
+  const o = outside(st);
+  return { [MODE.TURN]: ['start Z', 'end Z', o ? 'start Ø' : 'hole Ø', 'end Ø'], [MODE.FACE]: ['start Z', 'end Z', 'start Ø', 'end Ø'], [MODE.CUT]: ['Z', '', 'start Ø', 'bottom Ø'],
+    [MODE.THREAD]: ['start Z', 'end Z', o ? 'thread Ø' : 'hole Ø', o ? 'root Ø' : 'thread Ø'], [MODE.TAPER]: ['start Z', 'end Z', o ? 'bar Ø' : 'hole Ø', o ? 'small end Ø' : 'big end Ø'],
+    [MODE.FEED]: ['start Z', 'end Z', 'start Ø', 'end Ø'], [MODE.XFEED]: ['start Z', 'end Z', 'start Ø', 'end Ø'] }[st.mode] || ['start Z', 'end Z', 'start Ø', 'end Ø'];
+}
+export const farName = (st) => (outside(st) ? 'big end Ø' : 'small end Ø');
+export const roles = (st) => cycleFields(st.mode, st.pitch, outside(st));
+export const nameOf = (st, k) => (k === 'start' ? 'start' : k === 'thick' ? farName(st) : k === 'thread' ? 'thread' : k === 'ratio' ? 'taper' : names(st)[roles(st).indexOf(k)]);
+
+// next thing to set: { k: field | 'start' | 'thread' | 'thick' | 'ratio', role, n, of }, null = everything is there
+export function jobStep(st) {
+  if (st.on || !passMode(st.mode)) return null;
+  const r = roles(st), has = r.map((k) => stopOf(st, k) !== null), S = (k, n, of, role) => ({ k, n, of, role });
+  if (st.mode === MODE.CUT) return !has[2] ? S(r[2], 1, 2, 2) : !has[3] ? S(r[3], 2, 2, 3) : null;
+  if (st.mode === MODE.THREAD) return !has[2] || !has[3] || st.pick < 0 && Math.abs(st.pitch) < 0.2 ? S('thread', 1, 3) : !has[0] ? S(r[0], 2, 3, 0) : !has[1] ? S(r[1], 3, 3, 1) : null;
+  if (st.mode === MODE.TAPER) {
+    if (st.ratioSet === false) return S('ratio', 1, 4);
+    return !has[0] || !has[2] ? S('start', 2, 4) : !has[3] ? S(r[3], 3, 4, 3) : !has[1] ? S('thick', 4, 4) : null;
+  }
+  if (!has[0] || !has[2]) return S('start', 1, 3);
+  const a = st.mode === MODE.FACE ? 3 : 1, b = st.mode === MODE.FACE ? 1 : 3;
+  return !has[a] ? S(r[a], 2, 3, a) : !has[b] ? S(r[b], 3, 3, b) : null;
+}
+export function stepWords(st, step) {
+  const o = outside(st), M = st.mode;
+  if (step.k === 'start') return M === MODE.TAPER ? 'Drive to where the taper starts' : o ? 'Drive to the start corner: on the Ø, in front of the face' : 'Drive to the mouth of the hole: on its Ø, in front of the face';
+  if (step.k === 'thread') return 'Which thread?'; if (step.k === 'ratio') return 'Which taper?';
+  if (step.k === 'thick') return `Which ${farName(st)}? The length follows from the angle`;
+  if (step.role === 0) return `Drive ${M === MODE.THREAD ? `${short(Math.max(2, 2 * Math.abs(st.pitch)), 1)} mm or more ` : ''}off the face`;
+  if (step.role === 1) return M === MODE.FACE ? 'How far does the face go? Drive there' : 'Drive to the end of the cut';
+  if (step.role === 2) return 'Drive to the outside of the bar';
+  return M === MODE.FACE ? 'Drive to where facing stops (0 = centre)' : M === MODE.CUT ? 'How deep? Drive to the bottom or type it' : M === MODE.TAPER ? `Which ${names(st)[3]}? It is at start Z` : 'Which end Ø?';
+}
+// a sentence when the number makes no sense
+export function check(st, k, v) {
+  const lab = Object.fromEntries(roles(st).map((q, i) => [q, names(st)[i]])), c = checkSize(k, k[0] === 'x' ? -Math.abs(v) / 2 : v, (q) => stopOf(st, q), st.mode, st.pitch, outside(st), (q) => lab[q] || q);
+  return c && c.error ? c.error : null;
+}
+
+// ---------------------------------------------------------------- passes
+export const depthOf = (st) => { const r = roles(st), i = st.mode === MODE.FACE ? 0 : 2, a = stopOf(st, r[i]), b = stopOf(st, r[i + 1]); return a === null || b === null ? null : Math.abs(a - b); };
+// what is still left after pass i of n (kwPassLeft in kw_glue.h); D = whole depth
+export function leftAfter(st, i, D) {
+  const n = Math.max(1, st.passes); if (i <= 0) return 1; if (i >= n) return 0;
+  if (st.mode === MODE.THREAD) return (1 - i / n) ** 1.25;
+  const f = st.finish || 0; if (f > 0 && D > 2 * f && n > 1) return 1 - i / (n - 1) * (1 - f / D);
+  return 1 - i / n;
+}
+export const finishOf = (st, D) => (st.mode !== MODE.THREAD && st.mode !== MODE.CUT && st.finish > 0 && D > 2 * st.finish && st.passes > 1 ? st.finish : 0);
+export function deepest(st) { const D = depthOf(st); if (!D) return null; let m = 0; for (let i = 1; i <= st.passes; i++) m = Math.max(m, (leftAfter(st, i - 1, D) - leftAfter(st, i, D)) * D); return m; }
+
+const RAPID = 1500;                                                    // mm/min, for the estimate only
+const cutLen = (st) => { const r = roles(st), a = stopOf(st, r[st.mode === MODE.FACE || st.mode === MODE.CUT ? 2 : 0]), b = stopOf(st, r[st.mode === MODE.FACE || st.mode === MODE.CUT ? 3 : 1]); return a === null || b === null ? null : Math.abs(a - b); };
+export function cycleMinutes(st, rpm) {
+  const L = cutLen(st), n = Math.max(1, st.passes) * (st.starts || 1), f = Math.abs(st.pitch), v = f * Math.max(30, rpm || 0);
+  return L === null || !(v > 0) ? null : st.mode === MODE.CUT ? L / v + n * L / RAPID : n * (L / v + L / RAPID + 0.03);
+}
+export const minutes = (m) => (!Number.isFinite(m) || m === null ? '' : m < 1 ? `about ${Math.max(5, Math.round(m * 12) * 5)} s` : `about ${m < 10 ? short(Math.round(m * 2) / 2, 1) : Math.round(m)} min`);
+export const clock = (min) => { const s = Math.max(0, Math.round(min * 60)); return s >= 3600 ? `${Math.floor(s / 3600)}:${String(Math.floor(s / 60) % 60).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}` : `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
+
+export function taperInfo(st) {
+  const o = outside(st), [zs, ze, xs, xe] = cycleFields(MODE.TAPER, 1, o).map((k) => stopOf(st, k)); if (zs === null || xe === null) return {};
+  const toBar = xs === null ? 0 : taperLen(dia(xe), dia(xs), st.cone, o); if (ze === null) return { toBar };
+  const e = taperEnd(zs, ze, xs ?? (o ? -500 : 0), xe, st.cone, o);
+  return { toBar, d: st.thick ?? dia(e.x), len: (st.thick === undefined && e.out ? e.z : ze) - zs, z: e.out ? e.z : ze };
+}
+export const threadName = (st) => { const p = PICKS[st.pick]; return p && p.dia && Math.abs(p.pitch - Math.abs(st.pitch)) < 1e-3 ? p.label : `pitch ${short(Math.abs(st.pitch))}`; };
+export const pickOf = (st) => { const p = PICKS[st.pick]; return p && p.dia ? p : null; };
+export { prepDia, halfAngle, taperName };
+
+// ---------------------------------------------------------------- the word and the line at the top
+// -> { state:'IDLE'|'READY'|'RUNNING'|'PAUSED'|'DONE'|'ALARM'|'NO LINK', cls, line, kind:'', 'warn', 'ask' }
+const progTitle = (st) => (st.gc && st.gc.prog) || '';
+export function describe(st, connected = true, x = {}) {
+  if (!connected || !st) return { state: 'NO LINK', cls: 'nolink', line: 'No link to the lathe control. The machine works on its own panel: use START and STOP there.', kind: 'warn' };
+  const alarm = st.alarm || (st.estop ? st.prompt || 'E-STOP is pressed' : '');
+  if (alarm) return { state: 'ALARM', cls: 'alarm', line: alarm, kind: 'alarm' };
+  const M = MODE_WORD(st), S = st.sp || {}, D = (state, cls, line, kind = '') => ({ state, cls, line, kind }), spin = S.wait === 2 ? 'The spindle is off. Set the switch to F or R, press RESET' : 'The spindle is off. Press RESET';
+  if (st.on || st.paused) {
+    if (st.mode === MODE.PROGRAM) {
+      if (st.paused) return D('PAUSED', 'pause', S.wait && /spindle/i.test(st.prompt) ? `${spin}, then START: the program goes on` : (st.prompt || 'Paused. START goes on').replace(/^Pause: (KW )?/, ''), 'warn');
+      return D('RUNNING', 'run', x.progLine || `${progTitle(st)}: the program is cutting`);
+    }
+    if (st.paused || st.hold === 2) return D('PAUSED', 'pause', S.wait ? `${spin}, then START: the cut goes on` : `Paused${st.op ? ` in pass ${st.op}` : ''}. START goes on, STOP ends the cycle`, 'warn');
+    if (st.hold === 1) return D('RUNNING', 'run', 'Pausing: the tool comes out after this pass', 'warn');
+    if (!passMode(st.mode)) return D('RUNNING', 'run', `Feeding along ${st.mode === MODE.XFEED ? 'X' : 'Z'}, ${short(Math.abs(st.pitch))} mm per turn. STOP ends it`);
+    return D('RUNNING', 'run', `${M}${goal(st)}. Pass ${Math.max(1, st.op)} of ${st.passes * (st.starts || 1)}`);
+  }
+  if (st.num && st.num.active) return D('IDLE', 'idle', `${st.num.text} is typed on the panel. # puts it into ${x.asked || 'the size that glows'}`, 'ask');
+  if (st.promptKind === 2 && st.prompt && !/^(Set the sizes|No programs yet|Spindle off|Set F or R)/.test(st.prompt)) return D('IDLE', 'idle', st.prompt, 'warn');
+  if (st.guide) return D('IDLE', 'idle', `Drive ${st.guide.axis.toUpperCase()}: it stops by itself at ${st.guide.axis === 'x' ? `Ø${short(dia(st.guide.target))}` : `Z ${short(st.guide.target)}`}`, 'ask');
+  if (st.mode === MODE.PROGRAM) {
+    const n = progTitle(st); if (!n) return D('IDLE', 'idle', 'START does nothing yet: choose a program first');
+    if (S.wait && st.setup >= 2) return D('READY', 'ready', `${spin}, then START runs ${n}`, 'warn');
+    return D('READY', 'ready', st.setup >= 2 ? `START runs ${n} now` : `START asks first, then it runs ${n}`);
+  }
+  if (!passMode(st.mode)) return S.wait ? D('IDLE', 'idle', `${spin}, then START feeds along ${st.mode === MODE.XFEED ? 'X' : 'Z'}`, 'warn') : D('READY', 'ready', `START feeds along ${st.mode === MODE.XFEED ? 'X' : 'Z'}, ${short(Math.abs(st.pitch))} mm per turn, until STOP${stopOf(st, 'zl') !== null ? ' or the end Z' : ''}`);
+  const step = jobStep(st);
+  if (step) return D('SET UP', 'idle', `START does nothing yet. ${stepWords(st, step)}`);
+  if (st.done === 2) return D('DONE', 'done', `${short(st.take)} mm still to take off. START takes it off in one pass`);
+  if (st.done === 1 || (st.done === undefined && st.end === 'done')) return D('DONE', 'done', st.mode === MODE.THREAD ? 'Done. Try the nut and leave the part in the chuck' : 'Done. Measure it before you take it out');
+  if (S.wait) return D('READY', 'ready', `${spin}, then START`, 'warn');
+  if (st.maxRpm > 0 && st.rpm > st.maxRpm) return D('SET UP', 'idle', `Too fast for this pitch: turn SPEED below ${st.maxRpm} rpm`, 'warn');
+  const r = roles(st), xs = stopOf(st, r[2]), zs = st.mode === MODE.CUT ? null : stopOf(st, r[0]), n = `${st.passes} ${st.passes === 1 ? 'pass' : 'passes'}`;
+  const back = st.end === 'stopped' || st.end === 'estop' || st.end === 'error' ? 'Stopped, not finished. ' : '';
+  return D('READY', 'ready', st.setup ? `START: the tool goes to Ø${short(dia(xs))}${zs === null ? '' : `, Z ${short(zs)}`}, then cuts ${n}. Is the way clear?` : `${back}START shows the way first, the second START cuts ${n}`);
+}
+function goal(st) {
+  const r = roles(st), xe = stopOf(st, r[3]), ze = stopOf(st, r[1]);
+  if (st.mode === MODE.THREAD) return ` ${threadName(st)}`; if (xe === null) return '';
+  if (st.mode === MODE.FACE) return ze === null ? '' : ` to Z ${short(ze)}`;
+  return ` to Ø${short(dia(xe))}`;
+}

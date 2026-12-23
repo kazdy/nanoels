@@ -5,10 +5,21 @@
 // Układ współrzędnych ELS:
 //  - X to promień ze znakiem. Po zerowaniu ze średnicy narzędzie po stronie operatora ma X = -Ø/2.
 //  - Z0 = czoło detalu. Ruch do uchwytu ma w NanoELS znak + (zSign w konfiguracji maszyny).
+//  - Z of a grooving blade is its RIGHT edge (the one towards the tailstock); the pause text says what to type.
 // Wymiary wejściowe w mm: średnice jako Ø, z = odległość od czoła w stronę uchwytu.
+//
+// Safe moves (T/review/reports/machinist.md 7, 8): between tools and operations X goes out first, then Z, then X in;
+// inside a hole X goes to the axis, then Z out, and after a pause Z out in front of the face comes first. Before a tool change: X out, spindle off (M5), then to the change place
+// (machine.toolChange, default Ø + 80 and Z -60). After a pause every move has one axis only until the tool is
+// back at a known place: nobody knows where it was left after touching off.
+//
+// Lines only for the apps, the firmware skips them: (@part ...), (@op 2 contour T1 Turn), (@pause tool id=T3 ...).
+// The pause format is described in stock.js (parseTag, pauseInfo) and T/review/build-P/notes.md.
 
 import OPS from './data/ops.json' with { type: 'json' };
-import { cutting } from './cutting.js';
+import { cutting, evenPasses, threadDepths, undercutFor } from './cutting.js';
+import { parseGcode, timeMoves, START_POS } from './stock.js';
+import * as TH from './threads.js';
 
 export { OPS };
 
@@ -17,10 +28,12 @@ export const fmt = (v) => { const s = r3(v).toFixed(3).replace(/\.?0+$/, ''); re
 
 // ------------------------------------------------------------------ geometria konturu
 // points: [{d, z, c?, r?}] od czoła. Zwraca rozwinięte punkty (fazki i promienie zamienione na odcinki).
-export function expandContour(points) {
+// The first point may have a chamfer or radius too: its other side is the face.
+export function expandContour(points, inside = false) {
   const P = points.map((p) => ({ y: Number(p.d) / 2, x: Number(p.z), c: Number(p.c) || 0, r: Number(p.r) || 0 }));
-  const out = [];
-  for (let i = 0; i < P.length; i++) {
+  const out = [], front = P.length > 1 && (P[0].c || P[0].r);
+  if (front) P.unshift({ y: inside ? P[0].y + 3 * (P[0].c || P[0].r) : 0, x: P[0].x, c: 0, r: 0 });
+  for (let i = front ? 1 : 0; i < P.length; i++) {
     const p = P[i];
     if (i === 0 || i === P.length - 1 || (!p.c && !p.r)) { out.push({ d: 2 * p.y, z: p.x }); continue; }
     const a = P[i - 1], b = P[i + 1];
@@ -46,30 +59,68 @@ export function expandContour(points) {
 }
 function norm(x, y) { const l = Math.hypot(x, y) || 1; return { x: x / l, y: y / l }; }
 
-export function checkContour(points, stockD) {
-  if (!points || points.length < 2) return 'contour needs at least 2 points';
+const SHRINK = (inside) => (inside ? 'grows' : 'shrinks');
+export function checkContour(points, stockD, inside = false) {
+  if (!points || points.length < 2) return 'needs at least one step';
   for (let i = 0; i < points.length; i++) {
     const p = points[i];
-    if (!(p.d >= 0) || !(p.z >= 0)) return `point ${i + 1}: Ø and Z must be ≥ 0`;
-    if (p.d > stockD + 1e-6) return `point ${i + 1}: Ø${fmt(p.d)} is larger than the stock Ø${fmt(stockD)}`;
-    if (i > 0 && p.z < points[i - 1].z - 1e-6) return `point ${i + 1}: Z must increase toward the chuck`;
-    if (i > 0 && p.d < points[i - 1].d - 1e-6) return `point ${i + 1}: Ø shrinks toward the chuck (undercut): cut it with a Groove operation`;
+    if (!(p.d >= 0) || !(p.z >= 0)) return `point ${i + 1}: Ø and Z must be 0 or more`;
+    if (!inside && p.d > stockD + 1e-6) return `Ø${fmt(p.d)} is bigger than the bar Ø${fmt(stockD)}`;
+    if (i > 0 && p.z < points[i - 1].z - 1e-6) return `step ${i}: Z must grow towards the chuck`;
+    if (i > 0 && (inside ? p.d > points[i - 1].d + 1e-6 : p.d < points[i - 1].d - 1e-6)) return `Ø ${SHRINK(inside)} towards the chuck at Z ${fmt(p.z)} (undercut): ${inside ? 'the bar cannot get there' : 'use Groove there'}`;
   }
   return null;
 }
 
-// promień konturu w odległości z od czoła (rozwinięte punkty)
-function radAt(ex, z) {
-  if (z <= ex[0].z) return ex[0].d / 2;
-  for (let i = 1; i < ex.length; i++) {
-    const a = ex[i - 1], b = ex[i];
-    if (z <= b.z + 1e-9) {
-      if (b.z - a.z < 1e-9) return Math.max(a.d, b.d) / 2;
-      return (a.d + (b.d - a.d) * (z - a.z) / (b.z - a.z)) / 2;
-    }
+// Steps <-> points of a Turn or Bore operation. step: { d, z0, z, d1 (Ø at the chuck side when it is a taper),
+// edge: { c | r } (its corner at the tailstock side), corner: r in the shoulder at its chuck side }; last: Ø where the cut ends.
+export function stepsOf(points) {
+  const S = [], P = points.map((p) => ({ ...p, d: Number(p.d), z: Number(p.z), c: Number(p.c) || 0, r: Number(p.r) || 0 }));
+  for (let i = 1; i < P.length; i++) {
+    const a = P[i - 1], b = P[i];
+    if (b.z - a.z < 1e-6) continue;
+    S.push({ d: a.d, z0: a.z, z: b.z, d1: b.d, i0: i - 1, i1: i, edge: a.c ? { c: a.c } : a.r ? { r: a.r } : null, corner: b.r && P[i + 1] && Math.abs(P[i + 1].z - b.z) < 1e-6 ? b.r : 0 });
   }
-  return ex[ex.length - 1].d / 2;
+  return { steps: S, last: P.length ? P[P.length - 1].d : 0 };
 }
+export function pointsOf({ steps, last }) {
+  const P = []; let z = 0;
+  for (const s of steps) {
+    const a = { d: s.d, z }; if (s.edge && s.edge.c) a.c = s.edge.c; else if (s.edge && s.edge.r) a.r = s.edge.r;
+    const b = { d: s.d1 ?? s.d, z: s.z }; if (s.corner) b.r = s.corner;
+    const p = P[P.length - 1]; if (p && Math.abs(p.d - a.d) < 1e-6 && Math.abs(p.z - a.z) < 1e-6) { if (a.c) p.c = a.c; if (a.r) p.r = a.r; } else P.push(a);
+    P.push(b); z = s.z;
+  }
+  if (last !== undefined && last !== null && P.length && Math.abs(P[P.length - 1].d - last) > 1e-6) P.push({ d: last, z });
+  return P;
+}
+export const angleOfStep = (s) => Math.atan2(Math.abs((s.d1 ?? s.d) - s.d) / 2, s.z - s.z0) * 180 / Math.PI;
+
+// Path of the programmed tool point so that the round nose (radius nr) touches the contour: each piece moves by
+// nr x (normal + the corner of the tool), then neighbours are joined again. Without it a 0.5 chamfer comes out 0.27 with R0.4.
+export function noseShift(ex, nr, inside = false) {
+  if (!(nr > 0) || ex.length < 2) return ex.map((p) => ({ ...p }));
+  const g = inside ? -1 : 1, P = ex.map((p) => ({ z: p.z, r: g * p.d / 2 })).filter((p, i, a) => !i || Math.hypot(p.z - a[i - 1].z, p.r - a[i - 1].r) > 1e-6);
+  if (P.length < 2) return ex.map((p) => ({ ...p }));
+  const L = [];
+  for (let i = 1; i < P.length; i++) {
+    const a = P[i - 1], b = P[i], l = Math.hypot(b.z - a.z, b.r - a.r), tz = (b.z - a.z) / l, tr = (b.r - a.r) / l;   // outward normal (-tr, tz)
+    const oz = nr * (1 - tr), or = nr * (tz - 1);
+    L.push({ z: a.z + oz, r: a.r + or, z1: b.z + oz, r1: b.r + or, tz, tr });
+  }
+  const out = [{ z: L[0].z, r: L[0].r }];
+  for (let i = 1; i < L.length; i++) {
+    const p = L[i - 1], q = L[i], det = p.tz * q.tr - p.tr * q.tz;
+    if (Math.abs(det) < 1e-6) { out.push({ z: q.z, r: q.r }); continue; }
+    const t = ((q.z - p.z) * q.tr - (q.r - p.r) * q.tz) / det;
+    out.push({ z: p.z + p.tz * t, r: p.r + p.tr * t });
+  }
+  const e = L[L.length - 1]; out.push({ z: e.z1, r: e.r1 });
+  for (let i = 1; i < out.length; i++) { out[i].z = Math.max(out[i].z, out[i - 1].z); out[i].r = Math.max(out[i].r, out[i - 1].r); }   // never back, also at tiny pieces
+  const zl = ex[ex.length - 1].z;                          // the tool never goes deeper than the contour
+  return out.map((p) => ({ d: Math.max(0, 2 * g * p.r), z: Math.min(zl, p.z) }));
+}
+
 // pierwsze z, w którym kontur osiąga promień y (od czoła), albo koniec konturu
 function zReach(ex, y) {
   if (ex[0].d / 2 >= y - 1e-9) return ex[0].z;
@@ -83,23 +134,96 @@ function zReach(ex, y) {
   return ex[ex.length - 1].z;
 }
 
-// ------------------------------------------------------------------ ścieżka
+// how far the contour of a hole is at least as big as y (radius), from the face
+function zReachIn(ex, y) {
+  let z = -1;
+  if (ex[0].d / 2 < y - 1e-9) return z;
+  z = ex[0].z;
+  for (let i = 1; i < ex.length; i++) {
+    const a = ex[i - 1], b = ex[i];
+    if (b.d / 2 >= y - 1e-9) { z = b.z; continue; }
+    return Math.abs(b.d - a.d) < 1e-9 ? z : a.z + (b.z - a.z) * (a.d / 2 - y) / (a.d / 2 - b.d / 2);
+  }
+  return z;
+}
+
+// ------------------------------------------------------------------ threads
+// Ø at the bottom (bolt) or at the tip of the tool (nut), one rule with the panel: threads.js / h5/kw_ui.cpp.
+// sharp = 60 degree tip with R 0.05 (AG60, ground tool): 0.7578 P - 0.05 per side outside, 0.6495 P - 0.05 inside.
+export function threadEnd(d, p, { sharp = false, inside = false } = {}) {
+  const k = { label: '', dia: Number(d), pitch: Number(p) };
+  if (inside) return TH.tipDia ? TH.tipDia(k, sharp) : sharp ? TH.boreDia(k) + 2 * (0.6495 * p - 0.05) : k.dia;
+  return TH.rootDia.length > 1 ? TH.rootDia(k, sharp) : sharp ? k.dia - 2 * (0.7578 * p - 0.05) : TH.rootDia(k);
+}
+export const threadHole = (d, p) => Math.round(TH.boreDia({ label: '', dia: Number(d), pitch: Number(p) }) * 100) / 100;
+// bar for an outside thread: 0.05 P under the nominal size lies inside 6g from M3 to M24 (M16: 15.682 to 15.962, Ganter table)
+export const threadBar = (d, p) => Math.round((d - 0.05 * p) * 100) / 100;
+export const isSharp = (tool) => !!tool && (tool.sharp ?? /A[G]?60|A60|ground/i.test(`${tool.insert || ''} ${tool.name || ''}`));
+
+// ------------------------------------------------------------------ pause texts: the action first, 120 characters at most
+const plain = (s) => String(s || '').replace(/[()]/g, '').replace(/\s+/g, ' ').trim();
+const bytes = (s) => new TextEncoder().encode(s).length;
+const cutTo = (s, n) => (s.length <= n ? s : s.slice(0, n - 1).replace(/\s+\S*$/, ''));
+export const toolWords = (t) => {
+  if (!t) return 'the tool';
+  if (t.kind === 'groove') return `grooving ${fmt(t.width || 2)} mm`;
+  if (t.kind === 'thread') return t.inside ? 'inside threading' : 'threading 60°';
+  if (t.kind === 'mill') return `${fmt(t.dia || 6)} mm end mill`;
+  if (t.kind === 'drill' && t.slot !== 'tail') return `${fmt(t.dia || 5)} mm drill`;
+  return cutTo(plain(t.name), 34);
+};
+const TAIL_WORDS = { centredrill: 'centre drill', drill: 'drill', reamer: 'reamer', tap: 'tap', endmill: 'end mill', livecentre: 'live centre', deadcentre: 'dead centre' };
+export const tailWords = (t) => (t.kind === 'livecentre' || t.kind === 'deadcentre' ? TAIL_WORDS[t.kind] : `${TAIL_WORDS[t.kind] || 'tool'} ${t.kind === 'tap' ? `M${fmt(t.d)}` : `Ø${fmt(t.d)}`}`);
+const TOUCH = {                                             // zf: Z of the face the tool can touch now
+  groove: (t, zf) => `Touch the Ø. Left edge on the face: type Z ${fmt(zf - (t.width || 2))}`,
+  thread: (t, zf) => `Touch the ${t.inside ? 'hole' : 'Ø'}. Tip level with the face: Z ${fmt(zf)}`,
+  bore: (t, zf) => `Touch the hole, measure it. Touch the face: Z ${fmt(zf)}`,
+  turn: (t, zf) => (zf ? `Touch the Ø. Touch the raw face: type Z ${fmt(zf)}` : 'Touch the Ø, touch the face'),
+};
+const tag = (what, o) => `@pause ${what} ${Object.entries(o).filter(([, v]) => v !== undefined && v !== null && v !== '').map(([k, v]) => `${k}=${typeof v === 'number' ? fmt(v) : String(v).replace(/[\s()=]+/g, '_')}`).join(' ')}`.trim();
+export const TEXT = {
+  tool: (t, zf) => `Mount ${t.id}: ${toolWords(t)}. ${(TOUCH[t.kind] || TOUCH.turn)(t, zf)}${t.kind === 'turn' && !zf ? '' : '.'}${t.kind === 'turn' && !zf ? ', then START' : ' Then START'}`,
+  live: (t, side, rpm) => `Mount the live tool ${side === 'front' ? 'from the front' : 'from the side'}: ${toolWords(t)}${rpm ? `, ${rpm} rpm` : ''}. Tip on centre, then START`,
+};
+
+// ------------------------------------------------------------------ path
 class Path {
-  constructor(cfg) { this.cfg = cfg; this.moves = []; this.pos = null; this.c = 0; this.feedMode = null; }
-  emit(m) { m.op = this.op; m.tk = this.tk; m.tw = this.tw; m.td = this.td; this.moves.push(m); if (m.d !== undefined) this.pos = { d: m.d, z: m.z }; }
-  rapid(d, z) { this.emit({ k: 'G0', d, z, c: this.c, live: this.live }); }
+  constructor(cfg, stockD) { this.cfg = cfg; this.moves = []; this.pos = null; this.c = 0; this.feedMode = null; this.out = stockD + 2 * cfg.clearX; }
+  emit(m) { m.op = this.op; m.tk = this.tk; m.tw = this.tw; m.td = this.td; m.nr = this.nr; this.moves.push(m); if (m.d !== undefined) this.pos = { d: m.d, z: m.z }; }
+  rapid(d, z, only) { if (!only && this.pos && Math.abs(this.pos.d - d) < 1e-9 && Math.abs(this.pos.z - z) < 1e-9) return; this.emit({ k: 'G0', d, z, only, c: this.c, live: this.live }); }
   cut(d, z, f) { this.emit({ k: 'G1', d, z, f, c: this.c, live: this.live }); }
   thread(z, pitch) { this.emit({ k: 'G32', d: this.pos.d, z, f: pitch, c: this.c }); }
   raw(text) { this.moves.push({ k: 'raw', text }); }
   note(text) { this.moves.push({ k: 'note', text }); }
-  pause(text) { this.moves.push({ k: 'pause', text, op: this.op }); }
+  pause(text, what, o = {}, hole = null) { this.moves.push({ k: 'pause', text: plain(text), tag: tag(what, { ...o, op: this.op + 1 }), op: this.op, hole, info: { what, ...o } }); }
   mode(m) { if (this.feedMode !== m) { this.raw(m); this.feedMode = m; } }
-  spindle(rpm) { if (rpm > 0) this.raw(`G97 S${Math.round(rpm)} M3`); }
+  spindle(rpm) { if (rpm > 0) { this.raw(`G97 S${Math.round(rpm)} M3`); this.spin = true; } }
+  stop() { if (this.spin !== false) { this.raw('M5'); this.spin = false; } }
+  // X out, along Z, X in. `lost`: after a pause only X is known to be safe to move first.
+  to(d, z) {
+    const wide = Math.max(d, this.out, this.lost || !this.pos ? 0 : this.pos.d);
+    if (this.lost || !this.pos) this.found(z);
+    else if (Math.abs(this.pos.z - z) > 1e-9) { if (this.pos.d < wide - 1e-9) this.rapid(wide, this.pos.z); this.rapid(wide, z); }
+    this.rapid(d, z);
+  }
+  // the operator left the tool somewhere: X all the way out, then along Z
+  found(z) { const far = Math.max(this.cfg.change.d, this.out); this.rapid(far, this.pos ? this.pos.z : z, 'x'); this.rapid(far, z, 'z'); this.lost = false; }
+  // into a hole: Z in front of the face first, then X, never diagonal
+  toHole(d, z) {
+    if (this.lost || !this.pos) { this.rapid(this.pos ? this.pos.d : this.out, z, 'z'); this.rapid(d, z, 'x'); this.lost = false; return; }   // the bar may still be in the hole: Z out first
+    if (Math.abs(this.pos.z - z) > 1e-9) this.rapid(this.pos.d, z);
+    this.rapid(d, z);
+  }
+  // away for a tool change; tail = room for the tailstock instead: the carriage stays beside the part
+  park(tail = false) {
+    const p = this.cfg.change, z = tail || this.support ? 0 : p.z, d = Math.max(p.d, this.out);
+    if (this.pos) { if (this.lost) { this.rapid(d, this.pos.z, 'x'); this.lost = false; } else if (this.pos.d < d) this.rapid(d, this.pos.z); this.stop(); this.rapid(d, z); } else this.stop();
+  }
   index(deg) {
     deg = ((deg % 360) + 360) % 360;
     this.c = deg;
-    if (this.cfg.cMode === 'manual') this.pause(`KW C${fmt(deg)} turn the chuck to C=${fmt(deg)} deg and lock`);
-    else this.moves.push({ k: 'C', c: deg, f: this.cfg.cFeed });
+    if (this.cfg.cMode === 'manual') this.pause(`Turn the chuck to C ${fmt(deg)} and lock it, then START`, 'turn', { c: deg });
+    else this.moves.push({ k: 'C', c: deg, f: this.cfg.cFeed, op: this.op });
   }
 }
 
@@ -107,7 +231,7 @@ const getP = (o) => {
   const p = {};
   for (const [k, , , def] of OPS[o.op].params) {
     const v = o.p ? o.p[k] : undefined;
-    p[k] = v !== undefined && v !== '' && v !== 'auto' ? Number(v) : def;
+    p[k] = v !== undefined && v !== null && v !== '' && v !== 'auto' ? Number(v) : def;
   }
   return p;
 };
@@ -115,159 +239,294 @@ const getP = (o) => {
 // uzupełnia "auto" z danych skrawania
 function auto(p, key, value) { if (p[key] === 'auto' || p[key] === undefined || Number.isNaN(p[key])) p[key] = value; }
 
-function cutFor(ctx, o, kind, dia, tool) {
+function cutFor(ctx, o, kind, dia, tool, x = {}) {
   if (!ctx.material) return null;
-  return cutting({ material: ctx.material, toolMat: tool ? tool.material : 'carbide', kind, dia, machine: ctx.machine,
-    toolDia: tool ? tool.dia : 0, flutes: tool ? tool.flutes || 2 : 2 });
+  const cd = cutting({ material: ctx.material, toolMat: tool ? tool.material : 'carbide', kind, dia, machine: ctx.machine,
+    toolDia: tool ? tool.dia ?? tool.d : 0, flutes: tool ? tool.flutes || 2 : 2, inside: !!tool && (tool.kind === 'bore' || !!tool.inside), ...x });
+  if (!cd || cd.error) return null;
+  if (ctx.holdRpm && !x.live && cd.rpm > ctx.holdRpm) { cd.rpm = ctx.holdRpm; cd.vc = Math.round(cd.rpm * Math.PI * cd.dia / 1000); }
+  return cd;
 }
 
 const FALLBACK = { doc: 0.8, f: 0.12, ff: 0.06, fg: 0.04, fd: 0.08, fm: 120, rpm: 600 };
+const minBore = (t) => Number(t && t.minD) || Math.round(((t && t.dia) || 8) * 1.15 * 10) / 10;
+const PECK_GAP = 0.6;                                        // Ø above the last bottom where feeding starts again
+
+function contourPoints(ctx) { return (ctx.op.points || []).map((q) => ({ d: Number(q.d), z: Number(q.z), c: Number(q.c) || 0, r: Number(q.r) || 0 })); }
+
+// plunges of a blade between the walls z - w and z; positions of the right edge
+function plungeAt(z, w, tw) { const n = Math.max(0, Math.ceil((w - tw) / (tw * 0.8) - 1e-6)), a = z - w; return Array.from({ length: n + 1 }, (_, i) => r3(n ? a + (w - tw) * i / n : z - tw)); }
+function plunge(P, dSafe, d0, dEnd, zt, peck, f, slowBelow = -1) {
+  P.rapid(dSafe, zt);
+  let d = d0; const step = peck > 0 ? 2 * peck : d0 - dEnd;
+  while (d > dEnd + 1e-6) {
+    const from = d; d = Math.max(dEnd, d - step); if (dEnd < d && d - dEnd < step * 0.25) d = dEnd;     // no tiny last peck
+    if (from > slowBelow && d < slowBelow) { P.cut(slowBelow, zt, f); P.cut(d, zt, f / 4); } else P.cut(d, zt, from <= slowBelow + 1e-9 ? f / 4 : f);
+    if (d > dEnd) { P.rapid(dSafe, zt); P.rapid(d + PECK_GAP, zt); }            // chips out, then straight back to just above the bottom
+  }
+  P.rapid(dSafe, zt);
+}
 
 const BUILD = {
   face(P, p, c, ctx, tool) {
-    const d0 = ctx.stock.d, cd = cutFor(ctx, null, 'rough', d0, tool);
-    auto(p, 'doc', cd ? Math.min(cd.ap, 1) : FALLBACK.doc); auto(p, 'f', cd ? cd.f : FALLBACK.f);
-    if (!(p.depth > 0 && p.doc > 0 && p.f > 0)) return 'parameters must be > 0';
-    if (p.di < 0 || p.di >= d0) return 'inner Ø out of range';
-    const dSafe = d0 + 2 * c.clearX;
+    const d0 = ctx.stock.d, cd = cutFor(ctx, null, 'rough', d0, tool), nr = (tool && tool.noseR) || 0;
+    auto(p, 'doc', cd ? Math.max(0.1, Math.min(cd.ap, 1)) : FALLBACK.doc); auto(p, 'f', cd ? Math.min(cd.f, 0.15) : FALLBACK.f);
+    if (!(p.depth > 0 && p.doc > 0 && p.f > 0)) return 'all sizes must be more than 0';
+    if (p.di < 0 || p.di >= d0) return 'end Ø must be smaller than the bar';
+    if (ctx.support && p.di < CENTRE_FACE) ctx.warn(`the centre is in: face to Ø${CENTRE_FACE} at most, or take the centre out`, { key: 'di', value: CENTRE_FACE });
+    const dSafe = d0 + 2 * c.clearX, dEnd = p.di > 0 ? p.di : ctx.hole ? Math.max(0, ctx.hole.d - 1) : -2 * nr;   // a round nose must pass the centre by its radius
     P.mode('G95'); P.spindle(cd ? cd.rpm : FALLBACK.rpm);
-    P.rapid(dSafe, -c.clearZ);
-    let z = -p.depth;
-    while (z < -1e-6) {
-      z = Math.min(0, z + p.doc);
-      P.rapid(dSafe, z); P.cut(p.di, z, p.f); P.cut(p.di + 1, z - c.clearZ / 2, p.f); P.rapid(dSafe, z - c.clearZ / 2);
+    P.to(dSafe, -p.depth - c.clearZ);
+    for (const q of evenPasses(p.depth, p.doc)) {
+      const z = q - p.depth;
+      P.rapid(dSafe, z); P.cut(dEnd, z, p.f); P.cut(dEnd + 1, z - c.clearZ / 2, p.f); P.rapid(dSafe, z - c.clearZ / 2);
     }
     P.rapid(dSafe, -c.clearZ);
     return null;
   },
+
   contour(P, p, c, ctx, tool) {
-    const pts = (ctx.op.points || []).map((q) => ({ d: Number(q.d), z: Number(q.z), c: Number(q.c) || 0, r: Number(q.r) || 0 }));
-    const e = checkContour(pts, ctx.stock.d); if (e) return e;
-    const cr = cutFor(ctx, null, 'rough', ctx.stock.d, tool), cf = cutFor(ctx, null, 'finish', pts[0].d, tool);
+    const pts = contourPoints(ctx), e = checkContour(pts, ctx.stock.d); if (e) return e;
+    const cr = cutFor(ctx, null, 'rough', ctx.stock.d, tool), cf = cutFor(ctx, null, 'finish', Math.max(pts[0].d, pts[pts.length - 1].d / 2), tool);
     auto(p, 'doc', cr ? cr.ap : FALLBACK.doc); auto(p, 'f', cr ? cr.f : FALLBACK.f); auto(p, 'ff', cf ? cf.f : FALLBACK.ff);
-    if (!(p.doc > 0 && p.f > 0 && p.ff > 0)) return 'parameters must be > 0';
-    const ex = expandContour(pts), zs = -c.clearZ, R = ctx.stock.d / 2, dSafe = ctx.stock.d + 2 * c.clearX;
+    if (!(p.doc > 0 && p.f > 0 && p.ff > 0)) return 'all sizes must be more than 0';
+    if (p.allow > 0 && p.allow < 0.05) { p.allow = 0.05; ctx.warn('the finish cut takes at least 0.05 mm: thinner chips only rub'); }
+    const ex = expandContour(pts), zs = ctx.support ? -0.5 : -c.clearZ, R = ctx.stock.d / 2, dSafe = ctx.stock.d + 2 * c.clearX, near = ctx.support ? CENTRE_FACE : 0;
     const minY = Math.min(...ex.map((q) => q.d / 2));
+    if (ctx.hole && 2 * minY < ctx.hole.d) return `Ø${fmt(2 * minY)} is smaller than the hole Ø${fmt(ctx.hole.d)}`;
     P.mode('G95');
+    P.spindle((p.finishOnly ? cf : cr) ? (p.finishOnly ? cf : cr).rpm : FALLBACK.rpm);
+    P.to(dSafe, zs);
     if (!p.finishOnly) {
-      P.spindle(cr ? cr.rpm : FALLBACK.rpm);
-      P.rapid(dSafe, zs);
-      // przejścia wzdłuż Z na promieniu y, do miejsca, gdzie kontur (+ naddatek) wychodzi ponad y
-      let y = R;
+      // passes along Z at radius y, up to where the contour (+ allowance) rises above y
       const yMin = minY + p.allow;
-      while (y > yMin + 1e-6) {
-        y = Math.max(yMin, y - p.doc);
-        const zEnd = zReach(ex, y - p.allow) - p.allow;
-        if (zEnd <= 0.05) continue;
+      if (R - yMin > 1e-6) for (const q of evenPasses(R - yMin, p.doc)) {
+        const y = R - q, zEnd = zReach(ex, y - p.allow) - p.allow;
+        if (zEnd <= 0.3) continue;                              // the finish cut takes the last bit of an edge
         P.rapid(2 * y, zs); P.cut(2 * y, zEnd, p.f);
-        P.cut(2 * (y + c.clearX), Math.max(zEnd - c.clearX, 0), p.f);   // odejście pod 45° od odsadzenia
+        P.cut(2 * (y + c.clearX), Math.max(zEnd - c.clearX, 0), p.f);   // away from the shoulder at 45 degrees
         P.rapid(2 * (y + c.clearX), zs);
       }
+      if (p.measure > 0 && p.allow > 0) {
+        const cyl = stepsOf(pts).steps.find((s) => Math.abs(s.d1 - s.d) < 1e-6) || { d: pts[0].d };
+        P.park(); P.pause(`Measure the Ø: it should be ${fmt(cyl.d + 2 * p.allow)}. Type what you measured, then START`, 'measure', { d: cyl.d + 2 * p.allow }); P.lost = true;
+      }
     }
-    // wykańczanie po konturze
+    // finish cut along the contour; the round nose is allowed for
+    const N = noseShift(ex, tool && tool.kind === 'turn' ? tool.noseR || 0 : 0), a = N[0], b = N[1];
     P.spindle(cf ? cf.rpm : FALLBACK.rpm);
-    const first = ex[0];
-    P.rapid(Math.max(first.d - 2 * c.clearZ, 0), zs);
-    P.cut(first.d, first.z, p.ff);
-    for (let i = 1; i < ex.length; i++) P.cut(ex[i].d, ex[i].z, p.ff);
-    const last = ex[ex.length - 1];
-    if (last.d < ctx.stock.d) P.cut(ctx.stock.d, last.z, p.ff);
-    P.cut(dSafe, last.z, p.ff); P.rapid(dSafe, zs);
+    const lead = ctx.support ? 0.3 : c.clearZ, slope = b.z - a.z > 1e-6 ? (b.d - a.d) / (b.z - a.z) : 0, d1 = Math.max(near, a.d - Math.min(slope, 2.2) * (lead + a.z), 0);   // beside a centre there is no room for a long lead-in
+    if (P.lost || P.pos.d > d1 + 2 * c.clearX) P.to(Math.max(d1, 0), ctx.support ? -lead : zs); else P.rapid(d1, ctx.support ? -lead : zs);
+    P.cut(a.d, a.z, p.ff);
+    for (let i = 1; i < N.length; i++) if (Math.abs(N[i].d - N[i - 1].d) > 1e-6 || Math.abs(N[i].z - N[i - 1].z) > 1e-6) P.cut(N[i].d, N[i].z, p.ff);
+    const l = N[N.length - 1];
+    P.cut(dSafe, l.z, p.ff); P.rapid(dSafe, zs);
     ctx.profile = ex;
     return null;
   },
-  groove(P, p, c, ctx, tool) {
-    const tw = tool && tool.width ? tool.width : 2;
-    const cd = cutFor(ctx, null, 'groove', p.d, tool);
-    auto(p, 'f', cd ? cd.f : FALLBACK.fg);
-    if (!(p.d > 0 && p.dg >= 0 && p.w > 0 && p.f > 0)) return 'parameters must be > 0';
-    if (p.dg >= p.d) return 'bottom Ø must be smaller than the part Ø';
-    if (tw > p.w + 1e-6) return `tool ${fmt(tw)} mm is wider than the groove`;
-    P.mode('G95'); P.spindle(cd ? cd.rpm : FALLBACK.rpm);
-    const dSafe = p.d + 2 * c.clearX, zRight = p.z - p.w;
-    const plunges = [];
-    for (let zz = zRight + tw; zz < p.z - 1e-6; zz += tw * 0.8) plunges.push(zz);
-    plunges.push(p.z);
-    P.rapid(dSafe, -c.clearZ);
-    for (const zl of plunges) {
-      const zt = zl - tw;   // prawa krawędź noża
-      P.rapid(dSafe, zt);
-      let d = p.d; const step = p.peck > 0 ? 2 * p.peck : p.d - p.dg;
-      while (d > p.dg + 1e-6) { d = Math.max(p.dg, d - step); P.cut(d, zt, p.f); if (d > p.dg) P.rapid(d + 0.2, zt); }
-      P.rapid(dSafe, zt);
+
+  bore(P, p, c, ctx, tool) {
+    const pts = contourPoints(ctx), e = checkContour(pts, ctx.stock.d, true); if (e) return e;
+    auto(p, 'd0', ctx.hole ? ctx.hole.d : 0);
+    const h0 = p.d0, bar = tool ? tool.dia || 8 : 8, need = minBore(tool), ex = expandContour(pts, true), zEnd = ex[ex.length - 1].z, big = Math.max(...ex.map((q) => q.d));
+    if (!(h0 > 0)) return 'there is no hole yet: add Drill before it, or type the hole Ø';
+    if (h0 < need) return `the hole Ø${fmt(h0)} is too small for this bar, it needs Ø${fmt(need)}`;
+    if (big >= ctx.stock.d) return `Ø${fmt(big)} is bigger than the bar`;
+    if (Math.min(...ex.map((q) => q.d)) < h0 - 1e-6) return `the hole is already Ø${fmt(h0)}: every step must be bigger`;
+    if (ctx.hole && ctx.hole.z < zEnd - 1e-6 && ctx.hole.z < ctx.stock.len) return `the hole is only ${fmt(ctx.hole.z)} deep, the bore goes to Z ${fmt(zEnd)}`;
+    if (tool && tool.reach && zEnd > tool.reach) return `the bar reaches ${fmt(tool.reach)} mm, the bore is ${fmt(zEnd)} deep`;
+    if (zEnd > 4 * bar) ctx.warn(`${fmt(zEnd)} deep is more than 4 x the bar Ø${fmt(bar)}: light cuts, it will sing`);
+    if (ctx.support) return 'the tailstock centre is in the way: bore before the centre goes in';
+    const cr = cutFor(ctx, null, 'rough', big, tool, { inside: true }), cf = cutFor(ctx, null, 'finish', big, tool, { inside: true });
+    auto(p, 'doc', cr ? Math.max(0.05, cr.ap) : 0.3); auto(p, 'f', cr ? cr.f : 0.06); auto(p, 'ff', cf ? Math.max(0.03, cf.f) : 0.04);
+    if (!(p.doc > 0 && p.f > 0 && p.ff > 0)) return 'all sizes must be more than 0';
+    if (p.allow > 0 && p.allow < 0.05) p.allow = 0.05;
+    const zs = -c.clearZ, back = Math.min(0.5, (h0 - bar) / 2 * 0.6), dIn = h0 - 2 * back, top = big / 2 - p.allow;   // stay inside the raw hole when moving along Z
+    P.mode('G95'); P.spindle(cr ? cr.rpm : FALLBACK.rpm);
+    P.toHole(dIn, zs);
+    if (top - h0 / 2 > 1e-6) for (const q of evenPasses(top - h0 / 2, p.doc)) {
+      const y = h0 / 2 + q, zE = zReachIn(ex, y + p.allow) - (Math.abs(zReachIn(ex, y + p.allow) - zEnd) < 1e-6 && ctx.hole && ctx.hole.z > zEnd + 1 ? 0 : p.allow);
+      if (zE <= 0.05) continue;
+      P.rapid(2 * y, zs); P.cut(2 * y, zE, p.f); P.cut(2 * (y - Math.min(back, 0.4)), zE, p.f); P.rapid(2 * (y - Math.min(back, 0.4)), zs);
     }
-    P.rapid(dSafe, -c.clearZ);
+    if (p.measure > 0 && p.allow > 0) {
+      P.rapid(dIn, zs); P.park(); P.pause(`Measure the hole: it should be ${fmt(pts[0].d - 2 * p.allow)}. Type what you measured, then START`, 'measure', { d: pts[0].d - 2 * p.allow, inside: 1 }); P.lost = true;
+      P.toHole(dIn, zs);
+    }
+    const N = noseShift(ex, (tool && tool.noseR) || 0, true), a = N[0], b = N[1], slope = b.z - a.z > 1e-6 ? (a.d - b.d) / (b.z - a.z) : 0;
+    P.spindle(cf ? cf.rpm : FALLBACK.rpm);
+    P.rapid(a.d + Math.min(slope, 2.2) * (c.clearZ + a.z), zs); P.cut(a.d, a.z, p.ff);
+    for (let i = 1; i < N.length; i++) if (Math.abs(N[i].d - N[i - 1].d) > 1e-6 || Math.abs(N[i].z - N[i - 1].z) > 1e-6) P.cut(N[i].d, N[i].z, p.ff);
+    P.cut(dIn, N[N.length - 1].z, p.ff); P.rapid(dIn, zs);
+    ctx.hole = { d: Math.min(...ex.map((q) => q.d)), z: ctx.hole ? ctx.hole.z : ctx.stock.len };
     return null;
   },
+
+  chamfer(P, p, c, ctx, tool) {
+    const ins = p.inside > 0, cd = cutFor(ctx, null, 'finish', p.d, tool), t = Math.tan(p.a * Math.PI / 180), nr = (tool && tool.noseR) || 0, g = ins ? -1 : 1;
+    auto(p, 'f', cd ? cd.f : FALLBACK.ff);
+    if (!(p.d > 0 && p.c > 0 && p.f > 0 && p.a > 5 && p.a < 85 && p.z >= 0)) return 'all sizes must be more than 0';
+    if (!ins && p.d - 2 * p.c * t < 0) return 'the chamfer is bigger than the part';
+    if (ins && !(tool && tool.kind === 'bore')) return 'an edge of a hole needs a boring bar';
+    if (ctx.support && p.z < 1e-6 && p.d - 2 * p.c * t < CENTRE_FACE) return 'the tailstock centre is in the way';
+    const lead = p.z > 0 ? 0.4 : 1, dSafe = ins ? Math.max(0, p.d - 4) : ctx.stock.d + 2 * c.clearX, zs = -c.clearZ;
+    P.mode('G95'); P.spindle(cd ? cd.rpm : FALLBACK.rpm);
+    ins ? P.toHole(dSafe, zs) : P.to(dSafe, zs);
+    const n = Math.max(1, Math.ceil(p.c * Math.min(1, t) / 0.5 - 1e-6));
+    for (let k = 1; k <= n; k++) {
+      const ck = p.c * k / n, e = [{ d: p.d - g * 2 * (ck + lead) * t, z: p.z - lead }, { d: p.d + g * 2 * lead * t, z: p.z + ck + lead }], N = noseShift(e.map((q) => ({ ...q, d: Math.max(0, q.d) })), nr, ins);
+      ins ? P.rapid(N[0].d, N[0].z) : P.rapid(dSafe, N[0].z); P.rapid(N[0].d, N[0].z); P.cut(N[1].d, N[1].z, p.f);
+      if (ins) { P.rapid(dSafe, N[1].z); P.rapid(dSafe, zs); } else P.rapid(dSafe, N[1].z);
+    }
+    P.rapid(dSafe, zs);
+    return null;
+  },
+
+  groove(P, p, c, ctx, tool) {
+    const tw = tool && tool.width ? tool.width : 2, cd = cutFor(ctx, null, 'groove', p.d, tool);
+    auto(p, 'f', cd ? cd.f : FALLBACK.fg);
+    if (!(p.d > 0 && p.dg >= 0 && p.w > 0 && p.f > 0)) return 'all sizes must be more than 0';
+    if (p.dg >= p.d) return 'bottom Ø must be smaller than the part Ø';
+    if (tw > p.w + 1e-6) return `the blade is ${fmt(tw)} mm wide, the groove only ${fmt(p.w)}`;
+    if (p.z - p.w < -1e-6) return 'the groove starts in front of the face';
+    if (ctx.hole && ctx.hole.z > p.z - p.w && p.dg <= ctx.hole.d + 0.5) return `the groove would cut into the hole Ø${fmt(ctx.hole.d)}`;
+    ctx.thin = Math.min(ctx.thin ?? 1e9, p.dg);
+    if (tool && tool.reach && (p.d - p.dg) / 2 > tool.reach) return `the blade reaches ${fmt(tool.reach)} mm, the groove is ${fmt((p.d - p.dg) / 2)} deep`;
+    P.mode('G95'); P.spindle(cd ? cd.rpm : FALLBACK.rpm);
+    const dSafe = p.d + 2 * c.clearX, at = plungeAt(p.z, p.w, tw);
+    P.to(dSafe, at[0]);
+    for (const zt of at) plunge(P, dSafe, p.d, p.dg, zt, p.peck, p.f);
+    P.rapid(P.out, at[at.length - 1]); P.rapid(P.out, -c.clearZ);
+    return null;
+  },
+
+  undercut(P, p, c, ctx, tool) {
+    const u = undercutFor(p.d, p.p), need = 2 * TH_DEPTH(p.d, p.p, ctx);
+    auto(p, 'dg', Math.min(u.dg, Math.floor((p.d - need - 0.1) * 10) / 10)); auto(p, 'w', Math.min(u.w, p.z));
+    if (p.dg > p.d - need) return `bottom Ø must be under Ø${fmt(p.d - need)}, below the thread`;
+    if (p.w < 1.5 * p.p) ctx.warn(`the groove is only ${fmt(p.w)} wide: the thread needs ${fmt(1.5 * p.p)} to end in it`);
+    const cyl = (ctx.program.ops.find((o) => o.op === 'contour') || {}).points || [];
+    const d = Math.min(...cyl.filter((q) => Number(q.d) >= p.d - 0.6 && Number(q.z) <= p.z).map((q) => Number(q.d)), p.d);
+    return BUILD.groove(P, Object.assign(p, { d }), c, ctx, tool);
+  },
+
   cutoff(P, p, c, ctx, tool) {
-    const tw = tool && tool.width ? tool.width : 2;
     const cd = cutFor(ctx, null, 'groove', p.d, tool);
     auto(p, 'f', cd ? cd.f * 0.8 : FALLBACK.fg);
-    if (!(p.d > 0 && p.z > 0 && p.f > 0)) return 'parameters must be > 0';
+    if (!(p.d > 0 && p.z > 0 && p.f > 0 && p.dEnd >= 0 && p.dEnd < p.d)) return 'all sizes must be more than 0';
+    if (tool && tool.reach && (p.d - p.dEnd) / 2 > tool.reach) return `the blade reaches ${fmt(tool.reach)} mm, this needs ${fmt((p.d - p.dEnd) / 2)}`;
+    if (ctx.support) ctx.warn('the centre is in: take it out before the part comes off, it will jam the blade');
     P.mode('G95'); P.spindle(cd ? Math.min(cd.rpm, 800) : 400);
-    const dSafe = p.d + 2 * c.clearX, zt = p.z;   // prawa krawędź noża na długości detalu
-    P.rapid(dSafe, -c.clearZ); P.rapid(dSafe, zt);
-    let d = p.d; const step = p.peck > 0 ? 2 * p.peck : p.d;
-    while (d > p.dEnd + 1e-6) { d = Math.max(p.dEnd, d - step); P.cut(d, zt, p.f); if (d > p.dEnd) { P.rapid(d + 0.5, zt); P.cut(d, zt, p.f * 2); } }
-    P.rapid(dSafe, zt); P.rapid(dSafe, -c.clearZ);
-    void tw;
+    const dSafe = p.d + 2 * c.clearX, dEnd = ctx.hole && ctx.hole.z >= p.z ? Math.max(p.dEnd, ctx.hole.d - 0.4) : p.dEnd;
+    P.to(dSafe, p.z);                                          // right edge at the part length: the blade stands behind it
+    plunge(P, dSafe, p.d, dEnd, p.z, p.peck, p.f, 4);          // last 2 mm: a quarter of the feed (Sandvik, parting off)
+    P.rapid(P.out, p.z); P.rapid(P.out, -c.clearZ);
     return null;
   },
+
   thread(P, p, c, ctx, tool) {
-    if (!(p.d > 0 && p.p > 0 && p.len > 0 && p.first > 0 && p.minDoc > 0)) return 'parameters must be > 0';
-    const depth = 0.6134 * p.p;
-    if (p.first > depth) return 'first pass is deeper than the thread';
-    const cd = cutFor(ctx, null, 'thread', p.d, tool);
-    const zs = -Math.max(c.clearZ, 2 * p.p), dSafe = p.d + 2 * c.clearX;
-    const depths = [];
-    for (let i = 1; i < 300; i++) {
-      let dd = p.first * Math.sqrt(i);
-      if (depths.length && dd - depths[depths.length - 1] < p.minDoc) dd = depths[depths.length - 1] + p.minDoc;
-      if (dd >= depth - 1e-6) { depths.push(depth); break; }
-      depths.push(dd);
+    const ins = p.inside > 0, sharp = isSharp(tool);
+    if (p.len === 'auto') { const g = relief(ctx.program, p.d, ins); p.len = g ? r3(g.z - Math.min(g.w / 2, 1.2 * p.p)) : Math.min(20, ctx.stock.len / 2); }
+    if (!(p.d > 0 && p.p > 0 && p.len > 0)) return 'all sizes must be more than 0';
+    if (ins && !(tool && tool.inside)) return 'an inside thread needs an inside threading tool';
+    if (ctx.support && ins) return 'the tailstock centre is in the way';
+    const hole = threadHole(p.d, p.p), end = threadEnd(p.d, p.p, { sharp, inside: ins }), h = Math.abs(ins ? end - hole : p.d - end) / 2;
+    const cd = cutFor(ctx, null, 'thread', p.d, tool, { pitch: p.p }), zs = -Math.max(c.clearZ, 2 * p.p);
+    if (p.passes === 'auto') p.passes = threadDepths(h).length;
+    const depths = threadDepths(h, { passes: p.passes, spring: p.spring | 0 });
+    if (ins) {
+      if (!ctx.hole) return 'there is no hole yet: add Drill before it';
+      if (ctx.hole.d < hole - 0.35) ctx.warn(`the hole should be Ø${fmt(hole)} before M${fmt(p.d)}x${fmt(p.p)}, it is Ø${fmt(ctx.hole.d)}`);
+      if (tool.minD && ctx.hole.d < tool.minD) return `the hole Ø${fmt(ctx.hole.d)} is too small for this tool, it needs Ø${fmt(tool.minD)}`;
+    } else {
+      const at = cylinderAt(ctx.program, p.d, p.len), want = threadBar(p.d, p.p);
+      if (at && (at.d > p.d - 0.02 * p.p || at.d < p.d - 0.17 * p.p - 0.05)) ctx.warn(`turn the step to Ø${fmt(want)} for M${fmt(p.d)}, it is Ø${fmt(at.d)}`, { op: at.op, from: at.d, to: want });
+      const g = relief(ctx.program, p.d, false);
+      if (g && p.len > g.z - 0.3) ctx.warn(`the thread runs into the shoulder: end Z ${fmt(r3(g.z - g.w / 2))} lies in the middle of the groove`, { key: 'len', value: r3(g.z - g.w / 2) });
+      if (!g && shoulderAfter(ctx.program, p.d, p.len)) ctx.warn('no groove at the shoulder: the thread ends too close to it. Add Thread undercut');
     }
-    for (let s = 0; s < (p.spring | 0); s++) depths.push(depth);
-    P.note(`Thread M${fmt(p.d)}x${fmt(p.p)} L${fmt(p.len)}, depth ${fmt(depth)}, ${depths.length} passes`);
+    const dSafe = ins ? hole - Math.min(1.5, hole * 0.1) : p.d + 2 * c.clearX, base = ins ? hole : p.d;
+    P.note(`Thread ${ins ? 'inside ' : ''}M${fmt(p.d)}x${fmt(p.p)} to Z ${fmt(p.len)}, depth ${fmt(h)} ${sharp ? 'sharp tip' : 'full form'}, ${depths.length} passes`);
     P.mode('G95'); P.spindle(cd ? cd.rpm : 300);
-    P.rapid(dSafe, zs);
-    for (const dd of depths) { const d = p.d - 2 * dd; P.rapid(d, zs); P.thread(p.len, p.p); P.rapid(dSafe, p.len); P.rapid(dSafe, zs); }
+    ins ? P.toHole(dSafe, zs) : P.to(dSafe, zs);
+    for (const dd of depths) { P.rapid(base + (ins ? 2 : -2) * dd, zs); P.thread(p.len, p.p); P.rapid(dSafe, p.len); P.rapid(dSafe, zs); }
     return null;
   },
+
+  // ---- tailstock: the program stops, the operator drills
+  centredrill(P, p, c, ctx, tool) {
+    const d = (tool && tool.d) || 3.15, body = d <= 1.6 ? 4 : d <= 2 ? 5 : d <= 2.5 ? 6.3 : d <= 3.15 ? 8 : d <= 4 ? 10 : 12.5;
+    auto(p, 'z', Math.round((d * 1.2 + 0.66 * (body - d) / 2 / Math.tan(Math.PI / 6)) * 10) / 10);
+    return tailOp(P, p, ctx, tool, `Drill the centre ${fmt(p.z)} deep`, 'centredrill', { d, z: p.z });
+  },
+  drill(P, p, c, ctx, tool) {
+    const d = (tool && tool.d) || 8; auto(p, 'peck', p.z > 3 * d ? Math.round(d) : 0);
+    const wall = Math.min(ctx.thin ?? 1e9, ...(ctx.profile || []).map((q) => (q.z < p.z ? q.d : 1e9)));
+    if (d > wall - 1 && d < ctx.stock.d) return `drill Ø${fmt(d)} leaves no wall: the part is only Ø${fmt(wall)} there`;
+    if (d >= ctx.stock.d) return `drill Ø${fmt(d)} is bigger than the bar`;
+    const e = tailOp(P, p, ctx, tool, `Drill Ø${fmt(d)}, ${fmt(p.z)} deep${p.peck > 0 ? `, clear the chips every ${fmt(p.peck)}` : ''}`, 'drill', { d, z: p.z, peck: p.peck || undefined });
+    if (!e) { if (!ctx.centred && !ctx.hole) ctx.warn('no centre hole before the drill: it will wander. Add Centre drill'); ctx.hole = { d, z: Math.max(p.z, ctx.hole && ctx.hole.d === d ? ctx.hole.z : 0) }; }
+    return e;
+  },
+  ream(P, p, c, ctx, tool) {
+    const d = (tool && tool.d) || 8; if (!ctx.hole) return 'there is no hole yet: add Drill before it';
+    if (d - ctx.hole.d < 0.05 || d - ctx.hole.d > 0.6) ctx.warn(`for a Ø${fmt(d)} reamer drill Ø${fmt(d - 0.2)}, the hole is Ø${fmt(ctx.hole.d)}`);
+    if (p.z > ctx.hole.z) return `the hole is only ${fmt(ctx.hole.z)} deep`;
+    const e = tailOp(P, p, ctx, tool, `Ream Ø${fmt(d)}, ${fmt(p.z)} deep, with oil`, 'reamer', { d, z: p.z }); if (!e) ctx.hole = { d, z: ctx.hole.z }; return e;
+  },
+  tap(P, p, c, ctx, tool) {
+    const d = (tool && tool.d) || 8, pt = (tool && tool.pitch) || 1.25, want = threadHole(d, pt);
+    if (!ctx.hole) return 'there is no hole yet: add Drill before it';
+    if (Math.abs(ctx.hole.d - want) > 0.35) ctx.warn(`M${fmt(d)}x${fmt(pt)} needs a hole Ø${fmt(want)}, it is Ø${fmt(ctx.hole.d)}`);
+    if (p.z > ctx.hole.z - 1) ctx.warn(`the hole is ${fmt(ctx.hole.z)} deep: the tap needs a few mm of room below ${fmt(p.z)}`);
+    P.park(true);
+    P.pause(`Tap M${fmt(d)} by hand, ${fmt(p.z)} deep, spindle off. Take the tap out, tailstock back, then START`, 'tail', { id: tool && tool.id, kind: 'tap', d, p: pt, z: p.z }, { kind: 'tap', d, p: pt, z: p.z });
+    P.lost = true; ctx.lastTail = null;
+    return null;
+  },
+  support(P, p, c, ctx, tool) {
+    if (!ctx.centred) ctx.warn('the part needs a centre hole first: add Centre drill');
+    if (ctx.hole && ctx.hole.d > 14) return `a centre does not hold in a hole Ø${fmt(ctx.hole.d)}`;
+    P.park(true); P.pause(`Put the ${tool ? tailWords(tool) : 'centre'} in, lock the tailstock and the quill, then START`, 'support', { id: tool && tool.id, kind: tool && tool.kind, out: tool && tool.out });
+    P.lost = true; P.support = true; ctx.support = tool || { kind: 'livecentre' };
+    return null;
+  },
+
   drillFace(P, p, c, ctx, tool) {
-    if (!(p.pcd >= 0 && p.n >= 1 && p.depth > 0)) return 'parameters must be > 0';
+    if (!(p.pcd >= 0 && p.n >= 1 && p.depth > 0)) return 'all sizes must be more than 0';
     const td = tool && tool.dia ? tool.dia : 5;
     if (p.pcd / 2 + td / 2 > ctx.stock.d / 2) return 'holes run off the face';
-    const cd = cutFor(ctx, null, tool && tool.kind === 'mill' ? 'mill' : 'drill', td, tool);
+    const cd = cutFor(ctx, null, tool && tool.kind === 'mill' ? 'mill' : 'drill', td, tool, { live: true });
     const f = cd ? cd.feedMmMin : FALLBACK.fm;
     startLive(P, ctx, tool, 'axial', cd);
     for (let k = 0; k < p.n; k++) {
       P.index(p.a0 + k * 360 / p.n);
-      P.rapid(p.pcd, -c.clearZ);
+      P.to(p.pcd, -c.clearZ);
       let z = 0; const step = p.peck > 0 ? p.peck : p.depth;
       while (z < p.depth - 1e-6) { z = Math.min(p.depth, z + step); P.cut(p.pcd, z, f); P.rapid(p.pcd, -c.clearZ); }
     }
     return null;
   },
   drillRadial(P, p, c, ctx, tool) {
-    if (!(p.d > 0 && p.n >= 1)) return 'parameters must be > 0';
+    if (!(p.d > 0 && p.n >= 1)) return 'all sizes must be more than 0';
     const td = tool && tool.dia ? tool.dia : 5;
-    const cd = cutFor(ctx, null, tool && tool.kind === 'mill' ? 'mill' : 'drill', td, tool);
+    const cd = cutFor(ctx, null, tool && tool.kind === 'mill' ? 'mill' : 'drill', td, tool, { live: true });
     const f = cd ? cd.feedMmMin : FALLBACK.fm;
     const dEnd = p.depth > 0 ? p.d - 2 * p.depth : -td * 0.6;   // na wylot: za oś o ~0,3 średnicy wiertła
     startLive(P, ctx, tool, 'radial', cd);
     const dSafe = p.d + 2 * c.clearX;
     for (let k = 0; k < p.n; k++) {
       P.index(p.a0 + k * 360 / p.n);
-      P.rapid(dSafe, p.z);
+      P.to(dSafe, p.z);
       let d = p.d; const step = p.peck > 0 ? 2 * p.peck : p.d;
       while (d > dEnd + 1e-6) { d = Math.max(dEnd, d - step); P.cut(d, p.z, f); P.rapid(dSafe, p.z); }
     }
     return null;
   },
   keyway(P, p, c, ctx, tool) {
-    if (!tool || tool.kind !== 'mill') return 'needs an end mill from the library (keyway width = mill Ø)';
-    if (!(p.d > 0 && p.t > 0 && p.z1 > p.z0 && p.doc > 0)) return 'invalid parameters';
-    const cd = cutFor(ctx, null, 'mill', tool.dia, tool), f = cd ? cd.feedMmMin : FALLBACK.fm;
+    if (!tool || tool.kind !== 'mill') return 'choose an end mill: the keyway is as wide as the mill';
+    if (!(p.d > 0 && p.t > 0 && p.z1 > p.z0 && p.doc > 0)) return 'check the sizes: they must be more than 0 and end Z bigger than start Z';
+    const cd = cutFor(ctx, null, 'mill', tool.dia, tool, { live: true }), f = cd ? cd.feedMmMin : FALLBACK.fm;
     startLive(P, ctx, tool, 'radial', cd);
     const dSafe = p.d + 2 * c.clearX;
     for (let k = 0; k < p.n; k++) {
@@ -276,18 +535,18 @@ const BUILD = {
       while (t < p.t - 1e-6) {
         t = Math.min(p.t, t + p.doc);
         const d = p.d - 2 * t;
-        P.rapid(dSafe, p.z0); P.cut(d, p.z0, f / 2); P.cut(d, p.z1, f); P.rapid(dSafe, p.z1);
+        P.to(dSafe, p.z0); P.cut(d, p.z0, f / 2); P.cut(d, p.z1, f); P.rapid(dSafe, p.z1);
       }
       P.rapid(dSafe, p.z0);
     }
     return null;
   },
   flats(P, p, c, ctx, tool) {
-    if (!tool || tool.kind !== 'mill') return 'needs an end mill from the library';
-    if (!(p.d > 0 && p.af > 0 && p.af < p.d && p.n >= 1 && p.z1 > p.z0 && p.doc > 0)) return 'invalid parameters';
+    if (!tool || tool.kind !== 'mill') return 'choose an end mill';
+    if (!(p.d > 0 && p.af > 0 && p.af < p.d && p.n >= 1 && p.z1 > p.z0 && p.doc > 0)) return 'check the sizes: they must be more than 0 and end Z bigger than start Z';
     const w = 2 * Math.sqrt((p.d / 2) ** 2 - (p.af / 2) ** 2);
-    if (tool.dia < w + 0.5) return `end mill Ø${fmt(tool.dia)} too narrow: the flat is ${fmt(w)} mm wide, needs ≥ Ø${fmt(Math.ceil(w + 0.5))} (no Y axis for a sideways step)`;
-    const cd = cutFor(ctx, null, 'mill', tool.dia, tool), f = cd ? cd.feedMmMin : FALLBACK.fm;
+    if (tool.dia < w + 0.5) return `end mill Ø${fmt(tool.dia)} is too narrow: the flat is ${fmt(w)} mm wide, it needs Ø${fmt(Math.ceil(w + 0.5))} or more`;
+    const cd = cutFor(ctx, null, 'mill', tool.dia, tool, { live: true }), f = cd ? cd.feedMmMin : FALLBACK.fm;
     startLive(P, ctx, tool, 'radial', cd);
     const dSafe = p.d + 2 * c.clearX;
     for (let k = 0; k < p.n; k++) {
@@ -295,7 +554,7 @@ const BUILD = {
       let r = p.d / 2;
       while (r > p.af / 2 + 1e-6) {
         r = Math.max(p.af / 2, r - p.doc);
-        P.rapid(dSafe, p.z0 - (p.z0 <= 0 ? tool.dia / 2 + c.clearZ : 0));
+        P.to(dSafe, p.z0 - (p.z0 <= 0 ? tool.dia / 2 + c.clearZ : 0));
         P.cut(2 * r, P.pos.z, f / 2); P.cut(2 * r, p.z1, f); P.rapid(dSafe, p.z1);
       }
     }
@@ -303,9 +562,9 @@ const BUILD = {
     return null;
   },
   slotFace(P, p, c, ctx, tool) {
-    if (!tool || tool.kind !== 'mill') return 'needs an end mill from the library';
-    if (!(p.d > 0 && p.depth > 0 && p.doc > 0)) return 'invalid parameters';
-    const cd = cutFor(ctx, null, 'mill', tool.dia, tool), f = cd ? cd.feedMmMin : FALLBACK.fm;
+    if (!tool || tool.kind !== 'mill') return 'choose an end mill';
+    if (!(p.d > 0 && p.depth > 0 && p.doc > 0)) return 'check the sizes: they must be more than 0 and end Z bigger than start Z';
+    const cd = cutFor(ctx, null, 'mill', tool.dia, tool, { live: true }), f = cd ? cd.feedMmMin : FALLBACK.fm;
     startLive(P, ctx, tool, 'axial', cd);
     const reach = p.d + tool.dia + 2 * c.clearX;   // średnica „za krawędzią” z obu stron
     const angles = p.cross ? [p.a0, p.a0 + 90] : [p.a0];
@@ -314,7 +573,7 @@ const BUILD = {
       let z = 0;
       while (z < p.depth - 1e-6) {
         z = Math.min(p.depth, z + p.doc);
-        P.rapid(reach, -c.clearZ); P.rapid(reach, z);
+        P.to(reach, -c.clearZ); P.rapid(reach, z);
         P.cut(-reach, z, f);                        // przez oś na drugą stronę (X > 0)
         P.rapid(-reach, -c.clearZ); P.rapid(reach, -c.clearZ);
       }
@@ -323,155 +582,216 @@ const BUILD = {
   },
 };
 
-function startLive(P, ctx, tool, position, cd) {
-  P.mode('G94');
-  if (ctx.livePos !== position) {
-    const rpm = cd ? cd.rpm : 0;
-    P.raw('M5');
-    P.pause(`KW live tool ${position === 'axial' ? 'AXIAL (face)' : 'RADIAL (OD)'}: ${tool ? tool.id + ' ' + tool.name : 'tool'}, live spindle ~${rpm} rpm`);
-    if (ctx.cfg.cMode !== 'manual' && !ctx.cReady) { P.pause('KW Spindle Lock on (position mode) and zero C'); ctx.cReady = true; }
-    ctx.livePos = position;
+
+const CENTRE_FACE = 12;                                      // Ø around a centre where the tool has no room
+const TH_DEPTH = (d, p, ctx) => { const t = ctx.program.ops.find((o) => o.op === 'thread'), tl = t && ctx.tools.find((q) => q.id === t.tool); return (d - threadEnd(d, p, { sharp: isSharp(tl) })) / 2; };
+// the groove in front of the shoulder where this thread ends
+function relief(program, d) {
+  const o = program.ops.find((q) => q.op === 'undercut' && Math.abs(Number(q.p && q.p.d) - d) < 1e-6) || program.ops.find((q) => q.op === 'groove' && Number(q.p && q.p.d) <= d + 0.01 && Number(q.p && q.p.d) >= d - 0.6 && Number(q.p && q.p.dg) < d - 1);
+  if (!o) return null;
+  const p = getP(o), u = undercutFor(p.d, p.p || 1); return { z: p.z, w: p.w === 'auto' ? Math.min(u.w, p.z) : p.w };
+}
+function cylinderAt(program, d, z) {
+  for (let i = 0; i < program.ops.length; i++) {
+    const o = program.ops[i]; if (o.op !== 'contour') continue;
+    const s = stepsOf(o.points || []).steps.find((q) => q.z0 < z - 0.01 && Math.abs(q.d - q.d1) < 1e-6 && Math.abs(q.d - d) < 1); if (s) return { op: i, d: s.d, z: s.z };
   }
+  return null;
+}
+function shoulderAfter(program, d, len) { const s = cylinderAt(program, d, len); if (!s) return false; const pts = program.ops[s.op].points, big = Math.max(...pts.map((p) => Number(p.d))); return big > d && len > s.z - 1; }
+
+function tailOp(P, p, ctx, tool, say, kind, o) {
+  if (!(p.z > 0)) return 'the depth must be more than 0';
+  if (ctx.support) return 'the tailstock centre is in: drill before it goes in';
+  if (!tool) return 'choose a tool of the tailstock';
+  if (tool.len && p.z > tool.len) return `this tool is ${fmt(tool.len)} mm long`;
+  const cd = cutFor(ctx, null, kind === 'reamer' ? 'ream' : kind, o.d, { ...tool, dia: o.d }); auto(p, 'rpm', cd ? cd.rpm : 500);
+  P.park(true);
+  P.pause(`Put ${tool.id} in the tailstock: ${tailWords(tool)}. Then START`, 'tailtool', { id: tool.id, kind, d: o.d, out: tool.out });
+  P.spindle(p.rpm);
+  P.pause(`${say}, ${Math.round(p.rpm)} rpm. Tailstock back, then START`, 'tail', { id: tool.id, kind, ...o, rpm: Math.round(p.rpm), out: tool.out }, { kind, d: o.d, z: o.z });
+  P.stop(); P.lost = true;
+  if (kind === 'centredrill') ctx.centred = true;
+  return null;
+}
+
+// position 'axial' = from the front (cutter along Z), 'radial' = from the side (cutter along X)
+export const MOUNT = {
+  axial: { side: 'front', title: 'From the front', text: 'Mount it pointing at the chuck, tip on the centre line' },
+  radial: { side: 'side', title: 'From the side', text: 'Mount it pointing at the part from your side, tip on the centre line' },
+};
+function startLive(P, ctx, tool, position, cd) {
+  const id = tool ? tool.id : 'tool';
+  if (ctx.livePos !== position || ctx.liveId !== id) {
+    const rpm = cd ? cd.rpm : 0;
+    P.park();
+    P.pause(TEXT.live(tool || { kind: 'mill', dia: 6 }, MOUNT[position].side, rpm), 'live', { pos: position, side: MOUNT[position].side, id, kind: tool ? tool.kind : 'mill', d: tool ? tool.dia : 6, rpm });
+    if (ctx.cfg.cMode !== 'manual' && !ctx.cReady) { P.pause('Turn the Spindle Lock on and set C = 0, then START', 'lock', {}); ctx.cReady = true; }
+    ctx.livePos = position; ctx.liveId = id; P.lost = true;
+  }
+  P.mode('G94');
   P.live = position;
 }
 
 // ------------------------------------------------------------------ program
-// program = { name, title, material, stock:{d,len,faceAllow}, ops:[{op, tool, p, points?}] }
+// program = { name, title, material, stock:{d,len,bore?}, ops:[{op, tool, p, points?}], setup? }
 // ctxIn = { machine, materials:[...], tools:[...] }
 export function generate(program, ctxIn = {}) {
   const machine = ctxIn.machine || DEFAULT_MACHINE;
-  const g = machine.gcode || {};
-  const cfg = { zSign: g.zSign || 1, clearX: g.clearX ?? 1, clearZ: g.clearZ ?? 2, cMode: (machine.cAxis && machine.cAxis.mode) || 'axis', cFeed: 1800 };
+  const g = machine.gcode || {}, stock = { d: Number(program.stock && program.stock.d) || 30, len: Number(program.stock && program.stock.len) || 60, bore: Number(program.stock && program.stock.bore) || 0 };
+  const chg = machine.toolChange || {}, swing = machine.swingMm || 250;
+  const cfg = { zSign: g.zSign || 1, clearX: g.clearX ?? 1, clearZ: g.clearZ ?? 2, cMode: (machine.cAxis && machine.cAxis.mode) || 'axis', cFeed: 1800,
+    change: { d: Math.min(stock.d + (chg.clearD ?? 80), swing - 10), z: -(chg.z ?? 60) } };
   const material = (ctxIn.materials || []).find((m) => m.id === program.material) || null;
-  const tools = ctxIn.tools || [];
-  const stock = { d: Number(program.stock && program.stock.d) || 30, len: Number(program.stock && program.stock.len) || 60 };
-  const P = new Path(cfg);
-  const errors = [], warnings = [];
-  const ctx = { machine, material, stock, cfg, profile: null, flats: null, livePos: null, cReady: false };
-  if (!material) warnings.push('no material: feeds and speeds use fallback values');
-  let lastTool = null;
-  program.ops.forEach((o, i) => {
+  const tools = ctxIn.tools || [], ops = program.ops || [];
+  const faceOp = ops.find((o) => o.op === 'face'), face = faceOp ? getP(faceOp).depth : 0;
+  const hold = program.setup && program.setup.hold, H = hold && machine.workholding && machine.workholding[hold];
+  const P = new Path(cfg, stock.d);
+  const errors = [], warnings = [], fixes = [];
+  const ctx = { machine, material, stock, cfg, tools, program: { ...program, ops }, profile: null, flats: null, livePos: null, cReady: false, hole: stock.bore ? { d: stock.bore, z: stock.len + 1 } : null, support: null, centred: false, holdRpm: H ? H.maxRpm : 0 };
+  if (!material) warnings.push('no material: feeds and speeds are only a guess');
+  let lastTool = null, zf = -face;                             // zf: Z of the face now, so the touch-off text says the right number
+  if (stock.d > 0) P.pos = null;
+  ops.forEach((o, i) => {
     if (!OPS[o.op]) { errors.push(`${i + 1}. unknown operation ${o.op}`); return; }
-    const tool = tools.find((t) => t.id === o.tool) || null;
-    if (OPS[o.op].toolKinds && tool && !OPS[o.op].toolKinds.includes(tool.kind)) warnings.push(`${i + 1}. ${OPS[o.op].name}: tool ${tool.id} (${tool.kind}) does not fit`);
-    P.note(`${i + 1}. ${OPS[o.op].name}${tool ? ' - ' + tool.id + ' ' + tool.name : ''}`);
-    if (!OPS[o.op].live) { P.live = null; if (ctx.livePos) { P.pause('KW live tool done: Spindle Lock off, live spindle off'); ctx.livePos = null; ctx.cReady = false; } }
-    if (tool && tool.id !== lastTool) {
-      const off = tool.offX !== undefined || tool.offZ !== undefined;
-      P.pause(`KW ${tool.id} ${tool.name}: ${off ? 'mount (offsets from library)' : 'mount, touch off and zero X and Z'}`);
-      lastTool = tool.id;
+    const def = OPS[o.op], tool = tools.find((t) => t.id === o.tool) || null, where = `${i + 1}. ${def.name}: `;
+    ctx.op = o; ctx.tool = tool; ctx.warn = (t, fix) => { warnings.push(where + t); if (fix) fixes.push({ op: i, text: t, ...fix }); };
+    if (def.toolKinds && tool && !def.toolKinds.includes(tool.kind)) warnings.push(`${where}tool ${tool.id} (${tool.kind}) does not fit`);
+    if (!def.live && !def.tail && !tool) warnings.push(`${where}no tool chosen`);
+    P.op = i;
+    P.raw(`(@op ${i + 1} ${o.op} ${tool ? tool.id : '-'} ${def.name})`);
+    if (!def.live && ctx.livePos) { P.park(); P.live = null; P.pause('Spindle Lock off, live tool done and out of the holder, then START', 'live', { off: 1 }); ctx.livePos = null; ctx.liveId = null; ctx.cReady = false; P.lost = true; lastTool = null; }
+    if (!def.live) P.live = null;
+    if (!def.live && !def.tail && tool && tool.id !== lastTool) {
+      P.park();
+      P.pause(TEXT.tool(tool, zf), 'tool', { id: tool.id, kind: tool.kind, w: tool.kind === 'groove' ? tool.width || 2 : undefined, d: tool.kind === 'bore' ? tool.dia : undefined, nr: tool.noseR, inside: tool.inside ? 1 : undefined, sharp: tool.kind === 'thread' ? (isSharp(tool) ? 1 : 0) : undefined,
+        z: zf || undefined, off: tool.offX !== undefined && tool.offZ !== undefined ? 1 : 0 });
+      P.lost = true; lastTool = tool.id;
     }
-    ctx.op = o; ctx.tool = tool;
-    P.op = i; P.tk = tool ? tool.kind : (OPS[o.op].toolKinds || ['turn'])[0]; P.tw = tool ? tool.width : undefined; P.td = tool ? tool.dia : undefined;
-    const p = getP(o);
-    const err = BUILD[o.op](P, p, cfg, ctx, tool);
-    if (err) errors.push(`${i + 1}. ${OPS[o.op].name}: ${err}`);
-    o._resolved = p;
+    P.tk = tool ? (tool.kind === 'thread' && tool.inside ? 'threadin' : tool.kind) : (def.toolKinds || ['turn'])[0]; P.tw = tool ? tool.width : undefined; P.td = tool ? tool.dia ?? tool.d : undefined;
+    P.nr = tool && (tool.kind === 'turn' || tool.kind === 'bore') ? tool.noseR || 0 : 0;
+    const p = getP(o), err = BUILD[o.op](P, p, cfg, ctx, tool);
+    if (err) errors.push(`${where}${err}`); else if (o.op === 'face') zf = 0;
+    Object.defineProperty(o, '_resolved', { value: p, enumerable: false, configurable: true, writable: true });
   });
+  if (P.pos) { if (P.live) P.live = null; if (P.pos.d < P.out) P.rapid(P.out, P.pos.z); }
 
   // G-code
-  const lines = [`(${(program.title || program.name || 'program').replace(/[()]/g, '')} - kaz_works ELS)`];
-  if (material) lines.push(`(material ${material.name.replace(/[()]/g, '')}, stock D${fmt(stock.d)} x ${fmt(stock.len)})`);
+  const lines = [`(${plain(program.title || program.name || 'program')} - kaz_works ELS)`];
+  lines.push(`(${tag('x', { name: program.name || 'part', d: stock.d, len: stock.len, bore: stock.bore || undefined, face, mat: program.material }).replace('@pause x', '@part')})`);
+  if (material) lines.push(`(material ${plain(material.name)}, bar D${fmt(stock.d)}, ${fmt(stock.len)} out of the chuck)`);
   lines.push('G21 G90 G18');
-  let len = 0, timeMin = 0, last = null, curTool = null, rpm = 600;
+  let len = 0, last = null;
   const sim = [];
   for (const m of P.moves) {
-    if (m.k === 'note') { lines.push(`(${m.text.replace(/[()]/g, '')})`); continue; }
-    if (m.k === 'raw') { lines.push(m.text); const s = m.text.match(/S(\d+)/); if (s) rpm = Number(s[1]); continue; }
-    if (m.k === 'pause') { lines.push(`M0 (${m.text.replace(/[()]/g, '')})`); sim.push({ k: 'pause', text: m.text, op: m.op, line: lines.length }); continue; }
+    if (m.k === 'note') { lines.push(`(${plain(m.text)})`); continue; }
+    if (m.k === 'raw') { lines.push(m.text); continue; }
+    if (m.k === 'pause') { lines.push(`(${m.tag})`, `M0 (${m.text})`); sim.push({ k: 'pause', text: m.text, hole: m.hole, info: m.info, op: m.op, line: lines.length }); continue; }
     if (m.k === 'C') { lines.push(`G0 Y${fmt(m.c)} F${m.f}`); sim.push({ k: 'C', c: m.c, op: m.op, line: lines.length }); continue; }
-    const tool = curTool;
     const X = -m.d / 2, Z = cfg.zSign * m.z;
     if (m.k === 'G32') lines.push(`G32 Z${fmt(Z)} F${fmt(m.f)}`);
-    else if (m.k === 'G0') lines.push(`G0 X${fmt(X)} Z${fmt(Z)}`);
-    else lines.push(`G1 X${fmt(X)} Z${fmt(Z)} F${m.f < 5 ? fmt(m.f) : Math.round(m.f)}`);
-    if (last) {
-      const dl = Math.hypot((m.d - last.d) / 2, m.z - last.z);
-      len += dl;
-      if (m.k === 'G0') timeMin += dl / 1500;
-      else if (m.k === 'G32') timeMin += dl / (m.f * rpm);
-      else timeMin += m.f < 5 ? dl / (m.f * rpm) : dl / m.f;
+    else if (m.k === 'G0') {                                 // one axis moves: one word, so nothing is ever cut diagonally by surprise
+      const only = m.only || (last && !m.live ? (Math.abs(last.z - m.z) < 1e-9 ? 'x' : Math.abs(last.d - m.d) < 1e-9 ? 'z' : '') : '');
+      lines.push(`G0${only === 'z' ? '' : ` X${fmt(X)}`}${only === 'x' ? '' : ` Z${fmt(Z)}`}`);
     }
-    sim.push({ k: m.k, d: m.d, z: m.z, c: m.c, live: m.live || null, f: m.f, op: m.op, tk: m.tk, tw: m.tw, td: m.td, line: lines.length });
+    else lines.push(`G1 X${fmt(X)} Z${fmt(Z)} F${m.f < 5 ? fmt(m.f) : Math.round(m.f)}`);
+    if (last) len += Math.hypot((m.d - last.d) / 2, m.z - last.z);
+    sim.push({ k: m.k, d: m.d, z: m.z, c: m.c, live: m.live || null, f: m.f, op: m.op, tk: m.tk, tw: m.tw, td: m.td, nr: m.nr, line: lines.length });
     last = m;
-    void tool;
   }
   lines.push('M5', 'M2');
-  return { gcode: lines.join('\n') + '\n', moves: sim, errors, warnings, stats: { len, timeMin, lines: lines.length }, stock, profile: ctx.profile, flats: ctx.flats, cfg };
+  const gcode = lines.join('\n') + '\n', time = timeMoves(parseGcode(gcode), machine, START_POS(stock.d, face));
+  return { gcode, moves: sim, errors, warnings, fixes, pauses: sim.filter((m) => m.k === 'pause'), stats: { len, time, timeMin: time / 60, lines: lines.length }, stock: { ...stock, face }, profile: ctx.profile, flats: ctx.flats, cfg };
 }
 
-// Steps for turning by hand with the big DRO (views/dro.js). Every step has one target, so the app can move on by
+// Steps for working cut by cut with the big readout (Lathe). Every step has one target, so the app can move on by
 // itself when the tool gets there. style 'cycle': the ELS cuts each cylinder / thread by itself between stops the app
 // sets (one START); 'hand': the operator feeds every pass.
-// step: { op, title, phase: tool|move|cut|retract|cycle|measure|index|note, axis?, dia|pos|c?, text, pass?, passes?, feed?, rpm?, setup? }
+// step: { op, title, phase: tool|move|cut|retract|cycle|measure|index|tail|note, axis?, dia|pos|c?, text, pass?, passes?, feed?, rpm?, setup? }
 export function guidePlan(program, ctxIn = {}, { style = 'cycle' } = {}) {
   const machine = ctxIn.machine || DEFAULT_MACHINE, zSign = (machine.gcode && machine.gcode.zSign) || 1, clearX = 1, clearZ = 2;
   const material = (ctxIn.materials || []).find((m) => m.id === program.material) || null, tools = ctxIn.tools || [];
   const stock = { d: Number(program.stock && program.stock.d) || 30 }, ctx = { machine, material, stock };
+  generate(program, ctxIn);                               // fills _resolved: the same auto values as in the program
   const steps = [];
-  let lastTool = null;
+  let lastTool = null, faced = !program.ops.some((o) => o.op === 'face'), holeD = Number(program.stock && program.stock.bore) || 0;
   program.ops.forEach((o, op) => {
-    const p = getP(o), tool = tools.find((t) => t.id === o.tool) || null, title = OPS[o.op].name;
+    if (!OPS[o.op]) return;
+    const p = { ...getP(o), ...(o._resolved || {}) }, tool = tools.find((t) => t.id === o.tool) || null, title = OPS[o.op].name;
     const add = (phase, text, x = {}) => steps.push({ op, title, phase, text, ...x });
     const z = (v) => ({ axis: 'z', pos: zSign * v }), xd = (d) => ({ axis: 'x', dia: d });
-    if (tool && tool.id !== lastTool) { add('tool', `Mount ${tool.id}: ${tool.name}. Touch off, then MEASURED Ø and ZERO Z`, { tool: tool.id }); lastTool = tool.id; }
-    if (o.op === 'contour') {
-      const pts = (o.points || []).map((q) => ({ ...q, d: Number(q.d), z: Number(q.z) }));
-      if (pts.length < 2) return;
-      const cr = cutFor(ctx, o, 'rough', stock.d, tool), cf = cutFor(ctx, o, 'finish', stock.d, tool);
-      auto(p, 'doc', cr ? cr.ap : FALLBACK.doc);
-      const rough = { feed: cr ? cr.f : FALLBACK.f, rpm: cr ? cr.rpm : FALLBACK.rpm }, fin = { feed: cf ? cf.f : FALLBACK.ff, rpm: cf ? cf.rpm : FALLBACK.rpm };
-      const cyl = [];
-      for (let i = 0; i < pts.length - 1; i++) if (pts[i + 1].d === pts[i].d && pts[i + 1].z > pts[i].z) cyl.push({ d: pts[i].d, z: pts[i + 1].z });
-      cyl.sort((a, b) => b.d - a.d);
-      let from = stock.d;
-      const FIN = 0.4;                                    // left on the diameter for the finishing pass
-      for (const s of cyl) {
-        if (s.d >= from - 1e-6) continue;
-        const to = Math.min(from, s.d + FIN), n = Math.max(1, Math.ceil((from - to) / 2 / p.doc - 1e-6));
-        const cyc = (a, b, passes, cd) => ({ setup: { mode: 4, pitch: cd.feed, passes, aux: true, zr: -zSign * clearZ, zl: zSign * s.z, xo: -a / 2, xi: -b / 2 }, passes, ...cd });
-        if (from - s.d > FIN + 1e-6) {
+    if (OPS[o.op].tail) {
+      if (o.op === 'support') add('tail', 'Put the centre in and lock the tailstock', { tool: tool && tool.id });
+      else {
+        add('tail', `${o.op === 'tap' ? `Tap M${fmt(tool ? tool.d : 0)} by hand, spindle off` : `${title} Ø${fmt(tool ? tool.d : 0)} (${tool ? tool.id : '-'})`}, ${fmt(p.z === 'auto' ? 0 : p.z)} deep`, { tool: tool && tool.id, depth: p.z, rpm: p.rpm > 0 ? p.rpm : undefined });
+        if (tool && (o.op === 'drill' || o.op === 'ream')) holeD = tool.d;
+      }
+      return;
+    }
+    if (tool && tool.id !== lastTool && !OPS[o.op].live) { add('tool', TEXT.tool(tool, faced ? 0 : -getP(program.ops.find((q) => q.op === 'face')).depth).replace(/[,.]? Then START$|, then START$/, ''), { tool: tool.id }); lastTool = tool.id; }
+    if (o.op === 'face') faced = true;
+    const roughFinish = (list, from0, inside) => {         // list of cylinders { d, z }, biggest removal first
+      const big = inside ? Math.max(...list.map((s) => s.d)) : stock.d, x = inside ? { inside: true } : {};
+      const cr = cutFor(ctx, o, 'rough', big, tool, x), cf = cutFor(ctx, o, 'finish', big, tool, x), doc = p.doc > 0 ? p.doc : cr ? cr.ap : FALLBACK.doc;
+      const rough = { feed: p.f > 0 ? p.f : FALLBACK.f, rpm: cr ? cr.rpm : FALLBACK.rpm }, fin = { feed: p.ff > 0 ? p.ff : FALLBACK.ff, rpm: cf ? cf.rpm : FALLBACK.rpm };
+      let from = from0; const FIN = Math.max(0.1, 2 * (p.allow || 0.2)), g = inside ? -1 : 1;     // left on the diameter for the finishing pass
+      for (const s of list) {
+        if (g * (from - s.d) <= 1e-6) continue;
+        const to = inside ? Math.max(from, s.d - FIN) : Math.min(from, s.d + FIN), n = Math.max(1, Math.ceil(Math.abs(from - to) / 2 / doc - 1e-6));
+        const cyc = (a, b, passes, cd) => ({ setup: { mode: 4, pitch: cd.feed, passes, aux: !inside, zr: -zSign * clearZ, zl: zSign * s.z, xo: -Math.max(a, b) / 2, xi: -Math.min(a, b) / 2 }, passes, ...cd });
+        if (g * (from - s.d) > FIN + 1e-6) {
           if (style === 'cycle') add('cycle', `Rough to Ø${fmt(to)}, length ${fmt(s.z)}`, cyc(from, to, n, rough));
           else for (let k = 1; k <= n; k++) {
-            const d = r3(from - (from - to) * k / n), g = { pass: k, passes: n, ...rough };
-            add('move', 'In front of the face', { ...z(-clearZ), ...g }); add('move', `Infeed to Ø${fmt(d)}`, { ...xd(d), ...g });
-            add('cut', `Cut to Z ${fmt(s.z)}`, { ...z(s.z), ...g }); add('retract', 'Back off', { ...xd(d + 2 * clearX), ...g });
+            const d = r3(from - (from - to) * k / n), q = { pass: k, passes: n, ...rough };
+            add('move', 'In front of the face', { ...z(-clearZ), ...q }); add('move', `Infeed to Ø${fmt(d)}`, { ...xd(d), ...q });
+            add('cut', `Cut to Z ${fmt(s.z)}`, { ...z(s.z), ...q }); add('retract', 'Back off', { ...xd(d + g * 2 * (inside ? 0.4 : clearX)), ...q });
           }
-          add('measure', `Measure the part: it should be Ø${fmt(to)}`, { dia: to });
+          add('measure', `Measure the ${inside ? 'hole' : 'part'}: it should be Ø${fmt(to)}`, { dia: to });
         }
         if (style === 'cycle') add('cycle', `Finish Ø${fmt(s.d)}, length ${fmt(s.z)}`, cyc(to, s.d, 1, fin));
         else {
-          add('move', 'In front of the face', { ...z(-clearZ), ...fin }); add('move', `Final size Ø${fmt(s.d)}`, { ...xd(s.d), ...fin });
-          add('cut', `Finish to Z ${fmt(s.z)}`, { ...z(s.z), ...fin }); add('retract', 'Back off', { ...xd(s.d + 2 * clearX), ...fin });
+          add('move', 'In front of the face', { ...z(-clearZ), ...fin }); add('move', `End Ø${fmt(s.d)}`, { ...xd(s.d), ...fin });
+          add('cut', `Finish to Z ${fmt(s.z)}`, { ...z(s.z), ...fin }); add('retract', 'Back off', { ...xd(s.d + g * 2 * (inside ? 0.4 : clearX)), ...fin });
         }
         from = s.d;
       }
-      const edges = pts.filter((q) => q.c > 0 || q.r > 0);
-      if (edges.length) add('note', `Edges: ${edges.map((q) => `${q.c > 0 ? `chamfer ${fmt(q.c)}` : `radius ${fmt(q.r)}`} at Ø${fmt(q.d)}`).join(', ')}`);
+    };
+    if (o.op === 'contour' || o.op === 'bore') {
+      const inside = o.op === 'bore', S = stepsOf(o.points || []).steps; if (!S.length) return;
+      const cyl = S.filter((s) => Math.abs(s.d1 - s.d) < 1e-6).map((s) => ({ d: s.d, z: s.z }));
+      cyl.sort((a, b) => (inside ? a.d - b.d : b.d - a.d));
+      roughFinish(cyl, inside ? (p.d0 > 0 ? p.d0 : holeD) : stock.d, inside);
+      const S2 = S.filter((s) => Math.abs(s.d1 - s.d) >= 1e-6);
+      if (S2.length) add('note', `Tapers with TAPER: ${S2.map((s) => `Ø${fmt(s.d)} to Ø${fmt(s.d1)}, Z ${fmt(s.z0)} to ${fmt(s.z)}`).join(', ')}`);
+      const edges = (o.points || []).filter((q) => q.c > 0 || q.r > 0);
+      if (edges.length) add('note', `Edges: ${edges.map((q) => `${q.c > 0 ? `chamfer ${fmt(q.c)}` : `radius ${fmt(q.r)}`} at Ø${fmt(Number(q.d))}`).join(', ')}`);
+    } else if (o.op === 'chamfer') {
+      add('note', `Chamfer ${fmt(p.c)} at Ø${fmt(p.d)}, Z ${fmt(p.z)}`);
     } else if (o.op === 'face') {
-      const cr = cutFor(ctx, o, 'rough', stock.d, tool); auto(p, 'doc', cr ? Math.min(cr.ap, 1) : FALLBACK.doc);
-      const cd = { feed: cr ? cr.f : FALLBACK.f, rpm: cr ? cr.rpm : FALLBACK.rpm }, n = Math.max(1, Math.ceil(p.depth / p.doc - 1e-6)), out = stock.d + 2 * clearX;
+      const cr = cutFor(ctx, o, 'rough', stock.d, tool), cd = { feed: p.f > 0 ? p.f : FALLBACK.f, rpm: cr ? cr.rpm : FALLBACK.rpm }, n = evenPasses(p.depth, p.doc > 0 ? p.doc : FALLBACK.doc).length, out = stock.d + 2 * clearX;
       if (style === 'cycle') add('cycle', `Face ${fmt(p.depth)} mm off, to Z 0`, { setup: { mode: 5, pitch: cd.feed, passes: n, aux: true, zr: -zSign * p.depth, zl: 0, xo: -out / 2, xi: -(p.di || 0) / 2 }, passes: n, ...cd });
       else for (let k = 1; k <= n; k++) {
         const zz = r3(-p.depth + p.depth * k / n), g = { pass: k, passes: n, ...cd };
-        add('move', 'Outside the stock', { ...xd(out), ...g }); add('move', `Infeed to Z ${fmt(zz)}`, { ...z(zz), ...g });
+        add('move', 'Outside the bar', { ...xd(out), ...g }); add('move', `Infeed to Z ${fmt(zz)}`, { ...z(zz), ...g });
         add('cut', p.di > 0 ? `Face to Ø${fmt(p.di)}` : 'Face to the centre', { ...xd(p.di || 0), ...g }); add('retract', 'Back off', { ...z(zz - 1), ...g });
       }
-    } else if (o.op === 'groove' || o.op === 'cutoff') {
-      const tw = tool && tool.width ? tool.width : 2, cd0 = cutFor(ctx, o, 'groove', p.d || stock.d, tool), cd = { feed: cd0 ? cd0.f : FALLBACK.fg, rpm: cd0 ? cd0.rpm : 300 };
-      const safe = (p.d || stock.d) + 2 * clearX, bottom = o.op === 'groove' ? p.dg : p.dEnd, zs = [];
-      if (o.op === 'cutoff') zs.push(p.z); else { for (let q = p.z - tw; q > p.z - p.w + 1e-6; q -= tw * 0.8) zs.push(r3(q)); zs.push(r3(p.z - p.w)); }
-      [...new Set(zs)].forEach((q, k, all) => {
+    } else if (o.op === 'groove' || o.op === 'undercut' || o.op === 'cutoff') {
+      const tw = tool && tool.width ? tool.width : 2, cd0 = cutFor(ctx, o, 'groove', p.d || stock.d, tool), cd = { feed: p.f > 0 ? p.f : FALLBACK.fg, rpm: cd0 ? Math.min(cd0.rpm, o.op === 'cutoff' ? 800 : 1e9) : 300 };
+      const u = o.op === 'undercut' ? undercutFor(p.d, p.p) : null, safe = (p.d || stock.d) + 2 * clearX, bottom = o.op === 'cutoff' ? p.dEnd : p.dg === 'auto' ? u.dg : p.dg, w = p.w === 'auto' ? u.w : p.w;
+      const zs = o.op === 'cutoff' ? [p.z] : plungeAt(p.z, w, tw).map(r3);
+      zs.forEach((q, k, all) => {
         const g = { pass: k + 1, passes: all.length, ...cd };
-        add('move', 'Outside the part', { ...xd(safe), ...g }); add('move', o.op === 'cutoff' ? `Blade to Z ${fmt(q)}` : `Blade edge to Z ${fmt(q)}`, { ...z(q), ...g });
+        add('move', 'Outside the part', { ...xd(safe), ...g }); add('move', `Right edge of the blade to Z ${fmt(q)}`, { ...z(q), ...g });
         add('cut', `Plunge to Ø${fmt(bottom)}`, { ...xd(bottom), ...g }); add('retract', 'Out of the groove', { ...xd(safe), ...g });
       });
     } else if (o.op === 'thread') {
-      const cd = cutFor(ctx, null, 'thread', p.d, tool), h = 0.6134 * p.p, n = Math.max(5, Math.floor(h / 0.1) + 3);
-      add('cycle', `Thread Ø${fmt(p.d)} × ${fmt(p.p)}, length ${fmt(p.len)}`, { setup: { mode: 7, pitch: p.p, passes: n, aux: true, zr: -zSign * Math.max(clearZ, 2 * p.p), zl: zSign * p.len, xo: -p.d / 2, xi: -r3(p.d / 2 - h) }, passes: n, feed: p.p, rpm: cd ? cd.rpm : 300 });
-      add('measure', 'Try the nut. Not yet? Run the cycle again from Back', {});
+      const ins = p.inside > 0, sharp = isSharp(tool), hole = threadHole(p.d, p.p), end = threadEnd(p.d, p.p, { sharp, inside: ins }), h = Math.abs(ins ? end - hole : p.d - end) / 2;
+      const cd = cutFor(ctx, null, 'thread', p.d, tool, { pitch: p.p }), n = p.passes > 0 ? p.passes : threadDepths(h).length, len = p.len === 'auto' ? 20 : p.len;
+      add('cycle', `Thread M${fmt(p.d)}×${fmt(p.p)}${ins ? ' inside' : ''}, end Z ${fmt(len)}`, { setup: { mode: 7, pitch: p.p, passes: n, aux: !ins, zr: -zSign * Math.max(clearZ, 2 * p.p), zl: zSign * len, xo: -r3((ins ? end : p.d) / 2), xi: -r3((ins ? hole : end) / 2) }, passes: n, feed: p.p, rpm: cd ? cd.rpm : 300 });
+      add('measure', 'Try the nut. Too tight: 0.05 DEEPER, then START', { thread: true });
     } else {
-      const n = p.n || 1, a0 = p.a0 || 0;
+      const n = p.n || 1, a0 = p.a0 || 0, m = MOUNT[OPS[o.op].live];
+      add('tool', `Mount the live tool ${m.title.toLowerCase()}: ${toolWords(tool)}. Tip on the centre line`, { tool: tool && tool.id, live: OPS[o.op].live }); lastTool = null;
       for (let k = 0; k < n; k++) {
         const g = { pass: k + 1, passes: n }, a = a0 + k * 360 / n;
         add('index', `Turn the spindle to ${fmt(a)}°, Spindle Lock on`, { axis: 'c', c: a, ...g });
@@ -488,5 +808,5 @@ export function guidePlan(program, ctxIn = {}, { style = 'cycle' } = {}) {
 
 export const DEFAULT_MACHINE = {
   spindle: { maxRpm: 2000, minRpm: 50, powerKw: 1, efficiency: 0.8 }, chuck: { maxRpm: 3000 },
-  liveTool: { maxRpm: 20000 }, cAxis: { mode: 'axis' }, gcode: { zSign: 1, clearX: 1, clearZ: 2 },
+  liveTool: { maxRpm: 20000 }, cAxis: { mode: 'axis' }, gcode: { zSign: 1, clearX: 1, clearZ: 2 }, toolChange: { clearD: 80, z: 60 },
 };

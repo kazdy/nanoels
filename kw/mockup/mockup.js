@@ -27,12 +27,12 @@ import { StockModel } from 'kw/stock.js';
   const nxCv = $('#nx'), painter = new NextionCanvas(nxCv);
   const ui = new KwUi((cmd) => painter.run(cmd));
   const nxState = () => last && stateFromStatus(last, { piConnected: piOn });
-  const nxDraw = () => { const s = nxState(); $('#nxBox').classList.toggle('dead', !sim.power); if (s && sim.power) ui.render(s); };
+  const nxDraw = () => { const s = nxState(); $('#nxBox').classList.toggle('dead', !sim.power); if (s && sim.power) { ui.render(s); if (ui.takeAction) for (let c; (c = ui.takeAction());) nxAct({ code: c, press: true }); } };
   const nxXY = (e) => { const r = nxCv.getBoundingClientRect(); return [(e.clientX - r.left) * 800 / r.width, (e.clientY - r.top) * 480 / r.height]; };
   function nxAct(r) {
     if (!r.code) return;
     if (r.code <= 255 || r.code === KW.NUM_CANCEL || r.code === KW.GUIDE_CLEAR) sim.panel(r.code, r.press);
-    else if (r.code >= KW.FIELD_SET && r.code < 600) { if (r.press) sim.screenAction(r.code); }
+    else if (r.code >= KW.FIELD_SET && r.code < 1000) { if (r.press) sim.screenAction(r.code); }
     else if (r.code === KW.UI_CLASSIC && r.press) toastNx('Classic h5.tft screen: on the real Nextion only');
   }
   nxCv.addEventListener('pointerdown', (e) => { nxCv.setPointerCapture(e.pointerId); nxAct(ui.touch(...nxXY(e), true)); nxDraw(); });

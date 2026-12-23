@@ -29,7 +29,8 @@ const r = convertCam(fusion);
 const g = r.gcode.split('\n');
 assert.ok(g.includes('G95'), 'G99 -> G95');
 assert.ok(g.includes('G50 S2000') && g.some((l) => l.startsWith('G96 S180')));
-assert.ok(g.includes('G0 X-16 Z-2'), 'X dia 32 -> radius -16, Z+2 (CAM) -> -2 (ELS, zSign +1)');
+// X dia 32 -> radius -16, Z+2 (CAM) -> -2 (ELS, zSign +1); after the tool change single axes: X out, Z, X in
+{ const i = g.findIndex((l) => l.startsWith('M0 (Mount T1')), mv = g.slice(i).filter((l) => l.startsWith('G0')); assert.deepEqual(mv.slice(0, 3), ['G0 X-21', 'G0 Z-2', 'G0 X-16']); }
 assert.ok(g.includes('G1 X-12 Z-2 F0.2'));
 assert.ok(g.includes('G1 X-12 Z20 F0.2'), 'Z-20 CAM -> +20 ELS');
 const arcLines = r.moves.filter((m) => m.line === 11);
@@ -38,7 +39,11 @@ const end = arcLines[arcLines.length - 1];
 assert.ok(Math.abs(end.d - 28) < 1e-6 && Math.abs(end.z - 22) < 1e-6);
 // arc stays within radius 2 of center (Z-20, X r14)
 for (const m of arcLines) { const dz = m.z - 20, dx = m.d / 2 - 14; assert.ok(Math.abs(Math.hypot(dz, dx) - 2) < 0.01, `${m.z} ${m.d}`); }
-assert.ok(g.some((l) => l.startsWith('M0 (KW T01')) && g.some((l) => l.startsWith('M0 (KW T03')));
+assert.ok(g.some((l) => l.startsWith('M0 (Mount T1')) && g.some((l) => l.startsWith('M0 (Mount T3')));
+for (const l of g.filter((q) => q.startsWith('M0'))) assert.ok(l.length < 126 && /START\)$/.test(l), l);
+{ const i = g.findIndex((l) => l.startsWith('M0 (Mount T3')); assert.deepEqual(g.slice(i - 4, i - 1), ['M5', 'G0 X-60', 'G0 Z-60'], 'spindle off and away before a tool change'); }
+// boring: Z in front of the face first, only then X, only then into the hole; leaving: Z out before X
+{ const b = convertCam('G21 G18 G99\nT0505 (BORING BAR)\nG97 S500 M3\nG0 X10. Z-3.\nG1 Z-10. F0.1\nX8.\nG0 Z2.\nT0101 (OD)\nG0 X30. Z2.\nG1 Z-5.').gcode.split('\n'), i = b.findIndex((l) => l.startsWith('M0 (Mount T5')), j = b.findIndex((l) => l.startsWith('M0 (Mount T1')); assert.deepEqual(b.slice(i).filter((l) => l.startsWith('G0')).slice(0, 3), ['G0 Z-2', 'G0 X-5', 'G0 Z3']); assert.match(b[j - 3], /^G0 Z-60/); assert.match(b[j - 2], /^G0 X-/); }
 assert.ok(g.includes('G32 Z15 F1.5'), 'G33 K -> G32 F');
 assert.equal(r.report.ok, false, 'G28 and G76 block');
 assert.ok(r.report.blocking.some((b) => /G28/.test(b.text)) && r.report.blocking.some((b) => /G76/.test(b.text)));

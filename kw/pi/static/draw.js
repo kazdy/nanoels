@@ -1,0 +1,483 @@
+// Drawing engine of the big screen: the part to scale, as the operator sees it from above. Chuck on the left, axis near the top,
+// only the operator's half of the part, the tool below it. Shaded steel for what stays, hatched section for what will be cut,
+// real threads, pass lines, finish band, scales on the edges and sizes that can be tapped. Used by Lathe and by Part.
+//
+//   const v = new PartView(canvas, { onDim(id), onContour(points, dragging, index) });
+//   v.set(scene)      merges the given fields into the scene and draws on the next frame (null removes a field)
+//   v.resize()        only needed when the canvas was hidden; a ResizeObserver does the rest
+//
+// Scene (all optional, mm; r = radius, z = from the face, positive to the chuck):
+//   bar:{d,len,bore,z0}          z0 = raw face (negative when there is stock in front of the finished face)
+//   model                        what is left now: anything with rAt(z), optional boreAt(z) and rev (bump it after a change)
+//   final:[{z,r}..]              finished outside contour, finalIn:[{z,r}..] finished bore
+//   threads:[{z0,z1,d,root,pitch,inside,left,depth(0..1)}], holes (from a StockModel: faceHoles, radialHoles, keyways, flats are taken from model)
+//   chuck:{jawZ} | null          jawZ missing = the place is not known: a break line is drawn in the bar
+//   tailstock:{kind,d,len,out,z} z = where its tip is (0 = touching the face)
+//   tool:{x,z,shape:tool,live:'axial'|'radial',feed:[dz,dx],off}    x = radius (sign ignored)
+//   path:[{x0,z0,x1,z1,kind:'rapid'|'cut'|'thread',pass}], pass: current one, upto: index of the current segment
+//   finish: mm of the last pass, section:true = always a section view, tint: '#rrggbb' of the material
+//   dims:[{id,type:'dia'|'z'|'len'|'angle',z|z0,z1,r,label,value,state:'set'|'ask'|'empty'|'read'}]
+//   guide:{x,z}                  target of "go to", marks:[{z,r,label,on}]
+//   room:{z0,z1,r}               this much must be visible (z0 right, z1 left), zeroMark, scales, title, time, view:'side'|'3d'
+//   points:[{d,z,c,r}]           editable contour (drag with a finger), needs onContour
+import { drawTool, toolShape } from './tooldraw.js';
+
+const PALS = {
+  dark: { bg: '#101418', grid: 'rgba(150,175,200,.07)', line: '#4A5563', lab: '#ADB6C6', txt: '#F7FBFF', touch: '#293442', touchLine: '#3E4C5E', ask: '#52AEFF', askbg: '#103052', act: '#1065E7',
+    steel: ['#A4CCF0', '#CBE5FB', '#7FB2E5', '#4B7BAA', '#24415E'], sec: '#5E93C6', hatch: 'rgba(214,234,252,.42)', cut: '#33526E', cutHatch: 'rgba(168,205,238,.55)', edge: 'rgba(8,16,26,.8)', rim: '#D9ECFC',
+    contour: '#FFD35C', finish: '#58E0A0', rapid: '#E5534B', path: '#FFD35C', thread: '#FFD35C', axis: '#8FA3B8', chuck: ['#6A7480', '#A4AFBB', '#4D5661', '#2A3038'], jaw: ['#8C97A3', '#C5CED7', '#5C6672'], warn: '#F7AE18', go: '#3FC172' },
+  light: { bg: '#F7FBFF', grid: 'rgba(40,70,100,.10)', line: '#8C96A5', lab: '#42515A', txt: '#080C10', touch: '#FFFFFF', touchLine: '#8C96A5', ask: '#1059CE', askbg: '#CEE3FF', act: '#1059CE',
+    steel: ['#8FBDE6', '#BFDDF7', '#6FA5DA', '#4576A8', '#2B4D70'], sec: '#7DB0E0', hatch: 'rgba(255,255,255,.65)', cut: '#C9DFF3', cutHatch: 'rgba(60,110,160,.6)', edge: 'rgba(10,25,40,.8)', rim: '#1D3550',
+    contour: '#C98A00', finish: '#1FA96A', rapid: '#D0342C', path: '#B57900', thread: '#B57900', axis: '#4C6076', chuck: ['#8E99A5', '#C6CFD8', '#6B7581', '#4A535E'], jaw: ['#A9B4BF', '#DDE4EA', '#7B8692'], warn: '#B26B00', go: '#18713A' },
+};
+export const drawPalette = () => PALS[document.documentElement.dataset.theme === 'light' ? 'light' : 'dark'];
+const FONT = '"Roboto Condensed", system-ui, sans-serif';
+const TAG = { h: 66, pad: 14, lab: 20, val: 38, gap: 10 }, SCALE_B = 28, SCALE_R = 46;
+const nice = (mm) => { for (const s of [0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 50, 100]) if (s >= mm) return s; return 200; };
+let ids = 0; const refs = new WeakMap();
+const sig = (v) => { if (v === null || typeof v !== 'object') return String(v); if (Array.isArray(v) && v.length <= 60) return JSON.stringify(v); if (!Array.isArray(v) && !v.rAt) return JSON.stringify(v); if (!refs.has(v)) refs.set(v, ++ids); return `#${refs.get(v)}:${v.length ?? v.rev ?? v.applied ?? 0}`; };
+const STATIC = ['bar', 'final', 'finalIn', 'threads', 'chuck', 'tailstock', 'path', 'finish', 'section', 'tint', 'scales', 'zeroMark', 'room', 'lens'];
+
+// radius of a contour [{z,r}] at z; before its first point 0 (cut away), after the last one Infinity (not touched)
+export function contourAt(P, z, out = Infinity) {
+  if (!P || !P.length) return out;
+  if (z < P[0].z - 1e-9) return 0;
+  for (let i = 1; i < P.length; i++) { const a = P[i - 1], b = P[i]; if (z <= b.z + 1e-9 && b.z - a.z > 1e-9) return a.r + (b.r - a.r) * Math.max(0, z - a.z) / (b.z - a.z); }
+  return out;
+}
+
+export class PartView {
+  constructor(canvas, { onDim = null, onContour = null } = {}) {
+    this.cv = canvas; this.ctx = canvas.getContext('2d'); this.onDim = onDim; this.onContour = onContour;
+    this.s = {}; this.tags = []; this.base = document.createElement('canvas'); this.k = 5; this.ox = 0; this.oy = 60; this.w = 0; this.h = 0; this.sel = null; this.drag = null;
+    this.resize();
+    new ResizeObserver(() => this.resize()).observe(canvas);
+    if (document.fonts) document.fonts.load(`600 20px ${FONT}`).then(() => this.touch()).catch(() => {});
+    canvas.style.touchAction = 'manipulation';
+    canvas.addEventListener('pointerdown', (e) => this.down(e));
+    canvas.addEventListener('pointermove', (e) => this.move(e));
+    for (const t of ['pointerup', 'pointercancel']) canvas.addEventListener(t, () => this.up());
+  }
+  set(scene) {
+    if (scene) Object.assign(this.s, scene);
+    if (this.s.view === '3d') this.ensure3d(); else if (this.m3) this.m3box.style.display = 'none';
+    this.ask(); return this;
+  }
+  clear() { this.s = {}; return this; }
+  touch() { this.key = ''; this.ask(); }
+  ask() { if (!this.raf) this.raf = requestAnimationFrame(() => { this.raf = 0; this.draw(); }); }
+  resize() {
+    const w = this.cv.clientWidth, h = this.cv.clientHeight, dpr = Math.max(1, Math.min(2, globalThis.devicePixelRatio || 1));
+    if (w === this.w && h === this.h && dpr === this.dpr) return;
+    this.w = w; this.h = h; this.dpr = dpr;
+    if (w > 10 && h > 10) for (const c of [this.cv, this.base]) { c.width = Math.round(w * dpr); c.height = Math.round(h * dpr); }
+    this.touch();
+  }
+  X(z) { return this.ox - z * this.k; }
+  Y(r) { return this.oy + r * this.k; }
+  toZ(x) { return (this.ox - x) / this.k; }
+  toR(y) { return (y - this.oy) / this.k; }
+
+  // ---------------------------------------------------------------- layout: scale and origin
+  layout() {
+    const s = this.s, dims = s.dims || [], bar = s.bar || {}, zs = [], rs = [(bar.d || 0) / 2];
+    for (const P of [s.final, s.finalIn]) for (const p of P || []) { zs.push(p.z); rs.push(p.r); }
+    for (const d of dims) { for (const z of [d.z, d.z0, d.z1]) if (Number.isFinite(z) && d.state !== 'ask') zs.push(z); if (Number.isFinite(d.r) && d.state !== 'ask') rs.push(d.r); }
+    for (const t of s.threads || []) zs.push(t.z0, t.z1);
+    for (const p of s.points || []) { zs.push(Number(p.z)); rs.push(p.d / 2); }
+    zs.push(bar.z0 ?? 0);
+    const room = s.room || {}; if (room.r) rs.push(room.r);
+    let work = Math.max(6, ...zs, room.z1 ?? 0), right = Math.min(0, ...zs, room.z0 ?? 0), R = Math.max(4, ...rs);
+    const dia = dims.some((d) => d.type === 'dia' || d.type === 'angle'), bot = dims.some((d) => d.type === 'z' || d.type === 'len');
+    this.topBand = dia ? TAG.h + 12 : s.title ? 40 : 14; this.botBand = (s.scales === false ? 6 : SCALE_B) + (bot ? TAG.h + 26 : 6);
+    this.right = s.scales === false ? 8 : SCALE_R;
+    const oy = this.topBand + 16, H = this.h - oy - this.botBand, W = this.w - this.right, jawZ = s.chuck && Number.isFinite(s.chuck.jawZ) ? s.chuck.jawZ : null;
+    const chuckPx = s.chuck === null || s.chuck === undefined ? 14 : Math.min(130, W * 0.16);
+    const toolPx = s.noTool ? 26 : Math.min(130, H * 0.42);
+    let z1 = work + (jawZ === null ? 3 : 0), broken = s.chuck && jawZ === null;
+    if (jawZ !== null) { if (jawZ - work > 0.6 * (work - right) + 14) broken = true; else z1 = Math.max(work, jawZ); }
+    const z0 = right - (s.noTool ? 4 : 0);
+    const rightPx = s.noTool ? 18 : Math.min(120, W * 0.15);
+    const k = Math.max(0.2, Math.min((W - chuckPx - rightPx) / Math.max(4, z1 - z0), (H - toolPx) / R, 26));
+    const used = (z1 - z0) * k + chuckPx + rightPx, spare = Math.max(0, W - used);
+    this.k = k; this.oy = Math.round(oy); this.ox = Math.round(W - rightPx - spare * 0.4 + z0 * k); this.z1 = z1; this.broken = !!broken; this.jawZ = jawZ; this.R = R; this.work = work;
+  }
+
+  // ---------------------------------------------------------------- frame
+  draw() {
+    if (this.w < 10 || this.h < 10) return;
+    const s = this.s, P = this.P = drawPalette(), t0 = performance.now();
+    if (s.view === '3d' && this.m3 && this.m3.ok) { this.draw3d(); return; }
+    const rev = s.model ? sig(s.model) : '', key = STATIC.map((f) => sig(s[f])).join('|') + `|${this.dims4()}|${this.w}x${this.h}@${this.dpr}|${P === PALS.light}|${s.pass ?? ''}`;
+    if (key !== this.key || (rev !== this.rev && t0 - (this.baseAt || 0) > 70)) {
+      this.layout(); this.key = key; this.rev = rev; this.baseAt = t0; this.renderBase();
+    } else if (rev !== this.rev) { clearTimeout(this.late); this.late = setTimeout(() => this.ask(), 80); }
+    const c = this.ctx; c.setTransform(1, 0, 0, 1, 0, 0); c.drawImage(this.base, 0, 0); c.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    if (s.guide) this.drawGuide(c, s.guide);
+    if (s.marks) this.drawMarks(c, s.marks);
+    if (s.tool) this.drawToolAt(c, s.tool);
+    if (s.points && this.onContour) this.drawPoints(c, s.points);
+    this.drawDims(c, s.dims || []);
+    this.drawTitle(c);
+    this.ms = performance.now() - t0;
+  }
+  // sizes that change the scale (a live "asked" size does not)
+  dims4() { return (this.s.dims || []).map((d) => (d.state === 'ask' ? `${d.type}?` : `${d.type}${d.z ?? ''},${d.z0 ?? ''},${d.z1 ?? ''},${d.r ?? ''}`)).join(';'); }
+
+  renderBase() {
+    const c = this.bc = this.base.getContext('2d'), P = this.P, s = this.s;
+    c.setTransform(this.dpr, 0, 0, this.dpr, 0, 0); c.fillStyle = P.bg; c.fillRect(0, 0, this.w, this.h);
+    this.makeInk();
+    const W = this.w - this.right, H = this.h - (s.scales === false ? 0 : SCALE_B);
+    c.save(); c.beginPath(); c.rect(0, 0, W, H); c.clip();
+    if (s.scales !== false) this.grid(c, W, H);
+    if (s.chuck) this.drawChuck(c);
+    this.material(c);
+    if (s.tailstock && s.tailstock.kind && s.tailstock.kind !== 'empty') { c.save(); c.beginPath(); c.rect(0, this.oy, W, H); c.clip(); drawTool(c, { slot: 'tail', ...s.tailstock }, this.k, this.X(s.tailstock.z ?? 0), this.oy, {}); c.restore(); }
+    if (s.path) this.drawPath(c, s.path);
+    this.axis(c, W);
+    this.lens(c);
+    c.restore();
+    if (s.scales !== false) this.scalesOn(c, W, H);
+    if (s.zeroMark !== false) this.zero(c);
+  }
+
+  makeInk() {
+    const P = this.P, key = `${P === PALS.light}${this.dpr}${this.s.tint || ''}`; if (this.inkKey === key) return; this.inkKey = key;
+    const mk = (w, h) => { const q = document.createElement('canvas'); q.width = w; q.height = h; return q; };
+    // steel of a cylinder from the axis (0) to its edge (1)
+    const col = mk(1, 256), g = col.getContext('2d'), gr = g.createLinearGradient(0, 0, 0, 256), st = this.s.tint ? tinted(this.s.tint) : P.steel;
+    [0, 0.2, 0.48, 0.82, 1].forEach((p, i) => gr.addColorStop(p, st[i])); g.fillStyle = gr; g.fillRect(0, 0, 1, 256); this.steel = col;
+    // hollow: the far wall of a bore
+    const cv = mk(1, 256), g2 = cv.getContext('2d'), gh = g2.createLinearGradient(0, 0, 0, 256); gh.addColorStop(0, '#4C6E8F'); gh.addColorStop(0.55, '#34526E'); gh.addColorStop(1, '#1A2C3E'); g2.fillStyle = gh; g2.fillRect(0, 0, 1, 256); this.hollow = cv;
+    const hatch = (color, step, lw) => { const n = Math.round(step * this.dpr), q = mk(n, n), a = q.getContext('2d'); a.strokeStyle = color; a.lineWidth = lw * this.dpr; a.beginPath(); for (const o of [-n, 0, n]) { a.moveTo(o - 2, n + 2); a.lineTo(o + n + 2, -2); } a.stroke(); const p = this.bc.createPattern(q, 'repeat'); p.setTransform(new DOMMatrix().scale(1 / this.dpr)); return p; };
+    this.hatchSec = hatch(P.hatch, 13, 1.3); this.hatchCut = hatch(P.cutHatch, 9, 1.1);
+  }
+
+  // ---------------------------------------------------------------- material, column by column at device resolution
+  rNow(z) { const m = this.s.model, b = this.s.bar || { d: 0 }, z0 = b.z0 ?? 0; if (m) return m.rAt(Math.max(m.zMin ?? -1e9, Math.min(z, (m.len ?? 1e9) - 0.1))); return z >= z0 - 1e-9 ? (b.d || 0) / 2 : 0; }
+  bNow(z) { const m = this.s.model, b = this.s.bar || {}; if (m && m.boreAt) return m.boreAt(z); return z >= (b.z0 ?? 0) && (b.boreLen === undefined || z <= b.boreLen) ? (b.bore || 0) / 2 : 0; }
+  material(c, xa = 0, xb = this.w - this.right) {
+    const s = this.s, P = this.P, dpr = this.dpr, k = this.k, oy = this.oy; if (!s.bar && !s.model) return;
+    const fin = s.final && s.final.length ? s.final : null, fIn = s.finalIn && s.finalIn.length ? s.finalIn : null, band = Math.max(s.finish || 0, s.finish > 0 ? 4 / k : 0);
+    const end = fin ? fin[fin.length - 1].z : 0, cutK = s.showCut !== false;
+    const cols = []; let last = null, anyBore = !!s.section;
+    for (let i = Math.max(0, Math.floor(xa * dpr)); i < Math.min(xb, this.w - this.right) * dpr; i++) {
+      const z = this.toZ((i + 0.5) / dpr), ro = this.rNow(z), ri = Math.min(ro, this.bNow(z));
+      let fo = fin ? contourAt(fin, z) : Infinity, fi = fIn ? (z < fIn[0].z ? 0 : Math.max(0, contourAt(fIn, z, 0))) : 0, bo = fo, bi = fi;
+      if (band && fin) for (const dz of [-band, -band / 2, band / 2, band]) bo = Math.max(bo, contourAt(fin, z + dz)); if (band && fin && Number.isFinite(fo)) bo += band;
+      if (band && fIn && fi > 0) { bi = fi; for (const dz of [-band, band]) bi = Math.min(bi, contourAt(fIn, z + dz, 0)); bi = Math.max(0, bi - band); }
+      if (fi > 0 || ri > 0) anyBore = true;
+      const v = [ro, ri, fo, fi, bo, bi];
+      if (last && v.every((q, n) => q === last.v[n] || Math.abs(q - last.v[n]) < 1e-4)) last.b = i + 1; else cols.push(last = { a: i, b: i + 1, v });
+    }
+    void end;
+    const box = (q, r0, r1) => { if (r1 - r0 < 1e-4) return; c.fillRect(q.a / dpr, oy + r0 * k, (q.b - q.a) / dpr, (r1 - r0) * k); };
+    for (const q of cols) {
+      const [ro, ri, fo, fi, bo, bi] = q.v, so = Math.min(ro, fo), si = Math.min(so, Math.max(ri, fi)), x = q.a / dpr, w = (q.b - q.a) / dpr;
+      if (ro <= 0) continue;
+      if (anyBore) {
+        if (ri > 0) c.drawImage(this.hollow, 0, 0, 1, 256, x, oy, w, ri * k);
+        c.fillStyle = P.sec; box(q, si, so); c.fillStyle = this.hatchSec; box(q, si, so);
+      } else if (so > 0) c.drawImage(this.steel, 0, 0, 1, 256, x, oy, w, so * k);
+      if (cutK && ro > fo) { c.fillStyle = P.cut; box(q, fo, ro); c.fillStyle = this.hatchCut; box(q, fo, ro); if (bo > fo) { c.fillStyle = P.finish; c.globalAlpha = 0.85; box(q, fo, Math.min(ro, bo)); c.globalAlpha = 1; } }
+      if (cutK && fi > ri) { const top = Math.min(fi, ro); c.fillStyle = P.cut; box(q, ri, top); c.fillStyle = this.hatchCut; box(q, ri, top); if (bi < fi) { c.fillStyle = P.finish; c.globalAlpha = 0.85; box(q, Math.max(ri, bi), top); c.globalAlpha = 1; } }
+    }
+    this.cols = cols;
+    // outlines
+    const line = (get, color, lw) => {
+      c.beginPath(); let open = false, prev = 0;
+      for (const q of cols) { const r = get(q.v); if (r <= 0 || !Number.isFinite(r)) { if (open && prev) c.lineTo(q.a / dpr, oy); open = false; prev = 0; continue; } const y = oy + r * k; if (!open) { c.moveTo(q.a / dpr, y); open = true; } else c.lineTo(q.a / dpr, y); c.lineTo(q.b / dpr, y); prev = r; }
+      if (open && cols.length) c.lineTo(cols[cols.length - 1].b / dpr, oy);
+      c.strokeStyle = color; c.lineWidth = lw; c.lineJoin = 'round'; c.stroke();
+    };
+    if (!anyBore) {                                            // edges across the part: every shoulder is a line, like on a real shaft
+      c.fillStyle = P.edge; let p = null;
+      for (const q of cols) { const r = Math.min(q.v[0], q.v[2]); if (p && Math.abs(r - p.r) > 0.02 && (q.b - q.a > 3 || p.w > 3)) { const h = Math.max(r, p.r) * k; if (h > 0 && Math.min(r, p.r) > 0) { c.globalAlpha = 0.55; c.fillRect(q.a / dpr - 0.6, oy, 1.2, h); c.globalAlpha = 0.18; c.fillRect(q.a / dpr + (r > p.r ? -7 : 0), oy, 7, Math.min(r, p.r) * k); c.globalAlpha = 1; } } p = { r, w: q.b - q.a }; }
+    }
+    for (const t of s.threads || []) this.thread(c, t, anyBore);
+    line((v) => v[0], P.rim, 1.4);
+    if (anyBore) line((v) => (v[1] > 0 ? v[1] : 0), P.rim, 1.2);
+    if (fin && cutK) this.contour(c, fin);
+    if (fIn && cutK) this.contour(c, fIn);
+    this.features(c);
+  }
+  contour(c, pts) {
+    const P = this.P, a = pts[0], b = pts[pts.length - 1], over = this.rNow(b.z + 0.2);
+    c.beginPath(); pts.forEach((p, i) => (i ? c.lineTo(this.X(p.z), this.Y(p.r)) : c.moveTo(this.X(p.z), this.Y(p.r))));
+    if (pts === this.s.final && Number.isFinite(over) && over > b.r + 1e-3) c.lineTo(this.X(b.z), this.Y(over));
+    if (pts === this.s.finalIn) c.lineTo(this.X(b.z), this.Y(Math.min(b.r, this.bNow(b.z + 0.2))));
+    void a; c.strokeStyle = P.contour; c.lineWidth = 2.6; c.lineJoin = 'round'; c.stroke();
+  }
+  // work of the live tool that a StockModel knows about
+  features(c) {
+    const m = this.s.model; if (!m) return;
+    const dark = 'rgba(12,20,30,.62)', r = (z) => m.rAt(z); c.fillStyle = dark; c.strokeStyle = this.P.rim; c.lineWidth = 1.2;
+    const box = (z0, z1, r0, r1) => { const x = this.X(Math.max(z0, z1)), w = Math.abs(z1 - z0) * this.k; c.fillRect(x, this.Y(r0), w, (r1 - r0) * this.k); c.strokeRect(x, this.Y(r0), w, (r1 - r0) * this.k); };
+    for (const q of m.keyways || []) box(q.z0 - q.width / 2, q.z1 + q.width / 2, q.dBottom / 2, r((q.z0 + q.z1) / 2));
+    for (const h of m.radialHoles || []) box(h.z - h.dia / 2, h.z + h.dia / 2, Math.max(0, h.dBottom / 2), r(h.z));
+    for (const h of m.faceHoles || []) box(0, h.depth, Math.max(0, h.rad - h.dia / 2), h.rad + h.dia / 2);
+    if (m.flats) { const f = m.flats, x = this.X(f.z1), w = (f.z1 - f.z0) * this.k; c.fillStyle = 'rgba(203,229,251,.30)'; c.fillRect(x, this.oy, w, f.af / 2 * this.k); c.strokeRect(x, this.oy, w, f.af / 2 * this.k); }
+  }
+
+  // a thread with real flanks: crests and roots are helix lines between the axis and the silhouette
+  thread(c, t, sec) {
+    const P = this.P, k = this.k, oy = this.oy, z0 = Math.min(t.z0, t.z1), z1 = Math.max(t.z0, t.z1), pk = t.pitch * k, dep = t.depth === undefined ? 1 : Math.max(0, Math.min(1, t.depth));
+    const R = t.d / 2, root = t.inside ? (t.root ?? t.d - 1.0825 * t.pitch) / 2 : R - (R - (t.root ?? t.d - 1.2269 * t.pitch) / 2) * dep;
+    const x0 = this.X(z1), x1 = this.X(z0); if (x1 - x0 < 2 || pk <= 0) return;
+    const step = pk < 4 ? Math.ceil(4 / pk) : 1, p = pk * step, dir = t.left ? -1 : 1;
+    c.save();
+    if (t.inside) {                                            // nut: teeth cut into the wall of the bore, helix on the far wall
+      const rr = root, RR = root + (R - root) * dep;
+      c.beginPath(); c.rect(x0, oy, x1 - x0, RR * k + 2); c.clip();
+      c.fillStyle = '#26405A'; c.beginPath();
+      for (let x = x1 + p; x > x0 - p; x -= p) { c.moveTo(x, oy + rr * k); c.lineTo(x - p / 2, oy + RR * k); c.lineTo(x - p, oy + rr * k); } c.fill();
+      c.strokeStyle = P.rim; c.lineWidth = 1.3; c.beginPath(); c.moveTo(x1, oy + rr * k); for (let x = x1; x > x0 - p; x -= p) { c.lineTo(x - p / 2, oy + RR * k); c.lineTo(x - p, oy + rr * k); } c.stroke();
+      c.strokeStyle = 'rgba(200,225,248,.35)'; c.lineWidth = Math.max(1, p * 0.12);
+      for (let x = x1 + p; x > x0 - p; x -= p) { c.beginPath(); for (let a = 0; a <= 90; a += 15) c.lineTo(x + dir * p * a / 360, oy + rr * k * Math.sin(a * Math.PI / 180)); c.stroke(); }
+      c.restore(); return;
+    }
+    if (dep <= 0) { c.restore(); return; }
+    c.beginPath(); c.rect(x0, oy - 1, x1 - x0, R * k + 3); c.clip();
+    if (sec) {
+      c.fillStyle = P.bg; c.beginPath(); for (let x = x1 + p / 2; x > x0 - p; x -= p) { c.moveTo(x, oy + R * k + 2); c.lineTo(x - p / 2, oy + root * k); c.lineTo(x - p, oy + R * k + 2); } c.fill(); c.restore(); return;
+    }
+    c.fillStyle = P.bg; c.fillRect(x0, oy + root * k, x1 - x0, (R - root) * k + 3);
+    c.drawImage(this.steel, 0, 0, 1, 256, x0, oy, x1 - x0, root * k);
+    const crest = p * 0.11, A = []; for (let a = 0; a <= 90; a += 10) A.push([dir * p * a / 360, Math.sin(a * Math.PI / 180)]);
+    const strip = (dxa, ra, dxb, rb, x, col) => { c.beginPath(); for (const [sx, sy] of A) c.lineTo(x + dxa + sx, oy + ra * k * sy); for (let i = A.length - 1; i >= 0; i--) c.lineTo(x + dxb + A[i][0], oy + rb * k * A[i][1]); c.closePath(); c.fillStyle = col; c.fill(); };
+    const S = this.s.tint ? tinted(this.s.tint) : P.steel;
+    for (let x = x1 + 2 * p; x > x0 - 2 * p; x -= p) { strip(-crest, R, -p / 2, root, x, S[3]); strip(crest, R, p / 2, root, x, S[1]); strip(-crest, R, crest, R, x, S[0]); }
+    const g = c.createLinearGradient(0, oy, 0, oy + R * k); g.addColorStop(0, 'rgba(8,20,34,.10)'); g.addColorStop(0.22, 'rgba(255,255,255,.16)'); g.addColorStop(0.5, 'rgba(8,20,34,.12)'); g.addColorStop(1, 'rgba(6,14,24,.62)');
+    c.globalCompositeOperation = 'source-atop'; c.fillStyle = g; c.fillRect(x0, oy, x1 - x0, R * k);
+    c.globalCompositeOperation = 'source-over';
+    // silhouette
+    c.strokeStyle = P.rim; c.lineWidth = 1.3; c.lineJoin = 'round'; c.beginPath(); const sx = dir * p / 4;
+    for (let x = x1 + 2 * p; x > x0 - 2 * p; x -= p) { c.lineTo(x + crest + sx, oy + R * k); c.lineTo(x - crest + sx, oy + R * k); c.lineTo(x - p / 2 + sx, oy + root * k); } c.stroke();
+    c.restore();
+    c.fillStyle = P.edge; c.globalAlpha = 0.5; c.fillRect(x0 - 0.6, oy, 1.2, R * k); c.globalAlpha = 1;
+  }
+
+  // ---------------------------------------------------------------- chuck, axis, scales, workpiece zero
+  drawChuck(c) {
+    const P = this.P, r = (this.s.bar && this.s.bar.d / 2) || 10, x = this.broken || this.jawZ === null ? this.X(this.z1) - 34 : this.X(this.jawZ);
+    const k = this.broken || this.jawZ === null ? Math.max(3, Math.min(5.5, this.k)) : this.k, yb = this.Y(r), oy = this.oy;
+    const box = (x0, y0, x1, y1, col, vert) => { const g = vert ? c.createLinearGradient(x0, 0, x1, 0) : c.createLinearGradient(0, y0, 0, y1), n = col.length - 1; col.forEach((q, i) => g.addColorStop(i / n, q)); c.fillStyle = g; c.fillRect(x0, y0, x1 - x0, y1 - y0); c.strokeStyle = P.edge; c.lineWidth = 1.2; c.strokeRect(x0, y0, x1 - x0, y1 - y0); };
+    const jl = 26 * k, body = x - jl;
+    box(-2, oy, body, Math.min(this.h, Math.max(oy + 62 * k, yb + 22 * k)), P.chuck);
+    c.fillStyle = 'rgba(255,255,255,.10)'; c.fillRect(body - 3, oy, 3, 62 * k);
+    box(body, yb, x - 13 * k, yb + 15 * k, P.jaw); box(x - 13 * k, yb, x, yb + 8 * k, P.jaw);
+    c.strokeStyle = 'rgba(10,16,22,.5)'; c.lineWidth = 1; for (let q = x - 2.2 * k; q > x - 12 * k; q -= 2.2 * k) { c.beginPath(); c.moveTo(q, yb); c.lineTo(q, yb + 2.2 * k); c.stroke(); }
+    c.fillStyle = '#1A2027'; c.beginPath(); c.arc(body + (jl - 13 * k) / 2, yb + 9 * k, 2.6 * k, 0, 7); c.fill();
+    this.jawX = x; this.jawK = k;
+    if (this.broken) this.brk = { x: x + 17, r };
+  }
+  axis(c, W) {
+    const P = this.P;
+    if (this.s.chuck && this.broken && this.brk) {              // broken bar: the length to the chuck is not to scale
+      const { x, r } = this.brk, y0 = this.oy - 4, y1 = this.Y(r) + 7, n = 6;
+      const wave = (dx) => { for (let i = 0; i <= n; i++) { const y = y0 + (y1 - y0) * i / n, xx = x + dx + (i % 2 ? 5 : -5); i ? c.lineTo(xx, y) : c.moveTo(xx, y); } };
+      c.beginPath(); wave(-6); for (let i = n; i >= 0; i--) c.lineTo(x + 6 + (i % 2 ? 5 : -5), y0 + (y1 - y0) * i / n); c.closePath(); c.fillStyle = P.bg; c.fill();
+      c.strokeStyle = P.rim; c.lineWidth = 1.4; c.beginPath(); wave(-6); c.stroke(); c.beginPath(); wave(6); c.stroke();
+    }
+    c.fillStyle = P.bg; c.fillRect(0, 0, W, this.oy); 
+    c.strokeStyle = P.axis; c.lineWidth = 1.5; c.setLineDash([22, 5, 4, 5]); c.beginPath(); c.moveTo(0, this.oy - 0.5); c.lineTo(W, this.oy - 0.5); c.stroke(); c.setLineDash([]);
+  }
+  grid(c, W, H) {
+    const s = nice(70 / this.k), d = nice(90 / this.k); c.strokeStyle = this.P.grid; c.lineWidth = 1; c.beginPath();
+    for (let z = Math.ceil(this.toZ(W) / s) * s; this.X(z) > 0; z += s) { if (this.broken && z > this.z1) break; const x = Math.round(this.X(z)) + 0.5; c.moveTo(x, this.oy); c.lineTo(x, H); }
+    for (let r = d / 2; this.Y(r) < H; r += d / 2) { const y = Math.round(this.Y(r)) + 0.5; c.moveTo(0, y); c.lineTo(W, y); } c.stroke();
+  }
+  scalesOn(c, W, H) {
+    const P = this.P, s = nice(70 / this.k), n = 5, d = nice(76 / this.k); c.fillStyle = P.bg; c.fillRect(0, H, this.w, SCALE_B); c.fillRect(W, 0, this.right, this.h);
+    c.strokeStyle = P.line; c.fillStyle = P.lab; c.lineWidth = 1; c.font = `500 18px ${FONT}`; c.textAlign = 'center'; c.textBaseline = 'middle';
+    c.beginPath(); c.moveTo(0, H + 0.5); c.lineTo(W + 0.5, H + 0.5); c.lineTo(W + 0.5, this.oy);
+    for (let i = Math.ceil(this.toZ(W) / (s / n)); ; i++) { const z = i * s / n, x = this.X(z); if (x < 0 || (this.broken && z > this.z1)) break; c.moveTo(Math.round(x) + 0.5, H); c.lineTo(Math.round(x) + 0.5, H + (i % n ? 4 : 8)); }
+    for (let i = 0; ; i++) { const y = this.Y(i * d / n / 2); if (y > H) break; c.moveTo(W, Math.round(y) + 0.5); c.lineTo(W + (i % n ? 4 : 8), Math.round(y) + 0.5); }
+    c.stroke();
+    for (let i = Math.ceil(this.toZ(W - 14) / s); ; i++) { const x = this.X(i * s); if (x < 16 || (this.broken && i * s > this.z1)) break; c.fillText(num(i * s), x, H + 18); }
+    c.textAlign = 'left'; for (let i = 1; ; i++) { const y = this.Y(i * d / 2); if (y > H - 26) break; c.fillText(num(i * d), W + 11, y + 1); }
+    c.fillStyle = P.txt; c.font = `600 18px ${FONT}`; c.fillText('Ø', W + 14, this.oy + 1); c.fillText('Z', W + 14, H + 17);
+  }
+  zero(c) {
+    const x = this.X(0), y = this.oy, r = 11, P = this.P; if (x < 0 || x > this.w - this.right) return;
+    c.save(); c.beginPath(); c.arc(x, y, r, 0, 7); c.fillStyle = '#fff'; c.fill(); c.fillStyle = '#0A0F14';
+    for (const a of [0, Math.PI]) { c.beginPath(); c.moveTo(x, y); c.arc(x, y, r, a, a + Math.PI / 2); c.closePath(); c.fill(); }
+    c.strokeStyle = '#0A0F14'; c.lineWidth = 1; c.beginPath(); c.arc(x, y, r, 0, 7); c.stroke(); c.strokeStyle = P.txt; c.lineWidth = 1.6; c.beginPath(); c.arc(x, y, r + 4, 0, 7); c.moveTo(x - r - 10, y); c.lineTo(x - r - 4, y); c.moveTo(x + r + 4, y); c.lineTo(x + r + 10, y); c.moveTo(x, y + r + 4); c.lineTo(x, y + r + 10); c.stroke(); c.restore();
+  }
+
+  // ---------------------------------------------------------------- tool path
+  drawPath(c, path) {
+    const P = this.P, s = this.s, cur = s.pass, up = s.upto, dense = path.length > 260;
+    const arrow = (x, y, a, z) => { c.beginPath(); c.moveTo(x, y); c.lineTo(x - Math.cos(a - 0.42) * z, y - Math.sin(a - 0.42) * z); c.lineTo(x - Math.cos(a + 0.42) * z, y - Math.sin(a + 0.42) * z); c.closePath(); c.fill(); };
+    path.forEach((m, i) => {
+      const on = cur !== undefined && cur !== null && m.pass === cur, done = up !== undefined && up !== null ? i < up : cur ? m.pass < cur : false, rapid = m.kind === 'rapid';
+      const x0 = this.X(m.z0), y0 = this.Y(Math.abs(m.x0)), x1 = this.X(m.z1), y1 = this.Y(Math.abs(m.x1)), L = Math.hypot(x1 - x0, y1 - y0); if (L < 0.5) return;
+      c.strokeStyle = c.fillStyle = rapid ? P.rapid : m.kind === 'thread' ? P.thread : P.path; c.lineWidth = on ? 2.6 : dense ? 1 : 1.5; c.globalAlpha = done ? 0.22 : on ? 1 : cur ? 0.5 : dense ? 0.6 : 0.85;
+      c.setLineDash(rapid ? [7, 5] : []); c.beginPath(); c.moveTo(x0, y0); c.lineTo(x1, y1); c.stroke(); c.setLineDash([]);
+      if (!done && L > (dense ? 90 : 34)) arrow(x0 + (x1 - x0) * 0.56, y0 + (y1 - y0) * 0.56, Math.atan2(y1 - y0, x1 - x0), on ? 12 : 9);
+    });
+    c.globalAlpha = 1;
+  }
+
+  // ---------------------------------------------------------------- detail: a loupe for steps too small to see
+  lens(c) {
+    const L = this.s.lens; this.lensOn = null; if (!L || L === true) return;
+    const f = Math.max(2, Math.min(12, (L.px || 34) / Math.max(1e-3, L.mm * this.k))); if (L.mm * this.k > 9) return;
+    const rad = Math.min(84, (this.h - this.botBand - this.oy) * 0.36), cx = rad + 10, cy = this.h - this.botBand - rad - 4, keep = [this.k, this.ox, this.oy, this.brk], sx = this.X(L.z), sy = this.Y(L.r), oldCols = this.cols;
+    c.save(); c.strokeStyle = this.P.lab; c.lineWidth = 1.2; c.beginPath(); c.arc(sx, sy, 15, 0, 7); c.moveTo(sx - 14, sy + 5); c.lineTo(cx + rad * 0.93, cy - rad * 0.36); c.stroke();
+    c.beginPath(); c.arc(cx, cy, rad, 0, 7); c.clip(); c.fillStyle = this.P.bg; c.fillRect(cx - rad, cy - rad, 2 * rad, 2 * rad);
+    const k2 = keep[0] * f; this.k = k2; this.ox = cx + L.z * k2 + (L.dx || 0); this.oy = cy - L.r * k2;
+    this.lensOn = { cx, cy, rad, k: k2, ox: this.ox, oy: this.oy };
+    this.material(c, cx - rad, cx + rad); if (this.s.path) this.drawPath(c, this.s.path);
+    c.restore(); [this.k, this.ox, this.oy, this.brk] = keep; this.cols = oldCols;
+    c.strokeStyle = this.P.rim; c.lineWidth = 2; c.beginPath(); c.arc(cx, cy, rad, 0, 7); c.stroke();
+    c.fillStyle = this.P.lab; c.font = `600 18px ${FONT}`; c.textAlign = 'center'; c.fillStyle = 'rgba(8,12,16,.75)'; c.fillRect(cx - 24, cy + rad - 30, 48, 22); c.fillStyle = '#F7FBFF'; c.textBaseline = 'middle'; c.fillText(`×${f < 3 ? f.toFixed(1) : Math.round(f)}`, cx, cy + rad - 18);
+  }
+
+  // ---------------------------------------------------------------- moving things
+  drawToolAt(c, t) {
+    const W = this.w - this.right, H = this.h - (this.s.scales === false ? 0 : SCALE_B), r = Math.abs(t.x), x = this.X(t.z), y = this.Y(r), P = this.P, tool = t.shape || t.tool || { kind: 'turn' };
+    c.save(); c.beginPath(); c.rect(0, 0, W, H); c.clip();
+    c.strokeStyle = P.ask; c.globalAlpha = 0.4; c.lineWidth = 1; c.setLineDash([5, 5]); c.beginPath(); c.moveTo(x, this.oy); c.lineTo(x, H); c.moveTo(x, y); c.lineTo(W, y); c.stroke(); c.setLineDash([]); c.globalAlpha = 1;
+    if (x > -10 && x < W + 12 && y < H + 4) {
+      drawTool(c, tool, this.k, x, y, { minInsert: 38, maxInsert: 84, live: t.live });
+      if (t.feed) this.feedArrow(c, x, y, t, tool);
+    } else {                                                    // outside the picture: say where it is
+      const ax = Math.max(24, Math.min(W - 24, x)), ay = Math.max(this.oy + 24, Math.min(H - 24, y)), a = Math.atan2(y - ay, x - ax);
+      c.fillStyle = '#FFDB73'; c.translate(ax, ay); c.rotate(a); c.beginPath(); c.moveTo(16, 0); c.lineTo(-10, -13); c.lineTo(-10, 13); c.closePath(); c.fill();
+    }
+    c.restore();
+    if (this.lensOn) { const q = this.lensOn, lx = q.ox - t.z * q.k, ly = q.oy + r * q.k; if (Math.hypot(lx - q.cx, ly - q.cy) < q.rad * 1.5) { c.save(); c.beginPath(); c.arc(q.cx, q.cy, q.rad - 1, 0, 7); c.clip(); drawTool(c, tool, Math.min(q.k, 12), lx, ly, {}); c.restore(); } }
+    if (this.s.scales !== false) {                              // where the tool is, on both scales
+      c.fillStyle = '#FFDB73'; if (x > 0 && x < W) { c.beginPath(); c.moveTo(x, H + 1); c.lineTo(x - 7, H + 12); c.lineTo(x + 7, H + 12); c.closePath(); c.fill(); } if (y < H) { c.beginPath(); c.moveTo(W + 1, y); c.lineTo(W + 12, y - 7); c.lineTo(W + 12, y + 7); c.closePath(); c.fill(); }
+    }
+  }
+  feedArrow(c, x, y, t, tool) {
+    const [dz, dx] = t.feed, L = Math.hypot(dz, dx); if (L < 1e-9) return;
+    const ux = -dz / L, uy = dx / L, live = t.live, off = live === 'axial' ? 30 : live === 'radial' ? 34 : 22, px = -uy, py = ux, sg = (live === 'radial' || Math.abs(ux) > 0.5) ? 1 : -1;
+    const sx = x + (Math.abs(ux) > 0.5 ? 0 : -off) + ux * 4, sy = y + (Math.abs(ux) > 0.5 ? off : 0) + uy * 4; void px; void py; void sg; void tool;
+    c.strokeStyle = c.fillStyle = this.P.go; c.lineWidth = 5; c.lineCap = 'round'; c.beginPath(); c.moveTo(sx, sy); c.lineTo(sx + ux * 34, sy + uy * 34); c.stroke();
+    const a = Math.atan2(uy, ux), ex = sx + ux * 50, ey = sy + uy * 50; c.beginPath(); c.moveTo(ex, ey); c.lineTo(ex - Math.cos(a - 0.5) * 20, ey - Math.sin(a - 0.5) * 20); c.lineTo(ex - Math.cos(a + 0.5) * 20, ey - Math.sin(a + 0.5) * 20); c.closePath(); c.fill(); c.lineCap = 'butt';
+  }
+  drawGuide(c, g) {
+    const W = this.w - this.right, H = this.h - SCALE_B; c.strokeStyle = this.P.ask; c.lineWidth = 2; c.setLineDash([10, 6]); c.beginPath();
+    if (Number.isFinite(g.z)) { c.moveTo(this.X(g.z), this.oy); c.lineTo(this.X(g.z), H); } if (Number.isFinite(g.x)) { c.moveTo(0, this.Y(Math.abs(g.x))); c.lineTo(W, this.Y(Math.abs(g.x))); } c.stroke(); c.setLineDash([]);
+    if (Number.isFinite(g.z) && Number.isFinite(g.x)) { c.lineWidth = 3; c.beginPath(); c.arc(this.X(g.z), this.Y(Math.abs(g.x)), 10, 0, 7); c.stroke(); }
+  }
+  drawMarks(c, marks) {
+    c.font = `600 20px ${FONT}`; c.textAlign = 'left'; c.textBaseline = 'middle';
+    for (const m of [...marks].sort((a, b) => !!a.on - !!b.on)) { const x = this.X(m.z), y = this.Y(m.r); if (x < 0 || x > this.w - this.right) continue; c.beginPath(); c.arc(x, y, m.on ? 10 : 5, 0, 7); c.fillStyle = m.on ? 'rgba(82,174,255,.25)' : this.P.bg; c.fill(); c.strokeStyle = m.on ? this.P.ask : this.P.rim; c.lineWidth = 2.5; c.stroke();
+      if (m.label) { const w = c.measureText(m.label).width; c.fillStyle = 'rgba(8,12,16,.72)'; c.fillRect(x + 10, y + 8, w + 8, 24); c.fillStyle = m.on ? '#9CD0FF' : '#F7FBFF'; c.fillText(m.label, x + 14, y + 21); } }
+  }
+  drawTitle(c) {
+    const s = this.s, P = this.P; if (!s.title && !s.time) return; if (this.topBand > 50) return;
+    c.textBaseline = 'middle'; c.textAlign = 'left'; c.font = `600 22px ${FONT}`; c.fillStyle = P.txt; let x = 12;
+    if (s.title) { const max = this.w - this.right - 190; let t = s.title; while (t.length > 4 && c.measureText(t).width > max) t = `${t.slice(0, -2)}…`; c.fillText(t, x, 20); x += c.measureText(t).width + 18; }
+    if (s.time) { c.font = `500 22px ${FONT}`; c.fillStyle = P.lab; c.fillText(s.time, x, 20); }
+  }
+
+  // ---------------------------------------------------------------- sizes on the drawing
+  drawDims(c, dims) {
+    const P = this.P, W = this.w - this.right, H = this.h - (this.s.scales === false ? 0 : SCALE_B); this.tags = [];
+    for (const row of ['top', 'bottom']) {
+      const D = dims.filter((d) => (d.type === 'dia' || d.type === 'angle') === (row === 'top')); if (!D.length) continue;
+      let vs = TAG.val; const mk = () => D.map((d) => {
+        const empty = d.value === null || d.value === undefined || d.value === '';
+        c.font = `600 ${vs}px ${FONT}`; const v = empty ? 0 : c.measureText(String(d.value)).width; c.font = `500 ${TAG.lab}px ${FONT}`;
+        const w = Math.max(96, v, c.measureText(d.label || '').width) + 2 * TAG.pad, z = d.type === 'len' ? (d.z0 + d.z1) / 2 : d.z;
+        return { d, w, ax: Math.max(2, Math.min(W - 2, this.X(z))), empty };
+      });
+      let T = mk(); while (T.reduce((a, t) => a + t.w + TAG.gap, 0) > W - 8 && vs > 26) { vs -= 3; T = mk(); }
+      T.sort((a, b) => a.ax - b.ax || (a.d.r || 0) - (b.d.r || 0));
+      // side by side, as near to their place as possible
+      T.forEach((t) => { t.x = t.ax - t.w / 2; }); const lo = 4, hi = W - 4;
+      for (let n = 0; n < 60; n++) { let moved = false; for (let i = 0; i < T.length - 1; i++) { const o = T[i].x + T[i].w + TAG.gap - T[i + 1].x; if (o > 0.5) { T[i].x -= o / 2; T[i + 1].x += o / 2; moved = true; } } if (T[0].x < lo) { T[0].x = lo; } const e = T[T.length - 1]; if (e.x + e.w > hi) e.x = hi - e.w; if (!moved) break; }
+      for (let i = 1; i < T.length; i++) T[i].x = Math.max(T[i].x, T[i - 1].x + T[i - 1].w + TAG.gap);
+      for (let i = T.length - 1, m = hi; i >= 0; i--) { T[i].x = Math.min(T[i].x, m - T[i].w); m = T[i].x - TAG.gap; }
+      const y = row === 'top' ? 6 : H - TAG.h - 6;
+      const order = [...T].sort((a, b) => (a.d.state === 'ask') - (b.d.state === 'ask'));
+      order.forEach((t) => this.dimLine(c, t, y, row, T.indexOf(t)));
+      for (const t of T) { this.tag(c, t, y, vs); this.tags.push({ id: t.d.id, x: t.x, y, w: t.w, h: TAG.h, state: t.d.state }); }
+    }
+    void P;
+  }
+  dimLine(c, t, y, row, level) {
+    const P = this.P, d = t.d, ask = d.state === 'ask', col = ask ? P.ask : P.txt, x = t.ax, inTag = Math.max(t.x + 14, Math.min(t.x + t.w - 14, x)); if (d.state === 'empty' && d.z === undefined) return;
+    c.save(); c.strokeStyle = c.fillStyle = col; c.lineWidth = ask ? 3 : 1.6; if (ask) { c.shadowColor = P.ask; c.shadowBlur = 14; } if (d.state === 'empty') c.globalAlpha = 0.45;
+    const head = (hx, hy, a, z = 13) => { c.beginPath(); c.moveTo(hx, hy); c.lineTo(hx - Math.cos(a - 0.32) * z, hy - Math.sin(a - 0.32) * z); c.lineTo(hx - Math.cos(a + 0.32) * z, hy - Math.sin(a + 0.32) * z); c.closePath(); c.fill(); };
+    c.setLineDash([]);
+    if (row === 'top') {
+      const yr = this.Y(d.r || 0), y0 = y + TAG.h; c.beginPath(); c.moveTo(inTag, y0); if (inTag !== x) c.lineTo(x, y0 + 9); 
+      c.lineTo(x, yr - (d.type === 'dia' && yr - y0 > 16 ? 4 : 0)); c.stroke();
+      if (d.type === 'dia') { if (yr - this.oy > 5) head(x, yr, Math.PI / 2); c.lineWidth = ask ? 3 : 1.4; const edge = this.rNow(this.toZ(x)); if (ask || Math.abs(edge - d.r) > 0.02) { c.setLineDash(ask ? [] : [5, 4]); c.beginPath(); c.moveTo(x - (ask ? 46 : 26), yr); c.lineTo(x + (ask ? 46 : 26), yr); c.stroke(); } }
+      else { c.beginPath(); c.arc(x, yr, 4, 0, 7); c.fill(); }
+    } else {
+      const ends = d.type === 'len' ? [d.z0, d.z1] : [d.z], yl = y - 10 - (level % 2) * 7;
+      for (const z of ends) { const ex = this.X(z), top = d.r !== undefined ? this.Y(d.r) : this.Y(Math.max(0, this.rNow(z + 0.05), this.rNow(z - 0.05))); c.beginPath(); c.moveTo(ex, ask ? this.oy + 2 : Math.min(top + 5, yl)); c.lineTo(ex, yl + 5); c.stroke(); }
+      const a = this.X(d.type === 'len' ? d.z0 : 0), b = this.X(d.type === 'len' ? d.z1 : d.z), dir = Math.sign(b - a) || -1;
+      if (Math.abs(b - a) > 3) { c.beginPath(); c.moveTo(a, yl); c.lineTo(b, yl); c.stroke(); if (Math.abs(b - a) > 18) { head(b, yl, dir > 0 ? 0 : Math.PI); if (d.type === 'len') head(a, yl, dir > 0 ? Math.PI : 0); else { c.beginPath(); c.arc(a, yl, 3.5, 0, 7); c.fill(); } } }
+      const m = d.type === 'len' ? (a + b) / 2 : b; c.beginPath(); c.moveTo(m, yl); c.lineTo(Math.max(t.x + 14, Math.min(t.x + t.w - 14, m)), y); c.stroke();
+    }
+    c.restore();
+  }
+  tag(c, t, y, vs) {
+    const P = this.P, d = t.d, st = d.state || 'set', x = t.x, w = t.w, h = TAG.h; c.save();
+    c.beginPath(); c.roundRect(x, y, w, h, 10);
+    if (st === 'ask') { c.shadowColor = P.ask; c.shadowBlur = 22; c.fillStyle = P.askbg; c.fill(); c.shadowBlur = 0; c.strokeStyle = P.ask; c.lineWidth = 3; c.stroke(); }
+    else if (st === 'read') { c.fillStyle = P.bg; c.globalAlpha = 0.86; c.fill(); c.globalAlpha = 1; c.strokeStyle = P.line; c.lineWidth = 1; c.stroke(); }
+    else { c.fillStyle = P.touch; c.fill(); c.strokeStyle = P.touchLine; c.lineWidth = 1.5; c.stroke(); }
+    c.textBaseline = 'alphabetic'; c.textAlign = 'left'; c.font = `500 ${TAG.lab}px ${FONT}`; c.fillStyle = st === 'ask' ? P.ask : P.lab; c.fillText(d.label || '', x + TAG.pad, y + 22);
+    if (t.empty) { c.font = `500 26px ${FONT}`; c.fillStyle = P.lab; c.textAlign = 'right'; c.fillText(d.none || 'not set', x + w - TAG.pad, y + h - 12); }
+    else {
+      const m = String(d.value).match(/^(.*?)(\.?0*)$/), keep = st === 'ask' || d.live || !String(d.value).includes('.'), a = keep ? String(d.value) : m[1], b = keep ? '' : m[2]; c.font = `600 ${vs}px ${FONT}`; c.textAlign = 'right';
+      const wb = b ? c.measureText(b).width : 0; if (b) { c.fillStyle = P.lab; c.fillText(b, x + w - TAG.pad, y + h - 10); } c.fillStyle = st === 'ask' && d.live ? P.ask : P.txt; c.fillText(a, x + w - TAG.pad - wb, y + h - 10);
+    }
+    c.restore();
+  }
+  tagOf(id) { return this.tags.find((t) => t.id === id) || null; }
+
+  // ---------------------------------------------------------------- contour editing (Part)
+  drawPoints(c, pts) {
+    const P = this.P; c.font = `600 18px ${FONT}`; c.textAlign = 'center'; c.textBaseline = 'middle';
+    pts.forEach((p, i) => { const x = this.X(p.z), y = this.Y(p.d / 2), on = this.sel === i; c.beginPath(); c.arc(x, y, on ? 13 : 9, 0, 7); c.fillStyle = on ? P.ask : P.touch; c.fill(); c.strokeStyle = on ? '#FFFFFF' : P.rim; c.lineWidth = 2.5; c.stroke();
+      if (p.c || p.r) { const t = p.c ? `C${num(p.c)}` : `R${num(p.r)}`; c.fillStyle = 'rgba(8,12,16,.75)'; c.fillRect(x - 22, y - 38, 44, 22); c.fillStyle = P.contour; c.fillText(t, x, y - 26); } });
+    if (this.drag !== null && pts[this.drag]) { const p = pts[this.drag], t = `Ø${num(p.d)}   Z ${num(p.z)}`, x = Math.max(80, Math.min(this.w - 130, this.X(p.z))), y = this.Y(p.d / 2) + 42; c.font = `600 24px ${FONT}`; const w = c.measureText(t).width + 24; c.fillStyle = P.askbg; c.beginPath(); c.roundRect(x - w / 2, y - 18, w, 38, 8); c.fill(); c.fillStyle = P.txt; c.fillText(t, x, y + 2); }
+  }
+  at(e) { const q = this.cv.getBoundingClientRect(); return [(e.clientX - q.left) * this.w / q.width, (e.clientY - q.top) * this.h / q.height]; }
+  down(e) {
+    const [x, y] = this.at(e), hit = this.tags.find((t) => x >= t.x - 6 && x <= t.x + t.w + 6 && y >= t.y - 6 && y <= t.y + t.h + 8);
+    if (hit) { if (hit.state !== 'read' && this.onDim) this.onDim(hit.id); return; }
+    const pts = this.s.points; if (!pts || !this.onContour) return;
+    let best = null, bd = 36; pts.forEach((p, i) => { const d = Math.hypot(this.X(p.z) - x, this.Y(p.d / 2) - y); if (d < bd) { bd = d; best = i; } });
+    this.sel = this.drag = best; if (best !== null) this.cv.setPointerCapture(e.pointerId); this.onContour(pts, false, best); this.ask();
+  }
+  move(e) {
+    if (this.drag === null) return; const [x, y] = this.at(e), pts = this.s.points, i = this.drag, snap = (v) => Math.round(v * 2) / 2, bar = this.s.bar || { d: 250, len: 500 };
+    const a = pts[i - 1], b = pts[i + 1], z = i === 0 ? 0 : Math.min(b ? b.z : bar.len, Math.max(a ? a.z : 0, snap(this.toZ(x)))), d = Math.min(b ? b.d : bar.d, bar.d, Math.max(a ? a.d : 0, 0, snap(2 * this.toR(y))));
+    pts[i] = { ...pts[i], z, d }; this.onContour(pts, true, i); this.ask();
+  }
+  up() { if (this.drag !== null) { const i = this.drag; this.drag = null; this.onContour(this.s.points, false, i); this.ask(); } }
+
+  // ---------------------------------------------------------------- 3D: the lathe of machine3d.js over the same place
+  async ensure3d() {
+    if (this.m3) { this.m3box.style.display = ''; return; }
+    if (this.m3wait) return; this.m3wait = true;
+    try {
+      const { Machine3D } = await import('./machine3d.js'); const q = document.createElement('canvas'); q.className = 'pv3d'; q.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;touch-action:none';
+      this.cv.parentElement.append(q); this.m3box = q; this.m3 = new Machine3D(q); if (this.s.view !== '3d') q.style.display = 'none'; this.ask();
+    } catch (e) { console.warn('3D view not available', e); this.s.view = 'side'; } finally { this.m3wait = false; }
+  }
+  draw3d() {
+    const s = this.s, m = this.m3, c = this.ctx, bar = s.bar || { d: 30, len: 60 }, P = this.P; c.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    const g = c.createLinearGradient(0, 0, 0, this.h); g.addColorStop(0, '#26313D'); g.addColorStop(1, P.bg); c.fillStyle = g; c.fillRect(0, 0, this.w, this.h); this.tags = []; this.topBand = 0; this.drawTitle(c);
+    const allow = -(bar.z0 ?? 0), stick = (s.chuck && s.chuck.jawZ ? s.chuck.jawZ : (bar.len || 60) + 8) + allow, tail = !!(s.tailstock && /centre$/.test(s.tailstock.kind || ''));
+    const k = JSON.stringify([bar.d, bar.len, stick, allow, tail]); if (k !== this.m3key) { this.m3key = k; m.partColor = [0.5, 0.7, 0.9]; m.setSetup({ hold: '3jaw', stockD: bar.d, stockLen: stick + 20, stickOut: stick, allowance: allow, tailstock: tail }, s.machine || {}); this.m3tool = this.m3rev = null; const S = m.S; m.yaw = 0.62; m.pitch = 0.4; m.dist = Math.max(300, 3.2 * stick + 2.2 * bar.d); m.target = [(S.holdFace + S.rawFaceX) / 2, -bar.d * 0.3, 292]; }
+    const t = s.tool || {}, tk = JSON.stringify([t.shape && t.shape.id, t.live]); if (tk !== this.m3tool) { this.m3tool = tk; m.setTool(t.shape, t.live || null); }
+    const r = s.model ? sig(s.model) : '', now = performance.now(); if (s.model && s.model.zAt && r !== this.m3rev && now - (this.m3at || 0) > 250) { this.m3rev = r; this.m3at = now; m.setStock(s.model); }
+    if (s.tool) m.setPose({ x: -Math.abs(t.x), z: t.z, angle: s.angle ?? 0 }); else m.draw();
+  }
+}
+const num = (v) => { const s = (Math.round(v * 1000) / 1000).toString(); return s === '-0' ? '0' : s.replace('-', '−'); };
+function tinted(hex) { const n = parseInt(hex.slice(1), 16), c = [n >> 16 & 255, n >> 8 & 255, n & 255], f = (q) => `rgb(${c.map((v) => Math.round(q > 1 ? v + (255 - v) * (q - 1) : v * q)).join(',')})`; return [f(1.1), f(1.5), f(1), f(0.6), f(0.3)]; }
+export { toolShape, drawTool };

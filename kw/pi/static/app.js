@@ -1,33 +1,30 @@
-// KW ELS Pi app: shell, connection, shared state. The app plans and guides; the H5 moves the machine.
+// KW ELS big screen: shell, connection, shared state. The app plans and guides; the ELS moves the machine.
+// Five places (Lathe, Part, Library, Tools, Settings) and the assistant as a drawer. The top bar never moves and nothing covers it:
+// state, one line that says what START does now, rpm, STOP CYCLE.
 import { api } from './api.js';
 import { Els, B } from './els.js';
 import { H5Sim } from './h5sim.js';
-import { h, $, clear, toast, confirmBox, fmt, keySource } from './ui.js';
+import { h, $, clear, toast, undoToast, confirmBox, fmt, keySource, closeDialogs, setNotifier } from './ui.js';
 import { TEMPLATES, fromTemplate } from './templates.js';
-import { generate } from './gen.js';
+import { generate, DEFAULT_MACHINE } from './gen.js';
 import { icon } from './icons.js';
-import { DEFAULT_MACHINE } from './gen.js';
-import * as runView from './views/run.js';
-import * as droView from './views/dro.js';
-import * as createView from './views/create.js';
-import * as programsView from './views/programs.js';
-import * as importView from './views/import.js';
-import * as toolsView from './views/tools.js';
-import * as machineView from './views/machine.js';
-import * as dryrunView from './views/dryrun.js';
+import { describe, short } from './views/lathe/model.js';
 import * as assist from './views/assist.js';
 
-const VIEWS = [
-  ['dro', 'DRO', droView], ['run', 'Run', runView], ['create', 'Create', createView], ['programs', 'Programs', programsView],
-  ['import', 'Import', importView], ['dryrun', 'Dry run', dryrunView], ['tools', 'Tools', toolsView], ['machine', 'Machine', machineView],
-];
+export const VIEWS = [['lathe', 'Lathe'], ['part', 'Part'], ['library', 'Library'], ['tools', 'Tools'], ['settings', 'Settings']];
+const FILES = { lathe: ['lathe'], part: ['part', 'create'], library: ['library', 'programs'], tools: ['tools'], settings: ['machine'] };
+// old names of the views, still used by links and by the assistant: [view, what to open in it]
+const ALIAS = { dro: ['lathe', 'points'], run: ['lathe'], create: ['part', 'shape'], dryrun: ['part', 'check'], programs: ['library', 'mine'], import: ['library', 'usb'], machine: ['settings'] };
+
+const ls = { get(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* sandboxed page: kept until reload */ } } };
 
 export const app = {
   api, els: new Els(), B, sim: null,
   machine: DEFAULT_MACHINE, tools: [], materials: [], config: {},
   views: {}, current: null,
-  program: null,          // the wizard program being edited
-  guidePlan: null,        // program shown in the DRO view
+  program: null,                                         // the part being edited
+  active: { tool: null, tail: null, ...ls.get('kw-active', {}) },
+  workMaterial: ls.get('kw-material', null),             // material of manual jobs, chosen in Lathe
   embed: window.name === 'kwEmbed' || !!new URLSearchParams(location.search).get('embed'),
 };
 window.kwApp = app;
@@ -35,22 +32,25 @@ window.kwApp = app;
 const q = new URLSearchParams(location.search);
 if (q.get('debug')) {
   const box = document.createElement('pre');
-  box.style.cssText = 'position:fixed;left:100px;bottom:0;right:0;max-height:200px;overflow:auto;margin:0;background:#4A0D0D;color:#fff;font:12px monospace;z-index:99;white-space:pre-wrap';
+  box.style.cssText = 'position:fixed;left:100px;bottom:0;right:0;max-height:200px;overflow:auto;margin:0;background:#4A0D0D;color:#fff;font:14px monospace;z-index:99;white-space:pre-wrap';
   const log = (t) => { box.textContent += t + '\n'; if (!box.parentNode) document.body.append(box); };
   window.addEventListener('error', (e) => log(`${e.message} @ ${e.filename}:${e.lineno}`));
   window.addEventListener('unhandledrejection', (e) => log(`promise: ${e.reason && (e.reason.stack || e.reason)}`));
 }
 
 async function boot() {
+  app.setTheme(ls.get('kw-theme', 'dark'));
   await api.probe();
   const [config, machine, tools, materials] = await Promise.all([api.config(), api.machine(), api.tools(), api.materials()]);
   Object.assign(app, { config, machine: { ...DEFAULT_MACHINE, ...machine }, tools: tools.tools || [], materials: materials.materials || [] });
-  app.program = loadDraft();
-  buildShell();
+  app.program = ls.get('kw-els:draft', null);
+  if (app.active.tool && !app.tool(app.active.tool)) app.active.tool = null;
+  if (app.active.tail && !app.tool(app.active.tail)) app.active.tail = null;
+  await buildShell();
   keySource.els = app.els;
   connect();
   if (app.embed) embedCommands();
-  go(q.get('view') || 'run');
+  go(q.get('view') || 'lathe');
   if (q.get('assist')) assist.toggle(true);
 }
 
@@ -73,103 +73,222 @@ export function connect() {
     app.els.connect(url);
   }
 }
-
 app.reconnect = connect;
 
-function buildShell() {
-  const rail = $('#rail');
-  rail.append(h('div.logo', {}, 'KW ELS'));
-  for (const [id, label] of VIEWS) rail.append(h('button', { 'data-v': id, onclick: () => go(id) }, icon(id), label));
-  rail.append(h('div.sp'));
-  rail.append(h('button.assist', { 'data-v': 'assist', onclick: () => assist.toggle() }, icon('assist'), 'Assist'));
-
-  const top = $('#top');
-  app.ui = {
-    conn: h('div.pill', {}, h('span.dot'), h('span', {}, 'ELS')),
-    mode: h('div.pill.mode', {}, '—'),
-    state: h('div.pill', {}, 'OFF'),
-    prompt: h('div#prompt', {}, ''),
-    sp: h('div#spmini', {}, h('div.v', {}, '0'), h('div.l', {}, 'rpm')),
-  };
-  const simBtn = h('button.sm.outline', { onclick: () => simPanel(), title: 'simulated machine panel' }, 'Machine panel');
-  top.append(app.ui.conn, app.ui.mode, app.ui.state, app.ui.prompt, app.ui.sp);
-  if (!app.embed) top.append(simBtn);
-  top.append(h('button#stopbtn', { onclick: () => app.els.stop().catch((e) => toast(e.message, 'err')) }, 'STOP'));
-  app.ui.simBtn = simBtn;
-
-  const main = $('#main');
-  for (const [id, , mod] of VIEWS) {
-    const el = h('section.view', { 'data-v': id });
-    main.append(el);
-    app.views[id] = mod.mount(el, app);
+// ---------------------------------------------------------------- shell
+async function load(id) {
+  for (const f of FILES[id]) {
+    try { return await import(`./views/${f}.js`); } catch (e) { console.warn(`view ${f}: ${e.message}`); }
   }
-  assist.mount($('#assist'), app);
-
-  app.els.on('conn', (ok) => { document.body.classList.toggle('noels', !ok); paintConn(ok); });
-  app.els.on('status', (st) => { paintTop(st); for (const v of Object.values(app.views)) v.status && v.status(st); assist.status(st); });
-  paintConn(app.els.connected);
+  return { mount: (el) => { el.append(h('div.empty', {}, 'This page is not here yet.')); return {}; } };
 }
 
-export function go(id) {
-  if (!app.views[id]) id = 'run';
-  app.current = id;
+async function buildShell() {
+  const rail = $('#rail');
+  for (const [id, label] of VIEWS) rail.append(h('button', { 'data-v': id, onclick: () => go(id) }, icon(id), label));
+  rail.append(h('div.sp'));
+  const simBtn = h('button.simbtn', { onclick: () => simPanel(), title: 'The controls next to the Nextion, simulated' }, icon('panel'), 'Demo panel');
+  if (!app.embed) rail.append(simBtn);
+  rail.append(h('button.assist', { 'data-v': 'assist', onclick: () => assist.toggle() }, icon('assist'), 'Assist'));
+
+  const u = app.ui = {
+    state: h('div#state', {}, ''), line: new TopLine(), rpm: h('b', {}, '0'), dir: h('span', {}, 'rpm'), simBtn,
+    stop: h('button#stopbtn', { onclick: () => app.els.stop().catch((e) => toast(e.message, 'err')) }, h('b', {}, 'STOP CYCLE'), h('span', {}, 'the spindle keeps turning')),
+  };
+  u.sp = h('div#rpm', {}, h('div', {}, u.rpm, u.dir), h('i', {}));
+  $('#top').append(u.state, u.line.el, u.sp, u.stop);
+  setNotifier((m) => u.line.say(m));
+
+  const main = $('#main');
+  await Promise.all(VIEWS.map(async ([id]) => {
+    const el = h('section.view', { 'data-v': id }), mod = await load(id);
+    main.append(el);
+    try { app.views[id] = mod.mount(el, app) || {}; } catch (e) { console.warn(`view ${id}`, e); clear(el).append(h('div.empty', {}, `This page could not be opened: ${e.message}`)); app.views[id] = {}; }
+  }));
+  for (const [old, [id]] of Object.entries(ALIAS)) if (!Object.hasOwn(app.views, old)) Object.defineProperty(app.views, old, { get: () => app.views[id], enumerable: false });
+  assist.mount($('#assist'), app);
+
+  let was = false;
+  app.els.on('conn', (ok) => { document.body.classList.toggle('noels', !ok); paintTop(); for (const [id] of VIEWS) app.views[id].conn?.(ok); });
+  app.els.on('status', (st) => {
+    if (st.on && !was) { closeDialogs(); if (app.current !== 'lathe') go('lathe'); app.views.lathe.started?.(st); }      // the machine starts: show it
+    was = !!st.on;
+    paintTop(st); for (const [id] of VIEWS) app.views[id].status?.(st); assist.status(st);
+  });
+  document.body.classList.toggle('noels', !app.els.connected);
+  paintTop();
+}
+
+export function go(id, sub) {
+  const a = ALIAS[id]; if (a) { sub = sub ?? a[1]; id = a[0]; }
+  if (id === 'assist') { assist.toggle(true); return; }
+  if (!app.views[id]) id = 'lathe';
+  const changed = app.current !== id; app.current = id;
   for (const el of document.querySelectorAll('.view')) el.classList.toggle('on', el.dataset.v === id);
   for (const b of document.querySelectorAll('#rail button[data-v]')) b.classList.toggle('on', b.dataset.v === id || (b.dataset.v === 'assist' && assist.isOpen()));
-  for (const [vid, v] of Object.entries(app.views)) (vid === id ? v.show : v.hide)?.call(v);
+  for (const [vid] of VIEWS) { const v = app.views[vid]; if (vid === id) v.show?.(sub); else if (changed) v.hide?.(); }
 }
 app.go = go;
 
-function paintConn(ok) {
-  const c = app.ui.conn;
-  c.className = 'pill ' + (ok ? (app.els.demo ? 'demo' : 'ok') : '');
-  c.lastChild.textContent = ok ? (app.els.demo ? 'DEMO' : 'ELS') : 'NO ELS';
-  if (app.ui.simBtn) app.ui.simBtn.style.display = app.els.demo ? '' : 'none';
-  if (!ok) { app.ui.mode.textContent = '—'; app.ui.prompt.textContent = 'Not connected to the ELS: the machine works on its own panel.'; app.ui.prompt.className = 'k2'; }
+// The line: wraps to two lines; a longer text runs slowly to its end and back (or turns pages when animations are off). Never cut.
+class TopLine {
+  constructor() { this.txt = h('div.t'); this.act = h('div.act'); this.el = h('div#line', { role: 'status' }, h('div.clip', {}, this.txt), this.act); this.base = { text: '', kind: '' }; this.note = null; new ResizeObserver(() => { this.shown = ''; this.paint(); }).observe(this.el); }
+  set(text, kind) { if (text === this.base.text && kind === this.base.kind) return; this.base = { text, kind }; if (kind === 'alarm') this.note = null; if (!this.note) this.paint(); }
+  say(m) {                                                              // a message for a while, with an optional button
+    clearTimeout(this.timer); if (m.done) { this.note = null; this.paint(); return; }
+    this.note = m; this.paint(); if (m.ms !== Infinity) this.timer = setTimeout(() => { this.note = null; this.paint(); }, m.ms || 3000);
+  }
+  paint() {
+    const n = this.note, text = n ? n.text : this.base.text, kind = n ? { ok: 'ok', err: 'err', warn: 'warn', info: 'info' }[n.kind] || '' : this.base.kind, id = `${text}|${kind}|${n && n.action ? n.action.label : ''}|${n && n.progress !== undefined}`;
+    if (n && n.progress !== undefined && this.bar && id === this.shown) { this.bar.style.width = `${Math.round(n.progress * 100)}%`; return; }
+    if (id === this.shown) return; this.shown = id; this.el.className = kind ? `k-${kind}` : ''; clear(this.act); this.bar = null;
+    if (n && n.action) this.act.append(h('button', { onclick: () => { const f = n.action.fn; clearTimeout(this.timer); this.note = null; this.paint(); f(); } }, n.action.label));
+    if (n && n.progress !== undefined) { this.bar = h('i', { style: { width: `${Math.round(n.progress * 100)}%` } }); this.act.append(h('div.progress', {}, this.bar)); }
+    this.fit(text);
+  }
+  fit(text) {
+    const t = this.txt, box = t.parentElement; clearInterval(this.pages); if (this.anim) { this.anim.cancel(); this.anim = null; }
+    t.className = 't'; t.textContent = text; t.style.transform = '';
+    if (!box.clientHeight || t.scrollHeight <= box.clientHeight + 2) return;
+    t.classList.add('small'); if (t.scrollHeight <= box.clientHeight + 2) return;
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) {      // pages of whole words
+      const words = text.split(' '), pages = []; let cur = '';
+      for (const w of words) { t.textContent = cur ? `${cur} ${w} …` : `${w} …`; if (t.scrollHeight > box.clientHeight + 2 && cur) { pages.push(`${cur} …`); cur = w; } else cur = cur ? `${cur} ${w}` : w; }
+      pages.push(cur); let i = 0; const flip = () => { t.textContent = pages[i++ % pages.length]; }; flip(); this.pages = setInterval(flip, 3500); return;
+    }
+    t.className = 't run'; const over = t.scrollWidth - box.clientWidth; if (over <= 0) return;
+    const go = over / 60 * 1000, pause = 1800, all = 2 * go + 2 * pause, k = (v) => Math.min(1, v / all);
+    this.anim = t.animate([{ transform: 'none', offset: 0 }, { transform: 'none', offset: k(pause) }, { transform: `translateX(${-over}px)`, offset: k(pause + go) }, { transform: `translateX(${-over}px)`, offset: k(2 * pause + go) }, { transform: 'none', offset: 1 }], { duration: all, iterations: Infinity });
+  }
 }
 
-function paintTop(st) {
-  const u = app.ui;
-  u.mode.textContent = st.modeName;
-  let cls = 'pill', txt = 'OFF';
-  if (st.estop) { cls = 'pill alarm'; txt = 'E-STOP'; }
-  else if (st.paused) { cls = 'pill pause'; txt = 'PAUSED'; }
-  else if (st.on) { cls = 'pill going'; txt = 'RUNNING'; }
-  u.state.className = cls; u.state.textContent = txt;
-  u.prompt.textContent = st.prompt || (st.on ? '' : 'START is on the machine panel');
-  u.prompt.className = 'k' + (st.estop ? 3 : st.promptKind);
-  u.sp.firstChild.textContent = st.rpm;
-  u.sp.lastChild.textContent = st.sp && st.sp.prog ? `S${st.sp.cmd} · ${st.sp.ov}%` : 'rpm';
+function paintTop(st = app.els.st) {
+  const u = app.ui, ok = app.els.connected, x = ok && st && app.views.lathe && app.views.lathe.line ? app.views.lathe.line(st) : {}, d = x.own || describe(st, ok, x);
+  if (ok && !st) { u.state.textContent = '…'; u.state.className = 'idle'; u.line.set('Waiting for the lathe control', ''); return; }
+  if (u.state.textContent !== d.state) u.state.textContent = d.state;
+  u.state.className = d.cls; u.line.set(d.line, d.kind);
+  u.stop.classList.toggle('live', !!(ok && st && (st.on || st.paused))); u.stop.disabled = !ok;
+  u.stop.firstChild.textContent = ok ? 'STOP CYCLE' : 'NO LINK'; u.stop.lastChild.textContent = ok ? 'the spindle keeps turning' : 'use STOP on the panel';
+  if (!ok) { u.rpm.textContent = '—'; u.dir.textContent = 'rpm'; u.sp.className = ''; return; }
+  const sp = st.sp || {}, dir = st.rpm > 0 ? (st.sim ? (st.sim.sw < 0 ? 'R' : 'F') : sp.dir ? (sp.dir < 0 ? 'R' : 'F') : '') : '';
+  u.rpm.textContent = String(st.rpm ?? 0); u.dir.textContent = `rpm${dir ? ` ${dir}` : ''}${sp.run && sp.ctl && sp.ov && sp.ov !== 100 ? ` · ${sp.ov} %` : ''}`;
+  u.sp.className = st.rpm > 0 ? 'on' : ''; u.sp.lastChild.style.width = `${Math.min(100, 100 * (st.rpm || 0) / (sp.max || 2000))}%`;
+  u.simBtn.style.display = app.els.demo && app.sim ? '' : 'none';
 }
+app.paintTop = () => paintTop();
 
 // ---------------------------------------------------------------- shared actions
-
+app.setTheme = (t) => { app.theme = t === 'light' ? 'light' : 'dark'; document.documentElement.dataset.theme = app.theme; ls.set('kw-theme', app.theme); for (const v of Object.values(app.views)) v.theme?.(app.theme); };
 app.saveTools = async (list) => { app.tools = list; await api.saveTools({ tools: list }); };
 app.saveMachine = async (m) => { app.machine = m; await api.saveMachine(m); };
 app.material = (id) => app.materials.find((m) => m.id === id) || null;
 app.tool = (id) => app.tools.find((t) => t.id === id) || null;
+app.setMaterial = (id) => { app.workMaterial = id; ls.set('kw-material', id); };
 
 app.setProgram = (p, { open = true } = {}) => {
-  app.program = p; saveDraft();
-  app.views.create.load(p);
-  if (open) go('create');
+  app.program = p; app.programChanged();
+  (app.views.part.load || app.views.part.setProgram)?.call(app.views.part, p);
+  if (open) go('part', 'shape');
 };
-app.programChanged = () => saveDraft();
-// check a program on the lathe model before sending: src = { name, title, gcode, stock?, material? } or a wizard program
-app.dryrun = (src) => { if (src.ops) app.views.dryrun.openWizard(src); else app.views.dryrun.open(src); go('dryrun'); };
+app.programChanged = () => ls.set('kw-els:draft', app.program);
+// check a program before sending: src = { name, title, gcode, stock?, material? } or a wizard program
+app.dryrun = (src) => {
+  const v = app.views.part, f = src.ops ? v.openWizard || v.check : v.open || v.check;
+  if (src.ops && src !== app.program) app.setProgram(src, { open: false });
+  go('part', 'check'); f?.call(v, src);
+};
 
-// send G-code to the ELS: only while idle, with the operator's confirmation
+// ---------------------------------------------------------------- the tool in the holder and in the tailstock, one table of offsets
+// frame = the offset the ELS coordinates stand for now. tool.offX / offZ (mm, ELS signs) are measured against the first tool.
+const frame = { x: 0, z: 0, ...ls.get('kw-frame', {}) }, OFF = { x: 'offX', z: 'offZ' };
+const known = (t, k) => t && Number.isFinite(t[OFF[k]]);
+const saveActive = () => { ls.set('kw-active', app.active); ls.set('kw-frame', frame); };
+app.offsetKnown = (t) => known(t, 'x') && known(t, 'z');
+app.setActive = async (o) => {
+  if (o.tail !== undefined) { app.active.tail = o.tail; saveActive(); }
+  if (o.tool !== undefined && o.tool !== app.active.tool) {
+    const t = app.tool(o.tool), st = app.els.st; if (st && st.on) { toast('The tool can be changed when the cycle is over', 'warn'); return false; }
+    const miss = [];
+    for (const k of ['x', 'z']) if (known(t, k)) { const d = t[OFF[k]] - frame[k]; if (Math.abs(d) > 1e-6 && st) { try { await app.els.pos(k, st[k].pos + d); } catch (e) { toast(e.message, 'err'); return false; } } frame[k] = t[OFF[k]]; } else if (t) miss.push(k === 'x' ? 'the Ø' : 'the face');
+    app.active.tool = o.tool; saveActive();
+    if (t) toast(miss.length ? `${t.name} is new here: touch ${miss.join(' and ')} with it` : `${t.name}: X and Z now belong to its tip`, miss.length ? 'warn' : 'ok', 5000);
+  }
+  for (const [id] of VIEWS) app.views[id].active?.(app.active);
+  return true;
+};
+// kind 'x': value = the measured Ø; kind 'z': value = Z here (0 = the face). scope 'all' | 'tool' answers the question about Z beforehand.
+app.touchOff = async (kind, value, { scope = null, quiet = false } = {}) => {
+  const k = kind === 'z' ? 'z' : 'x', st = app.els.st, t = app.tool(app.active.tool); if (!st) return false;
+  if (st.on || st.paused && !(st.gc && st.gc.prog)) { toast('Not while the cycle is running', 'warn'); return false; }
+  const was = st[k].pos, now = k === 'x' ? -Math.abs(value) / 2 : Number(value), d = now - was, others = app.tools.some((q) => q !== t && known(q, k)), old = t && t[OFF[k]], oldFrame = frame[k];
+  let own = !!t && (k === 'x' || !known(t, k));
+  if (t && k === 'z' && known(t, k) && others) {
+    if (!scope) scope = await chooseFace(t); if (!scope) return false;
+    own = scope === 'tool';
+  }
+  try { await app.els.pos(k, now); } catch (e) { toast(e.message, 'err'); return false; }
+  if (own) { if (!others) frame[k] = 0; else frame[k] = oldFrame + d; t[OFF[k]] = frame[k]; app.saveTools(app.tools).catch(() => {}); }
+  saveActive(); for (const [id] of VIEWS) app.views[id].active?.(app.active);
+  if (!quiet) undoToast(k === 'x' ? `X is Ø${short(2 * Math.abs(now))} here. It was Ø${short(2 * Math.abs(was))}` : `Z is ${short(now)} here. It was ${short(was)}`, async () => {
+    const s = app.els.st; try { await app.els.pos(k, s[k].pos - d); } catch (e) { toast(e.message, 'err'); return; }
+    frame[k] = oldFrame; if (own) { if (old === undefined) delete t[OFF[k]]; else t[OFF[k]] = old; app.saveTools(app.tools).catch(() => {}); } saveActive(); toast('Zero is back where it was', 'ok');
+  });
+  return true;
+};
+// The ELS itself moved an origin (measured Ø after a cycle): the tool in use keeps that correction.
+app.originMoved = (k, d) => { const t = app.tool(app.active.tool); if (!known(t, k) || !Number.isFinite(d)) return; t[OFF[k]] += d; frame[k] += d; app.saveTools(app.tools).catch(() => {}); saveActive(); };
+const chooseFace = (t) => new Promise((resolve) => {
+  const o = h('div.overlay'), done = (v) => { o.remove(); resolve(v); };
+  o.append(h('div.dialog.ask', { style: { width: '760px' } }, h('h2', {}, 'The face is here. For which tools?'), h('div.two', {},
+    h('button.choice.primary', { onclick: () => done('all') }, h('b', {}, 'All tools'), h('span', {}, 'new part or a new face')), h('button.choice', { onclick: () => done('tool') }, h('b', {}, 'Only this tool'), h('span', {}, `${t.name}: corrects its length`))), h('div.row.end', {}, h('button.big.ghost', { onclick: () => done(null) }, 'Cancel'))));
+  $('#layer').append(o);
+});
+
+// ---------------------------------------------------------------- programs
+// What was sent from this screen, so that the lathe view can draw it when it is chosen on the panel.
+const sent = () => ls.get('kw-sent', {});
+app.remember = (name, text, program = null) => { const all = sent(); all[name] = { text, program, at: Date.now() }; const keys = Object.keys(all).sort((a, b) => all[b].at - all[a].at); for (const k of keys.slice(12)) delete all[k]; ls.set('kw-sent', all); cache.delete(name); };
+const cache = new Map();
+app.programOf = async (name) => {
+  if (!name) return null; if (cache.has(name)) return cache.get(name);
+  let r = sent()[name] || null;
+  if (!r) { const p = await api.program(name).catch(() => null); if (p) r = p.gcode ? { text: p.gcode, program: p.ops ? p : null } : p.ops ? { text: generate(p, app.ctx()).gcode, program: p } : null; }
+  if (!r) { const t = TEMPLATES.find((q2) => q2.id === name); if (t && app.sim && app.sim.progs && app.sim.progs.has(name)) r = { text: app.sim.progs.get(name), program: fromTemplate(t) }; }
+  if (!r && app.sim && app.sim.progs && app.sim.progs.has(name)) r = { text: app.sim.progs.get(name), program: null };
+  if (r) cache.set(name, r); return r;
+};
+app.ctx = () => ({ machine: app.machine, materials: app.materials, tools: app.tools });
+app.partSteps = (p) => { if (p) { go('lathe'); app.views.lathe.steps(p); } };
+app.guide = app.partSteps;
+
+// Send G-code to the ELS: only while it is idle. { program } keeps the part with it.
+app.sendToEls = async (name, gcode, { ask = true, select = true, program = null } = {}) => {
+  const els = app.els;
+  if (!els.connected) { toast('No link to the lathe control', 'err'); return false; }
+  if (!els.idle) { toast('The lathe is working. Programs are sent when it stands still', 'warn', 4000); return false; }
+  const lines = gcode.split('\n').length, kb = (new TextEncoder().encode(gcode).length / 1024).toFixed(1);
+  if (ask && !(await confirmBox({ title: `Send "${name}" to the lathe?`, text: `${lines} lines, ${kb} kB. The ELS keeps it in its own memory. Nothing moves until you press START on the panel.`, ok: 'SEND' }))) return false;
+  const line = app.ui.line, step = (p) => line.say({ text: `Sending ${name}`, kind: 'info', ms: Infinity, progress: p }); step(0);
+  try {
+    await els.upload(name, gcode, step);
+    app.remember(name, gcode, program || (app.program && (app.program.name || 'part') === name ? JSON.parse(JSON.stringify(app.program)) : null));
+    if (select) await els.select(name).catch(() => {});
+    line.say({ done: true }); toast(`${name} is on the lathe${select ? ' and chosen' : ''}`, 'ok', 4000);
+    return true;
+  } catch (e) { line.say({ done: true }); toast(e.message, 'err', 5000); return false; }
+};
+
 // Commands from the mockup page (guided tour). Only what a person could do by touching the screen.
 function embedCommands() {
-  const ctx = () => ({ machine: app.machine, materials: app.materials, tools: app.tools });
   const cmds = {
     go: ({ view }) => go(view),
-    template: ({ id, view = 'create', mode }) => { const t = TEMPLATES.find((x) => x.id === id); if (!t) return; app.setProgram(fromTemplate(t)); go(view); if (mode && app.views.create) app.views.create.setMode(mode); },
-    guide: ({ style, step } = {}) => { if (app.program) { app.guide(app.program); app.guideView.at(style, step); } },
-    import: ({ name, text }) => { app.views.import.openGcode(name, text); go('import'); },
-    dryrun: ({ id, setup }) => { const t = id && TEMPLATES.find((x) => x.id === id); if (t) app.setProgram(fromTemplate(t), { open: false }); if (app.program) { app.dryrun(app.program); if (setup) app.views.dryrun.change(setup); } },
-    send: async ({ ask = false }) => { if (!app.program) return; const r = generate(app.program, ctx()); if (r.errors.length) { toast(r.errors[0], 'err'); return; } await app.sendToEls(app.program.name || 'part', r.gcode, { ask }); },
+    template: ({ id, view = 'part', mode }) => { const t = TEMPLATES.find((x) => x.id === id); if (!t) return; app.setProgram(fromTemplate(t)); go(view); if (mode) app.views.part.setMode?.(mode); },
+    guide: ({ style, step } = {}) => { if (app.program) { app.partSteps(app.program); app.guideView?.at(style, step); } },
+    import: ({ name, text }) => { go('import'); app.views.library.openGcode?.(name, text); },
+    dryrun: ({ id, setup }) => { const t = id && TEMPLATES.find((x) => x.id === id); if (t) app.setProgram(fromTemplate(t), { open: false }); if (app.program) { app.dryrun(app.program); if (setup) app.views.part.change?.(setup); } },
+    send: async ({ ask = false }) => { if (!app.program) return; const r = generate(app.program, app.ctx()); if (r.errors.length) { toast(r.errors[0], 'err'); return; } if (await app.sendToEls(app.program.name || 'part', r.gcode, { ask, program: app.program })) go('lathe'); },
     assist: ({ open, text }) => { assist.toggle(open); if (text) assist.ask(text); },
-    target: ({ axis, value }) => axis === 'x' ? app.els.guideX(value).catch(() => {}) : app.els.guideZ(value).catch(() => {}),
+    target: ({ axis, value }) => (axis === 'x' ? app.els.guideX(value) : app.els.guideZ(value)).catch(() => {}),
   };
   window.addEventListener('message', (e) => {
     if (e.source !== window.parent || !e.data || !e.data.kwCmd) return;
@@ -178,43 +297,20 @@ function embedCommands() {
   window.parent.postMessage({ kwReady: true }, '*');
 }
 
-app.sendToEls = async (name, gcode, { ask = true, select = true } = {}) => {
-  const els = app.els;
-  if (!els.connected) { toast('ELS not connected', 'err'); return false; }
-  if (!els.idle) { toast('The ELS is working: programs are sent only while it is stopped', 'warn', 4000); return false; }
-  const lines = gcode.split('\n').length, kb = (new TextEncoder().encode(gcode).length / 1024).toFixed(1);
-  if (ask && !(await confirmBox({ title: `Send "${name}" to the ELS?`, text: `${lines} lines, ${kb} kB. The ELS stores it in its own memory and runs it from there; START stays on the machine.`, ok: 'Send' }))) return false;
-  const bar = h('i', { style: { width: '0%' } });
-  const t = h('div.toast', {}, `Sending ${name}…`, h('div.progress', { style: { marginTop: '8px', width: '320px' } }, bar));
-  $('#toasts').append(t);
-  try {
-    await els.upload(name, gcode, (p) => { bar.style.width = `${Math.round(p * 100)}%`; });
-    if (select) await els.select(name).catch(() => {});
-    t.remove(); toast(`${name} is on the ELS. Press START on the machine.`, 'ok', 4000);
-    return true;
-  } catch (e) { t.remove(); toast(e.message, 'err', 5000); return false; }
-};
-
-function loadDraft() { try { return JSON.parse(localStorage.getItem('kw-els:draft')) || null; } catch { return null; } }
-function saveDraft() { try { localStorage.setItem('kw-els:draft', JSON.stringify(app.program)); } catch { /* full */ } }
-
-// simulated machine panel (demo only): what the physical panel does
+// simulated machine panel (demo only): what the physical panel does. Stays open beside the work.
 function simPanel() {
-  const sim = app.sim; if (!sim) return;
-  const layer = $('#layer');
-  const back = h('div.overlay');
+  const sim = app.sim; if (!sim) return; const old = $('#simpanel'); if (old) { old.remove(); return; }
   const pot = h('input.scrub', { type: 'range', min: 0, max: 100, value: Math.round(sim.pot * 100), oninput: (e) => sim.setPot(e.target.value / 100) });
   const sw = (v, l) => h('button' + (sim.spinSwitch === v ? '.on' : ''), { onclick: (e) => { sim.setSpindleSwitch(v); e.target.parentNode.querySelectorAll('button').forEach((b) => b.classList.remove('on')); e.target.classList.add('on'); } }, l);
-  const hold = (code, label) => h('button.big', { onpointerdown: () => sim.panel(code, true), onpointerup: () => sim.panel(code, false), onpointerleave: () => sim.panel(code, false) }, label);
-  back.append(h('div.dialog', { style: { width: '720px' } },
-    h('div.np-head', {}, h('div', {}, h('h2', {}, 'Machine panel (simulated)'), h('div.dim.small', {}, 'In the real setup these are the physical controls next to the Nextion screen.')), h('button.ghost', { onclick: () => back.remove() }, '✕')),
-    h('div.row', {}, h('button.big.go.wide', { onclick: () => sim.panel(B.ON) }, 'Cycle START'), h('button.big.wide', { onclick: () => sim.panel(B.OFF) }, 'Cycle STOP'),
-      h('button.big' + (sim.estop ? '.on' : ''), { onclick: () => sim.setEstop(true) }, 'E-STOP')),
-    h('div.label', {}, 'Machine and spindle'), h('div.row', {}, h('button.big.wide', { onclick: () => sim.machineReset() }, 'RESET'), h('button.big.danger-fill.wide', { onclick: () => sim.spindleStop() }, 'STOP')),
-    h('div.label', {}, 'Spindle switch'), h('div.seg', {}, sw(1, 'F'), sw(0, '0'), sw(-1, 'R')),
-    h('div.label', {}, 'SPEED pot'), pot,
-    h('div.label', {}, 'Jog (hold)'), h('div.row', {}, hold(B.LEFT, '◀ Z'), hold(B.RIGHT, 'Z ▶'), hold(B.UP, '▲ X'), hold(B.DOWN, 'X ▼'))));
-  layer.append(back);
+  const hold = (code, label) => h('button', { onpointerdown: () => sim.panel(code, true), onpointerup: () => sim.panel(code, false), onpointerleave: () => sim.panel(code, false) }, label);
+  const b = (label, fn, cls = '') => h('button' + cls, { onclick: fn }, label);
+  const box = h('div#simpanel', {}, h('div.row', {}, h('b.grow', {}, 'Machine panel (demo)'), b('✕', () => box.remove(), '.ghost.x')),
+    h('div.g3', {}, b('RESET', () => sim.machineReset(), '.primary'), b('STOP', () => sim.spindleStop(), '.danger-fill'), b('E-STOP', () => sim.setEstop(!sim.estop), '.danger')),
+    h('div.g3', {}, b('START', () => sim.panel(B.ON), '.go'), b('PAUSE', () => sim.feedHold(), '.amber'), b('STOP cycle', () => sim.panel(B.OFF))),
+    h('div.row', {}, h('div.seg', {}, sw(1, 'F'), sw(0, '0'), sw(-1, 'R')), pot),
+    h('div.g4', {}, hold(B.LEFT, '◀ Z'), hold(B.RIGHT, 'Z ▶'), hold(B.UP, '▲ X'), hold(B.DOWN, 'X ▼')),
+    h('div.g4', {}, ...['1', '2', '3', 'A', '4', '5', '6', 'B', '7', '8', '9', 'C', '*', '0', '#', 'D'].map((k) => b(k, () => sim.keypad(k)))));
+  document.body.append(box);
 }
 app.simPanel = simPanel;
 

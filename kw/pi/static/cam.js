@@ -13,7 +13,7 @@ export const CAM_DEFAULTS = { xDiameter: true, zSign: 1, chordTol: 0.005, maxRpm
 
 const BLOCKING = {
   G70: 'finishing cycle G70', G71: 'roughing cycle G71', G72: 'facing cycle G72', G73: 'cycle G73', G74: 'cycle G74', G75: 'cycle G75',
-  G76: 'threading cycle G76', G92: 'threading cycle G92 (Fanuc)', G28: 'return to home G28', G53: 'machine coordinates G53',
+  G76: 'threading cycle G76', G92: 'threading cycle G92 (Fanuc)', G28: 'home return G28: delete this line, the ELS has no home', G53: 'machine coordinates G53: delete this line',
 };
 const BLOCK_TIP = 'Turn cycles off in the post processor ("Use cycles" / "Expand cycles") or make this part with a wizard operation.';
 const DROP = {
@@ -32,6 +32,8 @@ function tokens(line) {
   return out;
 }
 
+const guessKind = (name, lib) => (/BOR(E|ING)|WYTACZ/i.test(name) ? 'bore' : /THREAD|GWINT|16ER/i.test(name) ? 'thread' : /GROOV|PART|CUT.?OFF|MGMN/i.test(name) ? 'groove' : /DRILL|WIERT/i.test(name) ? 'drill' : lib && lib.slot !== 'tail' && !['mill', 'drill'].includes(lib.kind) && !name ? lib.kind : '');
+
 export function convertCam(text, opts = {}) {
   const o = { ...CAM_DEFAULTS, ...opts };
   const rep = { converted: {}, dropped: {}, blocking: [], warnings: [], info: [] };
@@ -41,12 +43,20 @@ export function convertCam(text, opts = {}) {
   const pts = [];   // do podglądu: {k, d, z, c}
   let minD = Infinity, maxD = -Infinity, minZ = Infinity, maxZ = -Infinity, crossesCenter = false, maxF = 0;
 
+  // After a pause the operator may have left the tool anywhere (touch off, tool change), so the first rapid is split into
+  // single axes: outside X out, Z, X in; inside (boring, drilling) Z in front of the face, X, Z. Safe Ø is known at the end.
+  let lost = false, inside = false, respin = 0; const holes = [];
+  const pauseOut = (tagText, text) => { if (tagText) out.push(`(${tagText})`); out.push(`M0 (${text})`); lost = true; };
   const toRad = (xv) => (st.xDia ? xv / 2 : xv);
   const emitMove = (k, xr, z, f, lineNo) => {
+    if (respin && k !== 'G0' && !st.spun) { out.push(`G97 S${Math.round(respin)} M3`); rep.warnings.push({ line: lineNo, text: `the spindle was not started again after the tool change: S${Math.round(respin)} M3 added` }); }
+    if (k !== 'G0') respin = 0;
     const X = -xr, Z = -o.zSign * z;   // CAM: Z- do uchwytu; ELS: do uchwytu = zSign
     if (X > 1e-6) crossesCenter = true;
     const d = 2 * Math.abs(xr);
     minD = Math.min(minD, d); maxD = Math.max(maxD, d); minZ = Math.min(minZ, -z); maxZ = Math.max(maxZ, -z);
+    if (lost && k === 'G0') { holes.push({ at: out.length, X, Z, inside, line: lineNo }); out.push(''); lost = false; bump('converted', 'first rapid after a pause -> single axes (X out, Z, X in)', lineNo); pts.push({ k, d, z: -z, c: st.c, line: lineNo }); return; }
+    if (lost) { lost = false; rep.warnings.push({ line: lineNo, text: 'the program goes on with a cut right after a pause: put the tool back near its place before START' }); }
     if (k === 'G32') out.push(`G32 Z${fmt(Z)} F${fmt(f)}`);
     else if (k === 'G0') out.push(`G0 X${fmt(X)} Z${fmt(Z)}`);
     else {
@@ -87,16 +97,16 @@ export function convertCam(text, opts = {}) {
       else if ([0, 1, 2, 3, 32, 33].includes(g)) { motionThisLine = g; st.motion = g; }
       else if (g === 81 || g === 82 || g === 83) { motionThisLine = g; }
       else if (g === 41 || g === 42) { rep.warnings.push({ line: n, text: `${key}: tool nose compensation not supported. Set compensation to "computer" in CAM (path already offset) and this code disappears.` }); }
-      else if (BLOCKING[key]) { rep.blocking.push({ line: n, text: `${BLOCKING[key]}. ${BLOCK_TIP}` }); skipMotion = true; }
+      else if (BLOCKING[key]) { rep.blocking.push({ line: n, code: key, text: g === 28 || g === 53 ? BLOCKING[key] : `${BLOCKING[key]}. ${BLOCK_TIP}` }); skipMotion = true; }
       else if (DROP[key] !== undefined) { if (DROP[key]) bump('dropped', `${key}: ${DROP[key]}`, n); }
       else bump('dropped', `${key}: unknown, removed`, n);
     }
 
     for (const m of ms) {
       const key = 'M' + m;
-      if (m === 3 || m === 4) { const s = val('S'); if (s !== undefined && !st.css) st.rpm = s; out.push(`${s !== undefined && !gs.includes(97) && !gs.includes(96) ? (st.css ? 'S' : 'G97 S') + Math.round(s) + ' ' : ''}M${m}`); if (m === 4) rep.warnings.push({ line: n, text: 'M4 (reverse): direction is set with the F/0/R switch' }); }
+      if (m === 3 || m === 4) { respin = 0; const s = val('S'); if (s !== undefined && !st.css) st.rpm = s; out.push(`${s !== undefined && !gs.includes(97) && !gs.includes(96) ? (st.css ? 'S' : 'G97 S') + Math.round(s) + ' ' : ''}M${m}`); if (m === 4) rep.warnings.push({ line: n, text: 'M4 (reverse): direction is set with the F/0/R switch' }); }
       else if (m === 5) out.push('M5');
-      else if (m === 0 || m === 1) out.push(`M0 (${(comment || 'pause from CAM program').replace(/[()]/g, '')})`);
+      else if (m === 0 || m === 1) pauseOut('', `${(comment || 'Pause from the CAM program').replace(/[()]/g, '').slice(0, 100)}, then START`);
       else if (m === 2 || m === 30) { /* koniec dodamy */ }
       else if (m === 6) { /* T handled below */ }
       else if (DROP[key] !== undefined) { if (DROP[key]) bump('dropped', `${key}: ${DROP[key]}`, n); }
@@ -106,7 +116,13 @@ export function convertCam(text, opts = {}) {
     const T = val('T');
     if (T !== undefined) {
       const tn = String(Math.floor(T)).padStart(4, '0').slice(0, 2);
-      if (tn !== st.tool) { st.tool = tn; out.push(`M0 (KW T${tn}${comment ? ' ' + comment.replace(/[()]/g, '') : ''}: mount tool, touch off and zero X and Z)`); bump('converted', 'T -> pause for tool change (CAM offsets ignored)', n); }
+      if (tn !== st.tool) { st.tool = tn; {
+        const name = comment ? comment.replace(/[()]/g, '').trim() : '', id = 'T' + Number(tn), lib = (o.tools || []).find((q) => q.id === id) || null, kind = guessKind(name, lib);
+        out.push('M5'); if (st.x !== null) { holes.push({ at: out.length, away: true, inside }); out.push(''); }
+        inside = kind === 'bore' || kind === 'drill';
+        pauseOut(`@pause tool id=${id}${kind ? ` kind=${kind}` : ''}${lib && lib.width ? ` w=${lib.width}` : ''} cam=1`, `Mount ${id}${name ? `: ${name.toLowerCase().slice(0, 40)}` : ''}. Touch the Ø, touch the face, then START`);
+        if (st.rpm > 0 && !ms.some((m) => m === 3 || m === 4)) respin = st.rpm;
+      } bump('converted', 'T -> pause for tool change (CAM offsets ignored)', n); }
     }
     const S = val('S');
     if (S !== undefined && !gs.some((g) => [96, 97, 50].includes(g)) && !ms.some((m) => m === 3 || m === 4)) { out.push(`S${Math.round(S)}`); if (!st.css) st.rpm = S; }
@@ -185,9 +201,17 @@ export function convertCam(text, opts = {}) {
     st.x = tx; st.z = tz;
   }
   out.push('M5', 'M2');
+  // the safe Ø is known now: 2 mm more than anything the program touches, or the tool change place
+  const safe = Math.min(o.swingMm / 2, maxD > 0 ? maxD / 2 + 1 : 20), front = -o.zSign * 2;
+  for (const q of holes.reverse()) {
+    const far = [`G0 X${fmt(-Math.min(o.swingMm / 2 - 5, safe + 39))}`, `G0 Z${fmt(-o.zSign * 60)}`];
+    const L = q.away ? (q.inside ? far.reverse() : far)
+      : q.inside ? [`G0 Z${fmt(o.zSign * q.Z < -2 ? q.Z : front)}`, `G0 X${fmt(q.X)}`, `G0 Z${fmt(q.Z)}`] : [`G0 X${fmt(-Math.max(safe, Math.abs(q.X)))}`, `G0 Z${fmt(q.Z)}`, `G0 X${fmt(q.X)}`];
+    out.splice(q.at, 1, ...L.filter((l, i, a) => !i || l !== a[i - 1]));
+  }
 
   // kontrole
-  if (crossesCenter) rep.warnings.push({ line: 0, text: 'moves past the center (X > 0 on the ELS): check the cross slide gets there and that it is intended' });
+  if (crossesCenter) rep.warnings.push({ line: 0, text: 'moves past the centre (X > 0 on the ELS): check the cross slide gets there and that it is intended' });
   if (maxD > o.swingMm) rep.blocking.push({ line: 0, text: `Ø${fmt(maxD)} exceeds the swing over bed (${o.swingMm})` });
   if (maxF > o.maxFeedMmMin) rep.warnings.push({ line: 0, text: `feed up to ${Math.round(maxF)} mm/min is above the axis max (${o.maxFeedMmMin}), the ELS will limit it` });
   if (st.rpm > o.maxRpm) rep.warnings.push({ line: 0, text: `S${st.rpm} above the max ${o.maxRpm} rpm` });

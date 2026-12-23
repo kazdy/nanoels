@@ -97,7 +97,8 @@ export class Els {
   guideXPos(pos) { return this.cmd({ t: 'guide', axis: 'x', pos }); }
   guideZ(pos) { return this.cmd({ t: 'guide', axis: 'z', pos }); }
   clearGuide() { return this.cmd({ t: 'guide', axis: null }); }
-  stopSet(axis, side, pos) { return this.cmd(pos === null || pos === undefined ? { t: 'stopset', axis, side } : { t: 'stopset', axis, side, pos }); }
+  stopSet(axis, side, pos, here = false) { return this.cmd(pos === null || pos === undefined ? { t: 'stopset', axis, side } : { t: 'stopset', axis, side, pos, ...(here ? { here: true } : {}) }); }   // here: the tool stands there, the place stays after a new zero; typed: the number stays
+  code(n) { return this.cmd({ t: 'act', code: n, press: true }); }   // buttons of the KW screens (342 new part, 343 one more pass, ...)
   pos(axis, pos) { return this.cmd({ t: 'pos', axis, pos }); }   // this place has this position; X: radius with sign
   setup(o) { return this.cmd({ t: 'setup', ...o }); }   // whole cycle: mode, pitch, starts, passes, aux, pick, zr, zl, xo, xi
   czero() { return this.cmd({ t: 'czero' }); }
