@@ -34,12 +34,12 @@ const kwModeHint = (m) => MODE_HINTS[m] ?? '';
 // >>> from h5/kw_ui.cpp by port.py, do not edit by hand
 const KW_F_S = 0, KW_F_M = 1, KW_F_L = 2, KW_F_XL = 3, KW_F_XXL = 4, KW_NUM_CANCEL = 301, KW_UI_CLASSIC = 302, KW_XDIA_TOGGLE = 303, KW_GUIDE_CLEAR = 304, KW_FIELD_SET = 310, KW_FIELD_HERE = 320, KW_FIELD_CLEAR = 330, KW_NEWPART = 342, KW_SPRING = 343, KW_DEEPER = 344, KW_INSERT = 345, KW_MEASURED = 348, KW_FINISH = 349, KW_PREP = 346, KW_ZIS = 347, KW_PROG = 600, KW_SIDE = 340, KW_DOT = 341, KW_TAPER_HALF = 350, KW_TAPER_FULL = 351, KW_TAPER_RATIO = 352, KW_LIM_CHUCK = 370, KW_LIM_TAIL = 371, KW_LIM_XOUT = 372, KW_LIM_CLEAR = 375, KW_TAPER_STEPS = 378, KW_LIM_OK = 379, KW_CUTOFF = 380, KW_BLADE = 381, KW_PARTLEN = 382, KW_PECK = 383, KW_EDGE = 384, KW_TAPER = 385, KW_THEME = 397, KW_PICK = 400, KW_P_INFO = 0, KW_P_ASK = 1, KW_P_WARN = 2, KW_P_ALARM = 3, KW_P_PI = 4, KW_CTX_PITCH = 0, KW_CTX_PASSES = 1, KW_CTX_STARTS = 2, KW_CTX_DIRECTION = 3, KW_CTX_PROGRAM = 4, KW_CTX_NONE = 5, KW_FD_NONE = 0, KW_FD_ZR = 1, KW_FD_ZL = 2, KW_FD_XOUT = 3, KW_FD_XIN = 4, KW_FD_PASSES = 5, KW_FD_FEED = 6, KW_FD_START = 7, KW_FD_THREAD = 8, KW_FD_THICK = 9, KW_FD_RATIO = 10, KW_FD_MEAS = 11, KW_FD_ZIS = 12, KW_FD_BLADE = 71, KW_FD_PARTLEN = 72, KW_FD_PECK = 73, KW_PICK_FEEDS = 12, KW_PICK_METRIC = 16, KW_PICK_INCH = 16, KW_PICK_COUNT = 44, KW_TAPER_COUNT = 12, K_LEFT = 21, K_RIGHT = 22, K_UP = 23, K_DOWN = 24, K_MINUS = 60, K_PLUS = 95, K_ON = 30, K_OFF = 27, K_STOPL = 65, K_STOPR = 68, K_STOPU = 87, K_STOPD = 83, K_MULTISTART = 84, K_STEP = 64, K_MEASURE = 77, K_REVERSE = 82, K_DIAMETER = 79, K_0 = 48, K_BACKSPACE = 28, K_X = 88, K_Z = 90, K_X_ENA = 67, K_Z_ENA = 81, K_MODE_GEARS = 97, K_MODE_TURN = 98, K_MODE_FACE = 99, K_MODE_CONE = 100, K_MODE_CUT = 101, K_MODE_THREAD = 102, K_MODE_ASYNC = 103, K_MODE_ELLIPSE = 104, K_MODE_GCODE = 105, K_MODE_Y = 106, K_MODE_JOYSTICK = 108, K_MODE_XGEAR = 109, K_MODE_SLOT = 110, U_MAIN = 1001, U_MODES = 1002, U_SETTINGS = 1003, U_AXIS_X = 1004, U_AXIS_Z = 1005, U_PICK = 1006, U_TAB_METRIC = 1007, U_TAB_INCH = 1008, U_PICK_HAND = 1009, U_DRO = 1010, U_TAPER = 1011, U_PROGS = 1012, U_PROG_PREV = 1013, U_PROG_NEXT = 1014, U_MORE = 1015, U_BORE = 1016, U_CHAMFER = 1017, U_CHAMFER45 = 1018, U_SKIP = 1019, U_ZERO_Z = 1020, U_LIMITS = 1021, U_LIM_AGAIN = 1022, U_LIM_STEP = 1023, U_FIELD = 1100, MODES = 1, NUM = 2, AXIS_X = 3, AXIS_Z = 4, SETTINGS = 5, PICK = 6, FIELD = 7, TAPER = 8, PROGS = 9, LIMITS = 10, MAIN = 0, ST_SET = 0, ST_ASK = 1, ST_TYPED = 2, ST_READ = 3, ST_LIVE = 4, ST_CHOSEN = 5, ST_WARN = 6;
 const C = (rgb) => ((((rgb >> 16) & 0xF8) << 8) | (((rgb >> 8) & 0xFC) << 3) | ((rgb & 0xFF) >> 3));
-const DARK = { bg: C(0x080C10), well: C(0x101418), touch: C(0x293442), press: C(0x4A5D73), line: C(0x4A5563), txt: C(0xF7FBFF), lab: C(0xADB6C6), unset: C(0x8B949E), act: C(0x1065E7), ask: C(0x52AEFF), askbg: C(0x103052), go: C(0x18793A), warn: C(0xF7AE18), onwarn: C(0x080C10), stop: C(0xCE2829), on: C(0xFFFFFF), steel: [C(0x7FB2E5), C(0x6A98C5), C(0x5680A8), C(0x41668A), C(0x2C4C6B)], cut: C(0xBDD5EC), cutLine: C(0x5680A8), fin: C(0x58E0A0), chuck: C(0x42515A), hold: C(0x63717B), tool: C(0xFFD35C), danger: C(0xE5534B) };
-const LIGHT = { bg: C(0xDEE3E7), well: C(0xF7FBFF), touch: C(0xFFFFFF), press: C(0xB5C3D6), line: C(0x8C96A5), txt: C(0x080C10), lab: C(0x42515A), unset: C(0x63717B), act: C(0x1059CE), ask: C(0x1059CE), askbg: C(0xCEE3FF), go: C(0x18713A), warn: C(0xF7AE18), onwarn: C(0x080C10), stop: C(0xBD2429), on: C(0xFFFFFF), steel: [C(0x7FB2E5), C(0x6A98C5), C(0x5680A8), C(0x41668A), C(0x2C4C6B)], cut: C(0xBDD5EC), cutLine: C(0x5680A8), fin: C(0x2FA86C), chuck: C(0x63717B), hold: C(0x8C96A5), tool: C(0xD89A00), danger: C(0xCE2829) };
+const DARK = { bg: C(0x080C10), well: C(0x101418), touch: C(0x293442), press: C(0x4A5D73), line: C(0x4A5563), txt: C(0xF7FBFF), lab: C(0xADB6C6), unset: C(0x8B949E), act: C(0x1065E7), ask: C(0x52AEFF), askbg: C(0x103052), go: C(0x18793A), warn: C(0xF7AE18), onwarn: C(0x080C10), stop: C(0xCE2829), on: C(0xFFFFFF), steel: [C(0x7FB2E5), C(0x6A98C5), C(0x5680A8), C(0x41668A), C(0x2C4C6B)], cut: C(0xBDD5EC), cutLine: C(0x5680A8), chuck: C(0x42515A), hold: C(0x63717B), tool: C(0xFFD35C), danger: C(0xE5534B) };
+const LIGHT = { bg: C(0xDEE3E7), well: C(0xF7FBFF), touch: C(0xFFFFFF), press: C(0xB5C3D6), line: C(0x8C96A5), txt: C(0x080C10), lab: C(0x42515A), unset: C(0x63717B), act: C(0x1059CE), ask: C(0x1059CE), askbg: C(0xCEE3FF), go: C(0x18713A), warn: C(0xF7AE18), onwarn: C(0x080C10), stop: C(0xBD2429), on: C(0xFFFFFF), steel: [C(0x7FB2E5), C(0x6A98C5), C(0x5680A8), C(0x41668A), C(0x2C4C6B)], cut: C(0xBDD5EC), cutLine: C(0x5680A8), chuck: C(0x63717B), hold: C(0x8C96A5), tool: C(0xD89A00), danger: C(0xCE2829) };
 let P = DARK;
 const W = 800, H = 480, M = 8;
-const BY = 72, RX = 416, RW = 376, CY = 296, CH = 76, AY = 380, AH = 92;
-const CL = 90, RO = 210, FACE = 322, SKR = 408, SKB = 288;
+const BY = 72, RX = 416, RW = 376, CH = 76, AY = 380, AH = 92, IY = 284;
+const CL = 84, RO = 152, FACE = 336;
 const LY = 88, LS = 98, LH = 90;
 const EX = 396, EW = 396;
 const FH = [26, 34, 46, 68, 92];
@@ -254,7 +254,6 @@ function passText(s, j, w = 0) {
 }
 function passDepth(s, j) { return finishing(s, j) ? idiv(j.depth - s.finishDu, s.passes - 1) : idiv(j.depth, s.passes > 0 ? s.passes : 1); }
 const threadText = (s, label) => (s.starts > 1 && label ? `${label} x${s.starts}` : label);
-function yAt(yR, yL, xR, xL, x) { return yR + idiv((yL - yR) * (xR - x), xR - xL); }
 
 class Core {
   askZero(s) {
@@ -292,15 +291,18 @@ class Core {
     if (t) this.out('xstr %d,%d,%d,%d,%d,%u,%u,%d,1,%d,"%s"', x, y, w, h, fit(font, w, t), fg, bg, align, sta, t);
   }
 
-  message(x, y, w, h, fg, bg, align, t, f1, f2) {
+  message(x, y, w, h, fg, bg, align, t, f1, f2, cap = '', capW = 0) {
+    const ch = cap ? 30 : 0; h -= ch;
     const c = clean(t); let f = f1, sp = wrap(c, f, w), k = idiv(h, FH[f]);
     if (sp.length > k && f2 >= 0) { const s2 = wrap(c, f2, w); if (s2.length <= idiv(h, FH[f2])) { f = f2; sp = s2; k = idiv(h, FH[f]); } }
     if (k < 1) k = 1;
     const n = sp.length;
+    if (n === 2 && k >= 2) for (let b = w - 8, s2; b > 0 && (s2 = wrap(c, f, b)).length === 2 && c.trimStart()[s2[0].length] === ' '; b -= 8) sp = s2;
     this.pageN_ = n > k ? idiv(n + k - 1, k) : 1;
     this.pageI_ = this.pageN_ > 1 ? idiv(this.now_ - this.m_.msgAt, 3000) % this.pageN_ : 0;
-    const from = this.pageI_ * k, cnt = Math.min(k, n - from), top = y + idiv(h - cnt * FH[f], 2);
-    for (let i = 0; i < cnt; i++) this.put(x, top + i * FH[f], w, FH[f], f, fg, bg, align, sp[from + i]);
+    const from = this.pageI_ * k, cnt = Math.min(k, n - from), y0 = y + ch + (h > cnt * FH[f] ? idiv(h - cnt * FH[f], 2) : 0);
+    if (ch) this.put(x, y0 - ch, capW, 26, KW_F_S, P.lab, bg, align, cap);
+    for (let i = 0; i < cnt; i++) this.put(x, y0 + i * FH[f], w, FH[f], f, fg, bg, align, sp[from + i]);
   }
 
   text(slot, x, y, w, h, font, fg, bg, align, t) {
@@ -434,7 +436,7 @@ class Core {
   let body = this.page_ === MAIN ? 1 + s.mode * 16 + s.on * 2 + (s.alarm !== 0) * 512 + m0 * 1024 + this.askZero(s) * 131072 + (this.m_.dro || s.x.hasGuide || s.z.hasGuide) * 2048 + (!s.on ? s.done : 0) * 4096 + (s.mode === 6 && s.cutoff) * 65536 + insideNow(s) * 32768 : 0;
   if (body !== this.bodySig_) { this.bodySig_ = body; this.full_ = true; }
   if (this.page_ !== this.drawnPage_) this.full_ = true;
-  if (this.full_) { this.fill(0, 0, W, H, P.bg); this.actSig_ = 0; this.skX_ = -1; }
+  if (this.full_) { this.fill(0, 0, W, H, P.bg); this.actSig_ = 0; }
   this.hitCount_ = 0;
   switch (this.page_) {
     case MAIN: this.drawMain(s); break;
@@ -455,9 +457,11 @@ class Core {
 
   drawMain(s) {
   this.drawTopBar(s);
+  this.pic_ = s.mode !== 9 && !this.m_.dro && !s.x.hasGuide && !s.z.hasGuide;
+  this.cy_ = this.pic_ ? 200 : 296;
   if (s.mode === 9) this.drawProgram(s);
   else {
-    if (this.m_.dro || s.x.hasGuide || s.z.hasGuide) this.drawDro(s); else this.drawSketch(s);
+    if (this.pic_) this.drawSketch(s); else this.drawDro(s);
     this.drawRows(s);
     this.drawCells(s);
   }
@@ -679,24 +683,24 @@ class Core {
   if (s.on) {
     if (thr) {                  // skoku gwintu nie zmienia sie w pracy
       v = threadText(s, threadPicked(s) ? kwPicks[s.pick].label : p);
-      this.cell(24, 8, CY, 196, CH, 'thread', v, KW_F_L, ST_LIVE, 0);
-      this.cell(26, 212, CY, 196, CH, s.measure ? 'pitch, inch' : 'pitch, mm', p, KW_F_L, ST_LIVE, 0);
+      this.cell(24, 8, this.cy_, 196, CH, 'thread', v, KW_F_L, ST_LIVE, 0);
+      this.cell(26, 212, this.cy_, 196, CH, s.measure ? 'pitch, inch' : 'pitch, mm', p, KW_F_L, ST_LIVE, 0);
       return;
     }
-    this.button(34, 8, CY, 96, CH, P.touch, P.txt, KW_F_XL, '−', '', K_MINUS);
-    this.button(35, 312, CY, 96, CH, P.touch, P.txt, KW_F_XL, '+', '', K_PLUS);
-    this.text(24, 112, CY + 3, 192, 26, KW_F_S, P.lab, P.bg, 1, fl);
-    this.text(26, 112, CY + 28, 192, 46, KW_F_L, P.txt, P.bg, 1, p);
+    this.button(34, 8, this.cy_, 96, CH, P.touch, P.txt, KW_F_XL, '−', '', K_MINUS);
+    this.button(35, 312, this.cy_, 96, CH, P.touch, P.txt, KW_F_XL, '+', '', K_PLUS);
+    this.text(24, 112, this.cy_ + 3, 192, 26, KW_F_S, P.lab, P.bg, 1, fl);
+    this.text(26, 112, this.cy_ + 28, 192, 46, KW_F_L, P.txt, P.bg, 1, p);
     return;
   }
   if (s.done === 1) {            // skonczone: co dalej z ta czescia
     if (thr) {
-      this.button(34, 8, CY, 240, CH, P.touch, P.txt, KW_F_M, s.measure ? '0.002 DEEPER' : '0.05 DEEPER', 'then one pass', KW_DEEPER);
-      this.button(35, 256, CY, 152, CH, P.touch, P.txt, KW_F_M, 'NEW PART', 'all passes', KW_NEWPART);
+      this.button(34, 8, this.cy_, 240, CH, P.touch, P.txt, KW_F_M, s.measure ? '0.002 DEEPER' : '0.05 DEEPER', 'then one pass', KW_DEEPER);
+      this.button(35, 256, this.cy_, 152, CH, P.touch, P.txt, KW_F_M, 'NEW PART', 'all passes', KW_NEWPART);
     } else if (canMeasure(s)) {
-      this.button(34, 8, CY, 240, CH, P.touch, P.txt, KW_F_M, 'ONE MORE PASS', 'same size', KW_SPRING);
-      this.button(35, 256, CY, 152, CH, P.touch, P.txt, KW_F_M, 'NEW PART', 'all passes', KW_NEWPART);
-    } else if (s.mode !== 6) this.button(34, 8, CY, 400, CH, P.touch, P.txt, KW_F_M, 'ONE MORE PASS', 'same size', KW_SPRING);
+      this.button(34, 8, this.cy_, 240, CH, P.touch, P.txt, KW_F_M, 'ONE MORE PASS', 'same size', KW_SPRING);
+      this.button(35, 256, this.cy_, 152, CH, P.touch, P.txt, KW_F_M, 'NEW PART', 'all passes', KW_NEWPART);
+    } else if (s.mode !== 6) this.button(34, 8, this.cy_, 400, CH, P.touch, P.txt, KW_F_M, 'ONE MORE PASS', 'same size', KW_SPRING);
     return;
   }
   let feed = lock ? 0 : U_PICK, side = lock ? 0 : s.mode === 6 ? K_REVERSE : KW_SIDE, pass = lock ? 0 : U_FIELD + KW_FD_PASSES;
@@ -707,13 +711,13 @@ class Core {
     l = F(tab ? 'pitch %s' : any ? 'pitch' : 'thread', p);
     v = threadText(s, tab ? kwPicks[s.pick].label : any ? p : '');
     if (s.starts > 1 && kwTextW(KW_F_S, v) > 108) { v = F('%s', kwPicks[s.pick].label); l = F('%d starts', s.starts); }
-    this.cell(24, 8, CY, 124, CH, l, v, KW_F_M, j.step === KW_FD_THREAD ? ST_ASK : ST_LIVE, feed);
+    this.cell(24, 8, this.cy_, 124, CH, l, v, KW_F_M, j.step === KW_FD_THREAD ? ST_ASK : ST_LIVE, feed);
     v = F('%d', s.passes);
-    this.cell(26, 140, CY, 76, CH, 'passes', v, KW_F_M, ST_LIVE, pass);
-    this.cell(28, 224, CY, 76, CH, s.duprDu < 0 ? 'left' : 'right', s.aux ? 'bolt' : 'nut', KW_F_M, ST_LIVE, lock ? 0 : KW_SIDE);
+    this.cell(26, 140, this.cy_, 76, CH, 'passes', v, KW_F_M, ST_LIVE, pass);
+    this.cell(28, 224, this.cy_, 76, CH, s.duprDu < 0 ? 'left' : 'right', s.aux ? 'bolt' : 'nut', KW_F_M, ST_LIVE, lock ? 0 : KW_SIDE);
     v = '';
     if (tab) { let d = ''; d = kwFmtLen(kwThreadPrepDu(kwPicks[s.pick], s.aux), s.measure, 2); v = F('Ø%s', d); }
-    this.cell(30, 308, CY, 100, CH, s.aux ? 'bar first' : 'hole first', v, KW_F_M, ST_LIVE, tab && !lock ? KW_PREP : 0);
+    this.cell(30, 308, this.cy_, 100, CH, s.aux ? 'bar first' : 'hole first', v, KW_F_M, ST_LIVE, tab && !lock ? KW_PREP : 0);
     return;
   }
   v = passText(s, j, s.mode === 4 && s.pick < KW_PICK_FEEDS ? 0 : 156);
@@ -722,40 +726,40 @@ class Core {
     nm = taperName(s.coneE5);
     a = taperAngle(s.coneE5);
     let ask = j.step === KW_FD_RATIO;
-    this.cell(24, 8, CY, 120, CH, !s.ratioSet ? 'taper' : nm, s.ratioSet ? a : '', KW_F_M, ask ? ST_ASK : ST_LIVE, lock ? 0 : U_TAPER);
-    this.cell(26, 136, CY, 68, CH, 'feed', p, KW_F_M, ST_LIVE, feed);
+    this.cell(24, 8, this.cy_, 120, CH, !s.ratioSet ? 'taper' : nm, s.ratioSet ? a : '', KW_F_M, ask ? ST_ASK : ST_LIVE, lock ? 0 : U_TAPER);
+    this.cell(26, 136, this.cy_, 68, CH, 'feed', p, KW_F_M, ST_LIVE, feed);
     pn = F('%d', s.passes);
     v = F('%s|%d|%d|%d', pn, s.taperSteps, pass, 28 === this.pressedSlot_);
     let pic = this.dirty(32, fnv(v));
     if (pic) this.cache_[28] = this.cache_[29] = 0;
-    this.cell(28, 212, CY, 104, CH, 'passes', pn, KW_F_M, ST_LIVE, pass);
-    if (pic) this.roughPics(218, CY + 34, s.taperSteps, this.pressable(28, pass ? P.touch : P.bg));
-    this.cell(30, 324, CY, 84, CH, 'side', s.aux ? 'outside' : 'inside', KW_F_M, ST_LIVE, side);
+    this.cell(28, 212, this.cy_, 104, CH, 'passes', pn, KW_F_M, ST_LIVE, pass);
+    if (pic) this.roughPics(218, this.cy_ + 34, s.taperSteps, this.pressable(28, pass ? P.touch : P.bg));
+    this.cell(30, 324, this.cy_, 84, CH, 'side', s.aux ? 'outside' : 'inside', KW_F_M, ST_LIVE, side);
     return;
   }
   if (!j.pm) {
-    this.cell(24, 8, CY, 196, CH, fl, p, KW_F_L, ST_LIVE, feed);
-    this.cell(26, 212, CY, 196, CH, 'direction', s.mode === 1 ? (s.duprDu >= 0 ? 'to the centre' : 'outward') : s.duprDu >= 0 ? 'to the chuck' : 'to tailstock', KW_F_M, ST_LIVE, lock ? 0 : K_REVERSE);
+    this.cell(24, 8, this.cy_, 196, CH, fl, p, KW_F_L, ST_LIVE, feed);
+    this.cell(26, 212, this.cy_, 196, CH, 'direction', s.mode === 1 ? (s.duprDu >= 0 ? 'to the centre' : 'outward') : s.duprDu >= 0 ? 'to the chuck' : 'to tailstock', KW_F_M, ST_LIVE, lock ? 0 : K_REVERSE);
     return;
   }
   if (s.mode === 4) {            // strona jest w nazwie trybu: TURN albo BORE
     let q = s.pick >= KW_PICK_FEEDS && s.pick < KW_PICK_COUNT ? kwPicks[s.pick] : 0;
-    this.cell(24, 8, CY, q ? 92 : 128, CH, 'feed', p, KW_F_L, ST_LIVE, feed);
-    this.cell(26, q ? 108 : 144, CY, q ? 172 : 264, CH, 'passes', v, KW_F_L, ST_LIVE, pass);
-    if (q) this.cell(28, 288, CY, 120, CH, s.pickLeft ? 'then left' : 'then cut', q.label, KW_F_M, ST_LIVE, lock ? 0 : KW_PICK + s.pick + (s.pickLeft ? 100 : 0));
+    this.cell(24, 8, this.cy_, q ? 92 : 128, CH, 'feed', p, KW_F_L, ST_LIVE, feed);
+    this.cell(26, q ? 108 : 144, this.cy_, q ? 172 : 264, CH, 'passes', v, KW_F_L, ST_LIVE, pass);
+    if (q) this.cell(28, 288, this.cy_, 120, CH, s.pickLeft ? 'then left' : 'then cut', q.label, KW_F_M, ST_LIVE, lock ? 0 : KW_PICK + s.pick + (s.pickLeft ? 100 : 0));
     return;
   }
   if (s.mode === 6 && s.cutoff) {
-    this.cell(24, 8, CY, 92, CH, 'feed', p, KW_F_L, ST_LIVE, feed);
+    this.cell(24, 8, this.cy_, 92, CH, 'feed', p, KW_F_L, ST_LIVE, feed);
     if (s.peckDu > 0) v = kwFmtLen(s.peckDu, s.measure, 1); else v = F('none');
-    this.cell(26, 108, CY, 116, CH, 'peck every', v, KW_F_M, ST_LIVE, lock ? 0 : U_FIELD + KW_FD_PECK);
-    this.cell(28, 232, CY, 176, CH, 'edge on the face', s.edgeTail ? 'tailstock side' : 'chuck side', KW_F_M, ST_LIVE, lock ? 0 : KW_EDGE);
+    this.cell(26, 108, this.cy_, 116, CH, 'peck every', v, KW_F_M, ST_LIVE, lock ? 0 : U_FIELD + KW_FD_PECK);
+    this.cell(28, 232, this.cy_, 176, CH, 'edge on the face', s.edgeTail ? 'tailstock side' : 'chuck side', KW_F_M, ST_LIVE, lock ? 0 : KW_EDGE);
     return;
   }
-  this.cell(24, 8, CY, 92, CH, 'feed', p, KW_F_L, ST_LIVE, feed);
-  this.cell(26, 108, CY, 172, CH, 'passes', v, KW_F_L, ST_LIVE, pass);
-  if (s.mode === 5) this.cell(28, 288, CY, 120, CH, 'direction', s.duprDu >= 0 ? 'to centre' : 'outward', KW_F_M, ST_LIVE, lock ? 0 : K_REVERSE);
-  else this.cell(28, 288, CY, 120, CH, 'side', insideNow(s) ? 'inside' : 'outside', KW_F_M, ST_LIVE, side);
+  this.cell(24, 8, this.cy_, 92, CH, 'feed', p, KW_F_L, ST_LIVE, feed);
+  this.cell(26, 108, this.cy_, 172, CH, 'passes', v, KW_F_L, ST_LIVE, pass);
+  if (s.mode === 5) this.cell(28, 288, this.cy_, 120, CH, 'direction', s.duprDu >= 0 ? 'to centre' : 'outward', KW_F_M, ST_LIVE, lock ? 0 : K_REVERSE);
+  else this.cell(28, 288, this.cy_, 120, CH, 'side', insideNow(s) ? 'inside' : 'outside', KW_F_M, ST_LIVE, side);
 }
 
   drawProgram(s) {
@@ -833,19 +837,24 @@ class Core {
   }
 }
 
-  info(w, lab, txt, fg, n, of) {
+  info(w, h, lab, txt, fg, n, of) {
   let d = '';
   let pg = this.pageN_ > 1 ? Math.trunc(idiv(this.now_ - this.m_.msgAt, 3000) % this.pageN_) : 0;
-  d = F('%d|%u|%d/%d|%s|%s', w, fg, n, of, lab, txt);
-  let h = fnv(d);
-  if (!this.full_ && this.cache_[42] === (h ^ pg * 2654435761)) return;
-  this.fill(8, AY, w, AH, P.bg);
+  d = F('%d,%d|%u|%d/%d|%s|%s', w, h, fg, n, of, lab, txt);
+  let hs = fnv(d);
+  if (!this.full_ && this.cache_[42] === (hs ^ pg * 2654435761)) return;
+  let t = this.pic_ ? IY : AY, end = t + h - (of > 0 ? 12 : of < 0 ? 28 : 0), tw = w - 12, cw = this.pic_ ? 384 : tw;
+  if (this.pic_ && w < 400) { this.fill(8, t, 400, AY - t, P.bg); this.fill(8, AY, w, AH, P.bg); } else this.fill(8, t, w, h, P.bg);
   this.cache_[43] = 0;                        // pasek przejsc lezy na tym samym polu
-  let t = AY + 2;
-  if (lab[0]) { this.put(16, t, w - 12, 26, KW_F_S, P.lab, P.bg, 0, lab); t += 26; }
-  this.message(16, t, w - 12, AY + (of > 0 ? 80 : of < 0 ? 64 : AH) - t, fg, P.bg, 0, txt, KW_F_M, KW_F_S);
-  this.cache_[42] = h ^ this.pageI_ * 2654435761;
-  if (this.pageN_ > 1) { d = F('%d/%d', this.pageI_ + 1, this.pageN_); this.put(w - 34, AY + 2, 40, 26, KW_F_S, P.lab, P.bg, 2, d); }
+  if (!this.pic_) t += 2;
+  if (this.pic_) this.message(16, t, tw, end - t, fg, P.bg, 0, txt, of === 0 && w === 400 && end - t - (lab[0] ? 30 : 0) >= FH[KW_F_XL] && kwTextW(KW_F_XL, txt) <= tw ? KW_F_XL : KW_F_L, KW_F_M, lab, cw);
+  else {
+    if (lab[0]) this.put(16, t, cw, 26, KW_F_S, P.lab, P.bg, 0, lab);
+    let y = t + (lab[0] ? 26 : 0);
+    this.message(16, y, tw, end - y, fg, P.bg, 0, txt, KW_F_M, KW_F_S);
+  }
+  this.cache_[42] = hs ^ this.pageI_ * 2654435761;
+  if (this.pageN_ > 1) { d = F('%d/%d', this.pageI_ + 1, this.pageN_); this.put(cw - 22, t, 40, 26, KW_F_S, P.lab, P.bg, 2, d); }
   for (let i = 0; i < of; i++) this.fill(16 + i * 40, AY + 84, 34, 5, i < n ? P.ask : P.line);
 }
 
@@ -901,9 +910,10 @@ class Core {
         big = cutAt(big, '. START');            // START jest tuz obok
       }
       else if (pm) {
-        if (offNow(s)) { small = F('pass %d of %d', op ? op : 1, np); big = F('press RESET'); }
+        if (offNow(s)) { small = F('pass %d of %d', op ? op : 1, np); big = F('Press RESET'); }
+        else if (this.pic_) big = F('Pass %d of %d', op ? op : 1, np);
         else { small = F('paused in'); big = F('pass %d of %d', op ? op : 1, np); }
-        if (s.cutoff && s.mode === 6) { small = F('%s', offNow(s) && begins(prompt, 'Blade') ? 'blade in the cut' : ''); big = F('%s', offNow(s) ? 'press RESET' : 'Paused'); }
+        if (s.cutoff && s.mode === 6) { small = F('%s', offNow(s) && begins(prompt, 'Blade') ? 'blade in the cut' : ''); big = F('%s', offNow(s) ? 'Press RESET' : 'Paused'); }
       }
       else big = F('%s', offNow(s) ? 'Press RESET' : 'Paused');
       fg = P.warn;
@@ -982,7 +992,7 @@ class Core {
     else if (s.mode === 7) go = s.aux ? 'Which root Ø?' : 'Which thread Ø?';
     else { go = s.mode === 5 ? 'Which end Ø?' : s.mode === 6 ? 'How deep? End Ø' : 'Which end Ø?'; if (s.mode === 5) tip = '0 = the centre'; if (s.mode === 6) tip = 'Z = the chuck-side edge'; }
     small = F('%d of %d: %s', n, of, tip);
-    if (kwTextW(KW_F_S, small) > (step === KW_FD_START ? 388 : 276)) small = F('%s', tip);
+    if (kwTextW(KW_F_S, small) > (this.pic_ ? 384 : step === KW_FD_START ? 388 : 276)) small = F('%s', tip);
     if (s.note) { small = ''; big = F('%s', prompt); fg = P.warn; }     // odmowa jest wazniejsza niz pytanie
     else big = F('%s', typed ? 'Is this right?' : go);
     if (step === KW_FD_THREAD) { ml = F('CHOOSE'); ms = F('metric, UN or G'); code = U_PICK; }
@@ -1089,7 +1099,7 @@ class Core {
   }
 
   if (this.actSig_ !== lay + 1) {
-    if (!this.full_) this.fill(8, AY, 400, AH, P.bg);
+    if (!this.full_) this.fill(8, this.pic_ ? IY : AY, 400, this.pic_ ? H - M - IY : AH, P.bg);
     this.cache_[41] = this.cache_[42] = this.cache_[43] = this.cache_[44] = 0;
     this.actSig_ = lay + 1;
   }
@@ -1098,313 +1108,101 @@ class Core {
   if (mc === P.bg) { this.hit(RX, AY, RW, AH, code, 40); let d = ''; d = F('g%s|%s', ml, ms); if (this.dirty(40, fnv(d))) { this.ring(RX, AY, RW, AH, P.line, P.bg); this.put(RX + 8, AY + 9, RW - 16, 46, KW_F_L, mf, P.bg, 1, ml); this.put(RX + 8, AY + 57, RW - 16, 26, KW_F_S, P.lab, P.bg, 1, ms); } }
   else this.mainButton(40, RX, RW, mc, mf, ml, ms, mb, code);
   if (lay === SIDE) this.button(41, 304, AY, 104, AH, P.touch, P.txt, KW_F_M, sl, ss, sideCode);
-  if (lay === HOLD) {
+  let IH = this.pic_ ? H - M - IY : AH;
+  if (lay === HOLD) {                     // START szeroki, ale 36 px od STOP
     let off = offNow(s) && (!prog || begins(prompt, 'Spindle') || begins(prompt, 'Set F'));
-    this.button(44, 184, AY, 196, AH, off ? P.touch : P.go, off ? P.lab : P.on, KW_F_L, 'START', off ? 'first RESET' : 'continue', K_ON);
-    this.info(168, small, big, fg, 0, pm ? -1 : 0);
-    if (pm) this.progress(s, 16, AY + 78, 156, 8, P.warn);
+    this.button(44, this.pic_ ? 8 : 184, AY, this.pic_ ? 372 : 196, AH, off ? P.touch : P.go, off ? P.lab : P.on, KW_F_L, 'START', off ? 'first RESET' : 'continue', K_ON);
+    if (this.pic_) this.info(400, 76, small, big, fg, 0, 0); else this.info(168, AH, small, big, fg, 0, pm ? -1 : 0);
+    if (pm) { if (this.pic_) this.progress(s, 16, 360, 364, 12, P.warn); else this.progress(s, 16, AY + 78, 156, 8, P.warn); }
   } else if (s.on && pm) {
-    this.info(400, small, big, fg, 0, -1);
-    this.progress(s, 16, AY + 68, 384, 20, s.hold ? P.warn : P.go);
-  } else this.info(lay === SIDE ? 288 : 400, small, big, fg, n, of);
-}
-
-  steel(xr, xl, rf, rs) {
-  for (let b = 0; b < 5; b++) {
-    let a = CL + b * 24, z = a + 24 > rs ? rs : a + 24, m = clampi(rf, a, z);
-    this.fill(52, a, xr - 52, m - a, P.steel[b]);
-    this.fill(52, m, xl - 52, z - m, P.steel[b]);
-  }
+    this.info(400, this.pic_ ? 120 : AH, small, big, fg, 0, this.pic_ ? 0 : -1);
+    if (this.pic_) this.progress(s, 16, 412, 384, 32, s.hold ? P.warn : P.go); else this.progress(s, 16, AY + 68, 384, 20, s.hold ? P.warn : P.go);
+  } else this.info(lay === SIDE ? 288 : 400, IH, small, big, fg, n, of);
 }
 
   arrowV(x, y1, y2, c) {
-  let s = y2 > y1 ? 1 : -1;
-  this.fill(x - 5, y1 < y2 ? y1 : y2, 11, labs(y2 - y1), P.well);       // ciemne tlo: niebieski na metalu jest nieczytelny
-  this.fill(x - 1, y1 < y2 ? y1 : y2, 3, labs(y2 - y1), c);
-  for (let i = 1; i < 5; i++) this.fill(x - i, s > 0 ? y2 - 2 * i - 1 : y2 + 2 * i, 2 * i + 1, 2, c);
+  let s = y2 > y1 ? 1 : -1, a = s > 0 ? y1 : y2 + 10;
+  this.fill(x - 10, s > 0 ? y1 : y2, 21, labs(y2 - y1), P.well);          // ciemne tlo: niebieski na metalu jest nieczytelny
+  this.fill(x - 2, a, 5, labs(y2 - y1) - 10, c);
+  for (let i = 0; i < 6; i++) this.fill(x - 1 - i, s > 0 ? y2 - 2 * i - 2 : y2 + 2 * i, 2 * i + 3, 2, c);
 }
 
   arrowH(x1, x2, y, c) {
   let s = x2 > x1 ? 1 : -1;
-  this.fill(x1 < x2 ? x1 : x2, y - 1, labs(x2 - x1), 3, c);
-  for (let i = 1; i < 5; i++) this.fill(s > 0 ? x2 - 2 * i - 1 : x2 + 2 * i, y - i, 2, 2 * i + 1, c);
+  this.fill(s > 0 ? x1 : x2 + 10, y - 2, labs(x2 - x1) - 10, 5, c);
+  for (let i = 0; i < 6; i++) this.fill(s > 0 ? x2 - 2 * i - 2 : x2 + 2 * i, y - 1 - i, 2, 2 * i + 3, c);
 }
 
-  cutter(kind, x, y, inn, w, low) {
+  cutter(kind, x, y, inn) {
   const r = (dx, dy, ww, h, c) => { this.fill(x + dx, inn ? y - dy - h : y + dy, ww, h, c); };
-  if (kind === 2) {
-    // ostrze jest dlugie: oprawka zostaje pod pretem (low), nawet gdy przecinak dochodzi do osi
-    let len = low - y + 6 > 38 ? low - y + 6 : 38;
-    r(0, 0, w, 8, P.tool); r(2, 8, w - 4, inn ? 14 : len - 8, P.hold);
-    if (inn) r(0, 16, SKR - 4 - x, 10, P.hold); else r(-4, len, w + 10, 26, P.hold);
-    return;
-  }
-  if (inn) r(6, 14, SKR - 4 - x - 6, 12, P.hold); else r(kind === 3 ? -13 : 3, 18, 27, 36, P.hold);
-  if (kind === 3) { for (let i = 0; i < 8; i++) { let h = i + 1; r(-h, 2 * i, 2 * h + 1, 2, P.tool); } r(-9, 16, 19, inn ? 4 : 6, P.tool); return; }
-  for (let i = 0; i < 7; i++) r(idiv(i, 3), 2 * i, 4 + 3 * i - idiv(i, 3), 2, P.tool);
-  r(2, 14, 22, inn ? 4 : 8, P.tool);
-}
-
-  sketch(k) {
-  this.fill(8, BY, 400, 216, P.well);
-  // uchwyt i szczeka
-  this.fill(8, CL, 40, 176, P.chuck); this.fill(48, CL, 4, 176, P.line);
-  let cutW = k.xR - k.xL;
-  let A = P.ask;
-  if (k.mode === 5) {                         // FACE: material znika od czola, w kierunku osi
-    let x = k.xL + Math.trunc((k.xR - k.xL) * k.qPrev);
-    this.steel(k.xL, k.xL, RO, RO);
-    for (let b = 0; b < 5; b++) { let a = CL + b * 24, z = clampi(k.yR, a, a + 24); this.fill(k.xL, a, k.xR - k.xL, z - a, P.steel[b]); }
-    this.fill(k.xL, k.yR, x - k.xL, k.yS - k.yR, P.cut);
-    for (let i = 1, last = -9; i < k.n; i++) { let xx = k.xR - idiv(cutW * i, k.n); if (xx < x && labs(xx - last) >= 5) { this.fill(xx, k.yR, 1, k.yS - k.yR, P.cutLine); last = xx; } }
-    if (k.fin) this.fill(k.xL, k.yR, k.fin, k.yS - k.yR, P.fin);
-  } else if (k.mode === 6) {                  // GROOVE, CUTOFF: czesc, ktora odpadnie, jest jasniejsza
-    if (k.in) { this.steel(FACE, FACE, RO, RO); this.fill(66, CL, FACE - 66, k.yS - CL, P.well); }
-    else this.steel(FACE, FACE, RO, RO);
-    if (k.cut && !k.done) for (let b = 1; b < 5; b++) this.fill(k.xR, CL + b * 24, FACE - k.xR, 24, P.steel[b - 1]);
-    if (k.cut && k.done) this.fill(k.xL, CL, FACE + 1 - k.xL, RO - CL, P.well);
-    else this.fill(k.xL, k.in ? k.yS : k.yR, k.xR - k.xL, labs(k.yR - k.yS), k.done ? P.well : P.cut);
-  } else if (k.mode === 7) {                  // THREAD: zarys zebow, glebszy z kazdym przejsciem
-    this.steel(FACE, FACE, RO, RO);
-    if (k.in) this.fill(66, CL, FACE - 66, k.yS - CL, P.well);
-    let c = k.ask === KW_FD_THREAD ? A : P.well;
-    for (let x = k.xL; x + 18 <= k.xR; x += 20) for (let i = 0; i < 4; i++) this.fill(x + 2 + 2 * i, k.in ? k.yS + i * 3 : k.yS - 3 - i * 3, 15 - 4 * i, 3, c);
-  } else if (k.mode === 3 || k.mode === 4 || k.mode > 7) {   // TURN, BORE, TAPER, CHAMFER
-    let flat = k.yR === k.yL;
-    this.steel(FACE, flat && !k.in ? k.xL : FACE, flat && !k.in ? k.yR : RO, RO);
-    if (k.in) this.fill(66, CL, FACE - 66, k.yS - CL, P.well);
-    else if (flat && k.xR < FACE) for (let b = 0; b < 5; b++) { let a = CL + b * 24, m = clampi(k.yR, a, a + 24); this.fill(k.xR, m, FACE - k.xR, a + 24 - m, P.steel[b]); }
-    let span = k.yS - k.yR;
-    if (flat) {                              // walec: pas do zebrania, linie przejsc, zielony naddatek
-      let top = k.yR + Math.trunc(span * k.qPrev);
-      if (k.in) this.fill(k.xL, k.yS, cutW, top - k.yS, P.well);         // to juz zebrano
-      this.fill(k.xL, k.in ? top : k.yR, cutW, labs(top - k.yR), P.cut);
-      for (let i = 1, last = -9; i < k.n; i++) {
-        let y = k.yS - idiv(span * i, k.n);
-        if ((k.in ? y > top : y < top) && labs(y - last) >= 5) { this.fill(k.xL, y, cutW, 1, P.cutLine); last = y; }
-      }
-      if (k.fin) this.fill(k.xL, k.in ? k.yR - k.fin : k.yR, cutW, k.fin, P.fin);
-    } else {                                 // stozek: poziome paski miedzy zarysem koncowym a tym, co juz zebrano
-      let lo = k.in ? k.yS : k.yR, hi = k.in ? k.yR : k.yS, sh = Math.trunc(span * k.qPrev), dy = k.yL - k.yR;
-      for (let y = lo; y < hi; y += 4) {
-        let yc = y + 2, h = y + 4 > hi ? hi - y : 4;
-        let xf = clampi(k.xR - idiv((yc - k.yR) * cutW, dy), k.xL, k.xR), xb = clampi(k.xR - idiv((yc - sh - k.yR) * cutW, dy), xf, k.xR);
-        if (k.steps) xb = (k.in ? yc < k.yS + sh - span : yc > k.yR + sh) ? xf : k.xR;       // schodek zdjety w calosci
-        this.fill(xf, y, xb - xf, h, P.cut);
-        this.fill(xb, y, k.xR - xb, h, P.well);
-      }
-      if (!k.done) for (let i = 1, last = -9; i < k.n; i++) {      // przejscia: schodki wzdluz osi albo rownolegle do stozka
-        let d = idiv(span * i, k.n), y = k.yS - d;
-        if (labs(d - last) < 5) continue;
-        if (k.steps) { if (labs(span) - labs(d) < 4 || labs(d) < labs(span) * (1 - k.qPrev) + 1) continue; let x = clampi(k.xR - idiv((y - k.yR) * cutW, dy), k.xL, k.xR); this.fill(x, y, k.xR - x, 1, P.cutLine); }
-        else if (k.qPrev >= 1) { let x = clampi(k.xR - idiv((k.yS - (k.yR + span - d)) * cutW, dy), k.xL, k.xR); this.out('line %d,%d,%d,%d,%u', k.xR, y, x, x > k.xL ? k.yS : k.yL + span - d, P.cutLine); }
-        last = d;
-      }
-      for (let i = 0; i < 2; i++) this.out('line %d,%d,%d,%d,%u', k.xR, k.yR + i, k.xL, k.yL + i, k.ask === KW_FD_RATIO ? A : k.fin ? P.fin : P.cutLine);
-    }
-  } else {                                   // FEED, FEED X, reszta: pret i strzalka kierunku
-    this.steel(FACE, FACE, RO, RO);
-  }
-  this.fill(52, RO, 30, 40, P.chuck); this.fill(52, RO, 30, 2, P.line); this.fill(52, RO + 38, 18, 18, P.chuck);
-  if (k.lc) { this.hatch(k.lc - 28 < 52 ? 52 : k.lc - 28, RO + 2, k.lc - 28 < 52 ? k.lc - 52 : 28, SKB - RO - 4); this.fill(k.lc, RO + 2, 3, SKB - RO - 4, P.danger); }
-  if (k.lt) { this.hatch(k.lt, CL + 4, SKR - k.lt, RO - CL - 4); this.fill(k.lt - 3, CL + 4, 3, RO - CL - 4, P.danger); }
-  if (k.lx) { this.fill(k.lc ? k.lc : 84, SKB - 3, SKR - (k.lc ? k.lc : 84), 3, P.danger); }
-  for (let x = 20; x < 400; x += 48) this.fill(x, CL - 1, x + 38 > 400 ? 400 - x : 38, 1, P.lab);      // os
-
-  // jeden podswietlony wymiar
-  let bx = k.in ? 96 : 230, by = k.yR;
-  if (k.ask === KW_FD_START) {
-    let y = k.yS;
-    this.fill(k.tx, CL, 1, y - CL, A); this.fill(k.xR < FACE ? k.xR : FACE, y, k.tx - (k.xR < FACE ? k.xR : FACE) + 8, 1, A);
-    this.out('cirs %d,%d,6,%u', k.tx, y, A);
-    if (k.in) this.put(96, 218, 220, 34, KW_F_M, A, P.well, 2, k.lab, 3); else this.put(96, 250, 226, 34, KW_F_M, A, P.well, 2, k.lab, 3);
-  } else if (k.ask === KW_FD_THREAD || k.ask === KW_FD_RATIO) {
-    this.put(k.mode === 7 ? 96 : 60, k.in ? 214 : 222, 226, 34, KW_F_M, A, P.well, k.in ? 1 : 2, k.lab, 3);
-  } else if (k.ask === KW_FD_BLADE) {         // przecinak: szerokosc
-    this.fill(k.xL - 40, 236, 40, 3, A); this.fill(k.xR, 236, 40, 3, A);
-    for (let i = 1; i < 5; i++) { this.fill(k.xL - 2 * i, 237 - i, 2, 2 * i + 1, A); this.fill(k.xR + 2 * i - 2, 237 - i, 2, 2 * i + 1, A); }
-    this.put(k.xR + 44, 220, 130, 34, KW_F_M, A, P.well, 0, k.lab, 3);
-  } else if (k.ask === 100 || k.ask === 105) { // Z: linia konca i strzalka od czola
-    let x = k.ask === 105 ? k.xR : k.xL;
-    if (k.in) { this.fill(x - 1, CL + 4, 3, 170, A); this.arrowH(FACE, x, 246, A); }
-    else { this.fill(x - 1, k.yR - 16 < CL ? CL : k.yR - 16, 3, 246 - (k.yR - 16 < CL ? CL : k.yR - 16) + 6, A); this.arrowH(FACE, x, 246, A); }
-    this.fill(FACE, RO, 1, 44, P.line);
-    let w = kwTextW(KW_F_M, k.lab) + 8, c = idiv(FACE + x, 2) - idiv(w, 2);
-    this.put(k.ask === 105 && c < x + 6 ? x + 10 : clampi(c < x + 6 ? x - w : c, 84, FACE - w), 252, w, 34, KW_F_M, A, P.well, 1, k.lab, 3);
-  } else if (k.ask === 101) {                 // start Z: kawalek przed czolem
-    let x = k.xR < FACE ? k.xR : FACE + 34;
-    this.fill(x, CL + 20, 3, 60, A); this.arrowH(FACE, x, CL + 50, A);
-    this.put(330, CL + 84, 76, 34, KW_F_M, A, P.well, 0, k.lab, 3);
-  } else if (k.ask) {                        // Ø: strzalka od osi
-    if (k.ask === 102) by = k.yS;
-    else if (k.ask === 104) { by = k.yL; bx = k.xL + 1; }
-    else if (k.mode === 3) bx = k.xR - 3;
-    else if (k.mode === 6) bx = k.xL - 16;
-    else if (k.mode === 5) bx = k.xL + idiv(k.xR - k.xL, 2);
-    if (by < CL + 14) by = CL + 14;
-    this.arrowV(bx, CL, by, A);
-    let w = kwTextW(KW_F_M, k.lab) + 4;
-    let right = bx + 8 + w < (k.in ? FACE : k.mode === 3 && k.ask === 104 ? FACE + 60 : FACE);
-    let ty = k.in ? CL + 2 : CL + 14;
-    if (by - CL < 40 && !k.in) ty = by + 8 > 250 ? 250 : by + 8;
-    let lx = right ? bx + 5 : bx - 9 - w;
-    this.fill(lx, ty, w + 4, 34, P.well);
-    this.put(lx + 4, ty, w - 4, 34, KW_F_M, A, P.well, 0, k.lab, 3);
-  }
-  if (k.cut && k.ask === 0 && !k.done && FACE - k.xR > 70) this.put(k.xR + 4, CL + 30, FACE - k.xR - 8, 34, KW_F_M, P.on, P.well, 1, k.lab, 3);
-  if (k.mode < 3) {
-    let fx = k.mode === 1;
-    if (fx) { if (k.op > 0) this.arrowV(352, 238, 168, P.go); else this.arrowV(352, 168, 238, P.go); this.cutter(1, FACE - 26, RO + 2, false, 0); }
-    else { this.arrowH(k.op > 0 ? 300 : 110, k.op > 0 ? 110 : 300, 274, P.go); this.cutter(1, 200, RO + 2, false, 0); }
-  }
-}
-
-  sketchMove(k) {
-  if (this.skX_ === k.tx && this.skY_ === k.ty) return;
-  let first = this.skX_ < 0;
-  let ox = first ? k.tx : this.skX_, oy = first ? k.ty : this.skY_;
-  let c = P.well;
-  if (k.live || !first) {
-    if (k.mode === 5) {
-      let x0 = k.xL + Math.trunc((k.xR - k.xL) * k.qNow), x1 = k.xL + Math.trunc((k.xR - k.xL) * k.qPrev);
-      if (first || k.ty < oy) this.fill(x0, k.ty, x1 - x0, (first ? k.yS : oy) - k.ty, c);
-      if (!first) this.fill(k.tx, k.ty < oy ? k.ty : oy, 34, labs(oy - k.ty) + 58, c);
-    } else if (k.mode === 6) {
-      if (first) this.fill(k.xL, k.in ? k.yS : k.ty, k.xR - k.xL, labs(k.ty - k.yS), c);
-      else if (k.in) { this.fill(k.xL, k.yS - 28, SKR - 4 - k.xL, 28, c); this.fill(k.xL, k.yS, k.xR - k.xL, (k.ty > oy ? k.ty : oy) - k.yS, c); }
-      else { let y = k.ty < oy ? k.ty : oy; this.fill(k.xL - 4, k.yS, k.xR - k.xL + 10, SKB - k.yS, c); this.fill(k.xL, y, k.xR - k.xL, k.yS - y, c); }
-    } else if (k.mode === 3 || k.mode === 4) {
-      let span = k.yS - k.yR, a = Math.trunc(span * k.qNow), b = Math.trunc(span * k.qPrev), from = k.tx, to = first ? k.xR : ox, step = k.yR === k.yL ? 400 : 4;
-      const now = (x) => { let y = yAt(k.yR, k.yL, k.xR, k.xL, x < k.xR ? x : k.xR); if (k.steps) { let l = k.yR + a; return k.in ? (y < l ? y : l) : (y > l ? y : l); } y += a; return k.in ? (y < k.yS ? k.yS : y) : (y > k.yS ? k.yS : y); };
-      if (to > k.xR) to = k.xR;
-      for (let x = from; x < to; x += step) {              // warstwa zebrana od ostatniego razu
-        let w = x + step > to ? to - x : step, y0 = now(x), y1 = k.steps ? k.yR + b : y0 - a + b;
-        if (k.steps && (k.in ? y1 >= y0 : y1 <= y0)) continue;
-        if (step === 4) y1 += k.in ? -4 : 4;               // schodki rysunku siegaja troche dalej niz linia
-        if (k.in) { if (y1 < k.yS) y1 = k.yS; this.fill(x, y1, w, y0 - y1, c); } else { if (y1 > k.yS) y1 = k.yS; this.fill(x, y0, w, y1 - y0, c); }
-      }
-      if (!first) {                                         // slad po starym nozu
-        if (k.in) {
-          let x = ox < k.tx ? ox : k.tx, top = k.yS - 30, low = oy > k.ty ? oy : k.ty;
-          this.fill(x, top, k.xR - x, now(x) - top, c); this.fill(ox, top, 30, now(ox) - top, c); this.fill(k.xR, top, SKR - 4 - k.xR, low - top, c);
-        }
-        else { this.fill(ox, now(ox), 34, 58, c); if (k.tx < ox) this.fill(k.tx, now(k.tx), ox - k.tx, 58, c); }
-      }
-    } else if (k.mode === 7 && !first) {
-      if (k.in) this.fill(ox < k.tx ? ox - 10 : k.tx - 10, k.yS - 28, SKR - 4 - (ox < k.tx ? ox : k.tx) + 10, 28, c);
-      else this.fill(ox - 14, k.yS + 1, 32, 58, c);
-    }
-  }
-  this.cutter(k.mode === 6 ? 2 : k.mode === 7 ? 3 : 1, k.tx, k.ty, k.in, k.xR - k.xL, k.yS);
-  this.skX_ = k.tx; this.skY_ = k.ty;
+  if (inn) r(6, 14, 400 - x, 10, P.hold); else r(kind === 1 ? 3 : -13, 16, 27, 20, P.hold);
+  if (kind === 2) r(-6, 0, 13, 16, P.tool);
+  else if (kind === 3) for (let i = 0; i < 9; i++) r(-1 - i, 2 * i, 2 * i + 3, 2, P.tool);
+  else { for (let i = 0; i < 7; i++) r(idiv(i, 3), 2 * i, 4 + 3 * i - idiv(i, 3), 2, P.tool); r(2, 14, 22, inn ? 4 : 6, P.tool); }
 }
 
   drawSketch(s) {
   let j = job(s);
-  const k = {};
-  Object.assign(k, { ask: 0, op: 0, fin: 0, lc: 0, lt: 0, lx: 0, lab: '', cut: false, steps: false, done: false, live: false });
-  k.mode = s.mode; k.in = insideNow(s); k.on = s.on; k.n = passCount(s); k.qPrev = 1; k.qNow = 1;
-  let d0 = j.v[2], d1 = j.v[3], z0 = j.v[0], z1 = j.v[1];        // promienie i Z, 0,1 um
-  let h0 = j.has[2], h1 = j.has[3];
-  let ppm = h0 && d0 > 0 ? 120.0 / d0 : 120.0 / 150000;          // px na 0,1 um: skala z Ø startowej
-  let xe = j.has[1] ? FACE - clampi(Math.trunc(z1 * ppm), 48, 226) : s.mode === 3 ? 132 : 146;
-  if (s.mode > 7) xe = 146;
-  k.xR = j.has[0] && z0 > 0 ? FACE - clampi(Math.trunc(z0 * ppm), 14, FACE - xe - 34 > 14 ? FACE - xe - 34 : 14) : FACE;
-  k.xL = xe;
-  if (s.mode === 5) {
-    k.xR = FACE; k.xL = FACE - (j.has[0] && j.has[1] ? clampi(Math.trunc(labs(j.v[1] - j.v[0]) * ppm), 34, 90) : 56);
-    k.yS = RO; k.yR = k.yL = h1 ? CL + (d1 <= 0 ? 0 : clampi(Math.trunc(120 * d1 / (h0 && d0 > d1 ? d0 : d1 * 2)), 16, 106)) : j.step === j.ro[3] ? CL + 36 : CL;
-  } else if (k.in) {
-    k.yR = k.yL = CL + 84;
-    k.yS = CL + (h0 && h1 && d1 > 0 ? clampi(Math.trunc(84 * d0 / d1), 42, 70) : 50);
-    if (s.mode === 6) { k.xL = 180; k.xR = 206; }
-    if (s.mode === 7) k.yS = CL + 70;
-    if (s.mode === 3) {
-      let c = coneOf(s, j);
-      k.yL = k.yS;
-      if (h1 && d1 > 0 && c.ok) k.yL = CL + clampi(Math.trunc(84 * (c.d / 2) / d1), k.yS - CL, 74);
-    }
-  } else {
-    k.yS = RO;
-    k.yR = k.yL = h1 ? CL + (d1 <= 0 ? 0 : clampi(Math.trunc(120 * d1 / (h0 && d0 > 0 ? d0 : d1 * 1.6)), 20, 106)) : CL + 74;
-    if (s.mode === 6) { k.xL = 180; k.xR = 206; }
-    if (s.mode === 7) k.yR = k.yL = RO - 12;
-    if (s.mode === 3) {
-      let c = coneOf(s, j);
-      k.yL = RO;
-      if (h1 && c.ok && h0 && d0 > 0) k.yL = CL + clampi(Math.trunc(120 * (c.d / 2) / d0), k.yR - CL + 14, 120);
-    }
-  }
-  if (s.mode === 6 && s.cutoff) {
-    k.cut = true;
-    let len = s.partLenDu > 0 ? clampi(Math.trunc(s.partLenDu * ppm), 40, 190) : 130, w = s.bladeDu > 0 ? clampi(Math.trunc(s.bladeDu * ppm), 10, 26) : 16;
-    k.xR = FACE - len; k.xL = k.xR - w;
-    k.yR = k.yL = h1 && d1 > 0 && h0 && d0 > 0 ? CL + clampi(Math.trunc(120 * d1 / d0), 16, 100) : !h1 && j.step === j.ro[3] ? CL + 34 : CL;
-    if (s.partLenDu > 0) k.lab = num(s.partLenDu, s.measure);
-  }
-  k.steps = s.mode === 3 && s.taperSteps;
-  if (k.steps && !s.on && j.all) { k.n = stepCount(s, j) + 1; k.steps = k.n > 1; }
-  k.done = !s.on && s.done === 1;
-  // granice: zawsze po wlasciwej stronie konca ciecia, nawet gdy skala jest obcieta
-  if (s.hasLim[0]) {
-    let end = s.mode === 6 && s.cutoff ? s.partLenDu + s.bladeDu : j.has[1] ? (j.v[1] > j.v[0] ? j.v[1] : j.v[0]) : -9000000;
-    k.lc = FACE - clampi(Math.trunc(s.limDu[0] * ppm), 30, 236);
-    if (end > -9000000) k.lc = end > s.limDu[0] ? clampi(k.lc, k.xL + 8, FACE - 30) : clampi(k.lc, 86, k.xL - 6 > 86 ? k.xL - 6 : 86);
-  }
-  if (s.hasLim[1]) k.lt = clampi(FACE - Math.trunc(s.limDu[1] * ppm), FACE + 40, SKR - 14);
-  if (s.hasLim[2]) k.lx = 1;
-  if (j.all && finishing(s, j)) k.fin = 4;
-  if (!j.pm) { k.op = s.duprDu >= 0 ? 1 : -1; k.n = 0; }
-
-  // noz: przy pytaniu w miejscu, o ktore chodzi, w pracy tam, gdzie jest
-  let st = s.alarm || s.kbdToPi || overLimit(s).f ? 0 : j.step, startX = k.xR < FACE ? k.xR : FACE + 14;
-  k.tx = s.mode === 6 ? k.xL : s.mode === 7 ? FACE + 16 : startX;
-  k.ty = k.in ? k.yS - 2 : k.yS + 2;
-  if (s.mode === 5) k.ty = k.yS + 2;
-  if (s.on && j.pm && j.all) {
-    let n = k.n, op = s.op < 1 ? 1 : s.op > n ? n : s.op;
-    k.live = s.op >= 1;
-    k.op = k.live ? op : 0;
-    let rough = stepCount(s, j);
-    k.qPrev = passLeft(s, j, op - 1); k.qNow = k.live ? passLeft(s, j, op) : 1;
-    if (rough) {                 // schodki: kazde przejscie konczy sie tam, gdzie zaczyna sie stozek
-      k.steps = op <= rough;
-      if (!k.steps) { k.qPrev = op === rough + 1 ? 0.08 : 0.03; k.qNow = op === n ? 0 : 0.03; }
-    }
-    let f = s.mode === 5 || s.mode === 6 ? (labs(s.x.posDu) - d0) / (d1 - d0) : (s.z.posDu - z0) / (z1 - z0);
-    f = f < 0 ? 0 : f > 1 ? 1 : f;
-    if (s.mode === 5) {
-      k.tx = k.xL + Math.trunc((k.xR - k.xL) * k.qNow);
-      k.ty = k.yS + idiv(Math.trunc((k.yR - k.yS) * f), 6) * 6;
-    } else if (s.mode === 6) k.ty = k.yS + idiv(Math.trunc((k.yR - k.yS) * f), 4) * 4;
-    else if (k.live) {
-      k.tx = startX - idiv(Math.trunc((startX - k.xL) * f), 6) * 6;
-      if (s.mode !== 7) {
-        let y = yAt(k.yR, k.yL, k.xR, k.xL, k.tx < k.xR ? k.tx : k.xR), sh = Math.trunc((k.yS - k.yR) * k.qNow);
-        if (k.steps) y = k.in ? (y < k.yR + sh ? y : k.yR + sh) : (y > k.yR + sh ? y : k.yR + sh); else y += sh;
-        k.ty = k.in ? (y < k.yS ? k.yS : y) : (y > k.yS ? k.yS : y);
-      }
-    }
-  } else if (this.askZero(s)) {         // noz dotyka preta albo otworu
-    k.ask = 102;
-    k.lab = F('measured Ø');
-    if (s.mode === 6) k.tx = k.xL; else k.tx = k.in ? 250 : 276;
-    k.ty = k.in ? k.yS : k.yS + 1;
-  } else if (k.done) { k.qPrev = 0; k.fin = 0; }
-  else if (st) {
-    k.lab = F('%s', st === KW_FD_START ? 'start corner' : st === KW_FD_THREAD ? 'thread' : st === KW_FD_RATIO ? 'taper' : kwFieldName(s, st));
-    if (st === KW_FD_START || st === KW_FD_THREAD || st === KW_FD_RATIO) k.ask = st;
-    else if (st === KW_FD_THICK) { k.ask = 104; }
-    else if (st === KW_FD_BLADE) k.ask = st;
-    else if (st === KW_FD_PARTLEN) k.ask = 105;
-    else if (st === j.ro[1]) { k.ask = 100; k.tx = s.mode === 7 ? k.xL + 2 : k.xL; if (s.mode === 5) k.ty = k.yR + 2 < RO ? RO + 2 : k.ty; }
-    else if (st === j.ro[0]) k.ask = 101;
-    else k.ask = st === j.ro[2] ? 102 : 103;
-  }
+  let ov = overLimit(s);
+  let inn = insideNow(s), cut = s.mode === 6 && s.cutoff, ch = isChamfer(s), touch = this.askZero(s), away = s.duprDu < 0;
+  let f = !j.pm || s.on || s.alarm || s.kbdToPi || s.done === 1 ? 0 : touch ? j.ro[2] : ov.f ? ov.f : j.step;
+  let A = ov.f && !touch ? P.warn : P.ask;
   let d = '';
-  d = F('%d%d%d%d%d%d|%d,%d,%d,%d,%d|%d,%d,%d,%d|%d,%d|%s|%d|%d,%d,%d', k.mode, k.in, k.on, k.cut, k.steps, k.done, k.xR, k.xL, k.yS, k.yR, k.yL, k.op, k.n, k.ask, k.fin, Math.trunc(k.qPrev * 1000), Math.trunc(k.qNow * 1000), k.lab, k.on ? 0 : k.tx * 1000 + k.ty, k.lc, k.lt, k.lx);
-  if (this.dirty(22, fnv(d))) { this.sketch(k); this.skX_ = -1; }
-  if (j.pm) this.sketchMove(k);
+  d = F('%d%d%d%d%d%d|%d|%u', s.mode, inn, cut, ch, touch, j.pm ? false : away, f, A);
+  if (!this.dirty(22, fnv(d))) return;
+
+  // xF, xE: poczatek i koniec ciecia; yS: Ø przed cieciem, yE: koncowa, yB: drugi koniec stozka
+  let isEnd = f === j.ro[3];
+  let xF = FACE, xE = 150, yS = inn ? CL + 26 : RO, yE = inn ? CL + 46 : CL + 40, yB = yE;
+  if (s.mode === 3) { yE = inn ? CL + 54 : CL + 26; yB = inn ? CL + 30 : RO - 6; }
+  if (ch) { xE = FACE - 34; yE = inn ? yS + 34 : RO - 34; yB = yS; }
+  if (s.mode === 5) { xE = FACE - 32; yE = CL + (isEnd ? 26 : 0); }
+  if (s.mode === 6) { xE = 196; xF = 222; if (!inn) yE = CL + 28; }
+  if (cut) { xF = 214; yE = CL + (isEnd ? 26 : 0); }
+
+  this.fill(8, BY, 400, 120, P.well);
+  this.fill(8, CL, 44, 100, P.chuck); this.fill(52, RO, 34, 24, P.chuck); this.fill(52, RO, 34, 2, P.line);
+  for (let b = 0; b < 4; b++) this.fill(52, CL + b * 17, FACE - 52, 17, P.steel[b + 1]);
+  if (inn) this.fill(100, CL, FACE - 100, yS - CL, P.well);
+  if (s.mode === 7) {
+    let c = f === KW_FD_THREAD ? A : P.well;
+    for (let x = xE; x + 20 <= FACE; x += 22) for (let i = 0; i < 4; i++) this.fill(x + 2 * i, inn ? yS + i * 3 : yS - 3 - i * 3, 19 - 4 * i, 3, c);
+  } else if (s.mode === 3) {                  // stozek: poziome paski az do linii stozka
+    let lo = inn ? yB : yE, hi = inn ? yE : yB;
+    for (let y = lo; y < hi; y += 3) { let x = xE + idiv((FACE - xE) * labs(y + 1 - yB), hi - lo); this.fill(x, y, FACE - x, hi - y < 3 ? hi - y : 3, P.cut); }
+    this.fill(xE, inn ? yS : yB, FACE - xE, labs(yS - yB), P.cut);
+    for (let i = -1; i < 2; i++) this.out('line %d,%d,%d,%d,%u', FACE - 1, yE + i, xE, yB + i, f === KW_FD_RATIO ? A : P.cutLine);
+  } else if (j.pm) {
+    if (cut) for (let b = 0; b < 4; b++) this.fill(xF, CL + b * 17, FACE - xF, 17, P.steel[b]);      // ta czesc odpadnie: jasniejsza
+    this.fill(xE, inn ? yS : yE, xF - xE, labs(yS - yE), P.cut);
+  } else if (s.mode === 1) {                  // posuw w X
+    this.cutter(1, FACE - 40, RO + 2, false);
+    if (away) this.arrowV(FACE + 26, 100, 178, P.go); else this.arrowV(FACE + 26, 178, 100, P.go);
+  } else {
+    this.cutter(1, 226, RO + 2, false);
+    if (away) this.arrowH(272, 372, 174, P.go); else this.arrowH(212, 112, 174, P.go);
+  }
+  for (let x = 20; x < 400; x += 48) this.fill(x, CL - 1, x + 38 > 400 ? 400 - x : 38, 1, P.lab);      // os
+
+  if (!f) return;
+  if (f === KW_FD_START) {
+    this.fill(FACE + 17, CL, 3, yS - CL, A); this.fill(FACE, yS - 1, 18, 3, A);
+    this.cutter(s.mode === 7 ? 3 : 1, FACE + 18, inn ? yS - 4 : yS + 4, inn);
+    this.out('cirs %d,%d,7,%u', FACE + 18, yS, A);
+  } else if (f === KW_FD_BLADE) { this.arrowH(xE - 60, xE, 172, A); this.arrowH(xF + 60, xF, 172, A); }
+  else if (f === KW_FD_PARTLEN || f === j.ro[1] || f === j.ro[0]) {      // Z: od czola do linii
+    let start = f === j.ro[0] && f !== j.ro[1] && !cut;
+    let x = f === KW_FD_PARTLEN ? xF : start ? FACE + 44 : xE;
+    this.fill(x - 1, start ? CL + 8 : inn ? CL + 2 : yE, 3, 184 - (start ? CL + 8 : inn ? CL + 2 : yE), A);
+    this.fill(FACE, RO, 1, 34, P.line);
+    this.arrowH(FACE + 1, start ? x - 1 : x + 2, 172, A);
+  } else if (f !== KW_FD_THREAD && f !== KW_FD_RATIO) {      // Ø: strzalka od osi
+    let y = f === j.ro[2] ? yS : f === KW_FD_THICK ? yB : yE, x = inn ? 122 : 116;
+    if (f === KW_FD_THICK) x = xE;
+    else if (isEnd) x = s.mode === 3 ? FACE - 11 : s.mode === 5 ? xE - 14 : s.mode === 6 ? xE - 22 : 242;
+    this.arrowV(x, CL, y, A);
+    if (touch) this.cutter(s.mode === 6 ? 2 : s.mode === 7 ? 3 : 1, 250, inn ? yS - 1 : yS + 1, inn);
+  }
 }
 
   header(title, w, back) {
@@ -1688,24 +1486,21 @@ class Core {
     this.put(20, y + 38, 220, 26, KW_F_S, ask && ok[i] && i >= 2 ? P.warn : P.lab, bg, 0, v);
     if (ok[i] && !(ask && i >= 2)) this.tick(250, y + 17, 36);
   }
-  // obrazek: uchwyt, pret, konik, noz tam, gdzie ma podjechac
+  // maly schemat: uchwyt, pret, konik, noz tam, gdzie ma podjechac
   if (this.dirty(60, 100 + st)) {
-    let X = 316, Y = LY, WD = 476, HT = 196, ax = Y + 36, ro = ax + 74, f = X + 300, by = Y + HT;
+    let X = 316, Y = LY, WD = 476, HT = 112, ax = Y + 12, ro = ax + 52, f = X + 300, by = Y + HT;
     this.fill(X, Y, WD, HT, P.well);
-    this.fill(X, ax, 40, 122, P.chuck); this.fill(X + 40, ro, 30, 34, P.chuck); this.fill(X + 40, ro, 30, 2, P.line);
-    for (let i = 0; i < 4; i++) this.fill(X + 40, ax + i * 19 - (i ? 1 : 0), 260, 19, P.steel[i + 1]);
-    this.fill(f, ax, 26, 7, P.hold); this.fill(f + 26, ax, WD - 326, 34, P.hold);          // kiel i konik
-    for (let x = X + 6; x < X + WD - 30; x += 48) this.fill(x, ax - 1, 38, 1, P.lab);
-    let tx = st === 0 ? X + 190 : st === 1 ? f + 1 : st === 2 ? X + 74 : st === 3 ? f + 26 : X + 170, ty = st === 1 ? ro - 14 : st === 3 ? ro - 20 : st === 4 ? by - 34 : ro + 2;
-    if (st === 2) { this.hatch(X + 40, ro + 36, 32, by - ro - 36); this.fill(X + 72, ro + 2, 3, by - ro - 2, P.danger); }
-    if (st === 3) { this.hatch(f + 60, ax + 36, 60, by - ax - 38); this.fill(f + 57, ax + 36, 3, by - ax - 38, P.danger); }
+    this.fill(X, ax, 40, HT - 20, P.chuck); this.fill(X + 40, ro, 30, 24, P.chuck); this.fill(X + 40, ro, 30, 2, P.line);
+    for (let i = 0; i < 4; i++) this.fill(X + 40, ax + i * 13, 260, 13, P.steel[i + 1]);
+    this.fill(f, ax, 26, 6, P.hold); this.fill(f + 26, ax, WD - 326, 30, P.hold);          // kiel i konik
+    if (st === 2) { this.hatch(X + 40, ro + 26, 32, by - ro - 26); this.fill(X + 72, ro + 2, 3, by - ro - 2, P.danger); }
+    if (st === 3) { this.hatch(f + 60, ax + 32, 60, by - ax - 32); this.fill(f + 57, ax + 32, 3, by - ax - 32, P.danger); }
     if (st === 4) this.fill(X + 80, by - 4, WD - 90, 4, P.danger);
-    if (st === 0) { this.arrowV(tx - 14, ax, ro, P.ask); this.cutter(1, tx, ty, false, 0); }
-    else if (st === 4) { this.fill(tx, ty, 20, 10, P.tool); this.fill(tx + 2, ty + 8, 26, 22, P.hold); this.arrowV(tx + 60, ro + 8, by - 8, P.ask); }
-    else this.cutter(1, tx, ty, false, 0);
-    if (st === 1) { this.fill(f, ax - 20, 1, HT - 30, P.ask); this.put(f - 70, Y + 2, 140, 34, KW_F_M, P.ask, P.well, 1, 'Z = 0', 3); }
-    if (st === 2) this.arrowH(X + 170, X + 106, ro + 26, P.ask);
-    if (st === 3) this.arrowH(f - 60, f + 18, ro + 26, P.ask);
+    if (st === 0) { this.arrowV(X + 170, ax, ro, P.ask); this.cutter(1, X + 190, ro + 2, false); }
+    if (st === 1) { this.cutter(1, f + 2, ro - 20, false); this.fill(f - 1, Y, 3, HT, P.ask); }
+    if (st === 2) { this.cutter(1, X + 76, ro + 2, false); this.arrowH(X + 190, X + 116, ro + 24, P.ask); }
+    if (st === 3) { this.cutter(1, f + 24, ro - 12, false); this.arrowH(f - 80, f + 14, ro + 24, P.ask); }
+    if (st === 4) { this.cutter(1, X + 170, ro + 2, false); this.arrowV(X + 230, ro + 4, by - 6, P.ask); }
   }
   // zdanie, przyciski
   let p = s.note && s.prompt ? s.prompt : 0;
@@ -1713,9 +1508,8 @@ class Core {
   let q = p ? '' : ask ? 'the ELS was off: were X or Z moved by hand?' : tip[st];
   d = F('%s|%s|%d', h, q, p !== 0);
   if (this.dirty(61, fnv(d))) {
-    this.fill(316, 290, 476, 82, P.bg);
-    if (q[0]) { this.message(320, 292, 468, 34, ask ? P.warn : P.txt, P.bg, 0, h, KW_F_M, KW_F_S); this.put(320, 330, 468, 26, KW_F_S, P.lab, P.bg, 0, q); }
-    else this.message(320, 292, 468, 78, P.warn, P.bg, 0, h, KW_F_M, KW_F_S);
+    this.fill(316, 208, 476, 164, P.bg);
+    this.message(320, 208, 468, 164, p || ask ? P.warn : P.txt, P.bg, 0, h, KW_F_L, KW_F_M, q, 468);
   }
   let side = ask || (st >= 2 && ok[st]);
   if (this.dirty(62, 1 + side + 2 * ask)) { if (!this.full_) this.fill(316, AY, 476, AH, P.bg); this.cache_[63] = this.cache_[64] = 0; }

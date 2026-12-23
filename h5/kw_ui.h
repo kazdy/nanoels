@@ -185,7 +185,6 @@ class KwUi {
 
  private:
   struct Hit { int16_t x, y, w, h; int code; int slot; };
-  struct Sk;                             // geometria szkicu
   enum { MAX_HITS = 48, MAX_SLOTS = 100 };
 
   KwUiSink* sink_ = 0;
@@ -204,7 +203,9 @@ class KwUi {
   int hitCount_ = 0, pressedSlot_ = -1, pressedCode_ = 0;
   Hit pressedHit_;
   int pageN_ = 1, pageI_ = 0;            // ostatni komunikat: ile stron, ktora
-  int skX_ = -1, skY_ = -1, segPx_ = 0;  // szkic: gdzie ostatnio narysowany noz; pasek przejsc
+  int segPx_ = 0;                        // pasek przejsc: ile zamalowano w biezacym odcinku
+  bool pic_ = true;                      // glowny ekran: piktogram i duzy opis (false = DRO albo program, opis niski)
+  int cy_ = 200;                         // gora kafelkow pod piktogramem albo DRO
 
   void go(Page p);
   void out(const char* fmt, ...);
@@ -216,7 +217,7 @@ class KwUi {
   bool askZero(const KwUiState& s) const;
   void hit(int x, int y, int w, int h, int code, int slot);
   void put(int x, int y, int w, int h, int font, uint16_t fg, uint16_t bg, int align, const char* t, int sta = 1);
-  void message(int x, int y, int w, int h, uint16_t fg, uint16_t bg, int align, const char* t, int f1, int f2);
+  void message(int x, int y, int w, int h, uint16_t fg, uint16_t bg, int align, const char* t, int f1, int f2, const char* cap = "", int capW = 0);
   void text(int slot, int x, int y, int w, int h, int font, uint16_t fg, uint16_t bg, int align, const char* t);
   void button(int slot, int x, int y, int w, int h, uint16_t bg, uint16_t fg, int font, const char* label, const char* sub, int code);
   void mainButton(int slot, int x, int w, uint16_t bg, uint16_t fg, const char* label, const char* sub, const char* big, int code);
@@ -233,15 +234,12 @@ class KwUi {
   void drawCells(const KwUiState& s);
   void drawAction(const KwUiState& s);
   void drawProgram(const KwUiState& s);
-  void info(int w, const char* lab, const char* txt, uint16_t fg, int n, int of);
+  void info(int w, int h, const char* lab, const char* txt, uint16_t fg, int n, int of);
   void progress(const KwUiState& s, int x, int y, int w, int h, uint16_t c);
   void sizeField(const KwUiState& s, int slot, int i, int f);
-  void steel(int xr, int xl, int rf, int rs);
-  void cutter(int kind, int x, int y, bool in, int w, int low = 0);
+  void cutter(int kind, int x, int y, bool in);
   void arrowV(int x, int y1, int y2, uint16_t c);
   void arrowH(int x1, int x2, int y, uint16_t c);
-  void sketch(const Sk& k);
-  void sketchMove(const Sk& k);
 
   void drawModes(const KwUiState& s);
   void drawPick(const KwUiState& s);

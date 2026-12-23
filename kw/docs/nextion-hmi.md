@@ -63,22 +63,22 @@ Policzone z komend symulatora (10 bitów na bajt). To sam przesył; czas malowan
 
 | Ekran | Komendy | Bajty | 115200 | 921600 |
 |---|---|---|---|---|
-| TURN, gotowe | 105 | 3410 | 296 ms | 37 ms |
-| TURN, w pracy | 88 | 2786 | 242 ms | 30 ms |
-| THREAD, gotowe | 153 | 4668 | 405 ms | 51 ms |
-| TAPER, gotowe | 147 | 4758 | 413 ms | 52 ms |
+| TURN, gotowe | 89 | 2997 | 260 ms | 33 ms |
+| TURN, w pracy | 71 | 2350 | 204 ms | 25 ms |
+| THREAD, gotowe | 129 | 4073 | 354 ms | 44 ms |
+| TAPER, gotowe | 136 | 4464 | 388 ms | 48 ms |
 | lista trybów | 117 | 3799 | 330 ms | 41 ms |
-| pauza programu | 47 | 1859 | 161 ms | 20 ms |
-| średnio (213 ekranów) | | 3226 | 280 ms | 35 ms |
-| najwięcej (stożek do ostrza) | | 5546 | 481 ms | 60 ms |
+| pauza programu | 47 | 1819 | 158 ms | 20 ms |
+| średnio (213 ekranów) | | 2978 | 259 ms | 32 ms |
+| najwięcej (stożek za granicą maszyny) | | 4720 | 410 ms | 51 ms |
 
 Cały ekran rysuje się tylko przy zmianie układu. W pracy idą same zmiany:
 
 | Zmiana | Bajty | 115200 | 921600 |
 |---|---|---|---|
 | Z przesunęło się o 0,02 mm | 50 | 4 ms | 0,5 ms |
-| nóż na szkicu przeszedł dalej (co ok. 2 mm) | 433 | 38 ms | 5 ms |
-| następne przejście | 1203 | 104 ms | 13 ms |
+| Z przesunęło się o 5 mm (liczby i pasek przejść) | 123 | 11 ms | 1 ms |
+| następne przejście | 384 | 33 ms | 4 ms |
 | następna linia programu | 183 | 16 ms | 2 ms |
 | następna strona komunikatu | 339 | 29 ms | 4 ms |
 
@@ -95,6 +95,8 @@ Na 115200 ekran działa, ale zmianę strony widać. Zalecane **921600**, włącz
 3. `sh kw/sim/run.sh`: przechodzi przez wszystkie stany, sprawdza dotyk i rysuje PNG do `kw/sim/out` prawdziwą czcionką. Napis szerszy niż pole to błąd. Potrzebny jest Pillow.
 4. `node kw/pi/test/nextion.test.mjs`: makieta i firmware muszą wysłać te same komendy.
 5. Przegląd wszystkich ekranów na jednym obrazie: `python3 kw/sim/render.py kw/sim/out arkusz.png '^04-turn'` (trzeci argument to filtr nazw).
+
+Obrazek na głównym ekranie to mały nieruchomy piktogram (400 × 120): stały dla trybu i strony, świeci na nim tylko wymiar, o który pyta ekran. Nic się w nim nie rusza; animacje są tylko na dużym ekranie. W pracy zmieniają się liczby i pasek przejść.
 
 Kolory są w jednej tabeli (`DARK`, `LIGHT`). Jeden kolor ma jedno znaczenie: pełny niebieski = naciśnij to teraz, niebieska ramka = o to pyta ekran, zielony = START i praca, bursztyn = uwaga, czerwony = STOP i alarm.
 

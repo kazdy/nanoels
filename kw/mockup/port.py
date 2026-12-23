@@ -100,15 +100,18 @@ METH_HAND = {
     t = clean(t);
     if (t) this.out('xstr %d,%d,%d,%d,%d,%u,%u,%d,1,%d,"%s"', x, y, w, h, fit(font, w, t), fg, bg, align, sta, t);
   }''',
-    'message': '''message(x, y, w, h, fg, bg, align, t, f1, f2) {
+    'message': '''message(x, y, w, h, fg, bg, align, t, f1, f2, cap = '', capW = 0) {
+    const ch = cap ? 30 : 0; h -= ch;
     const c = clean(t); let f = f1, sp = wrap(c, f, w), k = idiv(h, FH[f]);
     if (sp.length > k && f2 >= 0) { const s2 = wrap(c, f2, w); if (s2.length <= idiv(h, FH[f2])) { f = f2; sp = s2; k = idiv(h, FH[f]); } }
     if (k < 1) k = 1;
     const n = sp.length;
+    if (n === 2 && k >= 2) for (let b = w - 8, s2; b > 0 && (s2 = wrap(c, f, b)).length === 2 && c.trimStart()[s2[0].length] === ' '; b -= 8) sp = s2;
     this.pageN_ = n > k ? idiv(n + k - 1, k) : 1;
     this.pageI_ = this.pageN_ > 1 ? idiv(this.now_ - this.m_.msgAt, 3000) % this.pageN_ : 0;
-    const from = this.pageI_ * k, cnt = Math.min(k, n - from), top = y + idiv(h - cnt * FH[f], 2);
-    for (let i = 0; i < cnt; i++) this.put(x, top + i * FH[f], w, FH[f], f, fg, bg, align, sp[from + i]);
+    const from = this.pageI_ * k, cnt = Math.min(k, n - from), y0 = y + ch + (h > cnt * FH[f] ? idiv(h - cnt * FH[f], 2) : 0);
+    if (ch) this.put(x, y0 - ch, capW, 26, KW_F_S, P.lab, bg, align, cap);
+    for (let i = 0; i < cnt; i++) this.put(x, y0 + i * FH[f], w, FH[f], f, fg, bg, align, sp[from + i]);
   }''',
     'value': '''value(x, y, w, h, font, fg, bg, split, v, rim = 0) {
     if (rim && v) { this.fill(x, y + rim, w, h - 2 * rim, bg); split = false; }
@@ -149,8 +152,8 @@ def restore(t):
 
 METHODS = set(re.findall(r'^\w[\w ]*?\*? ?KwUi::(\w+)\(', cpp, re.M)) | {'hit', 'out', 'pressable'}
 MEMBERS = set(re.findall(r'\b(\w+_)\b(?=\s*(?:=|,|;|\[))', hdr[hdr.index('KwUiSink* sink_'):]))
-MEMBERS |= {'full_', 'rounded_', 'pressedHit_', 'cache_', 'hits_', 'hitCount_', 'skY_', 'segPx_', 'm_', 'page_', 'drawnPage_'}
-TYPES = r'(?:static\s+)?(?:const\s+)?(?:unsigned\s+)?(?:long|int|double|bool|float|uint16_t|uint32_t|char|size_t|Job|Stop|Cone|Over|Sk|KwPick|KwAxisView|Hit|IcoRect|KwTouch|KwUiState)\b'
+MEMBERS |= {'full_', 'rounded_', 'pressedHit_', 'cache_', 'hits_', 'hitCount_', 'segPx_', 'm_', 'page_', 'drawnPage_'}
+TYPES = r'(?:static\s+)?(?:const\s+)?(?:unsigned\s+)?(?:long|int|double|bool|float|uint16_t|uint32_t|char|size_t|Job|Stop|Cone|Over|KwPick|KwAxisView|Hit|IcoRect|KwTouch|KwUiState)\b'
 MK = {'e': "{{ l: {0}, sub: {1}, code: {2}, ico: {3}, cur: {4} }}", 'bs': "{{ l: {0}, sub: {1}, code: {2} }}"}
 
 
@@ -235,9 +238,7 @@ def body(t, method):
     t = re.sub(r'enum \{ WIDE, SIDE, HOLD \} lay = WIDE;', 'const WIDE = 0, SIDE = 1, HOLD = 2; let lay = WIDE;', t)
     t = re.sub(r'\n\s*(?:E|C1) \w+\[\d+\];', lambda m: '\n  const %s = [];' % re.search(r'(\w+)\[', m.group(0)).group(1), t)
     t = re.sub(r'\n(\s*)char up\[4\]\[24\];', r'\n\1const up = [];', t)
-    t = re.sub(r'\bSk k;', 'const k = {};', t)
     t = t.replace('? &kwPicks[', '? kwPicks[')
-    t = t.replace('memset(&k, 0, sizeof(k));', "Object.assign(k, { ask: 0, op: 0, fin: 0, lc: 0, lt: 0, lx: 0, lab: '', cut: false, steps: false, done: false, live: false });")
     # lambdy
     t = re.sub(r'auto (\w+) = \[&\]\(([^)]*)\) \{', lambda m: 'const %s = (%s) => {' % (m.group(1), params(m.group(2))), t)
     # tablice
@@ -356,7 +357,7 @@ def nums():
 
 def pal(name):
     v = split_args(re.search(r'static const Pal ' + name + r' = \{(.*?)\};', cpp, re.S).group(1))
-    keys = 'bg well touch press line txt lab unset act ask askbg go warn onwarn stop on steel cut cutLine fin chuck hold tool danger'.split()
+    keys = 'bg well touch press line txt lab unset act ask askbg go warn onwarn stop on steel cut cutLine chuck hold tool danger'.split()
     assert len(v) == len(keys), (len(v), len(keys))
     return 'const %s = { %s };' % (name, ', '.join('%s: %s' % (k, x.replace('{', '[').replace('}', ']')) for k, x in zip(keys, v)))
 
