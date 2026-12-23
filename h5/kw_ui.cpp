@@ -807,7 +807,7 @@ void KwUi::drawTopBar(const KwUiState& s) {
   const bool lim = overLimit(s).f != 0 && !s.done, zero = askZero(s);
   // Z bez zera nie zatrzymuje pracy: napis zamiast SET UP / READY, dotkniecie otwiera ZEROS & LIMITS
   const bool noZ = !s.zeroZOk && !s.on && !s.done && j.pm && (s.mode != 6 || s.cutoff) && !zero && !lim && !(ready && (warn || check));
-  const char* st = s.on ? (s.hold == 2 ? "PAUSED" : s.hold == 1 ? "PAUSING" : "RUNNING") : s.done == 1 ? "DONE" : s.mode == 13 && s.spinManual ? "SET TO AUTO" : tapIn(s) && !check && !offNow(s) ? "STOPPED" : lim ? "LIMIT" : noZ ? "Z = 0 NOT SET" : !ready ? "SET UP" : offNow(s) ? (s.mode == 9 || s.mode == 13 ? "PRESS RESET" : "SPINDLE OFF") : man ? "SET TO AUTO" : askLimits(s) ? "CHECK LIMITS" : check ? "CONFIRM" : "READY";
+  const char* st = s.on ? (s.hold == 2 ? "PAUSED" : s.hold == 1 ? "PAUSING" : "RUNNING") : s.done == 1 ? "DONE" : s.mode == 13 && s.spinManual ? "SET TO ELS" : tapIn(s) && !check && !offNow(s) ? "STOPPED" : lim ? "LIMIT" : noZ ? "Z = 0 NOT SET" : !ready ? "SET UP" : offNow(s) ? (s.mode == 9 || s.mode == 13 ? "PRESS RESET" : "SPINDLE OFF") : man ? "SET TO ELS" : askLimits(s) ? "CHECK LIMITS" : check ? "CONFIRM" : "READY";
   uint16_t c = s.on ? (s.hold ? P->warn : P->go) : warn || lim || noZ || (ready && s.done != 1 && check) ? P->warn : ready ? P->go : P->bg;
   if (tapIn(s) && !check) c = P->warn;
   bool rim = !s.on && ready && c == P->go, off = warn || lim || noZ || (tapIn(s) && !check);
@@ -818,13 +818,13 @@ void KwUi::drawTopBar(const KwUiState& s) {
     uint16_t in = rim || off ? P->bg : c;
     put(192, 14, 208, 44, KW_F_M, c == P->bg ? P->lab : off ? P->warn : rim ? P->txt : c == P->warn ? P->onwarn : P->on, in, 1, st);
   }
-  // obroty; bursztyn = cos nie tak: stoi, MANUAL albo za szybko na ten gwint
+  // obroty; bursztyn = cos nie tak: stoi, BYPASS albo za szybko na ten gwint
   char v[16], l[24];
   int rpm = abs(s.rpm);
   bool fast = s.maxRpm > 0 && rpm > s.maxRpm;
   snprintf(v, sizeof(v), "%d", rpm);
   if (fast) snprintf(l, sizeof(l), "max %d", s.maxRpm);
-  else if (s.spinManual) snprintf(l, sizeof(l), "MANUAL");
+  else if (s.spinManual) snprintf(l, sizeof(l), "BYPASS");
   else if (s.override) snprintf(l, sizeof(l), "at %d%%", s.override);
   else if (offNow(s)) snprintf(l, sizeof(l), "rpm, off");
   else snprintf(l, sizeof(l), "rpm");
@@ -1279,7 +1279,7 @@ void KwUi::drawAction(const KwUiState& s) {
       mc = P->stop; code = K_OFF;
       if (s.tapHold) {
         fg = P->warn;
-        if (off) { snprintf(small, sizeof(small), "the spindle is off"); snprintf(big, sizeof(big), "%s", s.spinManual ? "Set SPINDLE to AUTO" : "Press RESET"); }
+        if (off) { snprintf(small, sizeof(small), "the spindle is off"); snprintf(big, sizeof(big), "%s", s.spinManual ? "Set SPINDLE to ELS" : "Press RESET"); }
         else if (begins(prompt, "The spindle does")) { snprintf(small, sizeof(small), "the spindle does not turn"); snprintf(big, sizeof(big), "Is the tap stuck?"); }
         else { snprintf(small, sizeof(small), "START goes on"); snprintf(big, sizeof(big), "%s", begins(prompt, "Paused") ? "Paused" : prompt); cutAt(big, ". START"); }
       } else {
@@ -1302,12 +1302,12 @@ void KwUi::drawAction(const KwUiState& s) {
         snprintf(small, sizeof(small), "drill %s for a tap, bar Ø%s for a die", a, b);
       }
       if (s.note) { small[0] = 0; snprintf(big, sizeof(big), "%s", prompt); fg = P->warn; }
-      else if (off) { snprintf(big, sizeof(big), "%s", s.spinManual ? "Set SPINDLE to AUTO" : "Press RESET"); fg = P->warn; }
+      else if (off) { snprintf(big, sizeof(big), "%s", s.spinManual ? "Set SPINDLE to ELS" : "Press RESET"); fg = P->warn; }
       else if (s.tapAt > 10) { snprintf(small, sizeof(small), "the tool is still in"); snprintf(big, sizeof(big), "BACK OUT takes it out"); fg = P->warn; }
       else if (!s.duprDu) { snprintf(small, sizeof(small), "it sets the speed"); snprintf(big, sizeof(big), "Which thread?"); snprintf(ml, sizeof(ml), "CHOOSE"); snprintf(ms, sizeof(ms), "metric, UN or G"); mc = P->act; code = U_PICK; }
       else snprintf(big, sizeof(big), "%s", begins(prompt, "Done") ? "Done. The tool is out" : "Tailstock loose, oil on");
       if (tapIn(s)) { snprintf(ml, sizeof(ml), "BACK OUT"); snprintf(ms, sizeof(ms), "turns backwards, asks first"); mc = P->act; code = KW_TAP_OUT; }
-      if (off) { mc = P->bg; mf = P->unset; snprintf(ms, sizeof(ms), "%s", s.spinManual ? "set SPINDLE to AUTO" : "press RESET first"); }
+      if (off) { mc = P->bg; mf = P->unset; snprintf(ms, sizeof(ms), "%s", s.spinManual ? "set SPINDLE to ELS" : "press RESET first"); }
     }
   } else if (s.on) {
     int np = passCount(s), op = s.op < 1 ? 0 : s.op > np ? np : s.op;
@@ -1458,7 +1458,7 @@ void KwUi::drawAction(const KwUiState& s) {
       snprintf(ml, sizeof(ml), "STILL RIGHT"); snprintf(ms, sizeof(ms), "then START works"); mc = P->act; code = KW_LIM_OK;
       lay = SIDE; sl = "SET"; ss = "again"; sideCode = U_LIM_AGAIN;
     } else {
-      if (man) { mc = P->bg; mf = P->unset; snprintf(ms, sizeof(ms), "set SPINDLE to AUTO"); }
+      if (man) { mc = P->bg; mf = P->unset; snprintf(ms, sizeof(ms), "set SPINDLE to ELS"); }
       else if (miss || off) { mc = P->bg; mf = P->unset; snprintf(ms, sizeof(ms), "%s", miss ? "set all sizes first" : "press RESET first"); if (miss) code = 0; }
       else if (check) snprintf(ms, sizeof(ms), prog ? "press again to run" : "moves now");
       else if (pm || prog) snprintf(ms, sizeof(ms), "1st press: check, 2nd: run");
@@ -1466,7 +1466,7 @@ void KwUi::drawAction(const KwUiState& s) {
       bool plain = !prompt[0] || !strcmp(prompt, "Ready") || (s.done == 2 && begins(prompt, "One pass"));
       snprintf(big, sizeof(big), "%s", plain ? "Ready" : prompt);
       if (off && !miss && !s.note && begins(prompt, "Spindle off")) { snprintf(big, sizeof(big), "Press RESET"); plain = false; }
-      if (man && !s.note) { snprintf(big, sizeof(big), "Set SPINDLE to AUTO"); fg = P->warn; }
+      if (man && !s.note) { snprintf(big, sizeof(big), "Set SPINDLE to ELS"); fg = P->warn; }
       if (s.note || s.promptKind == KW_P_WARN || (check && !off)) fg = P->warn;
       if (s.kbdToPi || s.note) small[0] = 0;
       else if (prog && check && !off) {      // drugie nacisniecie: program sam wlaczy wrzeciono

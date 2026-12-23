@@ -90,7 +90,7 @@ int main() {
   k.stop = true; k.safe = false; assert(step(true, 1) == 0 && g.tripped() == 1); k.stop = false; assert(step(true, 1) == 0 && g.waiting() == 1);
   g.resume(); assert(step(true, 1) == 0 && g.tripped() == 1);                // START bez zezwolenia nic nie daje
   k.safe = true; assert(reset(true, 1) == 0 && g.waiting() == 0); g.resume(); assert(step(true, 1) == 1);
-  assert(step(true, 1, 0, false) == 0 && step(true, 1) == 0 && g.tripped() == 1);   // MANUAL i z powrotem
+  assert(step(true, 1, 0, false) == 0 && step(true, 1) == 0 && g.tripped() == 1);   // BYPASS i z powrotem
   g.resume(); assert(step(true, 1) == 1);
   k.dir = 1; g.resume(); assert(step(true, 1) == 1 && step(false, 2) == 0 && step(false, 2) == 0);   // koniec programu przy wybranym F: stoi
   assert(reset(false, 2) == 1);                                              // dalej RESET

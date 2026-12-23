@@ -3,12 +3,23 @@
 import { h, sheet, toast, undoToast } from '../../ui.js';
 import { B } from '../../els.js';
 import { icon } from '../../icons.js';
-import { MODE, TABS, KEYS, stopOf, outside, passMode, tabOf } from './model.js';
+import { MODE, TABS, KEYS, stopOf, outside, passMode, tabOf, num, short } from './model.js';
 
 const running = (st) => !!(st && (st.on || st.paused));
 export function overButton(app) {
   const why = h('i'), b = h('button.overbtn', { 'data-k': 'over', onclick: () => startOver(app) }, icon('undo'), why, h('b', {}, 'START OVER'));
   return { el: b, paint(st) { const no = !st ? 'no link' : running(st) ? 'after STOP' : ''; if (why.textContent !== no) why.textContent = no; b.disabled = !!no; } };
+}
+
+// BAR: stacked above START OVER, says where the bar starts and how thick it is; a tap opens the sheet that sets both
+export function barButton(app) {
+  const lab = h('span', {}, 'BAR'), d = h('b'), z = h('i'), b = h('button.barbtn', { 'data-k': 'bar', onclick: () => app.points && app.points.barSheet() }, lab, d, z); let hooked = false, last = null;
+  const paint = (st) => {
+    last = st; const P = app.points; if (!P) return; if (!hooked) { hooked = true; P.on(() => paint(last)); }
+    const D = P.bar ? `Ø${short(P.bar)}` : 'Ø auto', Z = `from Z ${short(P.faceZ())}`, no = !st || running(st);
+    if (d.textContent !== D) d.textContent = D; if (z.textContent !== Z) z.textContent = Z; if (b.disabled !== no) b.disabled = no;
+  };
+  return { el: b, paint };
 }
 
 const NAME = { ...Object.fromEntries(TABS), tap: 'Tap / die' }, up = (t) => (NAME[t] || t).toUpperCase();
@@ -24,10 +35,10 @@ export function startOver(app) {
 
   // a bar that nobody has cut yet, everywhere it is drawn
   const fresh = () => {
-    L.panels.tap.reset(); const old = { stock: L.stock, key: L.stockKey, dro: dro.stock }; L.keepStock = false; L.stock = null; dro.newBar(); L.panels.program.fresh(); L.repaint(); L.draw();
-    return () => { L.stock = old.stock; L.stockKey = old.key; L.keepStock = !!old.stock; dro.newBar(old.dro); L.repaint(); L.draw(); };
+    L.panels.tap.reset(); const old = { stock: L.stock, key: L.stockKey, dro: dro.stock }, undoP = P.fresh(false); L.keepStock = false; L.stock = null; dro.newBar(); L.panels.program.fresh(); L.repaint(); L.draw();
+    return () => { undoP(); L.stock = old.stock; L.stockKey = old.key; L.keepStock = !!old.stock; dro.newBar(old.dro); L.repaint(); L.draw(); };
   };
-  async function bar() { const back = fresh(); if (st.done) await app.els.code(342); undoToast('A new bar. The sizes are still there', back); }
+  async function bar() { const back = fresh(), undoF = P.fresh(true); if (st.done) await app.els.code(342); undoToast('A new bar. The sizes are still there', () => { undoF(); back(); }); }
 
   async function sizes() {
     if (t === 'points') { const old = P.pts.length || P.bar; L.cancelGo(); fresh(); if (old) P.clear(); return; }
@@ -49,7 +60,7 @@ export function startOver(app) {
       await both('THREAD', MODE.THREAD, B.MODE_THREAD); await both('TAPER', MODE.TAPER, B.MODE_CONE); await one('FEED', () => E.setup({ mode: MODE.FEED }), (s) => s.mode === MODE.FEED);
       await plain(); await L.until((s) => s.mode === (passMode(was.mode) && was.mode !== MODE.TAP ? was.mode : MODE.TURN), 700);
     } finally { L.busy = false; }
-    L.panels.chamfer.fresh(); L.panels.tap.reset(); L.chamfer = tab === 'chamfer'; if (P.pts.length || P.bar) { P.name = ''; P.change([], '', 0); jobs.points = true; }
+    L.panels.chamfer.fresh(); L.panels.tap.reset(); L.chamfer = tab === 'chamfer'; if (P.pts.length || P.bar || P.face !== null || P.turned.length) { P.name = ''; P.change([], '', 0, null); jobs.points = true; }
     L.tab = tab === 'program' || was.mode === MODE.TAP ? 'points' : tabOf(E.st, L.chamfer) === tab ? tab : 'points'; L.repaint(); L.draw(); const home = { ...{ mode: E.st.mode, aux: outside(E.st) }, ...(E.st.cutoff ? { cutoff: true } : {}) };
     undoToast('Everything is cleared. Zeros, limits and tools are still there', async () => { L.busy = true; try { for (const j of jobs) await E.setup(j); const h2 = jobs.find((j) => j.mode === home.mode && j.aux === home.aux && !!j.cutoff === !!home.cutoff); await E.setup(h2 || home); if (jobs.points) P.undo(); back(); } catch (e) { say(e); } finally { L.busy = false; L.repaint(); } });
   }

@@ -26,4 +26,15 @@ assert.equal(problem(shapeOf([{ d: 30, z: 10 }, { d: 20, z: 20 }], 40)).fix, 'pa
 assert.match(problem(shapeOf([{ d: 50, z: 10 }], 40)).text, /bar only/);
 const r = generate(programOf(Q, 40, { tool: 'T1' }), { materials: [], tools: [] }); assert.deepEqual(r.errors, []); assert.ok(r.moves.length > 10);
 const c = generate(programOf([{ d: 16, z: 22, join: 'here', c: 1 }, { d: 24, z: 48, c: 0.5 }], 30), {}); assert.deepEqual(c.errors, []);
+// Z can be negative: nothing is squeezed to Z 0. The owner's six points, all Ø57.359 at Z -20 .. -34.312
+const six = [-20, -24, -28, -30, -32, -34.312].map((z, i) => ({ name: `P${i + 1}`, d: 57.359, z })), N6 = shapeOf(six, 0);
+assert.equal(N6.start, -34.312); assert.equal(N6.end, -20); assert.deepEqual(N6.nodes.map((n) => [n.z, n.d]), [[-34.312, 57.359], [-32, 57.359], [-30, 57.359], [-28, 57.359], [-24, 57.359], [-20, 57.359]]);
+assert.deepEqual(N6.outline[0], { z: -34.312, r: 57.359 / 2 }); assert.match(problem(N6).text, /^The shape starts at Z −34\.312\. Touch its front with the tool, press Z = 0 and add the points from there$/);
+// the bar start: given, further out than the first point = a flat piece in front of it; nearer = points in front of the bar
+assert.deepEqual(shapeOf(six, 0, -40).nodes[0], { d: 57.359, z: -40, i: undefined }); assert.equal(shapeOf(six, 0, -40).start, -40);
+const F = shapeOf(six, 0, -30); assert.deepEqual(F.ahead.map((q) => q.name), ['P6', 'P5']); assert.equal(problem(F).text, 'P6 is in front of the bar, it starts at Z −30');
+// Z >= 0 as before, with and without a given start 0
+const pos = [{ d: 30, z: 5 }, { d: 40, z: 20 }]; assert.deepEqual(shapeOf(pos, 50).nodes, shapeOf(pos, 50, 0).nodes); assert.deepEqual(shapeOf(pos, 50).nodes.map((n) => [n.z, n.d]), [[0, 30], [5, 30], [20, 40]]);
+assert.deepEqual(shapeOf(pos, 50, 3).nodes.map((n) => [n.z, n.d]), [[3, 30], [5, 30], [20, 40]]);
+const mix = shapeOf([{ d: 30, z: -12 }, { d: 36, z: -3 }, { d: 40, z: 8 }], 0); assert.equal(mix.start, -12); assert.deepEqual(mix.segs.map((q) => q.kind), ['taper', 'taper']);
 console.log('shape OK');

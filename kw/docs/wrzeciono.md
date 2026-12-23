@@ -6,7 +6,7 @@ Symulator z tym samym zachowaniem: `kw/pi/static/h5sim.js`.
 ## Zasady
 
 1. **Tryby ELS (TURN, FACE, THREAD, FEED…; wyjątek: TAP / DIE niżej) prowadzi operator:** kierunek F/0/R, start RESET, obroty pokrętłem SPEED.
-2. **PROGRAM prowadzi wrzeciono sam** (SPINDLE na AUTO): `M3` / `M4` / `S` / `G96` / `M5` włączają, zmieniają i zatrzymują. Położenie F/0/R nie ma wtedy znaczenia, a pokrętło jest override'em 50–150 %.
+2. **PROGRAM prowadzi wrzeciono sam** (SPINDLE na ELS): `M3` / `M4` / `S` / `G96` / `M5` włączają, zmieniają i zatrzymują. Położenie F/0/R nie ma wtedy znaczenia, a pokrętło jest override'em 50–150 %.
 3. **Nic nie rusza samo.** Program zaczyna obracać uchwytem dopiero po drugim START (pierwszy pokazuje *Run bolt? The chuck will turn at 1500*), a po programie wrzeciono stoi, dopóki operator nie naciśnie RESET.
 
 | Sytuacja | Co robi pokrętło |
@@ -47,7 +47,7 @@ Zasady (`KwSpinRun` w `kw_spindle.h`, testy w `kw/sim/spindle_test.cpp`):
 - Gdy wrzeciono stanie w cyklu, osie czekają: RESET, potem START. W THREAD nóż najpierw wyjeżdża z rowka, a START powtarza przejście. W CUTOFF ostrze zostaje w rowku.
 - FEED kończy się, gdy wrzeciono stanie.
 - PAUZA działa od razu, tylko THREAD kończy przejście. START wznawia.
-- JOG to przełącznik lewo / prawo, który wraca na 0. Ma własny kierunek, niezależny od F/0/R, i działa, dopóki jest trzymany. Tylko w AUTO.
+- JOG to przełącznik lewo / prawo, który wraca na 0. Ma własny kierunek, niezależny od F/0/R, i działa, dopóki jest trzymany. Tylko w położeniu ELS.
 
 ## PROGRAM
 
@@ -57,7 +57,7 @@ Zasady (`KwSpinRun` w `kw_spindle.h`, testy w `kw/sim/spindle_test.cpp`):
 - **Czerwony STOP albo E-STOP** zatrzymuje wszystko. Po STOP: RESET, potem START. E-STOP kończy program.
 - **Ruszenie F/0/R** w trakcie programu zatrzymuje wrzeciono i osie: *F/0/R was moved. START continues*.
 - PAUSE zatrzymuje tylko osie. `M0` niczego nie zmienia: wrzeciono robi to, co kazał program (programy ze zmianą noża mają `M5` przed `M0`).
-- Na MANUAL program, który potrzebuje wrzeciona, nie ruszy: *Set SPINDLE to AUTO*.
+- Na BYPASS program, który potrzebuje wrzeciona, nie ruszy: *Set SPINDLE to ELS*.
 - Program bez wrzeciona (live tool, oś C, sam `G94` po `M5`) nie potrzebuje RESET.
 
 Pole statusu `prg:{spindle,rpm}` mówi, czy wybrany program kręci uchwytem i ile wynosi jego pierwsze `S` (0 = nie ma), a `reset:true`, że brakuje zezwolenia.
@@ -78,7 +78,7 @@ Tryb 13. Wrzeciono prowadzi ELS i liczy je enkoder, a X i Z stoją (joystick te�
 | STOP w środku | wrzeciono staje, licznik obrotów zostaje. START jest odmówiony (*The tool is still in: BACK OUT first*), bo liczyłby od zera i wbił gwintownik w dno |
 | czerwony STOP | pauza: RESET, potem START albo BACK OUT |
 | E-STOP | koniec pracy; po dwóch RESET działa BACK OUT |
-| ruszone F/0/R, MANUAL | jak w programie: pauza |
+| ruszone F/0/R, BYPASS | jak w programie: pauza |
 | enkoder stoi 1,5 s mimo rozkazu | pauza: *The spindle does not turn: is the tap stuck?* Obroty w złą stronę: *The spindle turns the wrong way* |
 | wrzeciono pokręciło się potem ponad 5 obrotów do czegoś innego albo ELS był wyłączony | licznik jest nieważny, BACK OUT kręci aż do STOP |
 
@@ -101,9 +101,9 @@ Numery to strony drukowane; w pliku PDF są o 2 dalej.
 
 Napisane i sprawdzone tylko w symulacji (firmware na komputerze z modelem wrzeciona), bez prawdziwego serwa i gwintownika.
 
-## SPINDLE AUTO / MANUAL
+## SPINDLE ELS / BYPASS
 
-Jedyny przełącznik trybu, na panelu. W MANUAL serwo słucha panelu bezpośrednio według tych samych zasad, a wyjścia ELS są odcięte przekaźnikami. ELS trzyma wtedy swoje wyjścia wyłączone i DAC na 0, a po powrocie na AUTO czeka na RESET.
+Jedyny przełącznik trybu, na panelu. W BYPASS serwo słucha panelu bezpośrednio według tych samych zasad, a wyjścia ELS są odcięte przekaźnikami. ELS trzyma wtedy swoje wyjścia wyłączone i DAC na 0, a po powrocie na ELS czeka na RESET.
 
 ## Status (protokół v2)
 
@@ -111,7 +111,7 @@ Jedyny przełącznik trybu, na panelu. W MANUAL serwo słucha panelu bezpośredn
 
 | Pole | Znaczenie |
 |---|---|
-| `auto` | przełącznik SPINDLE: `true` = AUTO, `false` = MANUAL |
+| `auto` | przełącznik SPINDLE: `true` = ELS, `false` = BYPASS |
 | `wait` | wrzeciono stoi i czeka (w programie 1 = brakuje RESET): 1 = RESET ruszy w F, −1 = w R, 2 = F/0/R stoi na 0, 0 = nic nie trzeba |
 | `perm` | pozwolenie toru RESET / STOP |
 | `cmd` | obroty zadane (obr/min) |

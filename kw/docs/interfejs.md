@@ -11,7 +11,7 @@ Opis sprzętu: repo `kaz_works_`, pliki `els/sterowanie-panel.md` i `els/nanoels
 | **H5 (ESP32-S3)** | jedyne źródło prawdy: stan maszyny, tryby, ruch (kroki), ograniczniki, bezpieczeństwo, ustawienia, przechowywanie i wykonanie G-code, cel prowadzenia (zatrzymanie osi na pozycji) | nie rysuje grafiki, nie liczy ścieżek z kreatora |
 | **Nextion 5" (800×480)** na panelu | codzienna praca ręczna i tryby ELS: wymiary, tryb, skok, obroty, ograniczniki, krok, kreator trybu (przejścia, kierunek), komunikaty i alarmy. **Działa bez Pi.** | nie przechowuje stanu (wszystko rysuje H5) |
 | **Raspberry Pi 5 + 7" (1280×720)** na ramieniu | grafika na żywo, kreator operacji (*conversational*), biblioteka szablonów i programów, prowadzenie przez DRO, podgląd ścieżki przed startem | **nigdy nie rusza osią sam**: wysyła programy, cele i akcje, a H5 sprawdza, czy są dozwolone |
-| **Fizyczne przyciski** (przez MCP23S17) | RESET / STOP (tor sprzętowy), Cycle START / PAUZA / STOP, SPINDLE AUTO / MANUAL, SPEED, F/0/R, JOG, joystick, klawiatura 4×4, Spindle Lock | — |
+| **Fizyczne przyciski** (przez MCP23S17) | RESET / STOP (tor sprzętowy), Cycle START / PAUZA / STOP, SPINDLE ELS / BYPASS, SPEED, F/0/R, JOG, joystick, klawiatura 4×4, Spindle Lock | — |
 
 Zasady:
 

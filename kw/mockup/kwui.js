@@ -503,7 +503,7 @@ class Core {
   let lim = overLimit(s).f !== 0 && !s.done, zero = this.askZero(s);
   // Z bez zera nie zatrzymuje pracy: napis zamiast SET UP / READY, dotkniecie otwiera ZEROS & LIMITS
   let noZ = !s.zeroZOk && !s.on && !s.done && j.pm && (s.mode !== 6 || s.cutoff) && !zero && !lim && !(ready && (warn || check));
-  let st = s.on ? (s.hold === 2 ? 'PAUSED' : s.hold === 1 ? 'PAUSING' : 'RUNNING') : s.done === 1 ? 'DONE' : s.mode === 13 && s.spinManual ? 'SET TO AUTO' : tapIn(s) && !check && !offNow(s) ? 'STOPPED' : lim ? 'LIMIT' : noZ ? 'Z = 0 NOT SET' : !ready ? 'SET UP' : offNow(s) ? (s.mode === 9 || s.mode === 13 ? 'PRESS RESET' : 'SPINDLE OFF') : man ? 'SET TO AUTO' : askLimits(s) ? 'CHECK LIMITS' : check ? 'CONFIRM' : 'READY';
+  let st = s.on ? (s.hold === 2 ? 'PAUSED' : s.hold === 1 ? 'PAUSING' : 'RUNNING') : s.done === 1 ? 'DONE' : s.mode === 13 && s.spinManual ? 'SET TO ELS' : tapIn(s) && !check && !offNow(s) ? 'STOPPED' : lim ? 'LIMIT' : noZ ? 'Z = 0 NOT SET' : !ready ? 'SET UP' : offNow(s) ? (s.mode === 9 || s.mode === 13 ? 'PRESS RESET' : 'SPINDLE OFF') : man ? 'SET TO ELS' : askLimits(s) ? 'CHECK LIMITS' : check ? 'CONFIRM' : 'READY';
   let c = s.on ? (s.hold ? P.warn : P.go) : warn || lim || noZ || (ready && s.done !== 1 && check) ? P.warn : ready ? P.go : P.bg;
   if (tapIn(s) && !check) c = P.warn;
   let rim = !s.on && ready && c === P.go, off = warn || lim || noZ || (tapIn(s) && !check);
@@ -514,13 +514,13 @@ class Core {
     let inn = rim || off ? P.bg : c;
     this.put(192, 14, 208, 44, KW_F_M, c === P.bg ? P.lab : off ? P.warn : rim ? P.txt : c === P.warn ? P.onwarn : P.on, inn, 1, st);
   }
-  // obroty; bursztyn = cos nie tak: stoi, MANUAL albo za szybko na ten gwint
+  // obroty; bursztyn = cos nie tak: stoi, BYPASS albo za szybko na ten gwint
   let v = '', l = '';
   let rpm = labs(s.rpm);
   let fast = s.maxRpm > 0 && rpm > s.maxRpm;
   v = F('%d', rpm);
   if (fast) l = F('max %d', s.maxRpm);
-  else if (s.spinManual) l = F('MANUAL');
+  else if (s.spinManual) l = F('BYPASS');
   else if (s.override) l = F('at %d%%', s.override);
   else if (offNow(s)) l = F('rpm, off');
   else l = F('rpm');
@@ -949,7 +949,7 @@ class Core {
       mc = P.stop; code = K_OFF;
       if (s.tapHold) {
         fg = P.warn;
-        if (off) { small = F('the spindle is off'); big = F('%s', s.spinManual ? 'Set SPINDLE to AUTO' : 'Press RESET'); }
+        if (off) { small = F('the spindle is off'); big = F('%s', s.spinManual ? 'Set SPINDLE to ELS' : 'Press RESET'); }
         else if (begins(prompt, 'The spindle does')) { small = F('the spindle does not turn'); big = F('Is the tap stuck?'); }
         else { small = F('START goes on'); big = F('%s', begins(prompt, 'Paused') ? 'Paused' : prompt); big = cutAt(big, '. START'); }
       } else {
@@ -972,12 +972,12 @@ class Core {
         small = F('drill %s for a tap, bar Ø%s for a die', a, b);
       }
       if (s.note) { small = ''; big = F('%s', prompt); fg = P.warn; }
-      else if (off) { big = F('%s', s.spinManual ? 'Set SPINDLE to AUTO' : 'Press RESET'); fg = P.warn; }
+      else if (off) { big = F('%s', s.spinManual ? 'Set SPINDLE to ELS' : 'Press RESET'); fg = P.warn; }
       else if (s.tapAt > 10) { small = F('the tool is still in'); big = F('BACK OUT takes it out'); fg = P.warn; }
       else if (!s.duprDu) { small = F('it sets the speed'); big = F('Which thread?'); ml = F('CHOOSE'); ms = F('metric, UN or G'); mc = P.act; code = U_PICK; }
       else big = F('%s', begins(prompt, 'Done') ? 'Done. The tool is out' : 'Tailstock loose, oil on');
       if (tapIn(s)) { ml = F('BACK OUT'); ms = F('turns backwards, asks first'); mc = P.act; code = KW_TAP_OUT; }
-      if (off) { mc = P.bg; mf = P.unset; ms = F('%s', s.spinManual ? 'set SPINDLE to AUTO' : 'press RESET first'); }
+      if (off) { mc = P.bg; mf = P.unset; ms = F('%s', s.spinManual ? 'set SPINDLE to ELS' : 'press RESET first'); }
     }
   } else if (s.on) {
     let np = passCount(s), op = s.op < 1 ? 0 : s.op > np ? np : s.op;
@@ -1128,7 +1128,7 @@ class Core {
       ml = F('STILL RIGHT'); ms = F('then START works'); mc = P.act; code = KW_LIM_OK;
       lay = SIDE; sl = 'SET'; ss = 'again'; sideCode = U_LIM_AGAIN;
     } else {
-      if (man) { mc = P.bg; mf = P.unset; ms = F('set SPINDLE to AUTO'); }
+      if (man) { mc = P.bg; mf = P.unset; ms = F('set SPINDLE to ELS'); }
       else if (miss || off) { mc = P.bg; mf = P.unset; ms = F('%s', miss ? 'set all sizes first' : 'press RESET first'); if (miss) code = 0; }
       else if (check) ms = F(prog ? 'press again to run' : 'moves now');
       else if (pm || prog) ms = F('1st press: check, 2nd: run');
@@ -1136,7 +1136,7 @@ class Core {
       let plain = !prompt[0] || !(prompt !== 'Ready') || (s.done === 2 && begins(prompt, 'One pass'));
       big = F('%s', plain ? 'Ready' : prompt);
       if (off && !miss && !s.note && begins(prompt, 'Spindle off')) { big = F('Press RESET'); plain = false; }
-      if (man && !s.note) { big = F('Set SPINDLE to AUTO'); fg = P.warn; }
+      if (man && !s.note) { big = F('Set SPINDLE to ELS'); fg = P.warn; }
       if (s.note || s.promptKind === KW_P_WARN || (check && !off)) fg = P.warn;
       if (s.kbdToPi || s.note) small = '';
       else if (prog && check && !off) {      // drugie nacisniecie: program sam wlaczy wrzeciono

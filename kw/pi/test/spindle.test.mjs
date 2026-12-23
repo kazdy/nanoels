@@ -17,8 +17,8 @@ for (const auto of [true, false]) {
   s.setEstop(true); assert.equal(spin(), 0); reset(); assert.equal(spin(), 0, 'first RESET only arms'); reset(); assert.ok(spin() < -300);
   s.setSpindleSwitch(0); reset(); for (const d of [1, -1]) { s.setSpindleJog(d); assert.equal(spin(), auto ? 30 * d : 0, 'jog has its own direction'); s.setSpindleJog(0); assert.equal(spin(), 0, 'springs back to 0'); }
 }
-s.setPower(false); s.setSpindleSwitch(1); reset(); assert.ok(spin() > 300, 'MANUAL with a dead ELS');
-s.setPower(true); s.setSpindleAuto(true); assert.equal(spin(), 0, 'back to AUTO stops it');
+s.setPower(false); s.setSpindleSwitch(1); reset(); assert.ok(spin() > 300, 'BYPASS with a dead ELS');
+s.setPower(true); s.setSpindleAuto(true); assert.equal(spin(), 0, 'back to ELS stops it');
 
 // a program turns the chuck by itself; the knob scales speed and feed; nothing starts without START
 const load = (g) => { s.stopAll(); s.x = -20; s.z = 0; s.progs.set('tt', g); s.send('{"t":"select","name":"tt"}'); };
@@ -36,7 +36,7 @@ s.setSpindleSwitch(1); assert.equal(spin(), 0, 'F/0/R moved'); assert.match(s.pr
 s.panel(B.OFF); assert.equal(spin(), 0, 'F is selected, but after a program only RESET runs it'); reset(); assert.ok(spin() > 300);
 go('G21 G90 G95\nG97 S600 M3\nG1 Z500 F0.2\nM2'); near(speed(), 120, 'G95 at 100 %'); s.setPot(1); w(300); near(speed(), 180, 'G95 feed follows the speed'); s.setPot(0.5); w(300);
 s.feedHold(); assert.equal(speed(), 0, 'PAUSE'); near(s.rpm, 600, 'PAUSE leaves the spindle'); s.panel(B.ON); w(50); near(speed(), 120, 'START goes on');
-s.setSpindleAuto(false); assert.equal(spin(), 0); assert.match(s.prompt().text, /Set SPINDLE to AUTO/); s.setSpindleAuto(true); reset(); assert.equal(spin(), 0); s.panel(B.ON); w(600); near(s.rpm, 600, 'after MANUAL and back');
+s.setSpindleAuto(false); assert.equal(spin(), 0); assert.match(s.prompt().text, /Set SPINDLE to ELS/); s.setSpindleAuto(true); reset(); assert.equal(spin(), 0); s.panel(B.ON); w(600); near(s.rpm, 600, 'after BYPASS and back');
 s.setEstop(true); assert.equal(s.on, false); assert.equal(s.end, 'estop'); w(50); reset(); w(50); reset(); assert.ok(spin() > 300);
 s.spindleStop(); w(500); load('G21 G90 G94\nM5\nG1 Z500 F300\nM2'); s.panel(B.ON); s.panel(B.ON); w(300); assert.equal(s.rpm, 0); near(speed(), 300, 'live tool, no permit needed');
 s.stopAll(); load('G21 G90 G95\nG1 Z500 F0.2\nM2'); s.panel(B.ON); assert.match(s.prompt().text, /Machine is off: press RESET/); reset(); s.panel(B.ON); assert.match(s.prompt().text, /No speed in the program/);

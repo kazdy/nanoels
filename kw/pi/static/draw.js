@@ -213,7 +213,7 @@ export class PartView {
       c.strokeStyle = color; c.lineWidth = lw; c.lineJoin = 'round'; c.stroke();
     };
     if (s.over && fin) {                                       // cut too deep: red, at least 3 px
-      c.fillStyle = '#FF5C54'; for (const q of cols) { const z = this.toZ((q.a + q.b) / 2 / dpr), f = Math.min(q.v[2], contourAt(fin, z - 0.12), contourAt(fin, z + 0.12)); if (Number.isFinite(f) && q.v[0] < f - 0.008) c.fillRect(q.a / dpr, oy + q.v[0] * k, (q.b - q.a) / dpr, Math.max(3, (f - q.v[0]) * k)); }
+      c.fillStyle = '#FF5C54'; for (const q of cols) { const z = this.toZ((q.a + q.b) / 2 / dpr); if (z < ((s.bar && s.bar.z0) ?? 0)) continue; const f = Math.min(q.v[2], contourAt(fin, z - 0.12), contourAt(fin, z + 0.12)); if (Number.isFinite(f) && q.v[0] < f - 0.008) c.fillRect(q.a / dpr, oy + q.v[0] * k, (q.b - q.a) / dpr, Math.max(3, (f - q.v[0]) * k)); }
     }
     if (!anyBore) {                                            // edges across the part: every shoulder is a line, like on a real shaft
       c.fillStyle = P.edge; let p = null;
@@ -378,7 +378,7 @@ export class PartView {
   lens(c) {
     const L = this.s.lens; this.lensOn = null; if (!L || L === true) return;
     const f = Math.max(2, Math.min(12, (L.px || 34) / Math.max(1e-3, L.mm * this.k))); if (L.mm * this.k > 24) return;
-    const rad = Math.min(84, (this.h - this.botBand - this.oy) * 0.36), cx = rad + 10, cy = this.h - this.botBand - rad - 4, keep = [this.k, this.ox, this.oy, this.brk], sx = this.X(L.z), sy = this.Y(L.r), oldCols = this.cols;
+    const rad = Math.min(84, (this.h - this.botBand - this.oy) * 0.36), cx = rad + 10 + (this.corner || 0), cy = this.h - this.botBand - rad - 4, keep = [this.k, this.ox, this.oy, this.brk], sx = this.X(L.z), sy = this.Y(L.r), oldCols = this.cols;
     c.save(); c.strokeStyle = this.P.lab; c.lineWidth = 1.2; c.beginPath(); c.arc(sx, sy, 15, 0, 7); c.moveTo(sx - 14, sy + 5); c.lineTo(cx + rad * 0.93, cy - rad * 0.36); c.stroke();
     c.beginPath(); c.arc(cx, cy, rad, 0, 7); c.clip(); c.fillStyle = this.P.bg; c.fillRect(cx - rad, cy - rad, 2 * rad, 2 * rad);
     const k2 = keep[0] * f; this.k = k2; this.ox = cx + L.z * k2 + (L.dx || 0); this.oy = cy - L.r * k2;
@@ -421,13 +421,37 @@ export class PartView {
     if (Number.isFinite(g.z)) { c.moveTo(this.X(g.z), this.oy); c.lineTo(this.X(g.z), H); } if (Number.isFinite(g.x)) { c.moveTo(0, this.Y(Math.abs(g.x))); c.lineTo(W, this.Y(Math.abs(g.x))); } c.stroke(); c.setLineDash([]);
     if (Number.isFinite(g.z) && Number.isFinite(g.x)) { c.lineWidth = 3; c.beginPath(); c.arc(this.X(g.z), this.Y(Math.abs(g.x)), 10, 0, 7); c.stroke(); }
   }
-  // points with their names: the name stands beside its own point, never on a line, a size or another name
+  // points with their names: the name stands beside its own point, never on a line, a size, the tool or another name. Points that stand so close
+  // that their names would meet get their names in one row with a thin line to each point.
   drawMarks(c, marks) {
-    c.font = `600 20px ${FONT}`; c.textAlign = 'left'; c.textBaseline = 'middle'; const used = [...(this.lines || []), ...this.tags.map((t) => [t.x, t.y, t.w, t.h]), ...marks.map((m) => [this.X(m.z) - 6, this.Y(m.r) - 6, 12, 12]), ...(this.s.icons || []).filter((q) => q.at).map((q) => [q.at[0] - 14, q.at[1] - 14, 28, 28])], F = this.s.final || [];
+    c.font = `600 20px ${FONT}`; c.textAlign = 'left'; c.textBaseline = 'middle'; this.nameBoxes = [];
+    const tl = this.s.tool, tbox = tl ? [[this.X(tl.z) - 24, this.Y(Math.abs(tl.x)) - 10, 130, 130]] : [];
+    const used = [...(this.lines || []), ...this.tags.map((t) => [t.x, t.y, t.w, t.h]), ...marks.map((m) => [this.X(m.z) - 6, this.Y(m.r) - 6, 12, 12]), ...(this.s.icons || []).filter((q) => q.at).map((q) => [q.at[0] - 14, q.at[1] - 14, 28, 28]), ...tbox], F = this.s.final || [];
     for (let i = 1; i < F.length; i++) { const x0 = this.X(F[i - 1].z), y0 = this.Y(F[i - 1].r), x1 = this.X(F[i].z), y1 = this.Y(F[i].r), n = Math.min(80, Math.ceil(Math.hypot(x1 - x0, y1 - y0) / 6)); for (let k = 0; k <= n; k++) used.push([x0 + (x1 - x0) * k / n - 1, y0 + (y1 - y0) * k / n - 1, 2, 2]); }
-    const W = this.w - this.right, cross = !!this.s.cross, o = cross ? 15 : 8;
-    for (const m of [...marks].sort((a, b) => !!a.on - !!b.on)) { const x = this.X(m.z), y = this.Y(m.r); if (x < 0 || x > this.w - this.right) continue; if (cross) { c.strokeStyle = m.on ? this.P.go : this.P.txt; c.lineWidth = m.on ? 3 : 1.8; c.beginPath(); c.arc(x, y, m.on ? 13 : 9, 0, 7); const q = m.on ? 26 : 17; c.moveTo(x - q, y); c.lineTo(x + q, y); c.moveTo(x, y - q); c.lineTo(x, y + q); c.stroke(); } else { c.beginPath(); c.arc(x, y, m.on ? 10 : 5, 0, 7); c.fillStyle = m.on ? 'rgba(82,174,255,.25)' : this.P.bg; c.fill(); c.strokeStyle = m.on ? this.P.ask : this.P.rim; c.lineWidth = 2.5; c.stroke(); }
-      if (m.label) { const w = c.measureText(m.label).width + 8, spots = [[x + o, y + 5], [x - w - o, y + 5], [x + o, y - 28], [x - w - o, y - 28], [x + 12, y - 12], [x - w - 12, y - 12], [x - w / 2, y + 12], [x - w / 2, y - 36], [x + 8, y + 22], [x - w - 8, y + 22], [x + 8, y - 46], [x - w - 8, y - 46]], hits = ([a, b]) => used.reduce((n, [u, v, uw, uh]) => n + (a < u + uw && a + w > u && b < v + uh && b + 24 > v), 0) + (b < this.oy || a < 2 || a + w > W ? 9 : 0); let lx, ly, few = Infinity; for (const q of spots) { const n = hits(q); if (n < few) { few = n; [lx, ly] = q; } if (!n) break; } used.push([lx, ly, w, 24]); c.fillStyle = 'rgba(8,12,16,.72)'; c.fillRect(lx, ly, w, 24); c.fillStyle = m.on ? '#9CD0FF' : '#F7FBFF'; c.fillText(m.label, lx + 4, ly + 13); } }
+    const W = this.w - this.right, H = this.h - (this.s.scales === false ? 0 : SCALE_B) - (this.s.pad || 0), cross = !!this.s.cross, o = cross ? 15 : 8;
+    const hit = (a, b, w, h) => used.reduce((n, [u, v, uw, uh]) => n + (a < u + uw && a + w > u && b < v + uh && b + h > v), 0) + (b < this.oy || a < 2 || a + w > W || b + h > H ? 9 : 0);
+    const dot = (m, x, y) => { if (cross) { c.strokeStyle = m.on ? this.P.go : this.P.txt; c.lineWidth = m.on ? 3 : 1.8; c.beginPath(); c.arc(x, y, m.on ? 13 : 9, 0, 7); const q = m.on ? 26 : 17; c.moveTo(x - q, y); c.lineTo(x + q, y); c.moveTo(x, y - q); c.lineTo(x, y + q); c.stroke(); } else { c.beginPath(); c.arc(x, y, m.on ? 10 : 5, 0, 7); c.fillStyle = m.on ? 'rgba(82,174,255,.25)' : this.P.bg; c.fill(); c.strokeStyle = m.on ? this.P.ask : this.P.rim; c.lineWidth = 2.5; c.stroke(); } };
+    const tag = (m, lx, ly, w) => { c.fillStyle = 'rgba(8,12,16,.72)'; c.fillRect(lx, ly, w, 24); c.fillStyle = m.on ? '#9CD0FF' : '#F7FBFF'; c.fillText(m.label, lx + 4, ly + 13); };
+    const P = marks.map((m, i) => ({ m, i, x: this.X(m.z), y: this.Y(m.r), w: m.label ? c.measureText(m.label).width + 8 : 0 })).filter((q) => q.x >= 0 && q.x <= W);
+    // which names would meet: neighbours along the part that are nearer than a name is wide
+    const cl = [], byX = P.filter((q) => q.m.label).sort((a, b) => a.x - b.x); for (const q of byX) { const g = cl[cl.length - 1]; if (g && g.some((p) => Math.abs(p.x - q.x) < Math.max(p.w, q.w) + 10 && Math.abs(p.y - q.y) < 70)) g.push(q); else cl.push([q]); }
+    for (const q of [...P].sort((a, b) => !!a.m.on - !!b.m.on)) dot(q.m, q.x, q.y);
+    for (const g of cl) {
+      if (g.length === 1) {
+        const { m, x, y, w } = g[0], spots = [[x + o, y + 5], [x - w - o, y + 5], [x + o, y - 28], [x - w - o, y - 28], [x + 12, y - 12], [x - w - 12, y - 12], [x - w / 2, y + 12], [x - w / 2, y - 36], [x + 8, y + 22], [x - w - 8, y + 22], [x + 8, y - 46], [x - w - 8, y - 46]];
+        let lx, ly, few = Infinity; for (const q of spots) { const n = hit(q[0], q[1], w, 24); if (n < few) { few = n; [lx, ly] = q; } if (!n) break; }
+        used.push([lx, ly, w, 24]); tag(m, lx, ly, w); this.nameBoxes.push({ label: m.label, x: lx, y: ly, w, h: 24, px: x, py: y, i: g[0].i }); continue;
+      }
+      // one row of names, in the order of the points, each with a line to its own point
+      const gap = 6, tot = g.reduce((a, q) => a + q.w, 0) + gap * (g.length - 1), cx = g.reduce((a, q) => a + q.x, 0) / g.length, x0 = Math.max(4, Math.min(W - tot - 4, cx - tot / 2)), top = Math.min(...g.map((q) => q.y)), low = Math.max(...g.map((q) => q.y));
+      let best = null; for (const [dir, base] of [[-1, top], [1, low]]) for (let k = 0; k < 6; k++) { const ry = dir < 0 ? base - 44 - k * 30 : base + 20 + k * 30; let n = 0, lx = x0; for (const q of g) { n += hit(lx, ry, q.w, 24); lx += q.w + gap; } n += dir > 0 ? 0.5 : 0; if (!best || n < best.n) best = { n, ry, dir }; if (best.n === 0) break; }
+      let lx = x0; for (const q of g) {
+        const bx = lx + q.w / 2, by = best.dir < 0 ? best.ry + 24 : best.ry, dx = q.x - bx, dy = q.y - by, L2 = Math.hypot(dx, dy) || 1, rad = q.m.on ? 10 : 6;
+        c.strokeStyle = q.m.on ? '#9CD0FF' : this.P.lab; c.lineWidth = 1.2; c.beginPath(); c.moveTo(bx, by); c.lineTo(q.x - dx / L2 * rad, q.y - dy / L2 * rad); c.stroke();
+        for (let t = 0; t <= 1; t += 0.1) used.push([bx + dx * t - 2, by + dy * t - 2, 4, 4]);
+        used.push([lx, best.ry, q.w, 24]); tag(q.m, lx, best.ry, q.w); this.nameBoxes.push({ label: q.m.label, x: lx, y: best.ry, w: q.w, h: 24, px: q.x, py: q.y, i: q.i, leader: [bx, by, q.x - dx / L2 * rad, q.y - dy / L2 * rad] }); lx += q.w + gap;
+      }
+    }
   }
   // on a line of the shape: a slope or a step; a tap changes it (onTap)
   drawIcons(c, icons) {
@@ -446,16 +470,25 @@ export class PartView {
 
   // ---------------------------------------------------------------- sizes on the drawing
   drawDims(c, dims) {
-    const P = this.P, W = this.w - this.right, H = this.h - (this.s.scales === false ? 0 : SCALE_B); this.tags = [];
+    const P = this.P, W = this.w - this.right, H = this.h - (this.s.scales === false ? 0 : SCALE_B); this.tags = []; this.tagVs = {};
     for (const row of ['top', 'bottom']) {
-      const D = dims.filter((d) => (d.type === 'dia' || d.type === 'angle') === (row === 'top')); if (!D.length) continue;
+      let D = dims.filter((d) => (d.type === 'dia' || d.type === 'angle') === (row === 'top')); if (!D.length) continue;
       let vs = TAG.val; const mk = () => D.map((d) => {
         const empty = d.value === null || d.value === undefined || d.value === '';
         c.font = `600 ${vs}px ${FONT}`; const v = empty ? 0 : c.measureText(String(d.value)).width; c.font = `500 ${TAG.lab}px ${FONT}`;
         const w = Math.max(96, v, c.measureText(d.label || '').width) + 2 * TAG.pad, z = d.type === 'len' ? (d.z0 + d.z1) / 2 : d.z;
         return { d, w, ax: Math.max(2, Math.min(W - 2, this.X(z))), empty };
       });
-      let T = mk(); const lo = 4 + (row === 'bottom' ? this.corner || 0 : 0), hi = W - 4; while (T.reduce((a, t) => a + t.w + TAG.gap, 0) > hi - lo && vs > 26) { vs -= 3; T = mk(); }
+      let T = mk(); const lo = 4 + (row === 'bottom' ? this.corner || 0 : 0), hi = W - 4, wide = () => T.reduce((a, t) => a + t.w + TAG.gap, 0) > hi - lo;
+      for (;;) {
+        while (wide() && vs > 26) { vs -= 3; T = mk(); }
+        if (!wide()) break;
+        // no room even with the smallest numbers: optional sizes (a long list of points) are left out, the selected one stays, the rest keeps its spread
+        const cand = T.filter((t) => t.d.opt && !t.d.keep); if (!cand.length) break;
+        const srt = [...T].sort((a, b) => a.ax - b.ax); let drop = null, gap = Infinity; for (const t of cand) { const i = srt.indexOf(t), g = (srt[i + 1] ? srt[i + 1].ax : W) - (srt[i - 1] ? srt[i - 1].ax : 0); if (g < gap) { gap = g; drop = t; } }
+        D = D.filter((d) => d !== drop.d); vs = TAG.val; T = mk(); if (!T.length) break;
+      }
+      if (!T.length) continue;
       T.sort((a, b) => a.ax - b.ax || (a.d.r || 0) - (b.d.r || 0));
       // side by side, as near to their place as possible
       T.forEach((t) => { t.x = t.ax - t.w / 2; });
@@ -465,6 +498,7 @@ export class PartView {
       const y = row === 'top' ? 6 : H - TAG.h - 6;
       const order = [...T].sort((a, b) => (a.d.state === 'ask') - (b.d.state === 'ask'));
       order.forEach((t) => this.dimLine(c, t, y, row, T.indexOf(t)));
+      (this.tagVs ||= {})[row] = vs;
       for (const t of T) { this.tag(c, t, y, vs); this.tags.push({ id: t.d.id, x: t.x, y, w: t.w, h: TAG.h, state: t.d.state }); }
     }
   }
@@ -525,7 +559,7 @@ export class PartView {
     this.sel = this.drag = best; if (best !== null) this.grab(e); this.onContour(pts, false, best); this.ask();
   }
   move(e) {
-    if (this.mark) { const [x, y] = this.at(e), M = this.mark; if (!M.moved && Math.hypot(x - M.x, y - M.y) < 8) return; M.moved = true; const q = this.k > 11 ? 10 : 2, f = (v) => Math.round(v * q) / q; M.to = { z: Math.max(0, f(this.toZ(x))), r: Math.max(0, f(2 * this.toR(y)) / 2) }; this.onMark(M.i, M.to, 'move'); return; }
+    if (this.mark) { const [x, y] = this.at(e), M = this.mark; if (!M.moved && Math.hypot(x - M.x, y - M.y) < 8) return; M.moved = true; const q = this.k > 11 ? 10 : 2, f = (v) => Math.round(v * q) / q; M.to = { z: f(this.toZ(x)), r: Math.max(0, f(2 * this.toR(y)) / 2) }; this.onMark(M.i, M.to, 'move'); return; }
     if (this.drag === null) return; const [x, y] = this.at(e), pts = this.s.points, i = this.drag, snap = (v) => Math.round(v * 2) / 2, bar = this.s.bar || { d: 250, len: 500 };
     const a = pts[i - 1], b = pts[i + 1], z = i === 0 ? 0 : Math.min(b ? b.z : bar.len, Math.max(a ? a.z : 0, snap(this.toZ(x)))), d = Math.min(b ? b.d : bar.d, bar.d, Math.max(a ? a.d : 0, 0, snap(2 * this.toR(y))));
     pts[i] = { ...pts[i], z, d }; this.onContour(pts, true, i); this.ask();

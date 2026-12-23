@@ -57,7 +57,7 @@ int main() {
   // E-STOP: wszystko 0, potem dwa razy RESET
   g.dir = 1; g.step(20); g.press(g.reset); assert(g.on(KW3A_SPRUN)); g.estop = true; g.step(20); assert(g.out == 0 && g.dac == 0); g.estop = false; g.step(20);
   assert(g.out == 0); g.press(g.reset); assert(!g.on(KW3A_SPRUN)); g.press(g.reset); assert(g.on(KW3A_SPRUN));
-  // MANUAL: wyjscia wrzeciona i DAC na 0, logika wie, ze kreci
+  // BYPASS: wyjscia wrzeciona i DAC na 0, logika wie, ze kreci
   g.automatic = false; g.perm = false; g.step(20); assert(!g.io.state().autoMode && !g.on(KW3A_SPRUN)); g.press(g.reset); assert(g.run.runDir() == 1 && !g.on(KW3A_SPRUN) && g.dac == 0);
   g.automatic = true; g.perm = false; g.step(20); assert(g.run.runDir() == 0);
   // alarm serwa: RESET daje impuls kasowania

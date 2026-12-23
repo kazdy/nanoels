@@ -217,7 +217,7 @@ static void taps() {
   s.tapLenDu = 200000; s.tapTurns = 1600; ui.render(s); home(); shot("90-tap-ready");
   tap(600, 100); shot("91-tap-forward"); home(); tap(600, 180); shot("91-tap-back"); home(); tap(600, 260); shot("91-tap-speed"); home();
   type("3"); shot("91-tap-what-number"); expect(ui.page() == KwUi::NUM && tap(500, 130) == KW_TAP_FWD, "TAP: a number, then what it is"); type(""); home();
-  s.needReset = true; say("Machine is off: press RESET", KW_P_WARN); shot("90-tap-off"); s.needReset = false; s.spinManual = true; say("Set SPINDLE to AUTO", KW_P_WARN); shot("90-tap-manual"); s.spinManual = false;
+  s.needReset = true; say("Machine is off: press RESET", KW_P_WARN); shot("90-tap-off"); s.needReset = false; s.spinManual = true; say("Set SPINDLE to ELS", KW_P_WARN); shot("90-tap-manual"); s.spinManual = false;
   s.note = true; say("Stop the spindle first", KW_P_WARN); shot("90-tap-refused"); s.note = false;
   s.setupIndex = 1; say("The chuck will turn 2 forward, 0.5 back at 60. Tailstock free?", KW_P_ASK); shot("92-tap-ask"); expect(tap(MX, MY) == 30 && tap(350, MY) == 27, "TAP: START or NO");
   s.setupIndex = 0; s.on = true; s.rpm = 60; s.override = 100; s.tapPhase = 1; s.tapAt = 125; say("Forward: follow with the tailstock"); shot("93-tap-forward"); expect(tap(MX, MY) == 27 && tap(BX, MY) == KW_TAP_OUT, "TAP: STOP CYCLE and BACK OUT");
@@ -305,7 +305,7 @@ static void programs() {
   shot("63-programs"); expect(ui.page() == KwUi::PROGS && tap(200, 330) == KW_PROG + 4, "choose a program");
   s.gcodeName = "bushing-d24"; s.progIndex = 1; s.gcodeCmd = ""; s.rpm = 900; say("Ready"); shot("21-program-ready");
   s.setupIndex = 2; s.progNeedsSpindle = true; s.progRpm = 1500; say("Run bushing-d24?", KW_P_ASK); shot("21-program-confirm"); s.progRpm = 0; shot("21-program-confirm-no-speed"); s.progNeedsSpindle = false; shot("21-program-confirm-no-spindle"); s.progNeedsSpindle = true; s.progRpm = 1500;
-  s.setupIndex = 0; s.needReset = true; say("Machine is off: press RESET", KW_P_WARN); shot("21-program-machine-off"); s.needReset = false; s.spinManual = true; say("Set SPINDLE to AUTO", KW_P_WARN); shot("21-program-manual"); s.spinManual = false; s.setupIndex = 2;
+  s.setupIndex = 0; s.needReset = true; say("Machine is off: press RESET", KW_P_WARN); shot("21-program-machine-off"); s.needReset = false; s.spinManual = true; say("Set SPINDLE to ELS", KW_P_WARN); shot("21-program-manual"); s.spinManual = false; s.setupIndex = 2;
   s.gcodeName = names[3]; say("Run handle-long-with-a-really-long-name-40c?", KW_P_ASK); shot("21-program-confirm-long"); s.gcodeName = "bushing-d24"; s.setupIndex = 0;
   s.on = true; s.override = 115; s.progPm = 0; s.gcodeCmd = "G0 X26 Z2"; say(s.gcodeCmd); ui.render(s); s.nowMs += 192000; s.progPm = 423; s.gcodeCmd = "G1 X24.000 Z-18.500 F0.1"; say(s.gcodeCmd); toolAt(24, 11.3); shot("22-program-running");
   inc("program-line", [] { s.gcodeCmd = "G1 X25.200 Z-18.500"; s.prompt = s.gcodeCmd; s.x.posDu = -126000; });

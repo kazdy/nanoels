@@ -1,5 +1,6 @@
 // PROGRAM: the part drawn from the program, the material going away with the real tool, the operations with their progress, the next
 // stop and the time that is left. The program can be chosen here or on the Nextion: the drawing follows by itself.
+import { originZ } from '../../tooldraw.js';
 import { h, sheet } from '../../ui.js';
 import { MODE, short, clock, tapLine } from './model.js';
 import { readProgram, Player, findPause, pauseInfo } from '../../stock.js';
@@ -54,7 +55,7 @@ export function programPanel(L) {
       const S = st.prg || {}, sp = st.sp || {}, n = prog(st); if (tapping(st) && !isPause(st)) return { own: tapLine(own(st), tapInfo(), n) }; if (st.on || st.paused) { const o = rd && pl ? rd.ops.find((q) => q.i === pl.op) : null; return { progLine: o ? `${n}. ${o.name}: ${rd.ops.indexOf(o) + 1} of ${rd.ops.length}` : `${n} is running` }; }
       if (!n || st.alarm || st.estop || (st.num && st.num.active) || st.guide || st.promptKind === 2 && !/spindle|RESET|F or R|No programs/i.test(st.prompt)) return {};
       const D = (state, cls, line, kind = '') => ({ own: { state, cls, line, kind } }), rpm = S.rpm > 0 ? S.rpm : firstRpm();
-      if (sp.auto === false && S.spindle !== false) return D('SET UP', 'idle', 'Set the SPINDLE switch to AUTO: this program runs the spindle itself', 'warn');
+      if (sp.auto === false && S.spindle !== false) return D('SET UP', 'idle', 'Set the SPINDLE switch to ELS: this program runs the spindle itself', 'warn');
       if (st.reset) return D('READY', 'ready', `The machine is off: press RESET once, then START runs ${n}`, 'warn');
       if (st.end === 'done' && !clean) return D('DONE', 'done', `${n} is finished. START runs it again`);
       const no = clean ? '' : st.end === 'stopped' || st.end === 'estop' || st.end === 'error' ? 'Stopped before the end. ' : '';
@@ -85,7 +86,7 @@ export function programPanel(L) {
       else if (src && src.stale) side.append(h('button.hintbtn', { onclick: () => again.resend().catch(L.err) }, h('b', {}, 'SEND AGAIN'), h('span', {}, 'the correction is new')));
       else if (src && src.rerun) side.append(h('button.hintbtn', { onclick: () => app.els.select(src.rerun.of).catch(L.err) }, h('b', {}, 'WHOLE PROGRAM'), h('span', {}, `back to ${src.rerun.of}`)));
       else if (A && A.length) side.append(h('div.lhint', {}, 'Tap an operation to run it again or to correct it'));
-      side.append(h('div.lact', {}, h('button.ltype', { onclick: () => choose() }, 'CHOOSE', h('span', {}, 'another')), st.sp && st.sp.auto === false && !(st.prg && st.prg.spindle === false) ? cap('white', 'SPINDLE to AUTO', 'then RESET and START') : st.reset ? cap('white', 'RESET on the panel', 'once, then START') : cap('green', 'START on the panel', st.setup >= 2 ? 'the chuck will turn' : 'asks first')));
+      side.append(h('div.lact', {}, h('button.ltype', { onclick: () => choose() }, 'CHOOSE', h('span', {}, 'another')), st.sp && st.sp.auto === false && !(st.prg && st.prg.spindle === false) ? cap('white', 'SPINDLE to ELS', 'then RESET and START') : st.reset ? cap('white', 'RESET on the panel', 'once, then START') : cap('green', 'START on the panel', st.setup >= 2 ? 'the chuck will turn' : 'asks first')));
     },
     scene(st, small) {
       if (!rd || !pl) return small ? null : { ...L.plainScene(st, {}), title: name || '' };
@@ -93,7 +94,7 @@ export function programPanel(L) {
       const sup = rd.support && app.tool(rd.support), tail = sup || (app.tool(app.active.tail));
       return { noTool: false, bar: { d: rd.bar.d, len: rd.bar.len, bore: rd.bar.bore, z0: -(rd.bar.face || 0) }, model: !run && !pl.at && view === '3d' && !small ? ready || (ready = rd.model()) : pl.model, final: rd.final.length ? rd.final : null, finalIn: rd.bore.length ? rd.bore : null, threads: !run && !pl.at ? rd.threads : pl.model.threads.map((t) => ({ z0: Math.max(0, Math.min(t.zStart, t.zEnd)), z1: threadEnd({ z0: Math.min(t.zStart, t.zEnd), z1: Math.max(t.zStart, t.zEnd), d: t.dMajor, inside: t.inside }, rd), d: t.dMajor, root: t.dMinor, pitch: t.pitch, inside: !!t.inside, left: !!t.left })), chuck: chuckOf(st).jawZ ? chuckOf(st) : { jawZ: rd.bar.len }, limits: limitsOf(st), rays: null, marks: null, points: null, guide: null, section: false,
         pass: seg && (run || pl.at) ? seg.pass : null, path: tapping(st) ? null : run || pl.at ? near.filter((q) => seg && (q.pass === seg.pass || q.kind !== 'rapid' && q.pass > seg.pass && q.pass <= seg.pass + 2)) : null, upto: null, finish: 0.0, lens: null, dims: !run && !small && again.on && view !== '3d' ? again.dims() : [], room: { z0: -rd.bar.face - 2, z1: 0, r: rd.bar.d / 2 }, title: small ? (src && src.program && src.program.title) || name : '', time: '', view: view === '3d' && !small ? '3d' : 'side', angle: st.angle, machine: app.machine,
-        tool: tapping(st) ? null : { x: st.x.pos, z: st.z.pos - (T.t && T.t.kind === 'groove' ? Number(T.t.width) || 2 : 0), at: st.z.pos, shape: T.t, live: T.live, ang: T.ang, feed: T.live && seg && seg.kind === 'cut' ? [seg.z1 - seg.z0, seg.x1 - seg.x0] : null }, tailstock: tapping(st) && tapInfo() ? { ...tapInfo().tool, z: st.tap.at * tapInfo().pitch } : tail && tail.kind !== 'empty' && /centre$/.test(tail.kind) ? { ...tail, z: 0 } : null, tint: null };
+        tool: tapping(st) ? null : { x: st.x.pos, z: originZ(T.t, st.z.pos), at: st.z.pos, shape: T.t, live: T.live, ang: T.ang, feed: T.live && seg && seg.kind === 'cut' ? [seg.z1 - seg.z0, seg.x1 - seg.x0] : null }, tailstock: tapping(st) && tapInfo() ? { ...tapInfo().tool, z: st.tap.at * tapInfo().pitch } : tail && tail.kind !== 'empty' && /centre$/.test(tail.kind) ? { ...tail, z: 0 } : null, tint: null };
     },
     onDim: (id) => again.onDim(id),
     leave() { L.stageBtns.replaceChildren(); },

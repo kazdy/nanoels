@@ -4,13 +4,14 @@ import { h, clear } from './ui.js';
 
 const MAIN = '.lmain', PIC = 'canvas';
 const PRESS = ['Press START on the panel: once to check, again to cut', '#line'];
+const BAR = ['Where the bar starts and how thick it is. Tap BAR when the drawing is wrong', '.barbtn'];
 const OVER = ['A new bar, or clear the sizes and begin again', /START OVER/];
-const cut = (what, ...steps) => ({ what, steps: [...steps, PRESS, OVER] });
+const cut = (what, ...steps) => ({ what, steps: [...steps, PRESS, BAR, OVER] });
 export const HELP = {
   dro: { title: 'DRO', what: 'Turn by hand and see where you are. The lathe does nothing by itself here.', steps: [
-    ['Touch the bar with the tool, measure it, type its Ø', /^MEASURED/], ['Touch the end of the bar: that is Z 0', /^Z = 0/], ['Add the corners of your part: drive there and press, or type them', /^POINT/], ['Your part and the tool. The metal disappears where the tool cuts', PIC], ['How much is left to the line of the part', '.dval'], ['More: measure an angle, sound, saved shapes', /^MORE/], ['A new bar, or clear the points', /START OVER/]] },
+    ['Touch the bar with the tool, measure it, type its Ø', /^MEASURED/], ['Touch the end of the bar: that is Z 0', /^Z = 0/], ['Add the corners of your part: drive there and press, or type them', /^POINT/], ['Your part and the tool. The metal disappears where the tool cuts', PIC], ['How much is left to the line of the part', '.dval'], ['Where the bar starts and how thick it is', '.barbtn'], ['More: measure an angle, sound, saved shapes', /^MORE/], ['A new bar, or clear the points', /START OVER/]] },
   points: { title: 'Lathe: Points', what: 'Draw a simple part from its corners, then let the lathe cut it.', steps: [
-    ['Drive to a corner and press, or type it. The points join by themselves', MAIN], ['Your part. Tap a line to make it a step or a slope', PIC], ['How thick is the bar now?', /^bar Ø/], ['The lathe cuts the shape in passes', /^CUT THIS/], ['A new bar, or start again with no points', /START OVER/]] },
+    ['Drive to a corner and press, or type it. The points join by themselves', MAIN], ['Your part. Tap a line to make it a step or a slope', PIC], ['Where the bar starts and how thick it is', '.barbtn'], ['The lathe cuts the shape in passes', /^CUT THIS/], ['A new bar, or start again with no points', /START OVER/]] },
   turn: { title: 'Lathe: Turn', ...cut('Makes the bar thinner.', ['Drive to the start corner: on the Ø, at the end of the bar. Press the blue button', MAIN], ['Do the same for the end of the cut, or tap a size on the drawing and type it', PIC], ['Then type the Ø you want', PIC], ['How many passes, and how deep each one is', /^passes/i]) },
   bore: { title: 'Lathe: Bore', ...cut('Makes a hole wider. The hole must be there already.', ['Drive to the edge of the hole, just off the face, and press', MAIN], ['Set how deep, then the Ø you want', PIC], ['How many passes', /^passes/i]) },
   face: { title: 'Lathe: Face', ...cut('Makes the end of the bar flat.', ['Drive to the edge of the bar, just off the end, and press', MAIN], ['End Ø 0 = to the centre. End Z = how much comes off', PIC]) },

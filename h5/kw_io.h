@@ -24,13 +24,13 @@ struct KwIoEvent { uint8_t type; char key; bool press; };
 
 struct KwIoState {       // stan panelu po odfiltrowaniu drgan
   KwSpinPanel spin;
-  bool autoMode;         // przelacznik SPINDLE: AUTO
+  bool autoMode;         // przelacznik SPINDLE: ELS
   bool pilz, alarm, estopPressed, joyButton, mql, carriage;
   float pot;             // 0..1
   uint16_t joy[3];       // X, Z, Y
 };
 
-struct KwIoCmd {         // co ma robic wrzeciono i reszta (AUTO); w MANUAL wyjscia wrzeciona sa wylaczone
+struct KwIoCmd {         // co ma robic wrzeciono i reszta (ELS); w BYPASS wyjscia wrzeciona sa wylaczone
   int runDir;            // 1, 0, -1 (praca albo JOG)
   float rpm, maxRpm;
   int rpmNow;            // z enkodera: Spindle Lock dopiero, gdy wrzeciono stoi

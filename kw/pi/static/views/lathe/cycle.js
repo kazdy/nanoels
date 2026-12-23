@@ -27,7 +27,13 @@ export function toolTiles(L, st) {
 // one amber sentence about what looks wrong, or nothing
 export function hint(L, st) {
   const D = depthOf(st), deep = deepest(st), a = advice(L.app, st), r = roles(st), zs = stopOf(st, r[0]), tail = L.app.tool(L.app.active.tail), m = st.mode, p = Math.abs(st.pitch);
-  if (m === MODE.THREAD && st.pitch > 0 && zs !== null && zs > -Math.max(2, 1.5 * p) + 1e-6) return `Only ${short(Math.max(0, -zs))} mm run-in: start ${short(Math.max(2, 2 * p), 1)} mm off the face or more`;
+  const B = L.bar(), f0 = B.z0, ze = stopOf(st, r[1]), out = outside(st), pass = m === MODE.TURN || m === MODE.TAPER || m === MODE.THREAD, zone = Math.max(zs ?? -Infinity, ze ?? -Infinity), bd = Number.isFinite(zone) ? B.at(zone) : 0;
+  const Zf = `Z ${short(f0)}`.replace('-', '\u2212');
+  if (pass && zs !== null && ze !== null && Math.max(zs, ze) < f0 - 1e-6) return `Nothing to cut here: the bar starts at ${Zf}. Is that right? Tap BAR`;
+  if (pass && !(m === MODE.THREAD && st.pitch < 0) && zs !== null && zs > f0 + 0.05) return `Start Z is ${short(zs - f0, 2)} mm inside the bar: start in front of it`;
+  if (m === MODE.THREAD && st.pitch > 0 && zs !== null && f0 - zs < Math.max(2, 1.5 * p) - 1e-6) return `Only ${short(Math.max(0, f0 - zs))} mm run-in: start ${short(Math.max(2, 2 * p), 1)} mm off the face or more`;
+  if (m === MODE.THREAD && out && bd > 0) { const major = dia(Math.max(Math.abs(stopOf(st, r[2]) ?? 0), Math.abs(stopOf(st, r[3]) ?? 0))), pk = pickOf(st); if (major > 0 && bd > major + 0.05) return `The bar is Ø${short(bd)}. Turn it to Ø${short(pk ? prepDia(pk, true) : major, 2)} first`; }
+  if (m === MODE.TURN && out && bd > 0 && stopOf(st, r[2]) !== null && bd > dia(stopOf(st, r[2])) + 0.05) return `The bar is Ø${short(bd)}: the first pass takes ${short((bd - dia(stopOf(st, r[2]))) / 2, 2)} mm more`;
   if (m === MODE.THREAD && st.maxRpm > 0 && st.rpm > st.maxRpm) return `Turn SPEED below ${st.maxRpm} rpm for this pitch`;
   if (m === MODE.FACE && tail && /centre$/.test(tail.kind) && stopOf(st, r[3]) !== null && dia(stopOf(st, r[3])) < 14) return 'There is a centre in the tailstock: stop at Ø14 or take it out';
   if (m === MODE.FACE && D > 15) return `${short(D, 1)} mm off the face? Check end Z`;
@@ -72,14 +78,14 @@ export function cyclePanel(L) {
       if (step) { const say = h('div.lsay', {}, h('span', {}, `step ${step.n} of ${step.of}`), h('b', {}, stepShort(st, step)), w ? h('i.warn', {}, w) : null); side.append(say, h('div.lact', {}, act(st, step, say))); return; }
       const ti = cycleMinutes(st, st.rpm || (advice(app, st) || {}).rpm), stopped = ['stopped', 'estop', 'error'].includes(st.end), th = st.mode === MODE.TURN ? pickOf(st) : null;
       const say = h('div.lsay', {}, h('b.time', {}, ti ? minutes(ti) : ''), stopped ? h('i.warn', {}, 'Stopped. All passes begin again') : w ? h('i.warn', {}, w) : null);
-      if (st.mode === MODE.CUT) liveWarn(L, say, (s) => (s.z.pos <= 0 ? 'The blade is in front of the face: drive it to the groove' : ''));
+      if (st.mode === MODE.CUT) liveWarn(L, say, (s) => (s.z.pos <= L.bar().z0 ? 'The blade is in front of the face: drive it to the groove' : ''));
       side.append(say,
         h('div.lact', {}, th ? h('button.ltype', { onclick: () => app.els.setup(threadSetup(th, { aux: outside(st), left: !!st.left, sharp: !!st.sharp })).catch(L.err) }, h('span', {}, 'then cut'), th.label) : h('button.ltype', { onclick: () => L.clearSizes() }, 'CLEAR', h('span', {}, 'sizes')), startCap(st)));
     },
     scene: (st) => L.cycleScene(st),
   };
   function done(side, st) {
-    const thr = st.mode === MODE.THREAD, size = st.mode === MODE.TURN || st.mode === MODE.CUT, two = st.done === 2, once = h('button.big', { onclick: () => app.els.code(343).catch(L.err) }, 'ONE MORE PASS'), fresh = h('button.big', { onclick: () => app.els.code(342).then(() => { L.stock = null; }).catch(L.err) }, 'NEW PART');
+    const thr = st.mode === MODE.THREAD, size = st.mode === MODE.TURN || st.mode === MODE.CUT, two = st.done === 2, once = h('button.big', { onclick: () => app.els.code(343).catch(L.err) }, 'ONE MORE PASS'), fresh = h('button.big', { onclick: () => app.els.code(342).then(() => { L.stock = null; if (app.points) app.points.fresh(true); }).catch(L.err) }, 'NEW PART');
     side.append(h('div.lsay.done', {}, h('b', {}, two ? (thr ? (st.take > 0 ? `${short(st.take / 2)} mm deeper` : 'Once more, the same size') : st.take > 0 ? `${short(st.take)} mm still to take off` : 'Once more, the same size') : thr ? 'Try the nut. Too tight?' : size ? 'Done. Measure it.' : 'Done.'), h('i', {}, two ? 'START cuts one pass' : thr ? 'Leave the part in the chuck, the ELS keeps the thread' : size ? `it should be Ø${num(dia(stopOf(st, roles(st)[3])))}` : '')));
     if (two) { side.append(h('div.lact', {}, h('div.lcol', {}, fresh), startCap(st))); return; }
     side.append(h('div.lpair', {}, once, fresh), h('div.lact', {}, thr ? main('0.05 MM DEEPER', 'and one more pass', () => app.els.code(344).catch(L.err), '.two') : size ? main('TYPE THE MEASURED Ø', 'the last cut follows it', () => measured(st), '.two') : main('ONE MORE PASS', 'the same depth', () => app.els.code(343).catch(L.err), '.two')));

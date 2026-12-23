@@ -15,7 +15,9 @@ export function pointsPanel(L) {
   const drop = () => { if (L.point >= 0) L.cancelGo(); };
 
   async function cut() {
-    const S0 = P.shape; if (!P.bar) { const v = await numpad({ title: 'How thick is the bar?', unit: 'mm', hint: 'the Ø before you start', chips: S0.max ? [{ label: `Ø${short(S0.max)}, the largest point`, value: S0.max }] : [], check: (q) => (q < S0.max ? `The shape is Ø${short(S0.max)}` : q > MAX_DIA ? `The lathe swings ${MAX_DIA} mm at most` : null) }); if (!(v > 0)) return; P.change(P.pts, '', v); }
+    const S0 = P.shape, e0 = S0.start < -1e-6 || (S0.ahead || []).length ? problem(S0) : null;
+    if (e0) { sheet({ title: 'This shape cannot be cut like this', width: 760, body: () => h('div.col', {}, h('p.big', {}, e0.text), h('div.row.end', {}, h('button.big', { onclick: () => P.barSheet() }, 'THE BAR'))) }); return; }
+    if (!P.bar) { const v = await numpad({ title: 'How thick is the bar?', unit: 'mm', hint: 'the Ø before you start', chips: S0.max ? [{ label: `Ø${short(S0.max)}, the largest point`, value: S0.max }] : [], check: (q) => (q < S0.max ? `The shape is Ø${short(S0.max)}` : q > MAX_DIA ? `The lathe swings ${MAX_DIA} mm at most` : null) }); if (!(v > 0)) return; P.change(P.pts, '', v); }
     const S = P.shape, bar = P.bar, e = problem(S), t = app.tool(app.active.tool), make = () => programOf(P.pts, bar, { tool: t && t.kind === 'turn' ? t.id : (app.tools.find((q) => q.kind === 'turn') || { id: 'T1' }).id, material: app.workMaterial || 'c45' });
     if (e) { sheet({ title: 'This shape cannot be cut like this', width: 760, body: (done) => h('div.col', {}, h('p.big', {}, e.text), h('div.row.end', {}, e.fix === 'even' ? h('button.big.primary', { onclick: () => { done(); P.even(); } }, `MAKE THEM Ø${short(S.even.to)}`) : null, e.fix === 'part' ? h('button.big', { onclick: () => { done(); app.setProgram(make()); } }, 'OPEN IN PART') : null)) }); return; }
     const pick = (b, s, fn, cls = '') => h('button.choice' + cls, { onclick: fn }, h('b', {}, b), h('span', {}, s)); let r; try { r = generate(make(), app.ctx()); } catch (x) { L.err(x); return; }
@@ -25,20 +27,20 @@ export function pointsPanel(L) {
 
   return {
     get points() { return P.pts; }, get shape() { return P.shape; }, set: P.set,
-    key: (st) => JSON.stringify([P.pts, P.bar, L.point, P.canUndo(), st.on, P.shape.even]),
+    key: (st) => JSON.stringify([P.pts, P.bar, P.face, P.turned, L.point, P.canUndo(), st.on, P.shape.even]),
     paint(side) {
       const list = h('div.lpts.scroll'), sel = L.point, S = P.shape, even = S.even;
       if (!P.pts.length) list.append(h('div.lempty', {}, h('b', {}, 'Drive somewhere and add the point.'), h('span', {}, 'Points with Ø and Z are joined to the line of your part. Tap a point to go back to it.')));
       P.pts.forEach((p, i) => list.append(P.row(i, { on: i === sel, go: L.goPoint, gone: drop })));
-      const head = h('div.lhead', {}, h('button', { onclick: P.askBar }, h('span', {}, 'bar Ø'), h('b', {}, P.bar ? short(P.bar) : '—')), h('div.sp'), h('button', { disabled: P.canUndo() ? null : true, onclick: () => { L.point = -1; P.undo(); } }, 'UNDO'), h('button', { disabled: P.pts.length ? null : true, onclick: () => { drop(); P.clear(); } }, 'CLEAR ALL'));
+      const head = h('div.lhead', {}, h('div.sp'), h('button', { disabled: P.canUndo() ? null : true, onclick: () => { L.point = -1; P.undo(); } }, 'UNDO'), h('button', { disabled: P.pts.length ? null : true, onclick: () => { drop(); P.clear(); } }, 'CLEAR ALL'));
       side.append(head, list); if (even) side.append(h('button.hintbtn', { onclick: P.even }, h('b', {}, `Make them Ø${short(even.to)}`), h('span', {}, even.points.map((i) => P.pts[i].name).join(', '))));
-      side.append(h('button.cutit', { disabled: S.nodes.length && S.end > 0 ? null : true, onclick: () => cut().catch(L.err) }, 'CUT THIS SHAPE'));
+      side.append(h('button.cutit', { disabled: S.nodes.length ? null : true, onclick: () => cut().catch(L.err) }, 'CUT THIS SHAPE'));
       const b = main('ADD POINT HERE', '', P.addHere, '.two'); L.live((s) => { b.lastChild.textContent = `Ø${num(dia(s.x.pos))}  Z ${num(s.z.pos)}`; }); side.append(h('div.lact', {}, h('button.ltype', { onclick: P.addTyped }, 'TYPE', h('span', {}, 'a point')), b));
       if (sel >= 0) requestAnimationFrame(() => { const e = list.querySelector('.on'); if (e) list.scrollTop = Math.max(0, e.offsetTop - list.offsetTop - 60); }); else if (P.pts.length) requestAnimationFrame(() => { list.scrollTop = list.scrollHeight; });
     },
     scene(st) {
       const prog = st.mode === MODE.PROGRAM && !P.pts.length ? L.panels.program.scene(st, true) : null; if (prog) return prog;
-      return P.sceneOf(L.plainScene(st, { bar: Math.max(P.bar, P.shape.max) }), L.point);
+      return P.sceneOf(L.plainScene(st, { bar: Math.max(P.barAt(P.shape.end || 0), P.shape.max) }), L.point);
     },
     onDim(id) { const i = Number(id.slice(1)); if (P.pts[i]) P.askInto(i, id[0]); },
     onMark: (n, to, how) => P.onMark(n, to, how, { tap: L.goPoint }),

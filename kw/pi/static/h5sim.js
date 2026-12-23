@@ -100,7 +100,7 @@ export class H5Sim {
     if (this.taken || !this.perm || !this.spinSwitch || this.spJog || (this.spAuto && this.spLock) || !(this.power || !this.spAuto)) return;
     this.handRun = true; this.spDir = this.spinSwitch;
   }
-  setPower(on) {                                 // the ELS dies / comes back; MANUAL keeps turning
+  setPower(on) {                                 // the ELS dies / comes back; BYPASS keeps turning
     this.power = on;
     if (!on) { if (this.spAuto) this.handRun = false; this.stopAll(); this.guide = null; this.num = null; this.kbd = 'els'; } else { this.zero = { x: false, z: false }; this.limitsOk = this.lim.every((l) => l === null); }
     this.lastStatus = '';
@@ -605,7 +605,7 @@ export class H5Sim {
   // ---------------------------------------------------------------- START and STOP (buttonOnOffPress)
   spinOff() { return !this.runDir(); }
   spinHint() { return this.spLock ? 'Spindle Lock is on: press it' : this.spinWaiting() === 2 ? 'Set F, then press RESET' : 'Spindle off: press RESET'; }
-  progBlock() { return !this.spAuto ? 'Set SPINDLE to AUTO' : this.spLock ? 'Spindle Lock is on: press it' : this.permitRelay() ? '' : 'Machine is off: press RESET'; }
+  progBlock() { return !this.spAuto ? 'Set SPINDLE to ELS' : this.spLock ? 'Spindle Lock is on: press it' : this.permitRelay() ? '' : 'Machine is off: press RESET'; }
   required() { return this.sp.dir !== 5 && !this.live && (this.sp.dir !== 0 || !!(this.run && this.run.perRev) || this.sp.rpm > 0 || this.sp.css > 0); }
   start() {
     if (!this.power) return;

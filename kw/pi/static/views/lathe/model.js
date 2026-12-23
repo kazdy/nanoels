@@ -152,7 +152,7 @@ export function tapLine(st, q = null, prog = '') {
     return D('RUNNING', 'run', t.phase === 'back' ? `${head}A little back, the chip breaks` : `${head}${num(Math.max(0, t.at || 0), 1)}${of} turns in. Follow with the tailstock`);
   }
   if (!st.pitch) return D('SET UP', 'idle', 'START does nothing yet. Pick the tap or the die');
-  if (S.auto === false) return D('SET UP', 'idle', 'Set the SPINDLE switch to AUTO: here the ELS turns the chuck', 'warn');
+  if (S.auto === false) return D('SET UP', 'idle', 'Set the SPINDLE switch to ELS: here the ELS turns the chuck', 'warn');
   if (st.reset) return D('READY', 'ready', 'The machine is off: press RESET once, then START', 'warn');
   if (t.ask === 'out') return D('READY', 'ready', 'START turns the chuck backwards: the tool comes out', 'ask');
   if (t.ask) return D('READY', 'ready', `START: the chuck turns ${short(t.fwd, 2)} forward${back} at ${t.rpm}. Tailstock free?`, 'ask');

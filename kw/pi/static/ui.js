@@ -49,7 +49,7 @@ export function toast(text, kind = 'info', ms = 0, action = null) {
   const t = h('div.toast.' + kind, {}, text), box = document.getElementById('toasts');
   box.append(t); setTimeout(() => t.remove(), ms);
 }
-export const undoToast = (text, fn, ms = 10000) => toast(text, 'info', ms, { label: 'UNDO', fn });
+export const undoToast = (text, fn, ms = 10000, also = null) => toast(text, 'info', ms, { label: 'UNDO', fn, ...(also ? { also } : {}) });
 
 export function confirmBox({ title, text, ok = 'OK', cancel = 'Cancel', danger = false, extra = null }) {
   return new Promise((resolve) => {

@@ -6,7 +6,7 @@ import { B } from '../els.js';
 import { PartView } from '../draw.js';
 import { MAX_DIA, checkSize } from '../threads.js';
 import { MODE, TABS, TAB_MODE, tabOf, passMode, MODE_WORD, num, short, dia, stopOf, KEYS, SIDE, roles, names, nameOf, farName, jobStep, check, taperInfo, outside, cycleMinutes } from './lathe/model.js';
-import { CycleStock, geometry, geometryKey, cycleScene, plainScene, toolFor } from './lathe/scene.js';
+import { CycleStock, geometry, geometryKey, cycleScene, plainScene, toolFor, NOBAR } from './lathe/scene.js';
 import { cyclePanel, runPanel, feedPanel } from './lathe/cycle.js';
 import { chamferPanel } from './lathe/chamfer.js';
 import { pointsPanel } from './lathe/points.js';
@@ -17,7 +17,7 @@ import { zerosPanel, zerosButton, askLimits } from './lathe/zeros.js';
 import { tapPanel, wayPanel } from './lathe/tap.js';
 import { pauseCard, alarmCard } from './lathe/cards.js';
 import { prepSetup } from './lathe/pickers.js';
-import { overButton, helpFor } from './lathe/startover.js';
+import { overButton, barButton, helpFor } from './lathe/startover.js';
 
 const ARRIVE = 0.0051, OVER_W = 128;                               // room of the START OVER button at the bottom left of the drawing
 
@@ -39,7 +39,7 @@ export function mount(el, app) {
   const tabs = h('div.ltabs', {}, TABS.map(([k, l]) => h('button', { 'data-t': k, onclick: () => openTab(k) }, l)));
   const strip = h('div.lstrip', {}, h('b', {}, ''), h('div.segs'));
   const cv = h('canvas'), tools2 = h('div.stagebtns'), stage = h('div.stage', {}, cv, tools2), side = h('div.side');
-  const again = overButton(app), help = h('div.lhelp'), col = h('div.lcolumn', {}, stage, help, again.el), body = h('div.lbody', {}, col, side), over = h('div.lover');
+  const again = overButton(app), barb = barButton(app), help = h('div.lhelp'), col = h('div.lcolumn', {}, stage, help, barb.el, again.el), body = h('div.lbody', {}, col, side), over = h('div.lover');
   const root = h('div.lathe', {}, dro, tabs, strip, body, over);
   el.append(root);
   L.view = new PartView(cv, { onDim: (id) => (id === 'steps' ? null : L.panel && L.panel.onDim ? L.panel.onDim(id) : L.typeSize(id)),
@@ -181,7 +181,7 @@ export function mount(el, app) {
   // only sent when the job is still the same (sameJob). In Points a job counts as chosen there when a size or its kind changes.
   let jobWas = null; const jobSign = (st) => JSON.stringify([st.passes, st.pick, st.len ?? null, ...KEYS.map((k) => stopOf(st, k) !== null)]);
   function follow(st) {
-    if (st.mode !== MODE.TAPER) L.chamfer = false; const t = tabOf(st, L.chamfer), j = jobSign(st), was = jobWas; jobWas = { t, j };
+    if (st.mode !== MODE.TAPER && !L.busy) L.chamfer = false; const t = tabOf(st, L.chamfer), j = jobSign(st), was = jobWas; jobWas = { t, j };
     if (!t || L.steps || L.busy || !was) return; if (L.tab === 'points' ? was.t !== t || was.j !== j && !L.zerosOpen : t !== L.tab) { L.tab = t; L.askWay = false; dropGo(!!st.guide); }
   }
   L.sameJob = (st) => { if (tabOf(L.st || {}, L.chamfer) === tabOf(st, L.chamfer)) return true; toast(`The lathe is in ${MODE_WORD(L.st)} now: nothing was set`, 'warn', 5000); return false; };
@@ -193,7 +193,7 @@ export function mount(el, app) {
     const os = al ? `a${al}${st.prompt}` : cardOn ? card.key(st, cardOn) : ''; if (os !== overSig) { overSig = os; clear(over); if (al) alarm.paint(over, al); else if (cardOn) card.paint(over, st, cardOn); }
     over.classList.toggle('on', !!os); over.classList.toggle('full', !!al); if (cardOn) card.live(st);
     // tabs, or how far the work is
-    const k = p.key(st), busy = running(st), tip = helpFor(L, st); if (help.textContent !== tip) { help.textContent = tip; col.classList.toggle('helped', !!tip); L.view.corner = tip ? 0 : OVER_W; L.view.resize(); } again.paint(st); tabs.style.display = busy || L.zerosOpen ? 'none' : ''; root.classList.toggle('zopen', !!(!busy && L.zerosOpen)); zb.classList.toggle('on', !!L.zerosOpen); zb.classList.toggle('check', askLimits(st)); strip.style.display = busy ? '' : 'none';
+    const k = p.key(st), busy = running(st), tip = helpFor(L, st); if (help.textContent !== tip) { help.textContent = tip; col.classList.toggle('helped', !!tip); L.view.resize(); } again.paint(st); barb.paint(st); tabs.style.display = busy || L.zerosOpen ? 'none' : ''; root.classList.toggle('zopen', !!(!busy && L.zerosOpen)); zb.classList.toggle('on', !!L.zerosOpen); zb.classList.toggle('check', askLimits(st)); strip.style.display = busy ? '' : 'none';
     body.classList.toggle('ways', p === P.way); root.classList.toggle('busy', busy && !(st.mode === MODE.PROGRAM && st.paused));
     for (const b of tabs.children) b.classList.toggle('on', b.dataset.t === (L.steps ? 'points' : L.tab)); if (busy) progress(st, p);
     if (k !== sig) { sig = k; clear(side); L.lives = []; p.paint(side, st); }
@@ -211,8 +211,9 @@ export function mount(el, app) {
   // material that is still there, and the time left, while a cycle runs
   function track(st) {
     if (!passMode(st.mode)) { L.stock = null; L.runs = null; return; }
-    const g = geometry(st, toolFor(st, app.tool(app.active.tool))); if (!g) { L.stock = null; L.runs = null; return; }
-    const key = geometryKey(st), kept = ['stopped', 'estop', 'error'].includes(st.end), side = st.mode === MODE.CUT || st.mode === MODE.FACE;
+    const B = L.bar(), g = geometry(st, toolFor(st, app.tool(app.active.tool)), B); if (!g) { L.stock = null; L.runs = null; return; }
+    if (st.done === 1 && st.mode === MODE.TURN && g.out && app.points) app.points.addTurned(g.ze, 2 * g.xe);      // an outside Turn is done: the bar is that thin up to there
+    const key = geometryKey(st, B), kept = ['stopped', 'estop', 'error'].includes(st.end), side = st.mode === MODE.CUT || st.mode === MODE.FACE;
     const fresh = (n) => { L.stock = new CycleStock(st, g); L.stockKey = key; L.stock.passes(st, n); };
     if (L.stock && !st.on && (L.stockKey !== key || st.mode === MODE.CUT && Math.abs(L.stock.g.zs - st.z.pos) > 0.03)) L.stock = null;
     if (st.on && !L.was && !L.again) { L.stock = null; L.keepStock = false; }
@@ -229,8 +230,10 @@ export function mount(el, app) {
     if (!L.shown || !L.st || !L.panel) return; const s = L.panel.scene ? L.panel.scene(L.st) : null; if (s) L.view.set(s);
   }
   L.draw = draw;
-  L.cycleScene = (st, x = {}) => cycleScene(st, { tool: app.tool(app.active.tool), tail: app.tool(app.active.tail), stock: L.stock, typed: st.num && st.num.active ? st.num.text : '', ...x });
-  L.plainScene = (st, x = {}) => plainScene(st, { tool: app.tool(app.active.tool), tail: app.tool(app.active.tail), target: L.go ? { ...(L.go.x !== undefined ? { x: L.go.x / 2 } : {}), ...(L.go.z !== undefined ? { z: L.go.z } : {}) } : null, ...x });
+  // what is known about the bar, for every drawing: where it starts, how thick it is at a Z
+  L.bar = () => { const P = app.points; return P ? { z0: P.faceZ(), given: P.face !== null, d: P.bar, at: P.barAt } : NOBAR; };
+  L.cycleScene = (st, x = {}) => cycleScene(st, { bar: L.bar(), tool: app.tool(app.active.tool), tail: app.tool(app.active.tail), stock: L.stock, typed: st.num && st.num.active ? st.num.text : '', ...x });
+  L.plainScene = (st, x = {}) => plainScene(st, { face: L.bar().z0, tool: app.tool(app.active.tool), tail: app.tool(app.active.tail), target: L.go ? { ...(L.go.x !== undefined ? { x: L.go.x / 2 } : {}), ...(L.go.z !== undefined ? { z: L.go.z } : {}) } : null, ...x });
 
   // ---------------------------------------------------------------- status
   let last = null;

@@ -1300,14 +1300,14 @@ wait 300
 start
 start
 expect on=true
-== program: MANUAL is refused
+== program: BYPASS is refused
 prog need G21 G90 G95\nG97 S900 M3\nG0 X-20 Z0\nG1 Z3 F0.2\nM2
 ws {"t":"select","name":"need"}
 auto 0
 reset
 wait 300
 start
-expect prompt~Set SPINDLE to AUTO ; on=false
+expect prompt~Set SPINDLE to ELS ; on=false
 == program: F/0/R moved, the spindle and the axes stop
 prog move G21 G90 G95\nG97 S900 M3\nG0 X-20 Z0\nG1 Z60 F0.2\nM2
 ws {"t":"select","name":"move"}
@@ -1349,7 +1349,7 @@ expect rpm=900+-40
 moves 200
 auto 0
 wait 400
-expect hold=2 ; prompt~Set SPINDLE to AUTO
+expect hold=2 ; prompt~Set SPINDLE to ELS
 auto 1
 reset
 wait 600
@@ -1825,7 +1825,7 @@ nx 295
 start
 run
 expect end=done ; tap.at=-2+-0.15
-== tap: F/0/R moved stops it, MANUAL is refused
+== tap: F/0/R moved stops it, BYPASS is refused
 dir 0
 wait 200
 nx 290 416
@@ -1840,9 +1840,9 @@ start
 expect hold=0 ; tap.phase=in
 stop
 auto 0
-expect prompt=Set SPINDLE to AUTO
+expect prompt=Set SPINDLE to ELS
 start
-expect on=false ; setup=0 ; prompt=Set SPINDLE to AUTO
+expect on=false ; setup=0 ; prompt=Set SPINDLE to ELS
 auto 1
 == tap: a stuck tap stops the spindle
 dir 0

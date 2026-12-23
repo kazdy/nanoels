@@ -9,7 +9,7 @@ import { expandContour } from '../../gen.js';
 export const SAME_Z = 0.05, NEAR = 0.1;
 const isNum = (v) => v !== null && v !== undefined && v !== '' && Number.isFinite(Number(v));
 export const complete = (p) => isNum(p.d) && isNum(p.z);
-const r3 = (v) => Math.round(v * 1000) / 1000;
+const r3 = (v) => Math.round(v * 1000) / 1000, neg = (v) => String(r3(v)).replace('-', '\u2212');
 
 // indexes of the complete points along the part; at one Z the Ø nearer to the previous one comes first
 export function sorted(points) {
@@ -27,12 +27,16 @@ export function sorted(points) {
 }
 
 // -> { order, nodes:[{ d, z, c?, i }], segs:[{ from, to, kind:'flat'|'shoulder'|'step'|'taper'|'here', pts:[[z,d]..] }], outline:[{z,r}], loose:[i], falling, even }
-export function shapeOf(points, bar = 0) {
+// face = where the bar starts in Z (null = not given: Z 0, or the first point when that lies further out). Nothing is squeezed to Z 0:
+// a shape may start at a negative Z, the outline begins at the bar start or at the first point, whichever is further out.
+export function shapeOf(points, bar = 0, face = null) {
   const order = sorted(points), loose = points.map((p, i) => i).filter((i) => !complete(points[i]) && (isNum(points[i].d) || isNum(points[i].z))), N = [], segs = [];
   const add = (d, z, i, c = 0) => { const p = N[N.length - 1]; if (p && Math.abs(p.d - d) < 1e-6 && Math.abs(p.z - z) < 1e-6) { if (c) p.c = c; if (p.i === undefined) p.i = i; return; } N.push({ d, z, ...(c ? { c } : {}), i }); };
-  const P = order.map((i) => ({ i, d: Number(points[i].d), z: Math.max(0, Number(points[i].z)), join: points[i].join || 'taper', c: Number(points[i].c) || 0 }));
+  const P = order.map((i) => ({ i, d: Number(points[i].d), z: Number(points[i].z), join: points[i].join || 'taper', c: Number(points[i].c) || 0 }));
+  const first = P.length ? P[0].z : 0, start = Math.min(face === null || face === undefined ? 0 : Number(face), first), at = face === null || face === undefined ? null : Number(face);
+  const ahead = at === null ? [] : P.filter((p) => p.z < at - SAME_Z).map((p) => ({ i: p.i, name: points[p.i].name || `P${p.i + 1}`, z: r3(p.z) }));
   P.forEach((p, n) => {
-    if (n === 0) { if (p.z > 1e-6) { add(p.d, 0, undefined, p.c); add(p.d, p.z, p.i); segs.push({ from: null, to: p.i, kind: 'flat', pts: [[0, p.d], [p.z, p.d]] }); } else add(p.d, 0, p.i, p.c); return; }
+    if (n === 0) { if (p.z > start + 1e-6) { add(p.d, start, undefined, p.c); add(p.d, p.z, p.i); segs.push({ from: null, to: p.i, kind: 'flat', pts: [[start, p.d], [p.z, p.d]] }); } else add(p.d, p.z, p.i, p.c); return; }
     const a = P[n - 1], dz = p.z - a.z, dd = p.d - a.d;
     if (dz <= SAME_Z) { add(p.d, a.z, p.i, p.c); segs.push({ from: a.i, to: p.i, kind: 'shoulder', pts: [[a.z, a.d], [a.z, p.d]] }); p.z = a.z; return; }
     if (Math.abs(dd) < 1e-6) { add(p.d, p.z, p.i); segs.push({ from: a.i, to: p.i, kind: 'flat', pts: [[a.z, a.d], [p.z, p.d]] }); return; }
@@ -43,7 +47,7 @@ export function shapeOf(points, bar = 0) {
   let falling = null; for (let n = 1; n < N.length; n++) if (N[n].d < N[n - 1].d - 1e-6) { const drop = N[n - 1].d - N[n].d; if (!falling || drop > falling.drop) falling = { z: N[n].z, from: N[n - 1].d, to: N[n].d, drop: r3(drop) }; }
   const last = N[N.length - 1], outline = N.length ? expandContour(N).map((p) => ({ z: p.z, r: p.d / 2 })) : [];
   const max = N.reduce((m, p) => Math.max(m, p.d), 0);
-  return { order, nodes: N, segs, outline, loose, falling, max, end: last ? last.z : 0, bar: bar > 0 ? bar : 0, tooBig: bar > 0 && max > bar + 1e-6, even: evenOf(P) };
+  return { order, nodes: N, segs, outline, loose, falling, max, end: last ? last.z : 0, start: N.length ? N[0].z : 0, face: at, ahead, bar: bar > 0 ? bar : 0, tooBig: bar > 0 && max > bar + 1e-6, even: evenOf(P) };
 }
 
 // neighbours that differ only by what a hand can feel: offer one round Ø for them
@@ -66,6 +70,8 @@ export function programOf(points, bar, { tool = 'T1', material = 'c45' } = {}) {
 }
 // why it cannot be cut as it is; null = fine. { text, fix:'even'|'part'|null }
 export function problem(S) {
+  if (S.ahead && S.ahead.length) return { text: `${S.ahead[0].name} is in front of the bar, it starts at Z ${neg(S.face)}` };
+  if (S.nodes.length && S.start < -1e-6) return { text: `The shape starts at Z ${neg(S.start)}. Touch its front with the tool, press Z = 0 and add the points from there` };
   if (!S.nodes.length || !(S.end > 0)) return { text: 'Add at least one point with a Ø and a Z behind the face' };
   if (S.tooBig) return { text: `The shape is Ø${r3(S.max)}, the bar only Ø${r3(S.bar)}` };
   if (S.falling) return S.falling.drop <= NEAR && S.even ? { text: `Ø${r3(S.falling.from)} and Ø${r3(S.falling.to)} are meant to be the same, are they not?`, fix: 'even' } : { text: `At Z ${r3(S.falling.z)} the Ø gets smaller towards the chuck (Ø${r3(S.falling.from)} to Ø${r3(S.falling.to)}). A turning tool cannot get in there: add a groove step in Part`, fix: 'part' };

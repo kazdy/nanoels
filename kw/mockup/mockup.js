@@ -222,7 +222,7 @@ import { watchKeys, joyKeys } from 'kw/keyjoy.js';
       run: async () => { piCmd('go', { view: 'tools' }); } },
     { t: 'Pull the big screen’s plug', at: '#panel', p: 'The small screen, the panel and the programs in the ELS keep working. E-STOP stops everything.',
       run: async () => { sim.panel(B.OFF); setPi(false); } },
-    { t: 'And if the ELS itself dies?', at: '#spMode', p: 'Put SPINDLE on MANUAL: SPEED, F/0/R, RESET, STOP and E-STOP work straight on the drive, through relays, by the same rules. You can still turn by hand.',
+    { t: 'And if the ELS itself dies?', at: '#spMode', p: 'Put SPINDLE on BYPASS: SPEED, F/0/R, RESET, STOP and E-STOP work straight on the drive, through relays, by the same rules. You can still turn by hand.',
       run: async () => { setPi(true); fresh(); await wait(1200); setEls(false); await wait(2400); setAuto(false); sim.setPot(0.15); showKnob(); if (!sim.spinSwitch) setFR(1); await wait(1200); sim.machineReset(); await wait(900); for (let i = 0; i < 12; i++) { sim.setPot(0.15 + i * 0.012); showKnob(); await wait(60); } } },
   ];
   let step = -1;

@@ -4,3 +4,7 @@
 h4/single_axis_manual*
 **/*.FCStd1
 **/build/**
+
+kw/pi/test/node_modules/
+kw/pi/test/test-results/
+kw/pi/test/playwright-report/

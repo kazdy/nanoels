@@ -65,6 +65,13 @@ export function toolShape(tool = {}) {
   }
   return { kind: inside ? 'bore' : kind, ...S, box: boxOf([S.insert, S.holder]) };
 }
+// Z that the drawing needs for the origin of a tool shape, from the Z the readouts show. A turning tool shows its tip. A blade (grooving, parting)
+// shows its chuck-side edge, and its insert reaches from there towards the tailstock: the origin is that far from the shown Z. One place for the
+// drawing (draw.js, scene.js) and for the material that the tool takes away (free.js).
+export function originZ(tool, z) {
+  if (!tool || (tool.kind !== 'groove' && tool.kind !== 'part')) return z;
+  const I = toolShape(tool).insert, a0 = Math.min(...I.map((p) => p[0])); return z + a0;
+}
 const boxOf = (ps) => { const q = ps.flat(); return { a0: Math.min(...q.map((p) => p[0])), a1: Math.max(...q.map((p) => p[0])), c0: Math.min(...q.map((p) => p[1])), c1: Math.max(...q.map((p) => p[1])) }; };
 
 // Round things on their own axis: parts { s0, s1, r0, r1, look } along s from the tip. 'tail' and 'axial' point left, 'radial' points up.

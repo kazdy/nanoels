@@ -95,7 +95,7 @@ struct KwUiState {
   int spinWait;         // wrzeciono stoi: 1 / -1 czeka na RESET (kierunek wybrany), 2 F/0/R na 0; 0 = kreci albo nie dotyczy
   int hold;             // PAUZA: 1 = zatrzyma sie po tym przejsciu, 2 = stoi, START jedzie dalej; 0 = nie
   int override;         // program G-code: pokretlo SPEED zmienia obroty i posuw, w %; 0 = nie dotyczy
-  bool spinManual;      // przelacznik SPINDLE na MANUAL: pokretlo prosto do serwa
+  bool spinManual;      // przelacznik SPINDLE na BYPASS: pokretlo prosto do serwa
   float angleDeg;
   float turns;
   KwAxisView x, z;

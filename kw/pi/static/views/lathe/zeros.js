@@ -13,7 +13,7 @@ export function zerosPanel(L) {
   const steps = (st) => {
     const z = st.zero || {}, t = app.tool(app.active.tool), who = t ? ` with ${t.name.replace(/\(.*\)/, '').trim()}` : '';
     return [{ k: 'x', text: 'Touch the bar, type its Ø', sub: z.x ? `X is set${who}` : 'measure it where the tool stands', ok: !!z.x, btn: 'TYPE THE Ø', fn: () => L.measured() },
-      { k: 'z', text: 'Touch the face', sub: z.z ? 'Z is set, 0 = the face' : 'the tool tip on the end of the part', ok: !!z.z, btn: 'Z = 0 HERE', fn: () => app.touchOff('z', 0) },
+      { k: 'z', text: 'Touch the face', sub: z.z ? 'Z is set, 0 = the face' : 'the tool tip on the end of the part', ok: !!z.z, btn: 'Z = 0 HERE', fn: () => app.touchFace(0) },
       ...[['chuck', 'Drive close to the jaws', 'the tool never goes nearer to the chuck', 'SET CHUCK LIMIT HERE'], ['tail', 'Drive close to the tailstock', 'only if you use it', 'SET TAILSTOCK LIMIT'], ['xout', 'Drive X out to the end', 'only if something is in the way there', 'SET X LIMIT HERE']].map(([k, text, sub, btn], i) => { const v = val(st, k); return { k, text, sub: v === null ? sub : show(k, v), ok: v !== null, opt: i > 0, btn: v === null ? btn : 'SET AGAIN HERE', fn: () => put(k), clr: v === null ? null : () => drop(k) }; })];
   };
   return {

@@ -5,20 +5,43 @@ import { num, short, dia } from './model.js';
 import { shapeOf, makeEven, complete } from './shape.js';
 import { MAX_DIA } from '../../threads.js';
 
-const KEY = 'kw-dro-points', BAR = 'kw-shape-bar', SAVED = 'kw-shapes';
+const KEY = 'kw-dro-points', BAR = 'kw-shape-bar', FACE = 'kw-shape-face', SAVED = 'kw-shapes';
 const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } }, save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* sandboxed page: kept until reload */ } };
 const pic = (kind) => h('div', { html: `<svg viewBox="0 0 60 40" width="96" height="64"><path d="M4 4h52M56 4V14${{ step: 'H22V34H4', here: 'H40V34H4', taper: 'H40L20 34H4' }[kind]}V4" fill="rgba(127,178,229,.35)" stroke="currentColor" stroke-width="2"/><circle cx="40" cy="14" r="4" fill="#52AEFF"/><circle cx="20" cy="34" r="4" fill="#52AEFF"/></svg>` });
+const r3 = (v) => Math.round(v * 1000) / 1000;
 const val = (v, here) => (v === 'here' ? +here.toFixed(3) : typeof v === 'number' ? v : null);
 
 export function pointList(app) {
   if (app.points) return app.points;
-  const fns = new Set(), past = [], P = app.points = { pts: load(KEY, []).map((p) => ({ ...p })), bar: load(BAR, 0), name: load('kw-shape-name', ''), shown: [], on(f) { fns.add(f); } };
+  const fns = new Set(), past = [], P = app.points = { pts: load(KEY, []).map((p) => ({ ...p })), bar: load(BAR, 0), name: load('kw-shape-name', ''), face: load(FACE, null), turned: load('kw-shape-turned', []), shown: [], on(f) { fns.add(f); } };
   const st = () => app.els.st, hereD = () => dia(st().x.pos), hereZ = () => st().z.pos, tell = () => { for (const f of fns) f(); };
-  const store = () => { save(KEY, P.pts); save(BAR, P.bar); save('kw-shape-name', P.name); P.shape = shapeOf(P.pts, P.bar); }; P.shape = shapeOf(P.pts, P.bar);
-  const keep = () => { past.push([P.pts, P.bar, P.name]); if (past.length > 40) past.shift(); };
-  P.change = (next, text = '', bar = P.bar) => { keep(); P.pts = next; P.bar = bar; store(); tell(); if (text) undoToast(text, P.undo); };
-  P.undo = () => { const q = past.pop(); if (!q) return; [P.pts, P.bar, P.name] = q; store(); tell(); };
+  const store = () => { save(KEY, P.pts); save(BAR, P.bar); save(FACE, P.face); save('kw-shape-turned', P.turned); save('kw-shape-name', P.name); P.shape = shapeOf(P.pts, P.bar, P.face); }; P.shape = shapeOf(P.pts, P.bar, P.face);
+  const keep = () => { past.push([P.pts, P.bar, P.name, P.face, P.turned]); if (past.length > 40) past.shift(); };
+  // bar Ø or the start of the bar changed: what was turned is no longer known
+  P.change = (next, text = '', bar = P.bar, face = P.face) => { keep(); if (bar !== P.bar || face !== P.face) P.turned = []; P.pts = next; P.bar = bar; P.face = face; store(); tell(); if (text) undoToast(text, P.undo); };
+  P.undo = () => { const q = past.pop(); if (!q) return; [P.pts, P.bar, P.name, P.face, P.turned] = q; store(); tell(); };
   P.set = (list, bar = 0) => P.change(list.map((p, i) => ({ name: `P${i + 1}`, ...p })), '', bar);
+  // where the bar starts in Z: the given place, otherwise Z 0 or the first point when that lies further out. The only source for every drawing and hint.
+  P.faceZ = () => { if (P.face !== null && Number.isFinite(Number(P.face))) return Number(P.face); const z = P.pts.filter(complete).map((p) => Number(p.z)); return z.length ? Math.min(0, ...z) : 0; };
+  // the smallest Ø the bar has at z after Turn cycles (cylinders from the bar start up to their end Z), otherwise the bar Ø; 0 = not known
+  P.barAt = (z = Infinity) => P.turned.reduce((m, t) => (z <= t.z + 1e-6 && (!m || t.d < m) ? t.d : m), 0) || P.bar || 0;
+  P.addTurned = (z, d) => { if (!(d > 0) || !Number.isFinite(z) || P.turned.some((t) => Math.abs(t.z - z) < 1e-6 && Math.abs(t.d - d) < 1e-6)) return; P.turned = [...P.turned.filter((t) => Math.abs(t.z - z) > 1e-6), { z: r3(z), d: r3(d) }]; store(); tell(); };
+  // a new zero never moves the bar against the tool: the start of the bar, what was turned and every point go with it. d = new Z - old Z of the tool.
+  // Returns what puts it back.
+  P.shifted = () => {};      // the DRO moves its own metal with it
+  P.shiftZero = (d) => {
+    if (!Number.isFinite(d) || Math.abs(d) < 1e-9) return () => {}; const was = P.face, mv = (z) => r3(Number(z) + d), back = (z) => r3(Number(z) - d);
+    P.face = mv(P.faceZ()); P.turned = P.turned.map((t) => ({ ...t, z: mv(t.z) })); P.pts = P.pts.map((p) => (p.z === null || p.z === undefined || p.z === '' || !Number.isFinite(Number(p.z)) ? p : { ...p, z: mv(p.z) })); P.shifted(d); store(); tell();
+    return () => { P.face = was === null ? null : back(P.face); P.turned = P.turned.map((t) => ({ ...t, z: back(t.z) })); P.pts = P.pts.map((p) => (p.z === null || p.z === undefined || p.z === '' || !Number.isFinite(Number(p.z)) ? p : { ...p, z: back(p.z) })); P.shifted(-d); store(); tell(); };
+  };
+  // the bar starts at this Z (the tool touched its face); returns what puts it back
+  P.setFace = (z) => { const was = [P.face, P.turned]; if (P.face !== r3(z)) P.turned = []; P.face = r3(z); store(); tell(); return () => { [P.face, P.turned] = was; store(); tell(); }; };
+  // a new bar or part: nothing is known about what was cut. all = the start of the bar goes too
+  P.fresh = (face = true) => {
+    const was = [P.face, P.turned], gone = face && P.face !== null; if (!gone && !P.turned.length) return () => {};
+    if (gone) P.face = null; P.turned = []; store(); tell();
+    return () => { [P.face, P.turned] = was; store(); tell(); };
+  };
   const name = () => { let n = 1; while (P.pts.some((p) => p.name === `P${n}`)) n++; return `P${n}`; };
   P.canUndo = () => past.length > 0;
   P.addHere = () => { if (st()) P.change([...P.pts, { name: name(), d: +hereD().toFixed(3), z: +hereZ().toFixed(3) }]); };
@@ -27,7 +50,23 @@ export function pointList(app) {
   P.addTyped = async () => { const d = await P.askD('', { hint: 'Cancel = a point without a Ø' }), z = await P.askZ('', { hint: 'from the face. Cancel = a point without Z' }); if (d === null && z === null) return; P.change([...P.pts, { name: name(), d, z }]); };
   P.put = (i, o) => P.change(P.pts.map((p, n) => (n === i ? { ...p, ...o } : p)));
   P.askInto = async (i, k) => { const v = await (k === 'd' ? P.askD(P.pts[i][k]) : P.askZ(P.pts[i][k])); if (v !== null) P.put(i, { [k]: v }); };
-  P.askBar = async () => { const v = await numpad({ title: 'Bar Ø', unit: 'mm', value: P.bar || '', hint: 'the Ø before you start', clearLabel: P.bar ? 'Clear' : '', check: (q) => (q > MAX_DIA ? `The lathe swings ${MAX_DIA} mm at most` : null) }); if (v === 'clear') P.change(P.pts, '', 0); else if (v > 0) P.change(P.pts, '', v); };
+  // The bar: where it starts in Z and how thick it is. One sheet for both, it stays open so both can be set; the values follow the tool.
+  P.barSheet = () => {
+    const big = (cls, label, val, fn) => h('button.big' + cls, { onclick: fn, style: { flex: '1 1 0', minHeight: '86px', flexDirection: 'column', gap: '2px' } }, h('span', {}, label), val);
+    const zHere = h('b'), dHere = h('b'), zNow = h('span.dim'), dNow = h('span.dim'), box = h('div.col', { 'data-k': 'barsheet' });
+    const askZ = async () => { const v = await numpad({ title: 'Where does the bar start?', unit: 'mm', allowNeg: true, value: P.face ?? '', hint: 'Z of its front end, + towards the chuck', check: (q) => (Math.abs(q) > 600 ? 'Z is outside the lathe' : null) }); if (typeof v === 'number') P.change(P.pts, '', P.bar, v); };
+    const askBarD = async () => { const v = await numpad({ title: 'How thick is the bar?', unit: 'mm', value: P.bar || '', hint: 'the Ø before you start', check: (q) => (q > MAX_DIA ? `The lathe swings ${MAX_DIA} mm at most` : q <= 0 ? 'More than 0, please' : null) }); if (v > 0) P.change(P.pts, '', v); };
+    const row = (title, ...bs) => h('div.col', { style: { gap: '8px' } }, h('div.label', {}, title), h('div.row', { style: { gap: '10px', alignItems: 'stretch' } }, ...bs));
+    const sm = (txt, fn, label) => h('button.big.ghost', { 'aria-label': label || txt, style: { minWidth: '110px' }, onclick: fn }, txt);
+    const paint = () => {
+      const s2 = app.els.st; if (s2) { zHere.textContent = `Z ${num(hereZ())}`; dHere.textContent = `Ø${num(hereD())}`; }
+      zNow.textContent = P.face === null ? `not given: Z ${short(P.faceZ())}` : `now Z ${short(P.face)}`; dNow.textContent = P.bar ? `now Ø${short(P.bar)}` : 'not given';
+    };
+    box.append(row('Where does it start?', big('.primary', 'BAR STARTS HERE', zHere, () => { if (app.els.st) P.change(P.pts, '', P.bar, +hereZ().toFixed(3)); }), sm('TYPE', askZ), sm('✕', () => P.change(P.pts, '', P.bar, null), 'Clear the start of the bar')), h('div.dim.small', { 'data-k': 'zsay' }, zNow),
+      row('How thick is it? You can leave this out', big('', 'BAR Ø IS HERE', dHere, () => { const d = app.els.st ? +hereD().toFixed(3) : 0; if (d > 0 && d <= MAX_DIA) P.change(P.pts, '', d); }), sm('TYPE', askBarD), sm('✕', () => P.change(P.pts, '', 0), 'Clear the bar Ø')), h('div.dim.small', { 'data-k': 'dsay' }, dNow));
+    const f = () => { if (!box.isConnected) { fns.delete(f); clearInterval(tick); return; } paint(); }; fns.add(f); const tick = setInterval(f, 120); paint();
+    sheet({ title: 'The bar', sub: 'Press the buttons at the place, or type the numbers', width: 900, body: () => box });
+  };
   P.clear = () => { P.name = ''; P.change([], 'All points are cleared'); };
   P.even = () => { const e = P.shape.even; if (e) P.change(makeEven(P.pts, e), `${e.points.map((i) => P.pts[i].name).join(', ')} are Ø${short(e.to)} now`); };
   P.edit = (i, gone = () => {}) => {
@@ -44,8 +83,8 @@ export function pointList(app) {
   // shapes with a name: points and bar together
   P.shapes = () => {
     const box = h('div.col'); let close; const all = () => load(SAVED, {});
-    const paint = () => { const A = all(), names = Object.keys(A).sort((a, b) => A[b].at - A[a].at); clear(box).append(h('div.pick-list', { style: { maxHeight: '360px' } }, names.length ? names.map((n) => h('div.row', {}, h('button.pick-item.grow' + (n === P.name ? '.on' : ''), { onclick: () => { close(); keep(); P.name = n; P.pts = A[n].pts; P.bar = A[n].bar; store(); tell(); undoToast(`${n} is here`, P.undo); } }, h('div', {}, n), h('div.dim.small', {}, `${A[n].pts.length} points${A[n].bar ? `, bar Ø${short(A[n].bar)}` : ''}`)), h('button.big.ghost.danger', { 'aria-label': `Delete ${n}`, onclick: () => { const q = all(), old = q[n]; delete q[n]; save(SAVED, q); paint(); undoToast(`${n} is deleted`, () => { const r = all(); r[n] = old; save(SAVED, r); if (box.isConnected) paint(); }); } }, '✕'))) : h('div.lempty', {}, h('b', {}, 'No saved shapes yet.'), h('span', {}, 'A shape keeps its points and the bar Ø.'))),
-      h('div.row.end', {}, h('button.big.primary', { disabled: P.pts.length ? null : true, onclick: async () => { const n = await textInput({ title: 'Name of the shape', value: P.name || '', placeholder: 'bearing seat' }); if (!n) return; const q = all(); q[n] = { pts: P.pts, bar: P.bar, at: Date.now() }; save(SAVED, q); P.name = n; store(); tell(); if (box.isConnected) paint(); toast(`${n} is saved`, 'ok'); } }, 'SAVE THIS SHAPE'))); };
+    const paint = () => { const A = all(), names = Object.keys(A).sort((a, b) => A[b].at - A[a].at); clear(box).append(h('div.pick-list', { style: { maxHeight: '360px' } }, names.length ? names.map((n) => h('div.row', {}, h('button.pick-item.grow' + (n === P.name ? '.on' : ''), { onclick: () => { close(); keep(); P.name = n; P.pts = A[n].pts; P.bar = A[n].bar; P.face = A[n].face ?? null; P.turned = []; store(); tell(); undoToast(`${n} is here`, P.undo); } }, h('div', {}, n), h('div.dim.small', {}, `${A[n].pts.length} points${A[n].bar ? `, bar Ø${short(A[n].bar)}` : ''}${A[n].face != null ? `, from Z ${num(A[n].face)}` : ''}`)), h('button.big.ghost.danger', { 'aria-label': `Delete ${n}`, onclick: () => { const q = all(), old = q[n]; delete q[n]; save(SAVED, q); paint(); undoToast(`${n} is deleted`, () => { const r = all(); r[n] = old; save(SAVED, r); if (box.isConnected) paint(); }); } }, '✕'))) : h('div.lempty', {}, h('b', {}, 'No saved shapes yet.'), h('span', {}, 'A shape keeps its points and the bar.'))),
+      h('div.row.end', {}, h('button.big.primary', { disabled: P.pts.length ? null : true, onclick: async () => { const n = await textInput({ title: 'Name of the shape', value: P.name || '', placeholder: 'bearing seat' }); if (!n) return; const q = all(); q[n] = { pts: P.pts, bar: P.bar, face: P.face, at: Date.now() }; save(SAVED, q); P.name = n; store(); tell(); if (box.isConnected) paint(); toast(`${n} is saved`, 'ok'); } }, 'SAVE THIS SHAPE'))); };
     close = sheet({ title: 'My shapes', width: 760, body: (done) => { close = done; paint(); return box; } });
   };
 
@@ -53,10 +92,14 @@ export function pointList(app) {
   // fields for PartView: the line of the part, the points, the segments that a tap changes. sizes:true = tags with Ø and Z
   P.sceneOf = (base, sel, { sizes = true, names = true } = {}) => {
     const S = P.shape, pts = P.pts, s = { ...base, front: true, icons: null, rays: null }; P.shown = pts.map((p, i) => i).filter((i) => complete(pts[i]));
-    s.marks = P.shown.map((i) => ({ z: Math.max(0, Number(pts[i].z)), r: Number(pts[i].d) / 2, label: names || i === sel ? pts[i].name : '', on: i === sel }));
+    const f0 = P.faceZ(), zs = P.shown.map((i) => Number(pts[i].z)), tz = base.tool ? [base.tool.at ?? base.tool.z] : [], rs = P.shown.map((i) => Number(pts[i].d) / 2);
+    s.marks = P.shown.map((i) => ({ z: Number(pts[i].z), r: Number(pts[i].d) / 2, label: names || i === sel ? pts[i].name : '', on: i === sel }));
     if (S.loose.length) s.rays = S.loose.map((i) => (pts[i].z === null ? { r: Number(pts[i].d) / 2, label: `${pts[i].name} Ø${short(Number(pts[i].d))}` } : { z: Number(pts[i].z), label: `${pts[i].name} Z ${short(Number(pts[i].z))}` }));
+    const lo = Math.min(f0, ...zs, ...tz), hi = Math.max(...zs, ...tz, f0), br = base.room || {}, far = (S.end || 0) + Math.max(6, (S.end || 0) * 0.2);
+    s.bar = { ...(base.bar || {}), d: 2 * Math.max(base.bar ? base.bar.d / 2 : 0, P.barAt(S.end || hi) / 2, S.max / 2, ...rs), z0: f0 };
+    s.room = { z0: Math.min(-2, br.z0 ?? -2, lo - 2), z1: Math.max(br.z1 ?? 0, hi + 3), r: Math.max(br.r || 0, s.bar.d / 2) };
     if (!S.nodes.length) return s;
-    s.bar = { d: 2 * Math.max(P.bar / 2, S.max / 2) }; s.final = S.outline; s.room = { z0: -2, z1: Math.max(S.end + Math.max(6, S.end * 0.2), Math.min((base.room || {}).z1 ?? 0, S.end * 1.6)), r: s.bar.d / 2 };
+    s.final = S.outline; s.room = { z0: Math.min(-2, lo - 2), z1: Math.max(far, Math.min(br.z1 ?? 0, (S.end || 0) * 1.6), hi + 3), r: s.bar.d / 2 };
     s.icons = S.segs.filter((q) => q.from !== null && Math.abs(q.pts[0][1] - q.pts[q.pts.length - 1][1]) > 0.2 && ['taper', 'step', 'here'].includes(q.kind)).map((q) => { const [a, b] = q.kind === 'here' ? q.pts.slice(1) : q.pts; return { z: (a[0] + b[0]) / 2, r: (a[1] + b[1]) / 4, kind: q.kind === 'taper' ? 'slope' : 'step', span: Math.abs(b[0] - a[0]) }; });
     s.dims = sizes ? tags(pts, S, sel) : []; return s;
   };
@@ -76,15 +119,15 @@ export function pointList(app) {
   return P;
 }
 
-// the sizes on the drawing: one Ø per point or cylinder above, one Z per corner below, both in the order of the part
-const MAX_TAGS = 6;
-const thin = (D, keep) => { while (D.length > MAX_TAGS) { let k = -1, best = Infinity; for (let i = 1; i < D.length - 1; i++) if (!keep(D[i])) { const g = D[i + 1].z - D[i - 1].z; if (g < best) { best = g; k = i; } } if (k < 0) break; D.splice(k, 1); } return D; };
+// the sizes on the drawing: one Ø per point or cylinder above, one Z per corner below, both in the order of the part. The drawing keeps the
+// selected one and as many others as fit (opt = may be left out when there is no room)
+const group = (pts, ids) => { const i = [...ids].sort((a, b) => a - b), n = pts.length; if (i.length === 1) return pts[i[0]].name; if (i.length === 2) return `${pts[i[0]].name}, ${pts[i[1]].name}`; return i.every((q, k) => !k || q === i[k - 1] + 1) ? `${pts[i[0]].name} to ${pts[i[i.length - 1]].name}` : `${i.length} points`; };
 function tags(pts, S, sel) {
-  const name = (g) => g.map((i) => pts[i].name).join(', '), top = [], bottom = [], P = S.order.map((i) => ({ i, d: Number(pts[i].d), z: Math.max(0, Number(pts[i].z)) }));
+  const top = [], bottom = [], P = S.order.map((i) => ({ i, d: Number(pts[i].d), z: Number(pts[i].z) })), on = (ids) => ids.includes(sel);
   for (let n = 0; n < P.length; n++) {
-    const g = [P[n]]; while (n + 1 < P.length && Math.abs(P[n + 1].d - g[0].d) < 1e-6) g.push(P[++n]);
-    const a = n - g.length + 1 === 0 ? 0 : g[0].z, b = g[g.length - 1].z; top.push({ id: `d${g[0].i}`, type: 'dia', z: g.length > 1 || !a && b ? (a + b) / 2 : b, r: g[0].d / 2, label: name(g.map((q) => q.i)), value: num(g[0].d), state: 'set', ids: g.map((q) => q.i) });
+    const first = n === 0, g = [P[n]]; while (n + 1 < P.length && Math.abs(P[n + 1].d - g[0].d) < 1e-6) g.push(P[++n]);
+    const a = first ? S.start : g[0].z, b = g[g.length - 1].z, ids = g.map((q) => q.i); top.push({ id: `d${g[0].i}`, type: 'dia', z: g.length > 1 || first && Math.abs(b - a) > 1e-6 ? (a + b) / 2 : b, r: g[0].d / 2, label: group(pts, ids), value: num(g[0].d), state: 'set', ids, opt: true, keep: on(ids) });
   }
-  for (const p of P) { const q = bottom[bottom.length - 1]; if (q && p.z - q.z <= 0.05) { q.ids.push(p.i); q.label = name(q.ids); } else bottom.push({ id: `z${p.i}`, type: 'z', z: p.z, label: pts[p.i].name, value: num(Number(pts[p.i].z)), state: 'set', plain: true, ids: [p.i] }); }
-  const on = (q) => q.ids.includes(sel); return [...thin(top, on), ...thin(bottom, on)];
+  for (const p of P) { const q = bottom[bottom.length - 1]; if (q && Math.abs(p.z - q.z) <= 0.05) { q.ids.push(p.i); q.label = group(pts, q.ids); q.keep = on(q.ids); } else bottom.push({ id: `z${p.i}`, type: 'z', z: p.z, r: p.d / 2, label: pts[p.i].name, value: num(Number(pts[p.i].z)), state: 'set', plain: true, ids: [p.i], opt: true, keep: p.i === sel }); }
+  return [...top, ...bottom];
 }

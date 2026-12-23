@@ -511,7 +511,7 @@ static unsigned long kwG32At = 0;
 
 static float kwSpinHwPot() { return kwIoOk ? kwIoGet().pot : -1; }
 static void kwSpinHwWrite(float rpm) { kwIoRpm = rpm; }
-// Przelacznik SPINDLE AUTO / MANUAL. W MANUAL pokretlo steruje serwem bezposrednio, wyjscia ELS sa odciete sprzetowo,
+// Przelacznik SPINDLE ELS / BYPASS. W BYPASS pokretlo steruje serwem bezposrednio, wyjscia ELS sa odciete sprzetowo,
 // a obroty z programu sa tylko zaleceniem.
 static bool kwSpinAuto() { return !kwIoOk || kwIoGet().autoMode; }
 // Pilz nieuzbrojony albo alarm serwa: naped osi nie dziala, wiec zadnych krokow (zgubilyby pozycje).
@@ -585,7 +585,7 @@ void kwGcodeError(const String& what, const char* why) {
 }
 static bool kwSpinOff() { return kwIoOk && kwSpinRun.runDir() == 0; }
 static const char* kwSpinHint() { return kwIoGet().spin.lock ? "Spindle Lock is on: press it" : kwSpinRun.waiting() == 2 ? "Set F, then press RESET" : "Spindle off: press RESET"; }
-// PROGRAM sam wlacza, zmienia i zatrzymuje wrzeciono (SPINDLE na AUTO). Zezwolenie maszyny (RESET) musi byc: NULL = wszystko jest.
+// PROGRAM sam wlacza, zmienia i zatrzymuje wrzeciono (SPINDLE na ELS). Zezwolenie maszyny (RESET) musi byc: NULL = wszystko jest.
 static bool kwTapOn() { return (mode == MODE_TAP && isOn) || kwG84On; }
 static bool kwProgOn() { return (mode == MODE_GCODE && kwLocked()) || kwTapOn(); }
 // watek plytki, co 5 ms: kierunek i obroty gwintowania z konika
@@ -600,7 +600,7 @@ static int kwProgCmd() { return kwTapOn() ? kwTapDir : kwSpinDir == 3 ? 1 : kwSp
 static const char* kwProgBlock() {
   if (!kwIoOk) return NULL;
   KwIoState io = kwIoGet();
-  if (!io.autoMode) return "Set SPINDLE to AUTO";
+  if (!io.autoMode) return "Set SPINDLE to ELS";
   if (io.spin.lock) return "Spindle Lock is on: press it";
   return io.spin.safe && !io.spin.stop ? NULL : "Machine is off: press RESET";
 }
@@ -736,7 +736,7 @@ static void kwSpindleTick() {
   wasProg = prog;
   if (mode == MODE_GCODE && !isOn && !kwPaused && gcodeProgramCharIndex == 0) { kwProgRpm = 0; kwCssVc = 0; kwCapRpm = 0; }
   KwSpindleIn in;
-  in.pot = kwSpinAuto() ? kwSpinHwPot() : -1;   // MANUAL: pokretlo jedzie prosto do serwa, wiec nie jest tez override posuwu
+  in.pot = kwSpinAuto() ? kwSpinHwPot() : -1;   // BYPASS: pokretlo jedzie prosto do serwa, wiec nie jest tez override posuwu
   in.off = prog && (kwSpinDir == 5 || kwTapOn());      // TAP: obroty liczy KwTap, stad bierze tylko pokretlo
   kwSpinStopped = in.off && !kwTapOn();
   in.program = prog;

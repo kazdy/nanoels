@@ -177,7 +177,7 @@ footer b{color:var(--ink)}
           <div class="ctl"><button class="pb" id="cstop" style="--c:#1d4fb8;--c2:#5d8cf0" aria-label="Cycle STOP"></button><div class="lbl">STOP</div></div>
           <div class="cap2">CYCLE</div>
         </div>
-        <div class="ctl spindle" id="spMode"><span class="lbl" id="modeA">AUTO</span><button class="tog on" id="mode" role="switch" aria-checked="true" aria-label="Spindle AUTO or MANUAL"></button><span class="lbl" id="modeM">MANUAL</span></div>
+        <div class="ctl spindle" id="spMode"><span class="lbl" id="modeA">ELS</span><button class="tog on" id="mode" role="switch" aria-checked="true" aria-label="Spindle ELS or BYPASS"></button><span class="lbl" id="modeM">BYPASS</span></div>
       </div>
       <div class="lower">
         <div><div class="joy" id="joy" style="margin:0 auto"><button class="u" data-k="23" aria-label="X toward centre">X+</button><button class="d" data-k="24" aria-label="X toward operator">X−</button><button class="l" data-k="21" aria-label="Z toward chuck">◀Z</button><button class="r" data-k="22" aria-label="Z toward tailstock">Z▶</button><span class="k"></span></div><div class="lbl" style="max-width:150px">Joystick: hold, or arrow keys. Shift = faster</div></div>
@@ -189,7 +189,7 @@ footer b{color:var(--ink)}
 
 <footer>
   <div><b>H5 (ESP32-S3)</b>: motion, stops, modes, programs in its own memory, spindle speed and override. Works with the Pi and the network off.</div>
-  <div><b>Nextion + panel</b>: everyday manual turning and all ELS modes; RESET / STOP (hard, wired through the safety relay), cycle START / PAUSE / STOP (soft) and E-STOP live only here. SPINDLE on MANUAL sends the knob straight to the drive, even with a dead ELS.</div>
+  <div><b>Nextion + panel</b>: everyday manual turning and all ELS modes; RESET / STOP (hard, wired through the safety relay), cycle START / PAUSE / STOP (soft) and E-STOP live only here. SPINDLE on BYPASS sends the knob straight to the drive, even with a dead ELS.</div>
   <div><b>Pi app</b>: graphics, part wizard, ready programs, CAM import, DRO guidance, tools, assistant. Sends programs only while the ELS is stopped; never moves the machine.</div>
 </footer>
 

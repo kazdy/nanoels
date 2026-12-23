@@ -34,7 +34,7 @@ Na laptopie wystarczy otworzyć `http://127.0.0.1:8080/?demo=1`.
 |---|---|
 | internet | wszystko oprócz asystenta Claude. Lokalny model, jeśli pobrany, działa dalej. |
 | Pi (wyłączone, zawieszone, kabel) | cała tokarka: Nextion, panel, pokrętło SPEED, tryby ELS, programy już wgrane do H5. Przytrzymane z Pi ruchy zatrzymują się po 3 s ciszy. |
-| H5 | wrzeciono i osie stają, bo sterowanie idzie przez H5 (fail-safe). Ręczne toczenie bez H5 wymaga sprzętowego przełącznika ELS/MANUAL, który podaje pokrętło wprost na wejście analogowe serwa (propozycja do szafy). |
+| H5 | wrzeciono i osie stają, bo sterowanie idzie przez H5 (fail-safe). Ręczne toczenie bez H5 wymaga sprzętowego przełącznika ELS/BYPASS, który podaje pokrętło wprost na wejście analogowe serwa (propozycja do szafy). |
 
 - H5 ↔ Pi: osobny kabel Ethernet, stały adres (np. H5 `192.168.50.2`, Pi `192.168.50.1` na `eth0`). Bez routera i bez internetu.
 - Pi ↔ internet: Wi-Fi z warsztatu. Potrzebne tylko do asystenta Claude, pobrania modeli lokalnych i aktualizacji.

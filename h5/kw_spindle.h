@@ -55,8 +55,8 @@ class KwSpindle {
 //    plytka nie daje wtedy zezwolenia PERM, wiec p.safe jest false przez cale to nacisniecie).
 //  - JOG to osobny przelacznik F / 0 / R ze sprezyna: kreci powoli w swoja strone, dopoki jest trzymany, niezaleznie od F/0/R.
 //    W pracy i bez zezwolenia nie robi nic.
-//  - PROGRAM (G-code, SPINDLE na AUTO): od pierwszego M3 / M4 / M5 wrzecionem rzadzi program, polozenie F/0/R i RESET nie maja znaczenia.
-//    Zezwolenie PERM musi byc caly czas. Gdy zniknie (czerwony STOP, E-STOP, Spindle Lock, MANUAL) albo ktos ruszy F/0/R, wrzeciono
+//  - PROGRAM (G-code, SPINDLE na ELS): od pierwszego M3 / M4 / M5 wrzecionem rzadzi program, polozenie F/0/R i RESET nie maja znaczenia.
+//    Zezwolenie PERM musi byc caly czas. Gdy zniknie (czerwony STOP, E-STOP, Spindle Lock, BYPASS) albo ktos ruszy F/0/R, wrzeciono
 //    staje i wraca dopiero po START na maszynie (resume). Po programie stoi, dalej tylko RESET: nic nie rusza samo przez wybrane F.
 struct KwSpinPanel {
   int dir;               // przelacznik F / 0 / R: 1, 0, -1
