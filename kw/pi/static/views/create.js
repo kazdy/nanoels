@@ -61,7 +61,7 @@ export function mount(el, app, part) {
   const prog = () => part.prog;
 
   const list = h('div.p-ops.scroll'), addBtn = h('button.big.p-add', { onclick: palette }, '+ ADD');
-  const left = h('div.p-left', {}, list, addBtn);
+  const left = h('div.p-left', {}, h('div.p-order1', {}, 'Cuts, one after another'), list, addBtn);
   const cv = h('canvas'), pv = new PartView(cv, { onDim: (id) => edit(id) });
   const views = h('div.p-seg', {}, ...[['cut', 'This cut'], ['done', 'Finished'], ['3d', '3D']].map(([k, l]) => h('button', { 'data-k': k, onclick: () => { view = k; draw(); } }, l)));
   const front = h('canvas.p-front'), frontBox = h('div.p-frontbox', {}, front, h('span', {}, 'from the tailstock'));

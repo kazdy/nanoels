@@ -1,8 +1,11 @@
 // PART: the open part in three steps. 1 Shape (operations and sizes), 2 Check (dry run), 3 Send (the whole part, or cut by cut).
 // One blue button at the bottom right always means the next step. The open part is saved as a draft by itself; "Save" puts it
 // into Library. A program from CAM has no shape to edit: it starts with Check.
-import { h, clear, fmt, sheet, textInput, toast, confirmBox } from '../ui.js';
-import { mmss } from '../stock.js';
+import { h, clear, fmt, sheet, textInput, toast, confirmBox, undoToast } from '../ui.js';
+import { icon } from '../icons.js';
+import { programOf } from './lathe/shape.js';
+import { generate } from '../gen.js';
+import { mmss, readProgram } from '../stock.js';
 import { PartView } from '../draw.js';
 import { withWear } from '../rerun.js';
 import * as shape from './create.js';
@@ -27,15 +30,21 @@ export async function saveAs(app, body, title, { ask = true } = {}) {
   }
 }
 
+// small picture of a finished part
+function picture(app, p, cv) {
+  const r = generate(clean(p), app.ctx()); if (r.errors.length) return; const q = readProgram(r.gcode, { tools: app.tools, machine: app.machine }), v = new PartView(cv, {});
+  v.set({ bar: { d: q.bar.d, len: q.bar.len, z0: 0 }, model: q.model(), threads: q.threads, noTool: true, scales: false, zeroMark: false, view: 'side' });
+}
+
 export function mount(el, app) {
   useCss();
   const part = { prog: app.program || newProgram('c45', app.tools), result: null, cam: null, check: null, setSetup(s) { if (part.cam) return null; part.prog.setup = s; app.program = part.prog; app.programChanged(); S.regen(); return part.result.gcode; }, changed, checked: () => paintBar(), toShape: () => go(1), limits: () => (app.els.st && app.els.st.lim) || null };
-  let step = 1, dirty = true, saved = '';
+  let step = 0, dirty = true, saved = '';          // step 0 = the start page: which part?
 
-  const name = h('button.p-name', { onclick: rename }), tabs = h('div.p-steps', {}, ...[[1, 'Shape'], [2, 'Check'], [3, 'Send']].map(([n, l]) => h('button', { 'data-n': n, onclick: () => go(n) }, h('i', {}, String(n)), l)));
+  const other = h('button.p-head.p-other', { onclick: () => go(0) }, h('span', {}, 'new or'), h('b', {}, 'other part')), name = h('button.p-name', { onclick: rename }), tabs = h('div.p-steps', {}, ...[[1, 'Shape'], [2, 'Check'], [3, 'Send']].map(([n, l]) => h('button', { 'data-n': n, onclick: () => go(n) }, h('i', {}, String(n)), l)));
   const mat = h('button.p-head', { onclick: pickMaterial }), bar = h('button.p-head', { onclick: pickBar }), dots = h('button.x.ghost.p-dots', { 'aria-label': 'Part menu', onclick: menu }, '⋯');
-  const pages = [1, 2, 3].map(() => h('div.p-page')), foot = h('div.p-foot');
-  el.append(h('div.p-part', {}, h('div.p-top', {}, name, tabs, mat, bar, dots), ...pages, foot));
+  const pages = [1, 2, 3].map(() => h('div.p-page')), foot = h('div.p-foot'), startPage = h('div.p-page.p-start'), top = h('div.p-top', {}, other, name, tabs, mat, bar, dots);
+  el.append(h('div.p-part', {}, top, startPage, ...pages, foot));
   const S = shape.mount(pages[0], app, part), C = check.mount(pages[1], app, part), sendPage = pages[2];
 
   function sourceOf() {
@@ -45,14 +54,30 @@ export function mount(el, app) {
   function changed() { dirty = true; app.program = part.prog; app.programChanged(); S.regen(); S.paint(); paintTop(); paintBar(); }
   function runCheck() { if (dirty) { C.open(sourceOf()); dirty = false; } }
   function go(n) {
+    if (n === 0) { C.pause(); step = 0; paintAll(); return; }
     if (part.cam && n === 1) { toast('This program was made in CAM. Change it there, or make the part here', 'info'); n = 2; }
     if (n > 1 && !part.cam && part.result && part.result.errors.length) { const i = Number(part.result.errors[0].split('.')[0]) - 1; S.select(i); S.paint(); step = 1; paintAll(); toast(part.result.errors[0].replace(/^\d+\.\s*/, ''), 'err', 4000); return; }
     step = n; paintAll(); if (n > 1) requestAnimationFrame(() => { runCheck(); if (n === 2) C.show(); else paintSend(); paintBar(); }); else { C.pause(); requestAnimationFrame(() => S.resize()); }
   }
-  function paintAll() { pages.forEach((p, i) => { p.hidden = i !== step - 1; }); for (const b of tabs.children) { const n = Number(b.dataset.n); b.classList.toggle('on', n === step); b.classList.toggle('dead', !!part.cam && n === 1); } paintTop(); paintBar(); }
+  function paintAll() { startPage.hidden = step !== 0; top.hidden = foot.hidden = step === 0; if (step === 0) { pages.forEach((p) => { p.hidden = true; }); paintStart(); return; } pages.forEach((p, i) => { p.hidden = i !== step - 1; }); for (const b of tabs.children) { const n = Number(b.dataset.n); b.classList.toggle('on', n === step); b.classList.toggle('dead', !!part.cam && n === 1); } paintTop(); paintBar(); }
   function paintTop() {
     const p = part.prog, m = app.material(p.material); name.replaceChildren(h('b', {}, part.cam ? part.cam.title : p.title || p.name)); mat.hidden = bar.hidden = !!part.cam;
     mat.replaceChildren(h('span', {}, 'material'), h('b', {}, matName(m))); bar.replaceChildren(h('span', {}, 'bar'), h('b', {}, `Ø${fmt(p.stock.d)} × ${fmt(p.stock.len)}`));
+  }
+
+  // ---------------------------------------------------------------- start: what is this page for, and which part?
+  function paintStart() {
+    const P = app.points, S = P && P.shape, canShape = !!(P && P.pts.filter((q) => q.d !== null && q.z !== null).length > 1), p = part.prog, had = part.cam ? part.cam.title : p.ops.length && !(/^new part$/i.test(p.title || '') && p.ops.length <= 2) ? p.title || p.name : '';
+    const tile = (t, s, pic, fn, cls = '') => h('button.p-choice' + cls, { onclick: fn }, pic, h('b', {}, t), h('span', {}, s)), cv = (draw) => { const c = h('canvas'); requestAnimationFrame(() => { try { draw(c); } catch (e) { console.warn(e); } }); return c; };
+    const small = (prog) => cv((c) => picture(app, prog, c));
+    startPage.replaceChildren(h('h2', {}, 'What do you want to make?'), h('p', {}, 'Choose or draw a part. The lathe cuts it by program: it runs the spindle, makes all passes and stops for each tool.'),
+      h('div.p-choices', {},
+        had ? tile(`Go on: ${had}`, part.cam ? 'the program from CAM' : `${p.ops.length} ${p.ops.length === 1 ? 'step' : 'steps'}, bar Ø${fmt(p.stock.d)} × ${fmt(p.stock.len)}`, part.cam ? icon('import') : small(p), () => go(part.cam ? 2 : 1), '.primary') : null,
+        tile('New part', 'start with a bar, add one cut after another', icon('create'), async () => { if (had && !part.cam && !saved && !p.inLibrary && !(await confirmBox({ title: `Start a new part?`, text: `"${had}" is not saved in Library.`, ok: 'NEW PART' }))) return; load(newProgram(p.material, app.tools)); pickBar(); }),
+        tile('From my points', canShape ? `the ${P.pts.length} points of the DRO` : 'add points in DRO or Lathe first', icon('dro'), () => { if (!canShape) { app.go('dro'); return; } app.setProgram(programOf(P.pts, P.bar || S.max, { tool: (app.tools.find((q) => q.kind === 'turn') || { id: 'T1' }).id, material: app.workMaterial || 'c45' })); }),
+        tile('Ready made', 'shafts, bushes, screws, knobs: change the sizes', icon('programs'), () => app.go('library', 'ready')),
+        tile('My parts', 'what you saved before', icon('library'), () => app.go('library', 'mine')),
+        tile('G-code', 'from CAM, on a USB stick', icon('import'), () => app.go('library', 'usb'))));
   }
 
   // ---------------------------------------------------------------- the line at the bottom
@@ -95,7 +120,7 @@ export function mount(el, app) {
   // ---------------------------------------------------------------- the part itself
   async function rename() { if (part.cam) return; const t = await textInput({ title: 'Name of the part', value: part.prog.title }); if (t) { part.prog.title = t; part.prog.name = slug(t); saved = ''; changed(); } }
   async function save() { const s = part.cam ? { kind: 'gcode', title: part.cam.title, gcode: part.cam.gcode } : clean(part.prog), known = part.prog.inLibrary || saved; if (!part.cam && known && known === part.prog.name) { await app.api.saveProgram(known, s); toast(`Saved: ${part.prog.title}`, 'ok'); return; } const n = await saveAs(app, s, part.cam ? part.cam.title.replace(/\.[^.]+$/, '') : part.prog.title, { ask: !!part.cam || /^(new part|.*-\d+)$/i.test(part.prog.title) }); if (n && !part.cam) { part.prog.name = saved = n; part.prog.title = s.title; part.prog.inLibrary = n; app.programChanged(); paintTop(); } }
-  function menu() { const close = sheet({ title: 'This part', width: 520, body: () => h('div.p-col', {}, ...[['NEW PART', async () => { if (await confirmBox({ title: 'Start a new part?', text: 'The open one stays in Library only if you saved it.', ok: 'NEW PART' })) load(newProgram(part.prog.material, app.tools)); }], ['RENAME', rename], ['SAVE A COPY', async () => { const c = clean(part.prog); delete c.inLibrary; await saveAs(app, c, `${part.prog.title} copy`); }], ['SHOW G-CODE', code]].map(([l, f]) => h('button.big', { onclick: () => { close(); f(); } }, l))) }); }
+  function menu() { const close = sheet({ title: 'This part', width: 520, body: () => h('div.p-col', {}, ...[['REMOVE ALL CUTS', () => { const old = part.prog.ops; part.prog.ops = []; changed(); S.load(); S.regen(); S.paint(); undoToast('All cuts are removed', () => { part.prog.ops = old; changed(); S.load(); S.regen(); S.paint(); }); }], ['RENAME', rename], ['SAVE A COPY', async () => { const c = clean(part.prog); delete c.inLibrary; await saveAs(app, c, `${part.prog.title} copy`); }], ['SHOW G-CODE', code]].map(([l, f]) => h('button.big', { onclick: () => { close(); f(); } }, l))) }); }
   function code() { sheet({ title: 'G-code for the lathe', width: 900, body: () => h('pre.p-code.scroll', {}, sourceOf().gcode) }); }
   function pickMaterial() { const close = sheet({ title: 'Material', width: 1000, body: () => h('div.p-tiles.c4.scroll', {}, app.materials.map((m) => h('button' + (m.id === part.prog.material ? '.on' : ''), { onclick: () => { close(); part.prog.material = m.id; changed(); } }, h('b', {}, matName(m)), h('span', {}, m.name.replace(/\s*\(.*/, '') === matName(m) ? (m.aliases ? m.aliases[0] : '') : m.name.replace(/\s*\(.*/, ''))))) }); }
   function pickBar() {
@@ -108,8 +133,8 @@ export function mount(el, app) {
   S.regen(); S.paint(); paintAll();
   return {
     load, get program() { return part.prog; }, get result() { return part.result; }, setMode(m) { if (m === 'sim') { go(2); return; } S.view = m === '3d' ? '3d' : 'cut'; S.paint(); },
-    openWizard(p) { if (p && p !== part.prog) load(p, 2); part.cam = null; go(2); }, open(s) { openCam(s); go(2); }, check(s) { return s.ops ? this.openWizard(s) : this.open(s); }, change: (o) => C.change(o),
-    show(sub) { if (sub === 'shape' && part.cam && app.program) { part.cam = null; dirty = true; } if (sub === 'shape') go(1); else if (sub === 'check') go(2); else if (sub === 'send') go(3); else go(step); if (app.tools !== part.toolsAt) { part.toolsAt = app.tools; dirty = true; S.regen(); S.paint(); paintBar(); } },
+    start: () => go(0), openWizard(p) { if (p && p !== part.prog) load(p, 2); part.cam = null; go(2); }, open(s) { openCam(s); go(2); }, check(s) { return s.ops ? this.openWizard(s) : this.open(s); }, change: (o) => C.change(o),
+    show(sub) { if (sub === 'shape' && part.cam && app.program) { part.cam = null; dirty = true; } if (sub === 'shape') go(1); else if (sub === 'check') go(2); else if (sub === 'send') go(3); else if (sub === 'start') go(0); else go(step); if (app.tools !== part.toolsAt) { part.toolsAt = app.tools; dirty = true; S.regen(); S.paint(); paintBar(); } },
     hide() { C.pause(); }, S, C,
   };
 }
