@@ -28,8 +28,15 @@ enum KwAdapterCode {
   KW_SIDE = 340,         // zewnatrz / wewnatrz
   KW_DOT = 341,          // kropka dziesietna we wpisywanej liczbie
   KW_TAPER_HALF = 350, KW_TAPER_FULL, KW_TAPER_RATIO,   // wpisana liczba to pol kata, caly kat albo n w 1 : n
-  KW_TAPER = 360,        // 360 + n: gotowy stozek kwTapers[n]
-  KW_THEME = 380,        // ekran jasny / ciemny (adapter moze zapamietac KwUi::light())
+  KW_LIM_CHUCK = 370, KW_LIM_TAIL, KW_LIM_XOUT,   // granica maszyny tu, gdzie stoi noz: szczeki, konik, X na zewnatrz
+  KW_LIM_CLEAR = 375,    // 375 + 0 / 1 / 2: usun te granice
+  KW_TAPER_STEPS = 378,  // stozek: z preta (najpierw schodki) / juz zgrubnie zrobiony
+  KW_LIM_OK = 379,       // po wlaczeniu: granice nadal sie zgadzaja
+  KW_CUTOFF = 380,       // tryb CUTOFF (MODE_CUT z wlasnymi wymiarami); samo K_MODE_CUT = GROOVE
+  KW_BLADE = 381, KW_PARTLEN, KW_PECK,   // wpisana liczba: szerokosc przecinaka, dlugosc czesci, wiercenie co ile (0 = bez)
+  KW_EDGE = 384,         // ktora krawedz przecinaka dotknela czola
+  KW_TAPER = 385,        // 385 + n: gotowy stozek kwTapers[n]
+  KW_THEME = 397,        // ekran jasny / ciemny (adapter moze zapamietac KwUi::light())
   KW_PICK = 400,         // 400 + n: szybki wybor kwPicks[n]; 500 + n: ten sam gwint, lewy
 };
 
@@ -41,7 +48,8 @@ enum KwCtx { KW_CTX_PITCH = 0, KW_CTX_PASSES = 1, KW_CTX_STARTS = 2, KW_CTX_DIRE
 // Pola trybu. Ograniczniki H5: Z prawy / lewy, X- (na zewnatrz) / X+ (do osi).
 enum KwField { KW_FD_NONE = 0, KW_FD_ZR = 1, KW_FD_ZL = 2, KW_FD_XOUT = 3, KW_FD_XIN = 4, KW_FD_PASSES = 5, KW_FD_FEED = 6,
                KW_FD_START = 7 /* punkt startowy: X i Z naraz */, KW_FD_THREAD = 8 /* wybierz gwint */, KW_FD_THICK = 9 /* TAPER: Ø drugiego konca, z niej wychodzi end Z */, KW_FD_RATIO = 10 /* TAPER: ktory stozek */,
-               KW_FD_MEAS = 11 /* strona Measured Ø */, KW_FD_ZIS = 12 /* strona Z is */ };
+               KW_FD_MEAS = 11 /* strona Measured Ø */, KW_FD_ZIS = 12 /* strona Z is */,
+               KW_FD_BLADE = 71, KW_FD_PARTLEN = 72, KW_FD_PECK = 73 /* CUTOFF: kod - KW_FIELD_SET */ };
 
 // Szybki wybor posuwow i gwintow. du: 0,1 um / obrot; diaDu: srednica gwintu (0 = posuw).
 struct KwPick { const char* label; const char* sub; long du; long diaDu; };
@@ -121,6 +129,17 @@ struct KwUiState {
   uint32_t nowMs;       // zegar (millis): strony dlugich komunikatow, czas programu; 0 = brak zegara
   int progPm;           // program: postep 0..1000
   int end;              // jak skonczyla sie ostatnia praca: 0 -, 1 done, 2 stopped, 3 estop, 4 error
+  bool hasLim[3];       // granice maszyny: 0 szczeki (Z), 1 konik (Z), 2 X na zewnatrz
+  long limDu[3];        // w ukladzie wyswietlanym; X jako promien ze znakiem
+  bool limitsOk;        // potwierdzone od wlaczenia zasilania
+  bool zeroXOk, zeroZOk;    // zero osi ustawione od wlaczenia (albo od wylaczenia silnika)
+  bool taperSteps;      // TAPER: najpierw schodki (z preta), false = juz zgrubnie zrobiony
+  bool cutoff;          // MODE_CUT jako CUTOFF
+  long bladeDu, peckDu, partLenDu;   // CUTOFF; -1 = nie podano, peck 0 = bez przerw
+  bool edgeTail;        // czola dotknela krawedz przecinaka od strony konika (zwykle: od uchwytu)
+  bool progNeedsSpindle;    // program kreci wrzecionem
+  int progRpm;          // pierwsze S programu, 0 = nie ma
+  bool needReset;       // brak zezwolenia maszyny: PROGRAM nie ruszy bez RESET
 };
 
 struct KwTouch { int code; bool press; };
@@ -140,11 +159,14 @@ struct KwUiMem {
   uint32_t msgAt;       // od kiedy widac komunikat (strony co 3 s)
   uint32_t runAt, runMs;    // program: poczatek i czas ostatniego przebiegu
   int m0;               // pauza M0: 4 = trwa, 1 = Ø ustawiona, 2 = Z ustawione
+  int lim;              // strona ZEROS & LIMITS: krok 0..4
+  bool again;           // granice: operator chce je ustawic od nowa, nie pytaj
+  bool back;            // po Measured Ø wroc do ZEROS & LIMITS
 };
 
 class KwUi {
  public:
-  enum Page { MAIN = 0, MODES, NUM, AXIS_X, AXIS_Z, SETTINGS, PICK, FIELD, TAPER, PROGS };
+  enum Page { MAIN = 0, MODES, NUM, AXIS_X, AXIS_Z, SETTINGS, PICK, FIELD, TAPER, PROGS, LIMITS };
 
   void begin(KwUiSink* sink, bool rounded);
   void render(const KwUiState& s);                  // rysuje tylko to, co sie zmienilo
@@ -167,13 +189,13 @@ class KwUi {
 
   KwUiSink* sink_ = 0;
   bool rounded_ = true, full_ = true;
-  KwUiMem m_ = {0, 1, false, false, false, false, 0, 0, 0, 0, 0};
+  KwUiMem m_ = {0, 1, false, false, false, false, 0, 0, 0, 0, 0, 0, false, false};
   bool lastNumActive_ = false, lastOn_ = false, lastAux_ = true, lastChamfer_ = false;
   int lastMode_ = 0, modeSeen_ = 0, lastNumLen_ = 0;
+  int lastLim_ = 0;
   uint32_t lastSizes_ = 0, bodySig_ = 0, actSig_ = 0, msgHash_ = 0, now_ = 0, startAt_ = 0;
   bool startShown_ = false;
-  int wantSide_ = 0;                     // 1 zewnatrz, 2 wewnatrz: czeka na tryb TURN
-  bool wantClear_ = false, wantChamfer_ = false;
+  bool wantBore_ = false, wantChamfer_ = false;     // czekaja na zmiane trybu
   Page page_ = MAIN, drawnPage_ = MAIN;
   uint32_t cache_[MAX_SLOTS];
   Hit hits_[MAX_HITS];
@@ -212,7 +234,7 @@ class KwUi {
   void progress(const KwUiState& s, int x, int y, int w, int h, uint16_t c);
   void sizeField(const KwUiState& s, int slot, int i, int f);
   void steel(int xr, int xl, int rf, int rs);
-  void cutter(int kind, int x, int y, bool in, int w);
+  void cutter(int kind, int x, int y, bool in, int w, int low = 0);
   void arrowV(int x, int y1, int y2, uint16_t c);
   void arrowH(int x1, int x2, int y, uint16_t c);
   void sketch(const Sk& k);
@@ -227,6 +249,10 @@ class KwUi {
   void drawTaper(const KwUiState& s);
   void drawField(const KwUiState& s);
   void drawNum(const KwUiState& s);
+  void drawLimits(const KwUiState& s);
+  void roughPics(int x, int y, bool steps, uint16_t bg);
+  void hatch(int x, int y, int w, int h);
+  void tick(int x, int y, int d);
 };
 
 // Formatowanie (uzywa tez adapter i Pi-protokol).

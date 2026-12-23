@@ -47,6 +47,29 @@ static std::string q(const char* t) {
   for (; *t; t++) { if (*t == '"' || *t == '\\') r += '\\'; r += *t; }
   return r + "\"";
 }
+static void dump(const std::string& path) {
+  FILE* j = fopen((path + ".json").c_str(), "w");
+  auto ax = [&](const char* k, const KwAxisView& a) {
+    fprintf(j, "\"%s\":{\"active\":%d,\"enabled\":%d,\"posDu\":%ld,\"hasStopA\":%d,\"hasStopB\":%d,\"stopADu\":%ld,\"stopBDu\":%ld,\"hasGuide\":%d,\"guideDu\":%ld},",
+            k, a.active, a.enabled, a.posDu, a.hasStopA, a.hasStopB, a.stopADu, a.stopBDu, a.hasGuide, a.guideDu);
+  };
+  const KwUiMem& m = ui.mem();
+  fprintf(j, "{\"page\":%d,\"mem\":{\"field\":%d,\"pickTab\":%d,\"pickLeft\":%d,\"more\":%d,\"dro\":%d,\"light\":%d,\"progPage\":%d,\"msgAt\":%u,\"runAt\":%u,\"runMs\":%u,\"m0\":%d,\"lim\":%d,\"again\":%d,\"back\":%d},",
+          (int) ui.page(), m.field, m.pickTab, m.pickLeft, m.more, m.dro, m.light, m.progPage, m.msgAt, m.runAt, m.runMs, m.m0, m.lim, m.again, m.back);
+  ax("x", s.x); ax("z", s.z);
+  fprintf(j, "\"mode\":%d,\"on\":%d,\"sync\":%d,\"measure\":%d,\"duprDu\":%ld,\"starts\":%d,\"stepDu\":%ld,\"rpm\":%d,\"spinManual\":%d,\"spinWait\":%d,\"override\":%d,\"hold\":%d,\"coneEndDu\":%ld,\"coneE5\":%ld,\"progCount\":%d,\"progIndex\":%d,\"progPage\":%d,\"angleDeg\":%.4f,\"turns\":%.4f,",
+          s.mode, s.on, s.sync, s.measure, s.duprDu, s.starts, s.stepDu, s.rpm, s.spinManual, s.spinWait, s.override, s.hold, s.coneEndDu, s.coneE5, s.progCount, s.progIndex, s.progPage, s.angleDeg, s.turns);
+  fprintf(j, "\"setupIndex\":%d,\"lastSetupIndex\":%d,\"aux\":%d,\"passes\":%d,\"op\":%d,\"pick\":%d,\"ctx\":%d,\"numActive\":%d,\"numRaw\":%ld,\"numDu\":%ld,\"promptKind\":%d,\"piConnected\":%d,\"kbdToPi\":%d,",
+          s.setupIndex, s.lastSetupIndex, s.aux, s.passes, s.op, s.pick, s.ctx, s.numActive, s.numRaw, s.numDu, s.promptKind, s.piConnected, s.kbdToPi);
+  fprintf(j, "\"done\":%d,\"takeDu\":%ld,\"note\":%d,\"ratioSet\":%d,\"pickLeft\":%d,\"sharp\":%d,\"finishDu\":%ld,\"maxRpm\":%d,\"nowMs\":%u,\"progPm\":%d,\"end\":%d,\"hasLim\":[%d,%d,%d],\"limDu\":[%ld,%ld,%ld],\"limitsOk\":%d,\"zeroXOk\":%d,\"zeroZOk\":%d,\"taperSteps\":%d,\"cutoff\":%d,\"bladeDu\":%ld,\"peckDu\":%ld,\"partLenDu\":%ld,\"edgeTail\":%d,\"progNeedsSpindle\":%d,\"progRpm\":%d,\"needReset\":%d,",
+          s.done, s.takeDu, s.note, s.ratioSet, s.pickLeft, s.sharp, s.finishDu, s.maxRpm, s.nowMs, s.progPm, s.end, s.hasLim[0], s.hasLim[1], s.hasLim[2], s.limDu[0], s.limDu[1], s.limDu[2],
+          s.limitsOk, s.zeroXOk, s.zeroZOk, s.taperSteps, s.cutoff, s.bladeDu, s.peckDu, s.partLenDu, s.edgeTail, s.progNeedsSpindle, s.progRpm, s.needReset);
+  fprintf(j, "\"progs\":[");
+  for (int i = 0; i < 8; i++) fprintf(j, "%s%s", i ? "," : "", q(s.progs[i]).c_str());
+  fprintf(j, "],\"numText\":%s,\"numTarget\":%s,\"prompt\":%s,\"gcodeName\":%s,\"gcodeCmd\":%s,\"ip\":%s,\"fw\":%s,\"alarm\":%s}\n",
+          q(s.numText).c_str(), q(s.numTarget).c_str(), q(s.prompt).c_str(), q(s.gcodeName).c_str(), q(s.gcodeCmd).c_str(), q(s.ip).c_str(), q(s.fw).c_str(), q(s.alarm).c_str());
+  fclose(j);
+}
 static void shot(const char* name) {
   ui.render(s);                      // przejscia stanu (strony, zegary) jak w pracy
   std::string path = std::string(dir) + "/" + name;
@@ -56,36 +79,21 @@ static void shot(const char* name) {
   ui.render(s);
   fclose(sink.f);
   sink.f = 0;
-  FILE* j = fopen((path + ".json").c_str(), "w");
-  auto ax = [&](const char* k, const KwAxisView& a) {
-    fprintf(j, "\"%s\":{\"active\":%d,\"enabled\":%d,\"posDu\":%ld,\"hasStopA\":%d,\"hasStopB\":%d,\"stopADu\":%ld,\"stopBDu\":%ld,\"hasGuide\":%d,\"guideDu\":%ld},",
-            k, a.active, a.enabled, a.posDu, a.hasStopA, a.hasStopB, a.stopADu, a.stopBDu, a.hasGuide, a.guideDu);
-  };
-  const KwUiMem& m = ui.mem();
-  fprintf(j, "{\"page\":%d,\"mem\":{\"field\":%d,\"pickTab\":%d,\"pickLeft\":%d,\"more\":%d,\"dro\":%d,\"light\":%d,\"progPage\":%d,\"msgAt\":%u,\"runAt\":%u,\"runMs\":%u,\"m0\":%d},",
-          (int) ui.page(), m.field, m.pickTab, m.pickLeft, m.more, m.dro, m.light, m.progPage, m.msgAt, m.runAt, m.runMs, m.m0);
-  ax("x", s.x); ax("z", s.z);
-  fprintf(j, "\"mode\":%d,\"on\":%d,\"sync\":%d,\"measure\":%d,\"duprDu\":%ld,\"starts\":%d,\"stepDu\":%ld,\"rpm\":%d,\"spinManual\":%d,\"spinWait\":%d,\"override\":%d,\"hold\":%d,\"coneEndDu\":%ld,\"coneE5\":%ld,\"progCount\":%d,\"progIndex\":%d,\"progPage\":%d,\"angleDeg\":%.4f,\"turns\":%.4f,",
-          s.mode, s.on, s.sync, s.measure, s.duprDu, s.starts, s.stepDu, s.rpm, s.spinManual, s.spinWait, s.override, s.hold, s.coneEndDu, s.coneE5, s.progCount, s.progIndex, s.progPage, s.angleDeg, s.turns);
-  fprintf(j, "\"setupIndex\":%d,\"lastSetupIndex\":%d,\"aux\":%d,\"passes\":%d,\"op\":%d,\"pick\":%d,\"ctx\":%d,\"numActive\":%d,\"numRaw\":%ld,\"numDu\":%ld,\"promptKind\":%d,\"piConnected\":%d,\"kbdToPi\":%d,",
-          s.setupIndex, s.lastSetupIndex, s.aux, s.passes, s.op, s.pick, s.ctx, s.numActive, s.numRaw, s.numDu, s.promptKind, s.piConnected, s.kbdToPi);
-  fprintf(j, "\"done\":%d,\"takeDu\":%ld,\"note\":%d,\"ratioSet\":%d,\"pickLeft\":%d,\"sharp\":%d,\"finishDu\":%ld,\"maxRpm\":%d,\"nowMs\":%u,\"progPm\":%d,\"end\":%d,",
-          s.done, s.takeDu, s.note, s.ratioSet, s.pickLeft, s.sharp, s.finishDu, s.maxRpm, s.nowMs, s.progPm, s.end);
-  fprintf(j, "\"progs\":[");
-  for (int i = 0; i < 8; i++) fprintf(j, "%s%s", i ? "," : "", q(s.progs[i]).c_str());
-  fprintf(j, "],\"numText\":%s,\"numTarget\":%s,\"prompt\":%s,\"gcodeName\":%s,\"gcodeCmd\":%s,\"ip\":%s,\"fw\":%s,\"alarm\":%s}\n",
-          q(s.numText).c_str(), q(s.numTarget).c_str(), q(s.prompt).c_str(), q(s.gcodeName).c_str(), q(s.gcodeCmd).c_str(), q(s.ip).c_str(), q(s.fw).c_str(), q(s.alarm).c_str());
-  fclose(j);
+  dump(path);
 }
-// ile kosztuje zmiana stanu bez rysowania od nowa
+// ile kosztuje zmiana stanu bez rysowania od nowa; stan przed i po dla testu makiety
 template <class F> static void inc(const char* name, F change) {
+  std::string path = std::string(dir) + "/inc-" + name;
+  ui.forceRedraw();
   ui.render(s);
+  dump(path + "-before");
   fprintf(list_, "inc-%s\n", name);
-  sink.f = fopen((std::string(dir) + "/inc-" + name + ".cmds").c_str(), "w");
+  sink.f = fopen((path + ".cmds").c_str(), "w");
   change();
   ui.render(s);
   fclose(sink.f);
   sink.f = 0;
+  dump(path + "-after");
 }
 // dotkniecie jak palec: nacisk i puszczenie. Wynik: czynnosc przy nacisku albo (START) przy puszczeniu
 static int tap(int x, int y) {
@@ -133,7 +141,7 @@ static void turning() {
   s.on = false; s.done = 1; toolAt(30.6, -1); say("Done. Measure it"); shot("08-turn-done");
   expect(ui.field(s) + KW_FIELD_SET == KW_MEASURED, "# after a cycle = measured Ø"); expect(tap(100, 330) == KW_SPRING && tap(330, 330) == KW_NEWPART, "ONE MORE PASS, NEW PART");
   type("24.06"); shot("08-turn-done-typed"); expect(tap(MX, MY) == KW_MEASURED, "MEASURED Ø"); type(""); tap(MX, MY); shot("71-field-measured"); home();
-  s.done = 2; s.takeDu = 600; s.passes = 1; xs(24.06, 24); say("Ready"); shot("09-turn-one-left"); s.takeDu = 0; shot("09-turn-one-more"); s.done = 0;
+  s.done = 2; s.takeDu = 600; s.passes = 1; xs(24.06, 24); say("One pass: 0.060 off the Ø"); shot("09-turn-one-left"); s.takeDu = 0; shot("09-turn-one-more"); s.done = 0;
   xs(30.6, 24); s.passes = 6; say("Stopped. START begins again"); shot("09-turn-stopped"); s.spinManual = true; say("Ready"); shot("09-turn-manual"); s.spinManual = false;
   s.kbdToPi = true; say("Typing on the big screen", KW_P_PI); shot("09-turn-keypad-pi"); s.kbdToPi = false;
   xs(30.6, 30.1); zs(-1, 200); s.passes = 1; say("Ready"); shot("04-turn-long-thin"); xs(60, 10); zs(12, 20); s.passes = 14; shot("04-turn-middle");
@@ -172,7 +180,7 @@ static void grooving() {
   s.hold = 0; s.on = false; s.done = 1; say("Done. Measure it"); shot("12-groove-done");
   reset(6); s.duprDu = -400; xs(-1, 20); toolAt(20, -12.4); shot("12-groove-inside"); ui.render(s);
   KwTouch a = ui.touch(350, 330, true); expect(a.code == 82, "GROOVE: side");
-  KwTouch b = ui.touch(350, 330, false); expect(b.code == KW_FIELD_CLEAR && b.press, "the other side starts with empty sizes");
+  ui.touch(350, 330, false);
   xs(24, 20); s.rpm = 400; say("Ready"); shot("12-groove-inside-ready"); s.on = true; s.op = 3; toolAt(22, -12.4); say("Pass 3 of 5"); shot("12-groove-inside-running");
 }
 
@@ -206,35 +214,63 @@ static void tapers() {
   tap(700, 220); shot("70-field-big-end"); home();
   zs(0, 100); s.coneEndDu = 300000; s.passes = 5; s.rpm = 820; say("Ready"); shot("15-taper-ready"); s.coneEndDu = -1; zs(0, 130); shot("15-taper-reaches-bar"); zs(0, 100);
   s.on = true; s.op = 3; toolAt(26, 40); say("Pass 3 of 5"); shot("15-taper-running"); inc("taper-z-5mm", [] { s.z.posDu += 50000; }); s.on = false; s.done = 1; say("Done. Measure it"); shot("15-taper-done"); s.done = 0;
-  xs(30, 0); zs(0, 60); s.coneE5 = 50000; shot("15-taper-point");
+  xs(30, 0); zs(0, 60); s.coneE5 = 50000; s.passes = 14; say("Ready"); shot("15-taper-point");
   reset(3); s.aux = false; s.ratioSet = true; s.coneE5 = 4995; toolAt(14, 0); xs(20, 14); zs(0, 60); s.rpm = 600; s.passes = 5; say("Ready"); shot("15-taper-inside");
   s.on = true; s.op = 3; toolAt(16, 24); say("Pass 3 of 5"); shot("15-taper-inside-running"); s.on = false;
+  reset(3); s.ratioSet = s.taperSteps = true; xs(30, 20); zs(0, 100); s.coneEndDu = 300000; s.passes = 6; s.rpm = 820; toolAt(30, 0); say("Ready"); shot("15-taper-steps-ready"); s.on = true; s.op = 3; toolAt(26, 30); say("Pass 3 of 6"); shot("15-taper-steps-running"); s.op = 5; toolAt(26, 50); say("Pass 5 of 6"); shot("15-taper-steps-semi"); s.on = false; s.aux = false; xs(20, 14); s.coneE5 = 4995; s.coneEndDu = -1; zs(0, 60); toolAt(14, 0); say("Ready"); shot("15-taper-steps-inside"); s.on = true; s.op = 2; toolAt(17, 20); say("Pass 2 of 6"); shot("15-taper-steps-inside-running"); s.on = false; s.aux = true; xs(30, 20); zs(0, 100); s.coneE5 = 10000; say("Ready");
+  tap(260, 330); shot("70-field-passes-taper"); expect(tap(500, 330) == KW_TAPER_STEPS, "from a bar / already roughed"); s.taperSteps = false; shot("70-field-passes-taper-along"); home();
   reset(3); s.coneE5 = 200000; shot("16-chamfer-0-which"); expect(tap(MX, MY) == KW_TAPER + 11, "45 degrees in one tap");
   s.ratioSet = true; toolAt(30, 0); shot("16-chamfer-1-corner"); xs(30, -1); zs(0, NO); shot("16-chamfer-2-small"); xs(30, 26); shot("16-chamfer-3-big");
   zs(0, 2); s.coneEndDu = 300000; s.passes = 2; s.rpm = 600; say("Ready"); shot("16-chamfer-ready");
 }
 
+static void cutoff() {
+  reset(6); s.cutoff = true; s.bladeDu = s.partLenDu = -1; s.passes = 1; toolAt(32, -5); shot("17-cutoff-1-bar"); type("30"); shot("17-cutoff-1-typed"); expect(tap(MX, MY) == KW_FIELD_SET + KW_FD_XOUT, "CUTOFF: bar Ø"); type("");
+  xs(30, -1); shot("17-cutoff-2-blade"); expect(tap(MX, MY) == 0 && ui.page() == KwUi::FIELD, "CUTOFF: type the blade"); shot("70-field-blade"); type("2"); ui.render(s); expect(tap(600, 230) == KW_BLADE, "blade set"); type(""); ui.render(s); home();
+  s.bladeDu = 20000; toolAt(32, 48); shot("17-cutoff-3-length"); expect(tap(MX, MY) == KW_FIELD_HERE + KW_FD_ZL, "CUTOFF: cut here"); type("46"); shot("17-cutoff-3-typed"); expect(tap(MX, MY) == KW_PARTLEN && ui.field(s) + KW_FIELD_SET == KW_PARTLEN, "CUTOFF: part length"); type("");
+  tap(600, 260); shot("70-field-part-length"); home(); s.partLenDu = 460000;
+  shot("17-cutoff-4-end"); type("0"); shot("17-cutoff-4-typed"); type(""); xs(30, 0); s.rpm = 400; say("Ready"); shot("17-cutoff-ready");
+  tap(160, 330); shot("70-field-peck"); home(); expect(tap(300, 330) == KW_EDGE, "which edge touched"); s.peckDu = 20000; s.edgeTail = true; xs(30, 12); shot("17-cutoff-ready-tube"); xs(30, 0);
+  s.on = true; s.op = 1; toolAt(14, 48); say("Pass 1 of 1"); shot("17-cutoff-running"); s.hold = 2; say("Paused", KW_P_ASK); shot("17-cutoff-paused"); s.spinWait = 1; s.rpm = 0; say("Blade in the cut. RESET, then START", KW_P_ASK); shot("17-cutoff-paused-off"); s.spinWait = 0; s.hold = 0; s.on = false; s.done = 1; say("Done. Measure it"); shot("17-cutoff-done");
+  type("7"); s.done = 0; ui.render(s); shot("72-what-number-cutoff"); type(""); ui.render(s);
+}
+
+static void limits() {
+  reset(4); s.zeroXOk = false; tap(90, 40); tap(500, 40); shot("80-limits-1-bar"); expect(ui.page() == KwUi::LIMITS, "ZEROS & LIMITS from the mode list");
+  tap(MX, MY); expect(ui.page() == KwUi::FIELD && ui.field(s) + KW_FIELD_SET == KW_MEASURED, "bar Ø: measured Ø"); type("30.02"); ui.render(s); expect(tap(600, 230) == KW_MEASURED && ui.page() == KwUi::LIMITS, "back to the steps"); type(""); s.zeroXOk = true; ui.render(s);
+  shot("80-limits-2-face"); expect(tap(MX, MY) == 90, "Z = 0 here"); s.zeroZOk = true; toolAt(36, 52.4); shot("80-limits-3-chuck"); expect(tap(MX, MY) == KW_LIM_CHUCK, "chuck limit here");
+  s.hasLim[0] = true; s.limDu[0] = 524000; s.limitsOk = true; shot("80-limits-4-tail"); expect(tap(MX, MY) == KW_LIM_TAIL, "tailstock limit here"); tap(150, 440); shot("80-limits-5-x"); expect(tap(MX, MY) == KW_LIM_XOUT, "X limit here");
+  tap(150, 280); shot("80-limits-3-chuck-set"); expect(tap(350, MY) == KW_LIM_CLEAR, "clear the chuck limit"); s.note = true; say("X is not zeroed yet: touch the bar first", KW_P_WARN); shot("80-limits-refused"); s.note = false; say(""); home();
+  s.limitsOk = false; tap(750, 40); shot("50-menu-limits"); tap(600, 420); shot("81-limits-still-right"); expect(tap(MX, MY) == KW_LIM_OK, "STILL RIGHT"); tap(400, MY); shot("81-limits-again"); expect(ui.page() == KwUi::LIMITS, "SET AGAIN stays on the page"); home();
+  xs(30.6, 24); zs(-1, 48); s.passes = 6; s.rpm = 820; say("Ready"); shot("82-limits-ask-before-start"); expect(tap(MX, MY) == KW_LIM_OK, "START waits for the answer"); s.limitsOk = true; shot("82-limits-ready");
+  s.hasLim[1] = s.hasLim[2] = true; s.limDu[1] = -300000; s.limDu[2] = -800000; zs(-1, 55.6); s.note = true; say("end Z is 3.2 mm behind the chuck limit", KW_P_WARN); shot("82-limits-refused"); s.note = false;
+  zs(-1, 48); s.on = true; s.op = 4; toolAt(26, 40); say("Pass 4 of 6"); shot("82-limits-running"); s.on = false;
+}
+
 static void programs() {
   reset(9); s.progIndex = -1; shot("20-program-none"); s.progCount = 11; say("Choose a program"); shot("20-program-choose"); tap(MX, MY);
+  s.limitsOk = true;
   static const char* names[8] = {"bolt-m8", "bushing-d24", "shaft-thread", "handle-long-with-a-really-long-name-40c", "mt2-sleeve", "spacer-10", "knob", "live-centre-holder"};
   s.progPage = 0; for (int i = 0; i < 8; i++) s.progs[i] = names[i];
   shot("63-programs"); expect(ui.page() == KwUi::PROGS && tap(200, 330) == KW_PROG + 4, "choose a program");
   s.gcodeName = "bushing-d24"; s.progIndex = 1; s.gcodeCmd = ""; s.rpm = 900; say("Ready"); shot("21-program-ready");
-  s.setupIndex = 2; say("Run bushing-d24?", KW_P_ASK); shot("21-program-confirm");
+  s.setupIndex = 2; s.progNeedsSpindle = true; s.progRpm = 1500; say("Run bushing-d24?", KW_P_ASK); shot("21-program-confirm"); s.progRpm = 0; shot("21-program-confirm-no-speed"); s.progNeedsSpindle = false; shot("21-program-confirm-no-spindle"); s.progNeedsSpindle = true; s.progRpm = 1500;
+  s.setupIndex = 0; s.needReset = true; say("Machine is off: press RESET", KW_P_WARN); shot("21-program-machine-off"); s.needReset = false; s.spinManual = true; say("Set SPINDLE to AUTO", KW_P_WARN); shot("21-program-manual"); s.spinManual = false; s.setupIndex = 2;
   s.gcodeName = names[3]; say("Run handle-long-with-a-really-long-name-40c?", KW_P_ASK); shot("21-program-confirm-long"); s.gcodeName = "bushing-d24"; s.setupIndex = 0;
   s.on = true; s.override = 115; s.progPm = 0; s.gcodeCmd = "G0 X26 Z2"; say(s.gcodeCmd); ui.render(s); s.nowMs += 192000; s.progPm = 423; s.gcodeCmd = "G1 X24.000 Z-18.500 F0.1"; say(s.gcodeCmd); toolAt(24, 11.3); shot("22-program-running");
   inc("program-line", [] { s.gcodeCmd = "G1 X25.200 Z-18.500"; s.prompt = s.gcodeCmd; s.x.posDu = -126000; });
-  s.hold = 2; say("Paused", KW_P_ASK); shot("22-program-paused"); s.spinWait = 1; s.rpm = 0; say("Spindle off: press RESET", KW_P_ASK); shot("22-program-paused-off"); s.spinWait = 0; s.rpm = 900;
-  s.hold = 0; say("Set speed ~1500 (now 900)", KW_P_WARN); shot("22-program-set-speed");
+  s.hold = 2; say("Paused", KW_P_ASK); shot("22-program-paused"); s.needReset = true; s.rpm = 0; say("Spindle off: press RESET", KW_P_ASK); shot("22-program-paused-off"); s.needReset = false; say("F/0/R was moved. START continues", KW_P_ASK); shot("22-program-paused-moved"); s.rpm = 900; s.hold = 0;
   // pauza M0: zmiana narzedzia bez duzego ekranu
   const char* m62 = "Mount T3: grooving 2 mm. Touch the Ø and the face, then START";
+  const char* m127 = "Mount T4: threading 60 degrees, sharp tip. Touch the Ø and the face, move the tailstock WELL OUT OF THE WAY, then press START.";
   const char* m110 = "Mount T4: threading 60 degrees, sharp tip. Touch the Ø and the face, check the tailstock is out, then press START";
   s.hold = 2; toolAt(60, -40); say(m62, KW_P_ASK); shot("23-m0-two-lines"); expect(tap(100, 330) == 90, "M0: Z = 0 at the face"); shot("23-m0-z-done");
   tap(100, 260); shot("23-m0-measured"); expect(ui.page() == KwUi::FIELD, "M0: MEASURED Ø page"); type("24.05"); shot("23-m0-measured-typed");
   s.x.posDu = -120250; type(""); shot("23-m0-both-done"); expect(ui.page() == KwUi::MAIN && ui.mem().m0 == 7, "M0: both ticked after #");
   type("12"); shot("23-m0-what-number"); type(""); ui.render(s);
   { s.nowMs += 1000; ui.render(s); KwTouch a = ui.touch(MX, MY, true); ui.touch(MX, MY, false); expect(a.code == 27, "M0: STOP CYCLE in its big place"); ui.touch(280, MY, true); KwTouch b = ui.touch(280, MY, false); expect(b.code == 30, "M0: START continues"); }
-  say(m110, KW_P_ASK); s.nowMs += 10; shot("24-m0-long-page-1"); inc("m0-next-page", [] { s.nowMs += 3000; }); shot("24-m0-long-page-2");
+  say(m110, KW_P_ASK); shot("24-m0-110-characters");
+  say(m127, KW_P_ASK); s.nowMs += 10; shot("24-m0-long-page-1"); inc("m0-next-page", [] { s.nowMs += 3000; }); shot("24-m0-long-page-2");
   s.nowMs += 3000; s.note = true; say("That Ø is not possible", KW_P_WARN); shot("24-m0-refused"); s.note = false; expect(ui.mem().m0 & 4, "a refusal does not leave the tool change");
   s.hold = 0; s.on = false; s.end = 1; s.override = 0; s.gcodeCmd = ""; say("Finished"); shot("25-program-finished"); s.end = 4; say("Stopped: G71 is not supported", KW_P_WARN); shot("25-program-error");
   s.end = 3; say("Ended by E-STOP: touch off again", KW_P_WARN); shot("25-program-estop"); s.end = 2; say("Stopped before the end"); shot("25-program-stopped");
@@ -255,17 +291,18 @@ static void rest() {
   reset(4); tap(750, 40); shot("50-menu"); expect(tap(200, 130) == 77 && tap(200, 230) == KW_INSERT && tap(600, 230) == KW_FINISH, "menu: units, insert, last pass");
   s.finishDu = 0; s.sharp = false; s.measure = 1; s.ip = ""; s.piConnected = false; shot("50-menu-other"); s.measure = 0; expect(tap(600, 130) == KW_THEME && ui.light(), "light screen"); home();
   s.finishDu = 1000; xs(30.6, 24); zs(-1, 48); s.passes = 6; s.rpm = 820; say("Ready"); shot("51-light-ready"); s.on = true; s.op = 3; toolAt(27.3, 19.58); say("Pass 3 of 6"); shot("51-light-running"); s.on = false; ui.setLight(false);
-  tap(90, 40); shot("52-modes"); tap(700, 420); shot("52-modes-more"); tap(700, 40); home(); s.mode = 2; tap(90, 40); tap(700, 420); shot("52-modes-more-async"); home(); shot("53-async");
+  tap(90, 40); shot("52-modes"); tap(650, 420); shot("52-modes-more"); tap(700, 40); home(); s.mode = 2; tap(90, 40); tap(650, 420); shot("52-modes-more-async"); home(); shot("53-async");
   s.mode = 12; s.passes = 5; shot("53-slot"); reset(8); shot("53-ellipse");
 }
 
 // BORE i CHAMFER z listy: tryb, strona i czyste wymiary z jednego dotkniecia
 static void chains() {
-  reset(4); xs(30.6, 24); zs(-1, 48); tap(90, 40); ui.render(s);
-  KwTouch a = ui.touch(400, 130, true); expect(a.code == KW_SIDE, "TURN > BORE: side"); s.aux = false; KwTouch b = ui.touch(400, 130, false); expect(b.code == KW_FIELD_CLEAR && b.press, "BORE starts with empty sizes");
+  reset(4); xs(30.6, 24); zs(-1, 48); say(""); tap(90, 40); ui.render(s);
+  KwTouch a = ui.touch(400, 130, true); expect(a.code == KW_SIDE, "TURN > BORE: side"); s.aux = false; ui.touch(400, 130, false);
+  ui.render(s); tap(90, 40); expect(tap(100, 130) == 98, "BORE > TURN: the mode key means outside");
   reset(5); ui.render(s); tap(90, 40); ui.render(s); a = ui.touch(400, 130, true); ui.touch(400, 130, false); expect(a.code == 98, "FACE > BORE: mode first");
-  s.mode = 4; ui.render(s); expect(ui.takeAction() == 0, "wait until the mode is stable"); ui.render(s); expect(ui.takeAction() == KW_SIDE && ui.takeAction() == KW_FIELD_CLEAR && ui.takeAction() == 0, "then side and empty sizes");
-  reset(4); ui.render(s); tap(90, 40); ui.render(s); a = ui.touch(100, 330, true); ui.touch(100, 330, false); expect(a.code == 100, "CHAMFER: mode TAPER");
+  s.mode = 4; ui.render(s); expect(ui.takeAction() == 0, "wait until the mode is stable"); ui.render(s); expect(ui.takeAction() == KW_SIDE && ui.takeAction() == 0, "then the side, once");
+  reset(4); ui.render(s); tap(90, 40); ui.render(s); a = ui.touch(400, 330, true); ui.touch(400, 330, false); expect(a.code == 100, "CHAMFER: mode TAPER");
   s.mode = 3; ui.render(s); ui.render(s); expect(ui.takeAction() == KW_TAPER + 11, "CHAMFER: 45 degrees");
 }
 
@@ -275,7 +312,7 @@ int main(int argc, char** argv) {
   if (!list_) { printf("cannot write to %s\n", dir); return 2; }
   ui.begin(&sink, true);
   s.nowMs = 1000;
-  feeds(); turning(); typing(); boring(); facing(); grooving(); threading(); tapers(); programs(); alarms(); rest(); chains();
+  feeds(); turning(); typing(); boring(); facing(); grooving(); threading(); tapers(); cutoff(); limits(); programs(); alarms(); rest(); chains();
   fclose(list_);
   // gwinty: srednice z tablic
   expect(labs(kwThreadRootDu(kwPicks[17]) - 81597) < 5, "M10 root 8.160");

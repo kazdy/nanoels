@@ -1,7 +1,7 @@
-// The mockup's Nextion (kw/mockup/kwui.js) must draw exactly what the firmware (h5/kw_ui.cpp) draws.
+// The mockup's Nextion (kw/mockup/kwui.js) must draw exactly what the firmware (h5/kw_ui.cpp) draws, in every state of the simulator.
 // First: sh kw/sim/run.sh (writes states and commands to kw/sim/out). Then: node kw/pi/test/nextion.test.mjs
 import assert from 'node:assert/strict';
-import { readFileSync, readdirSync, writeFileSync, mkdtempSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import * as T from '../static/threads.js';
@@ -10,27 +10,56 @@ const root = new URL('../../', import.meta.url).pathname, out = root + 'sim/out/
 // kwui.js imports 'kw/threads.js' through the page's import map: resolve it here
 const dir = mkdtempSync(join(tmpdir(), 'kwui-'));
 writeFileSync(join(dir, 'kwui.mjs'), readFileSync(root + 'mockup/kwui.js', 'utf8').replace("'kw/threads.js'", JSON.stringify('file://' + root + 'pi/static/threads.js')));
-const { KwUi } = await import('file://' + join(dir, 'kwui.mjs'));
+const { KwUi, kwTextW, stateFromStatus } = await import('file://' + join(dir, 'kwui.mjs'));
 
-let n = 0;
-for (const f of readdirSync(out).filter((x) => x.endsWith('.json')).sort()) {
-  const s = JSON.parse(readFileSync(out + f, 'utf8')), want = readFileSync(out + f.replace('.json', '.cmds'), 'utf8').trim().split('\n');
-  for (const k of ['on', 'aux', 'numActive', 'piConnected', 'kbdToPi', 'spinManual']) s[k] = !!s[k];
-  for (const a of [s.x, s.z]) for (const k of ['active', 'enabled', 'hasStopA', 'hasStopB', 'hasGuide']) a[k] = !!a[k];
-  const got = [], ui = new KwUi((c) => got.push(c));
-  const pages = { 0: 0, 1: 1, 2: 2, 3: 3, 4: 4, 5: 5, 6: 6, 7: 7, 8: 8, 9: 9 };
-  ui.page = ui.drawnPage = pages[s.page]; ui.lastNumActive = s.numActive; ui.lastAlarm = !!s.alarm;
-  ui.dro = /dro/.test(f);
-  if (s.page === 7) ui.fieldId = s.field;
-  if (s.page === 6) ui.pickTab = /inch/.test(f) ? 2 : /metric/.test(f) ? 1 : 0;
+const names = [...new Set(readFileSync(out + 'list.txt', 'utf8').trim().split('\n'))];
+const cmds = (name) => readFileSync(`${out}${name}.cmds`, 'utf8').trim().split('\n').filter(Boolean);
+const bool = (o, keys) => { for (const k of keys) o[k] = !!o[k]; };
+function load(name) {
+  const s = JSON.parse(readFileSync(`${out}${name}.json`, 'utf8'));
+  bool(s, ['on', 'aux', 'numActive', 'piConnected', 'kbdToPi', 'spinManual', 'note', 'ratioSet', 'pickLeft', 'sharp', 'limitsOk', 'zeroXOk', 'zeroZOk', 'taperSteps', 'cutoff', 'edgeTail', 'progNeedsSpindle', 'needReset']);
+  for (const a of [s.x, s.z]) bool(a, ['active', 'enabled', 'hasStopA', 'hasStopB', 'hasGuide']);
+  bool(s.mem, ['pickLeft', 'more', 'dro', 'light', 'again', 'back']);
+  return s;
+}
+// a screen that remembers what the firmware's screen remembered when it drew this state
+function screen(s, got) {
+  const ui = new KwUi((c) => got.push(c));
+  Object.assign(ui.m_, s.mem);
+  Object.assign(ui, { page_: s.page, drawnPage_: s.page, lastNumActive_: s.numActive, lastOn_: s.on, lastLim_: s.zeroXOk | s.zeroZOk << 1 | s.hasLim[0] << 2 | s.hasLim[1] << 3 | s.hasLim[2] << 4, msgHash_: (s.alarm || s.prompt || '').replace(/[0-9]/g, '') });
+  return ui;
+}
+const same = (got, want, name) => { for (let i = 0; i < Math.max(got.length, want.length); i++) assert.equal(got[i], want[i], `${name} command ${i + 1}`); };
+let n = 0, changes = 0;
+for (const name of names) {
+  const got = [];
+  if (name.startsWith('inc-')) {       // only the changed parts are drawn
+    const ui = screen(load(`${name}-before`), got);
+    ui.render(load(`${name}-before`)); got.length = 0; ui.render(load(`${name}-after`));
+    same(got, cmds(name), name); changes++;
+    continue;
+  }
+  const s = load(name), ui = screen(s, got);
   ui.render(s);
-  for (let i = 0; i < Math.max(got.length, want.length); i++) assert.equal(got[i], want[i], `${f} command ${i + 1}`);
+  same(got, cmds(name), name);
+  got.length = 0; ui.render(s);
+  assert.deepEqual(got, [], `${name}: an unchanged state must not redraw`);
   n++;
 }
+
 // thread table and formulas: same as the firmware
 const cpp = readFileSync(root + '../h5/kw_ui.cpp', 'utf8');
 const rows = [...cpp.matchAll(/\{"([^"]+)", "([^"]+)", (\d+), (\d+)\}/g)];
 assert.equal(rows.length, T.PICKS.length);
 rows.forEach((r, i) => assert.deepEqual([T.PICKS[i].label, T.PICKS[i].sub, Math.round(T.PICKS[i].pitch * 1e4), Math.round(T.PICKS[i].dia * 1e4)], [r[1], r[2], +r[3], +r[4]]));
-assert.equal(T.rootDia(T.PICKS[17]), 8.1597); assert.equal(T.threadPasses(T.PICKS[17]), 12);
-console.log(`nextion OK: ${n} screens identical in firmware and mockup, ${rows.length} feeds and threads`);
+assert.equal(T.rootDia(T.PICKS[17]), 8.1597);
+
+// a status of an old simulator (fields missing) still draws, without null or NaN
+{
+  const got = [], ui = new KwUi((c) => got.push(c));
+  const ax = { act: true, ena: true, pos: -15.3, stopA: null, stopB: null };
+  for (let mode = 0; mode <= 12; mode++) ui.render(stateFromStatus({ on: false, mode, measure: 0, pitch: 0.1, passes: 3, x: ax, z: { ...ax, pos: -1 }, prompt: '' }));
+  for (const c of got) assert.ok(!/null|undefined|NaN/.test(c), c);
+}
+assert.equal(kwTextW(1, 'START Ø'), 102);
+console.log(`nextion OK: ${n} screens and ${changes} changes identical in firmware and mockup, ${rows.length} feeds and threads`);
