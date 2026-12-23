@@ -26,6 +26,7 @@
 //   axes:true ticks on the centre line and at Z 0, cross:true points as crosshairs, over:true red where less is left than the line
 //   points:[{d,z,c,r}]           editable contour (drag with a finger), needs onContour
 import { drawTool, toolShape } from './tooldraw.js';
+import { angledHoles } from './angle2d.js';
 
 const PALS = {
   dark: { bg: '#101418', grid: 'rgba(150,175,200,.07)', line: '#4A5563', lab: '#ADB6C6', txt: '#F7FBFF', touch: '#293442', touchLine: '#3E4C5E', ask: '#52AEFF', askbg: '#103052', act: '#1065E7',
@@ -240,7 +241,7 @@ export class PartView {
     for (const q of m.keyways || []) box(q.z0 - q.width / 2, q.z1 + q.width / 2, q.dBottom / 2, r((q.z0 + q.z1) / 2));
     for (const h of m.radialHoles || []) box(h.z - h.dia / 2, h.z + h.dia / 2, Math.max(0, h.dBottom / 2), r(h.z));
     for (const h of m.faceHoles || []) box(0, h.depth, Math.max(0, h.rad - h.dia / 2), h.rad + h.dia / 2);
-    for (const q of m.angled || []) { const x0 = this.X(q.z0), y0 = this.Y(Math.abs(q.d0) / 2), x1 = this.X(q.z), y1 = this.Y(Math.abs(q.d) / 2); c.save(); c.strokeStyle = dark; c.lineWidth = q.dia * this.k; c.beginPath(); c.moveTo(x0, y0); c.lineTo(x1, y1); c.stroke(); c.restore(); }
+    angledHoles(this, c);
     if (m.flats) { const f = m.flats, x = this.X(f.z1), w = (f.z1 - f.z0) * this.k; c.fillStyle = 'rgba(203,229,251,.30)'; c.fillRect(x, this.oy, w, f.af / 2 * this.k); c.strokeRect(x, this.oy, w, f.af / 2 * this.k); }
   }
 

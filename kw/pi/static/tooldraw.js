@@ -30,9 +30,11 @@ const angleOf = (t) => {
 const rot = (pts, deg) => { const s = Math.sin(deg * RAD), k = Math.cos(deg * RAD); return pts.map(([a, c]) => [a * k - c * s, a * s + c * k]); };
 const mirror = (pts) => pts.map(([a, c]) => [a, -c]);
 
+import { geoShape, drawGeo, geoIcon } from './toolgeo.js';      // tools of the standard library have their real geometry in tool.geo
 export function toolShape(tool = {}) {
   const t = tool, kind = t.kind === 'part' ? 'groove' : t.kind || 'turn';
   if (isTail(t)) return tailShape(t);
+  if (t.geo) { const g = geoShape(t); if (g) return g; }
   if (kind === 'mill' || kind === 'drill') return liveShape(t, t.live || 'radial');
   const inside = kind === 'bore' || t.inside;
   let S;
@@ -152,6 +154,7 @@ function drawTurned(ctx, T, k, opts) {
 
 export function drawTool(ctx, tool, scale, x, y, opts = {}) {
   if (!tool || tool.kind === 'empty') return null;
+  if (tool.geo && !opts.live && !isTail(tool)) return drawGeo(ctx, tool, scale, x, y, opts);
   const S = opts.live && !isTail(tool) && (tool.kind === 'mill' || tool.kind === 'drill') ? liveShape(tool, opts.live) : toolShape(tool);
   let k = scale;
   const ins = boxOf([S.insert]), size = Math.max(ins.a1 - ins.a0, S.kind === 'groove' ? 6 : ins.c1 - ins.c0);
@@ -193,6 +196,7 @@ export function drawTool(ctx, tool, scale, x, y, opts = {}) {
 
 // One tool in a small canvas. opts: { live, pad, bg }
 export function toolIcon(cv, tool, opts = {}) {
+  if (tool && tool.geo && !opts.live && !isTail(tool)) return geoIcon(cv, tool, opts);
   const dpr = Math.max(1, globalThis.devicePixelRatio || 1), w = cv.clientWidth || cv.width, h = cv.clientHeight || cv.height;
   cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr);
   const ctx = cv.getContext('2d'); ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, w, h);

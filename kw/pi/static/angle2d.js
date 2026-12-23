@@ -1,9 +1,8 @@
 // Live tool turned between the chuck and the operator, and the height of the live tool: pictures for the 2D views.
 //   drawTilted(ctx, tool, k, x, y, ang, opts)      the live tool with its tip at (x, y), the body goes to the right and down by `ang` from the axis
 //   angledHoles(view, ctx)                         holes at an angle of view.s.model in a PartView
-//   class PartViewA extends PartView               draws both (until draw.js does it itself)
 //   heightPicture(canvas, { d, y, tool, shape, depth, width })   seen from the tailstock: how high the tool stands
-import { PartView } from './draw.js';
+export { PartView as PartViewA } from './draw.js';      // draws tools and holes at an angle itself
 import { drawTool } from './tooldraw.js';
 import { high } from './gen.js';
 
@@ -19,13 +18,6 @@ export function angledHoles(v, c) {
     const A = h.ang * RAD, uz = -Math.cos(A), ux = Math.sin(A), z = h.z, r0 = h.d / 2, sg = h.inside ? -1 : 1; let s = 0; while (s < 200) { const zz = z + uz * s, rr = Math.abs(r0 + ux * s); if (zz < -2 || (h.inside ? rr < (m.riAt(zz) || 0) - 0.01 : rr > m.rAt(zz) + 0.01)) break; s += 0.1; }
     const x = v.X(z), y = v.Y(sg * r0), dx = Math.cos(A), dy = Math.sin(A) * sg, w = h.dia / 2 * v.k, L = (s + h.dia * 0.5) * v.k; c.save(); c.beginPath(); let first = true; for (let zz = -1; zz <= m.len + 0.5; zz += 0.25) { const q = m.rAt(zz); if (first) { c.moveTo(v.X(zz), v.oy); first = false; } c.lineTo(v.X(zz), v.Y(q)); } c.lineTo(v.X(m.len + 0.5), v.oy); c.closePath(); c.clip();
     c.beginPath(); c.moveTo(x - dy * w, y + dx * w); c.lineTo(x - dy * w + dx * L, y + dx * w + dy * L); c.lineTo(x + dy * w + dx * L, y - dx * w + dy * L); c.lineTo(x + dy * w, y - dx * w); c.closePath(); c.fillStyle = 'rgba(12,20,30,.62)'; c.fill(); c.strokeStyle = v.P.rim; c.lineWidth = 1.2; c.stroke(); c.restore();
-  }
-}
-export class PartViewA extends PartView {
-  features(c) { super.features(c); angledHoles(this, c); }
-  drawToolAt(c, t) {
-    if (t.live !== 'angle') { super.drawToolAt(c, t); return; } const W = this.w - this.right, H = this.h - 30; c.save(); c.beginPath(); c.rect(0, 0, W, H); c.clip();
-    drawTilted(c, t.shape || { kind: 'drill', dia: 5 }, this.k, this.X(t.z), this.Y(Math.abs(t.x)), (t.ang || 45) * (t.x < 0 ? -1 : 1), { arrow: !!t.feed, arrowSide: 1, color: this.P.go }); c.restore();
   }
 }
 export function heightPicture(cv, { d = 30, y = 0, tool = null, shape = 'cross', depth = 0, width = 0 } = {}) {

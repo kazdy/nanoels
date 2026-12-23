@@ -1,6 +1,7 @@
 // KW ELS big screen: shell, connection, shared state. The app plans and guides; the ELS moves the machine.
 // Five places (Lathe, Part, Library, Tools, Settings) and the assistant as a drawer. The top bar never moves and nothing covers it:
 // state, one line that says what START does now, rpm, STOP CYCLE.
+import './store.js';
 import { api } from './api.js';
 import { Els, B } from './els.js';
 import { H5Sim } from './h5sim.js';
@@ -301,6 +302,8 @@ function embedCommands() {
     import: ({ name, text }) => { go('import'); app.views.library.openGcode?.(name, text); },
     dryrun: ({ id, setup }) => { const t = id && TEMPLATES.find((x) => x.id === id); if (t) app.setProgram(fromTemplate(t), { open: false }); if (app.program) { app.dryrun(app.program); if (setup) app.views.part.change?.(setup); } },
     send: async ({ ask = false }) => { if (!app.program) return; const r = generate(app.program, app.ctx()); if (r.errors.length) { toast(r.errors[0], 'err'); return; } if (await app.sendToEls(app.program.name || 'part', r.gcode, { ask, program: app.program })) go('lathe'); },
+    points: ({ list = [], bar = 0 }) => { pointList(app).set(list.map(([d, z]) => ({ d, z })), bar); },
+    again: ({ op, name }) => app.views.lathe.again?.(op, name),
     assist: ({ open, text }) => { assist.toggle(open); if (text) assist.ask(text); },
     target: ({ axis, value }) => (axis === 'x' ? app.els.guideX(value) : app.els.guideZ(value)).catch(() => {}),
   };

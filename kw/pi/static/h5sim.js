@@ -947,7 +947,7 @@ class GRun {
     let brace = false, semi = false;
     while (this.p < this.text.length) {
       const c = this.text[this.p++];
-      if (brace) { if (c === ')') brace = false; else if (c === '\n') { this.line++; return this.fail(sim, 'a comment without )', 'is not closed', 1); } else this.comment += c; continue; }
+      if (brace) { if (c === ')') { brace = false; const lt = this.comment.match(/^\s*@pause live\b(.*)/); if (lt) sim.live = !/\boff=1\b/.test(lt[1]); } else if (c === '\n') { this.line++; return this.fail(sim, 'a comment without )', 'is not closed', 1); } else this.comment += c; continue; }
       if (c === '(') { brace = true; this.comment = ''; continue; }
       if (c === ';') { semi = true; continue; }
       if (semi && c !== '\n') continue;

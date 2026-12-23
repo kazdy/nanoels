@@ -3,6 +3,8 @@ import { h, numpad, sheet, toast } from '../../ui.js';
 import { FEEDS, METRIC, INCH, TAPERS, MODE, rootDia, boreDia, tipDia, threadPasses, ratioOf } from '../../threads.js';
 import { cutting } from '../../cutting.js';
 import { toolIcon, isTail, isLive, TAIL_NAMES } from '../../tooldraw.js';
+import { seatOf } from '../../toollib.js';
+import { pickInsert } from '../toolwizard.js';
 import { short, halfAngle, outside, depthOf, stopOf, roles, dia, prepDia } from './model.js';
 
 export const threadSetup = (p, { left = false, aux = true, sharp = false } = {}) => ({ mode: MODE.THREAD, pitch: left ? -p.pitch : p.pitch, starts: 1, passes: threadPasses(p), aux, pick: p.i, xo: -(aux ? p.dia : tipDia(p, sharp)) / 2, xi: -(aux ? rootDia(p, sharp) : boreDia(p)) / 2 });
@@ -83,8 +85,17 @@ export function pickMaterial(L) {
 const card = (t, on, sub, fn, live) => { const cv = h('canvas'); requestAnimationFrame(() => toolIcon(cv, t, { live })); return h('button.tcard' + (on ? '.on' : ''), { 'data-tool': t.id || 'empty', onclick: fn }, cv, h('b', {}, t.name), h('span', {}, sub)); };
 export function pickTool(L) {
   const { app } = L, post = app.tools.filter((t) => !isTail(t)), cur = app.active.tool;
-  sheet({ title: 'Which tool is in the holder?', width: 1150, cls: 'tools', body: (done) => h('div.tcards.scroll', {}, post.map((t) => card(t, t.id === cur, t.id === cur ? 'in the holder' : app.offsetKnown(t) ? 'known: X and Z follow it' : 'not touched off yet', () => { done(); app.setActive({ tool: t.id }); }, isLive(t) ? t.live || 'radial' : null)),
-    card({ kind: 'empty', name: 'No tool chosen' }, !cur, 'X and Z are not tied to a tool', () => { done(); app.setActive({ tool: null }); })) });
+  sheet({ title: 'Which tool is in the holder?', width: 1150, cls: 'tools', body: (done) => h('div', {}, h('div.tcards.scroll', {}, post.map((t) => card(t, t.id === cur, t.id === cur ? 'in the holder' : app.offsetKnown(t) ? 'known: X and Z follow it' : 'not touched off yet', () => { done(); app.setActive({ tool: t.id }); }, isLive(t) ? t.live || 'radial' : null)),
+    card({ kind: 'empty', name: 'No tool chosen' }, !cur, 'X and Z are not tied to a tool', () => { done(); app.setActive({ tool: null }); })), insertRow(L, post.find((t) => t.id === cur), done)) });
+}
+// the insert of the tool in the holder: only the ones that fit its seat
+function insertRow(L, t, done) {
+  const { app } = L; if (!t || !seatOf(t)) return null;
+  return h('div.row', { style: { marginTop: '10px' } }, h('div.dim.grow', {}, `Insert in ${t.name}: ${t.insert || 'not chosen'}`), h('button.big', { onclick: async () => {
+    done(); if (!(await pickInsert(app, t, () => app.saveTools(app.tools)))) return;
+    const st = app.els.st; if (t.kind === 'thread' && st && st.sharp !== undefined && t.sharp !== undefined && st.sharp !== t.sharp) app.els.tap(345).catch(L.err);      // the thread depth follows the tip
+    app.setActive({ tool: t.id });
+  } }, 'CHANGE THE INSERT'));
 }
 export function pickTail(L) {
   const { app } = L, tail = app.tools.filter(isTail), cur = app.active.tail;

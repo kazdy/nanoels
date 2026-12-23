@@ -242,6 +242,7 @@ export function mount(el, app) {
     hide() { L.shown = false; },
     started(st) { L.quick = false; const t = tabOf(st, L.chamfer); if (t && !L.steps) L.tab = t; },
     line(st) { const s = L.panel, x = { asked: null }; if (st.num && st.num.active) { const q = jobStep(st); x.asked = q ? nameOf(st, q.k) : null; } if (st.mode === MODE.PROGRAM) Object.assign(x, P.program.line(st)); else if (L.steps && !st.on && !st.alarm && !st.estop) Object.assign(x, P.steps.line(st)); else if (s && s.line && !st.on) Object.assign(x, s.line(st) || {}); return x; },
+    again(op, tries = 20) { const A = P.program.again.list(); if (A && A.length) P.program.again.open((A[Math.min(op, A.length) - 1] || A[0]).id ?? op); else if (tries) setTimeout(() => this.again(op, tries - 1), 250); },
     active() { L.repaint(); draw(); }, programChanged(name) { P.program.changed(name); },
     theme() { L.view.touch(); },
     steps(p, o) { P.steps.load(p, o); },
