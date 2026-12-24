@@ -31,6 +31,7 @@ static void zs(double a, double b) { s.z.hasStopB = a != NO; s.z.stopBDu = a == 
 static void say(const char* t, int kind = KW_P_INFO) { s.prompt = t; s.promptKind = kind; }
 static void type(const char* t) { s.numActive = t[0] != 0; s.numText = t; double v = atof(t); s.numRaw = lround(v); s.numDu = lround(v * 10000); }
 
+static bool ownState = false;           // stan slowami ustawiony recznie
 static void reset(int mode) {
   uint32_t t = s.nowMs;
   memset((void*) &s, 0, sizeof(s));
@@ -41,6 +42,7 @@ static void reset(int mode) {
   s.passLimDu[0] = 40000; s.passLimDu[1] = 60000;
   s.scMm[0] = s.scMm[1] = 20000; s.scLimDu = 5000; s.scWait = 200;
   s.tapFwd = 200; s.tapBack = 50; s.tapRpm = 60; s.tapLenDu = -1; if (mode == 13) s.duprDu = 0;
+  s.awayCutDu = -1; s.state = ""; ownState = false;
   toolAt(30.6, -1);
   say("");
 }
@@ -74,13 +76,26 @@ static void dump(const std::string& path) {
   fprintf(j, "\"tapFwd\":%d,\"tapBack\":%d,\"tapRpm\":%d,\"tapLenDu\":%ld,\"tapTurns\":%d,\"tapAt\":%d,\"tapPhase\":%d,\"tapHold\":%d,\"tapLeft\":%d,\"tapAsk\":%d,", s.tapFwd, s.tapBack, s.tapRpm, s.tapLenDu, s.tapTurns, s.tapAt, s.tapPhase, s.tapHold, s.tapLeft, s.tapAsk);
   fprintf(j, "\"passLimDu\":[%ld,%ld],\"alu\":%d,\"stillDu\":%ld,", s.passLimDu[0], s.passLimDu[1], s.alu, s.stillDu);
   fprintf(j, "\"scMm\":[%d,%d],\"scRev\":[%d,%d],\"scSep\":%d,\"scLimDu\":%ld,\"scWait\":%d,", s.scMm[0], s.scMm[1], s.scRev[0], s.scRev[1], s.scSep, s.scLimDu, s.scWait);
+  fprintf(j, "\"state\":%s,\"pbp\":%d,\"pbpN\":%d,\"pbpTakeDu\":%ld,\"pbpAtDu\":%ld,\"pbpNextDu\":%ld,\"pbpSuggestDu\":%ld,\"pbpHasNext\":%d,\"pbpLast\":%d,", q(s.state).c_str(), s.pbp, s.pbpN, s.pbpTakeDu, s.pbpAtDu, s.pbpNextDu, s.pbpSuggestDu, s.pbpHasNext, s.pbpLast);
+  fprintf(j, "\"awayCan\":%d,\"awayTrip\":%d,\"awayOn\":%d,\"awayAsk\":%d,\"awayOp\":%d,\"awayCutDu\":%ld,\"parkOwn\":%d,\"parkXDu\":%ld,\"parkZDu\":%ld,", s.awayCan, s.awayTrip, s.awayOn, s.awayAsk, s.awayOp, s.awayCutDu, s.parkOwn, s.parkXDu, s.parkZDu);
   fprintf(j, "\"progs\":[");
   for (int i = 0; i < 8; i++) fprintf(j, "%s%s", i ? "," : "", q(s.progs[i]).c_str());
   fprintf(j, "],\"numText\":%s,\"numTarget\":%s,\"prompt\":%s,\"gcodeName\":%s,\"gcodeCmd\":%s,\"ip\":%s,\"fw\":%s,\"alarm\":%s}\n",
           q(s.numText).c_str(), q(s.numTarget).c_str(), q(s.prompt).c_str(), q(s.gcodeName).c_str(), q(s.gcodeCmd).c_str(), q(s.ip).c_str(), q(s.fw).c_str(), q(s.alarm).c_str());
   fclose(j);
 }
+// to, co kwUiTick() bierze z kwPhase() i kwAwayCan(); stan ustawiony recznie (GOING AWAY...) zostaje
+static void words() {
+  static char b[32];
+  const bool pm = kwPassMode(s.mode);
+  s.awayCan = !s.awayTrip && (pm || (s.mode == 9 && s.on));
+  if (ownState) return;
+  const int n = s.passes * (s.mode == 7 ? s.starts : 1);
+  if (pm && s.on && s.hold != 2 && s.op >= 1) { if (s.pbp) snprintf(b, sizeof(b), "CUTTING %d", s.pbpN + 1); else snprintf(b, sizeof(b), "CUTTING %d of %d", s.op, n); }
+  s.state = !pm ? "" : s.on ? (s.hold == 2 ? "PAUSED" : s.op < 1 ? "GOING IN" : b) : s.end == 2 ? "STOPPED" : s.done == 1 ? "DONE" : s.done == 2 ? "NEXT PASS?" : "READY";
+}
 static void shot(const char* name) {
+  words();
   ui.render(s);                      // przejscia stanu (strony, zegary) jak w pracy
   std::string path = std::string(dir) + "/" + name;
   fprintf(list_, "%s\n", name);
@@ -93,13 +108,14 @@ static void shot(const char* name) {
 }
 // ile kosztuje zmiana stanu bez rysowania od nowa; stan przed i po dla testu makiety
 template <class F> static void inc(const char* name, F change) {
+  words();
   std::string path = std::string(dir) + "/inc-" + name;
   ui.forceRedraw();
   ui.render(s);
   dump(path + "-before");
   fprintf(list_, "inc-%s\n", name);
   sink.f = fopen((path + ".cmds").c_str(), "w");
-  change();
+  change(); words();
   ui.render(s);
   fclose(sink.f);
   sink.f = 0;
@@ -107,7 +123,7 @@ template <class F> static void inc(const char* name, F change) {
 }
 // dotkniecie jak palec: nacisk i puszczenie. Wynik: czynnosc przy nacisku albo (START) przy puszczeniu
 static int tap(int x, int y) {
-  ui.render(s); s.nowMs += 1000; ui.render(s);
+  words(); ui.render(s); s.nowMs += 1000; ui.render(s);
   KwTouch a = ui.touch(x, y, true), b = ui.touch(x, y, false);
   return a.code ? a.code : b.press ? b.code : 0;
 }
@@ -275,8 +291,9 @@ static void limits() {
   reset(4); s.zeroXOk = s.zeroZOk = false; tap(90, 40); tap(500, 40); shot("80-limits-1-bar"); expect(ui.page() == KwUi::LIMITS, "ZEROS & LIMITS from the mode list");
   tap(MX, MY); expect(ui.page() == KwUi::FIELD && ui.field(s) + KW_FIELD_SET == KW_MEASURED, "bar Ø: measured Ø"); type("30.02"); ui.render(s); expect(tap(600, 230) == KW_MEASURED && ui.page() == KwUi::LIMITS, "back to the steps"); type(""); s.zeroXOk = true; ui.render(s);
   shot("80-limits-2-face"); expect(tap(MX, MY) == 90, "Z = 0 here"); s.zeroZOk = true; toolAt(36, 52.4); shot("80-limits-3-chuck"); expect(tap(MX, MY) == KW_LIM_CHUCK, "chuck limit here");
-  s.hasLim[0] = true; s.limDu[0] = 524000; s.limitsOk = true; shot("80-limits-4-tail"); expect(tap(MX, MY) == KW_LIM_TAIL, "tailstock limit here"); tap(150, 440); shot("80-limits-5-x"); expect(tap(MX, MY) == KW_LIM_XOUT, "X limit here");
-  tap(150, 280); shot("80-limits-3-chuck-set"); expect(tap(350, MY) == KW_LIM_CLEAR, "clear the chuck limit"); s.note = true; say("X is not zeroed yet: touch the bar first", KW_P_WARN); shot("80-limits-refused"); s.note = false; say(""); home();
+  s.hasLim[0] = true; s.limDu[0] = 524000; s.limitsOk = true; shot("80-limits-4-tail"); expect(tap(MX, MY) == KW_LIM_TAIL, "tailstock limit here"); tap(150, 370); shot("80-limits-5-x"); expect(tap(MX, MY) == KW_LIM_XOUT, "X limit here");
+  tap(150, 440); toolAt(90, -30); shot("80-limits-6-park"); expect(tap(MX, MY) == KW_PARK, "PARK HERE"); s.parkOwn = true; s.parkXDu = 900000; s.parkZDu = -300000; shot("80-limits-6-park-set"); expect(tap(350, MY) == KW_PARK_CLEAR, "the usual park place again"); s.parkOwn = false; toolAt(36, 52.4);
+  tap(150, 240); shot("80-limits-3-chuck-set"); expect(tap(350, MY) == KW_LIM_CLEAR, "clear the chuck limit"); s.note = true; say("X is not zeroed yet: touch the bar first", KW_P_WARN); shot("80-limits-refused"); s.note = false; say(""); home();
   s.limitsOk = false; tap(750, 40); shot("50-menu-limits"); tap(600, 360); shot("81-limits-still-right"); expect(tap(MX, MY) == KW_LIM_OK, "STILL RIGHT"); tap(400, MY); shot("81-limits-again"); expect(ui.page() == KwUi::LIMITS, "SET AGAIN stays on the page"); home();
   xs(30.6, 24); zs(-1, 48); s.passes = 6; s.rpm = 820; say("Ready"); shot("82-limits-ask-before-start"); expect(tap(MX, MY) == KW_LIM_OK, "START waits for the answer"); s.limitsOk = true; shot("82-limits-ready");
   s.hasLim[1] = s.hasLim[2] = true; s.limDu[1] = -300000; s.limDu[2] = -800000; zs(-1, 55.6); s.note = true; say("end Z is 3.2 mm behind the chuck limit", KW_P_WARN); shot("82-limits-refused"); s.note = false;
@@ -478,13 +495,73 @@ static void manual() {
   s.on = false; s.man.run = false; s.man.hasTogo = false;
 }
 
+// PASS BY PASS: wlaczenie na stronie przejsc, ile teraz, stany miedzy przejsciami
+static void takes(int n, double take, double at, double next, bool has, bool last) { s.pbpN = n; s.pbpTakeDu = lround(take * 10000); s.pbpAtDu = lround(at * 10000); s.pbpNextDu = lround(next * 10000); s.pbpHasNext = has; s.pbpLast = last; }
+static void passByPass() {
+  reset(4); xs(40, 30); zs(0, 48); s.passes = 5; s.rpm = 820; toolAt(40, 0); say("Ready");
+  tap(200, 240); shot("a1-passes-page"); expect(ui.page() == KwUi::FIELD && tap(600, 230) == KW_PBP_KEY && ui.page() == KwUi::MAIN, "PASS BY PASS on the passes page");
+  s.pbp = true; takes(0, 0, 40, 0, false, false); shot("a2-first-how-much"); expect(tap(MX, MY) == 0, "no START before the size");
+  expect(tap(40, 140) == KW_PBP_QUICK && tap(120, 140) == KW_PBP_QUICK + 1 && tap(210, 140) == KW_PBP_QUICK + 2 && tap(290, 140) == KW_PBP_QUICK + 3, "0.05 0.1 0.2 0.5"); expect(tap(300, MY) == KW_PBP_KEY, "ALL PASSES");
+  takes(0, 0.5, 40, 39.5, true, false); shot("a2-first-ready"); expect(tap(MX, MY) == 30, "START one pass"); expect(tap(100, MY) == KW_AWAY, "TOOL AWAY from READY");
+  s.setupIndex = 3; say("To Ø40.00 Z0.00", KW_P_ASK); shot("a2-first-confirm"); s.setupIndex = 0;
+  s.on = true; s.passes = 1; s.op = 1; toolAt(39.5, 12); say("Pass 1"); shot("a3-running"); s.hold = 1; say("Pause after this pass", KW_P_ASK); shot("a3-pausing"); s.hold = 2; say("Paused", KW_P_ASK); shot("a3-paused"); s.hold = 0; s.on = false; s.passes = 5;
+  s.done = 2; s.takeDu = 5000; takes(1, 0.5, 39.5, 39, true, false); toolAt(40.5, 0); say("Next pass: Ø 0.5 off, to Ø 39"); shot("a4-next-pass"); inc("take-0.2", [] { s.pbpTakeDu = 2000; s.pbpNextDu = 393000; s.prompt = "Next pass: Ø 0.2 off, to Ø 39.3"; });
+  expect(tap(600, 180) == 0 && ui.page() == KwUi::FIELD, "next pass Ø opens the size"); shot("a5-take-page"); expect(ui.field(s) + KW_FIELD_SET == KW_PBP_TAKE && tap(440, 330) == KW_PBP_QUICK, "0.05 on the page"); home();
+  tap(370, 140); type("0.35"); shot("a5-take-typed"); expect(tap(600, 230) == KW_PBP_TAKE, "typed size"); type(""); ui.render(s); home();
+  takes(1, 0.35, 39.5, 39.15, true, false); say("Next pass: Ø 0.35 off, to Ø 39.15"); shot("a4-next-pass-typed"); expect(tap(350, 240) == KW_NEWPART, "NEW PART");
+  type("39.52"); shot("a5-what-number"); expect(ui.page() == KwUi::NUM, "a typed number: the ELS asks"); type(""); ui.render(s); home();
+  tap(600, 100); shot("a5-measured"); home();
+  takes(1, 5, 39.5, 34.5, true, false); shot("a4-next-pass-deep"); expect(tap(MX, MY) == 0, "too deep: choose less"); takes(8, 0.5, 30.4, 30, true, true); say("Last pass: Ø 0.4 off, to Ø 30"); shot("a4-last-pass");
+  s.measure = 1; shot("a4-next-pass-inch"); s.measure = 0; s.spinWait = 1; s.rpm = 0; say("Spindle off: press RESET", KW_P_WARN); shot("a4-next-pass-off"); s.spinWait = 0; s.rpm = 820; ui.setLight(true); say("Last pass: Ø 0.4 off, to Ø 30"); shot("a4-next-pass-light"); ui.setLight(false);
+  tap(650, 40); shot("a4-next-pass-dro"); tap(650, 40); s.done = 1; toolAt(40, 0); say("Done. Measure it"); shot("a6-done");
+  reset(4); s.aux = false; xs(30, 20); zs(0, 40); s.pbp = true; s.rpm = 600; toolAt(20, 0); s.done = 2; takes(2, 0.2, 21, 21.2, true, false); say("Next pass: Ø 0.2 off, to Ø 21.2"); shot("a7-bore-next");
+  reset(5); xs(32, 0); zs(-1.2, 0.5); s.pbp = true; s.rpm = 820; toolAt(32, -1.2); takes(0, 0, -1.2, 0, false, false); say("Ready"); shot("a7-face-how-much"); s.done = 2; takes(1, 0.2, -1, -0.8, true, false); say("Next pass: 0.2 off, to Z -0.8"); shot("a7-face-next");
+  s.on = true; s.passes = 1; s.op = 1; toolAt(14, -0.8); say("Pass 2"); shot("a7-face-running");
+  reset(7); s.pick = 17; s.duprDu = 15000; s.passes = 12; xs(10, 8.16); zs(-4, 19); toolAt(11, -4); s.rpm = 500; s.maxRpm = 1333; s.pbp = true; s.pbpSuggestDu = 2400; takes(0, 0, 10, 9.76, true, false); say("Ready"); shot("a8-thread-first"); expect(tap(50, 140) == KW_PBP_SUGGEST && tap(140, 140) == KW_PBP_QUICK, "SUGGEST in a thread");
+  s.done = 2; s.pbpSuggestDu = 1900; takes(3, 0.1, 9.2, 9.1, true, false); say("Next pass: Ø 0.1 deeper, to Ø 9.1"); shot("a8-thread-next"); takes(3, 0, 9.2, 9.01, true, false); say("Next pass: Ø 0.19 deeper (suggested), to Ø 9.01"); shot("a8-thread-next-suggest");
+  s.on = true; s.passes = 1; s.op = 1; toolAt(9.01, 4); say("Pass 4"); shot("a8-thread-running");
+}
+// TOOL AWAY / BACK TO CUT: ten sam przycisk w tym samym miejscu we wszystkich stanach
+static void away() {
+  const int AX = 100;
+  auto trip = [](const char* t) { ownState = true; s.on = s.awayTrip = true; s.hold = 0; s.op = 0; s.state = "GOING AWAY"; say(t); };
+  auto there = [](int op, const char* t, int k = KW_P_INFO) { ownState = true; s.on = s.awayTrip = false; s.awayOn = true; s.awayOp = op; s.state = "TOOL AWAY"; toolAt(50, -50); say(t, k); };
+  auto same = [&](const char* w) { expect(tap(AX, MY) == KW_AWAY, w); };
+  reset(4); xs(40, 30); zs(0, 48); s.passes = 5; s.rpm = 820; toolAt(40, 0); say("Ready"); same("TOOL AWAY: READY");
+  s.on = true; s.op = 3; toolAt(33, 20); say("Pass 3 of 5"); shot("b1-turn-cutting"); same("TOOL AWAY: CUTTING"); s.hold = 2; say("Paused", KW_P_ASK); same("TOOL AWAY: PAUSED"); s.awayAsk = 1; say("Tool away to Ø 50 Z -50. START?", KW_P_ASK); shot("b2-paused-asks");
+  expect(tap(280, MY) == 30 && tap(MX, MY) == 27, "asks in a pause: START, CANCEL"); same("again: no"); s.awayAsk = 0;
+  trip("Tool away to Ø 50 Z -50"); shot("b3-going-away"); expect(tap(MX, MY) == 27 && tap(AX, MY) == 0, "on the way: only STOP");
+  there(3, "Stop the spindle to measure. Next: pass 3 of 5 to Ø 32.65", KW_P_ASK); s.awayCutDu = 326500; shot("b4-away-spindle-on"); same("BACK TO CUT"); expect(tap(MX, MY) == 30, "START asks the way back"); s.spinWait = 1; s.rpm = 0; say("Measure. Next: pass 3 of 5 to Ø 32.65"); shot("b4-away"); same("BACK TO CUT, spindle off");
+  expect(tap(300, MY) == 0 && ui.page() == KwUi::FIELD && ui.field(s) + KW_FIELD_SET == KW_MEASURED, "MEASURED Ø while away"); shot("b5-measured"); home(); s.note = true; say("More than 2 mm off: measure again", KW_P_WARN); shot("b4-away-refused"); say("The tool is over the part: drive X out first", KW_P_WARN); shot("b4-away-over-part"); s.note = false;
+  say("Measure. Next: pass 3 of 5 to Ø 32.65"); ui.setLight(true); shot("b4-away-light"); ui.setLight(false); tap(650, 40); shot("b4-away-dro"); tap(650, 40); s.spinWait = 0; s.rpm = 820;
+  s.setupIndex = 3; s.awayAsk = 2; say("Back to Ø40 Z0, pass 3 of 5 to Ø 32.65", KW_P_ASK); shot("b6-back-asks"); expect(tap(MX, MY) == 30 && tap(350, MY) == 27, "back: START or NO"); same("back: no"); s.setupIndex = s.awayAsk = 0;
+  s.on = true; s.awayOn = false; s.op = 0; s.state = "GOING IN"; say("Pass 3 of 5"); shot("b7-going-back"); s.on = false; ownState = false;
+  s.op = 0; s.awayAsk = 1; toolAt(40, 0); say("Tool away to Ø 50 Z -50. START?", KW_P_ASK); shot("b8-ready-asks"); expect(tap(MX, MY) == 30 && tap(350, MY) == 27, "ready: START or NO"); s.awayAsk = 0;
+  s.done = 1; say("Done. Measure it"); same("TOOL AWAY: DONE"); s.awayCutDu = -1; there(1, "Measure. Next: nothing left to cut"); shot("b9-done-away"); s.done = 0; s.awayOn = false; ownState = false;
+  say("E-STOP: the way back is gone. Check X and Z", KW_P_WARN); shot("b9-way-gone"); s.note = true; say("No room in front of the hole: the tailstock limit is too close", KW_P_WARN); shot("b9-no-room"); s.note = false;
+  // pass by pass na miejscu odjazdu
+  s.pbp = true; s.done = 2; takes(2, 0.5, 35.2, 34.7, true, false); there(1, "Measure. Next: next pass: Ø 0.5 off, to Ø 34.7"); shot("ba-pbp-away"); same("BACK TO CUT, pass by pass"); s.setupIndex = 3; s.awayAsk = 2; say("Back to Ø40 Z0, next pass: Ø 0.5 off, to Ø 34.7", KW_P_ASK); shot("ba-pbp-back-asks"); s.setupIndex = s.awayAsk = 0; ownState = false;
+  // pozostale cykle
+  reset(4); s.aux = false; xs(30, 20); zs(0, 40); s.passes = 5; s.awayCutDu = 224000; there(2, "Measure. Next: pass 2 of 5 to Ø 24.8"); shot("bb-bore-away"); ownState = false;
+  reset(5); xs(32, 0); zs(-1.2, 0.5); s.awayCutDu = -1; there(2, "Measure. Next: pass 2 of 3 to Z -0.35"); shot("bb-face-away"); ownState = false;
+  reset(6); xs(40, 34); s.awayCutDu = 376000; there(2, "Measure. Next: pass 2 of 5 to Ø 37.6"); shot("bb-groove-away"); ownState = false;
+  reset(6); s.cutoff = true; s.bladeDu = 20000; s.peckDu = 20000; s.partLenDu = 100000; xs(30, 10); s.awayCutDu = -1; there(2, "Measure. Next: pass 2 of 5 to Ø 22"); shot("bb-cutoff-away"); ownState = false;
+  reset(3); s.ratioSet = true; xs(30, 20); zs(0, 100); s.coneEndDu = 300000; s.passes = 6; s.rpm = 0; s.awayCutDu = -1; there(12, "Measure. Next: pass 5 of 6"); s.awayOp = 5; shot("bb-taper-away"); ownState = false;
+  reset(7); s.pick = 17; s.duprDu = 15000; s.passes = 12; xs(10, 8.16); zs(-4, 19); s.awayCutDu = -1; there(4, "Measure. Next: pass 4 of 12 to Ø 9.1"); shot("bb-thread-away"); s.setupIndex = 4; s.awayAsk = 2; say("Z was set again: check the tip is in the groove. START?", KW_P_WARN); shot("bb-thread-check-groove"); s.setupIndex = s.awayAsk = 0; ownState = false;
+  // program
+  reset(9); s.gcodeName = "bushing-d24"; s.progCount = 11; s.progIndex = 1; s.progPm = 423; s.rpm = 900; s.on = true; s.gcodeCmd = "G1 X24.000 Z-18.500 F0.1"; say(s.gcodeCmd); same("TOOL AWAY: program"); s.hold = 2; say("Paused", KW_P_ASK); s.awayAsk = 1; say("Tool away to Ø 38 Z -50. START?", KW_P_ASK); shot("bc-program-asks"); s.awayAsk = 0;
+  trip("Tool away after this cut"); s.state = "GOING AWAY"; shot("bc-program-going-away"); expect(tap(MX, MY) == 27, "program: STOP");
+  s.awayTrip = false; s.awayOn = true; s.hold = 2; s.rpm = 0; s.state = "TOOL AWAY"; toolAt(38, -50); say("Measure or change the tool. Next: line 6", KW_P_ASK); shot("bc-program-away"); same("BACK TO CUT: program"); expect(tap(280, MY) == 30 && tap(100, 330) == 90, "program away: START, Z = 0"); s.needReset = true; shot("bc-program-away-off"); s.needReset = false;
+  s.awayAsk = 2; say("Back to line 6, the chuck will turn. START?", KW_P_ASK); shot("bc-program-back-asks"); s.awayAsk = 0; s.awayOn = false; s.hold = 0; s.rpm = 900; s.state = "GOING BACK"; say("Back to the cut"); shot("bc-program-going-back"); ownState = false; s.on = false;
+}
+
 int main(int argc, char** argv) {
   dir = argc > 1 ? argv[1] : ".";
   list_ = fopen((std::string(dir) + "/list.txt").c_str(), "w");
   if (!list_) { printf("cannot write to %s\n", dir); return 2; }
   ui.begin(&sink, true);
   s.nowMs = 1000;
-  feeds(); turning(); typing(); boring(); facing(); grooving(); threading(); taps(); tapers(); cutoff(); limits(); corrections(); programs(); alarms(); rest(); chains(); manual();
+  feeds(); turning(); typing(); boring(); facing(); grooving(); threading(); taps(); tapers(); cutoff(); limits(); corrections(); programs(); alarms(); passByPass(); away(); rest(); chains(); manual();
   fclose(list_);
   // gwinty: srednice z tablic
   expect(labs(kwThreadRootDu(kwPicks[17]) - 81597) < 5, "M10 root 8.160");

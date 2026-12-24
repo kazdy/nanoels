@@ -61,6 +61,13 @@ enum KwAdapterCode {
   KW_SC_REV = 1271,      // liczy w druga strone X; +1 Z
   KW_SC_SEP = 1273,      // X_EN i Z_EN: osobno albo razem (AX_EN)
   KW_PBP = 1290,         // PASS BY PASS: kwPbpCmdOn / kwPbpCmdTake z komendy Pi
+  KW_AWAY = 1291,        // TOOL AWAY / BACK TO CUT: w ruchu odjezdza od razu, inaczej pyta
+  KW_PARK = 1292, KW_PARK_CLEAR = 1293,   // PARK HERE: miejsce odjazdu tu, gdzie stoi noz; zwykle miejsce
+  KW_PBP_KEY = 1294,     // PASS BY PASS <-> ALL PASSES
+  KW_PBP_TAKE = 1295,    // wpisana liczba: ile w nastepnym przejsciu
+  KW_PBP_QUICK = 1296,   // 1296 + n: kwPbpQuick[n]
+  KW_PBP_SUGGEST = 1300, // THREAD: glebokosc podpowiada ELS
+  KW_PBP_LAST = KW_PBP_SUGGEST,
   KW_DEEP_OK = 1264,     // START odmowil: przejscie za gleboke; jedno dotkniecie ustawia tyle przejsc, ile trzeba (CUTOFF: peck)
   KW_PLIM = 1262,        // wpisana liczba: granica glebokosci przejscia (Ø) w stali; +1 w aluminium
 };
@@ -74,6 +81,7 @@ enum KwCtx { KW_CTX_PITCH = 0, KW_CTX_PASSES = 1, KW_CTX_STARTS = 2, KW_CTX_DIRE
 enum KwField { KW_FD_NONE = 0, KW_FD_ZR = 1, KW_FD_ZL = 2, KW_FD_XOUT = 3, KW_FD_XIN = 4, KW_FD_PASSES = 5, KW_FD_FEED = 6,
                KW_FD_START = 7 /* punkt startowy: X i Z naraz */, KW_FD_THREAD = 8 /* wybierz gwint */, KW_FD_THICK = 9 /* TAPER: Ø drugiego konca, z niej wychodzi end Z */, KW_FD_RATIO = 10 /* TAPER: ktory stozek */,
                KW_FD_MEAS = 11 /* strona Measured Ø */, KW_FD_ZIS = 12 /* strona Z is */,
+               KW_FD_TAKE = 70 /* pass by pass, ile w nastepnym przejsciu: kod KW_PBP_TAKE */,
                KW_FD_BLADE = 71, KW_FD_PARTLEN = 72, KW_FD_PECK = 73 /* CUTOFF: kod - KW_FIELD_SET */,
                KW_FD_PLIM = 74 /* granica przejscia w stali, 75 w aluminium: kod KW_PLIM + (pole - 74) */,
                KW_FD_SC = 76 /* linialy, 76..79: kod KW_SC + (pole - 76) */,
@@ -201,6 +209,18 @@ struct KwUiState {
   bool scRev[2], scSep; // liczy w druga strone; osobne X_EN i Z_EN
   long scLimDu;         // najwieksza roznica linialu i silnika w ruchu
   int scWait;           // ms od wlaczenia serwa do pierwszego kroku
+  const char* state;    // stan cyklu slowami (kwPhase): READY, GOING IN, CUTTING 2 of 5, GOING BACK, NEXT PASS?, DONE, GOING AWAY, TOOL AWAY; "" = nie dotyczy
+  bool pbp;             // PASS BY PASS
+  int pbpN;             // tyle przejsc zrobiono
+  long pbpTakeDu;       // ile zbierze nastepne: Ø (Face: Z); 0 = nie podano, w gwincie: podpowiada ELS
+  long pbpAtDu, pbpNextDu, pbpSuggestDu;   // Ø (Face: Z) teraz i po nastepnym przejsciu, podpowiedz
+  bool pbpHasNext, pbpLast;
+  bool awayCan, awayTrip, awayOn;   // TOOL AWAY: mozna, jedzie, czeka na miejscu odjazdu
+  int awayAsk;          // pytanie przed START: 1 TOOL AWAY, 2 BACK TO CUT
+  int awayOp;           // od tego przejscia pojdzie dalej
+  long awayCutDu;       // Ø ostatniego skrawania (do porownania z suwmiarka), -1 = nie wiadomo
+  bool parkOwn;         // PARK HERE ustawione
+  long parkXDu, parkZDu;    // to miejsce: Ø i Z
 };
 
 // Bezpiecznik glebokosci: najglebsze przejscie cyklu jest glebsze niz granica maszyny. eachDu: Ø (Face: mm), 0,1 um.
@@ -278,6 +298,7 @@ class KwUi {
   int pageN_ = 1, pageI_ = 0;            // ostatni komunikat: ile stron, ktora
   int segPx_ = 0;                        // pasek przejsc: ile zamalowano w biezacym odcinku
   int slideN_ = 0, slideMax_ = 50, manPages_ = 1;      // MANUAL: suwak (wartosc przy dotknieciu, zakres setnych), strony komunikatu w polu stanu
+  bool foot_ = false;                    // na dole z lewej jest TOOL AWAY / BACK TO CUT: opis zawsze lezy nad nim
   bool pic_ = true;                      // glowny ekran: piktogram i duzy opis (false = DRO albo program, opis niski)
   int cy_ = 200;                         // gora kafelkow pod piktogramem albo DRO
 
@@ -306,6 +327,7 @@ class KwUi {
   void drawSketch(const KwUiState& s);
   void drawRows(const KwUiState& s);
   void drawCells(const KwUiState& s);
+  void drawTake(const KwUiState& s);
   void drawAction(const KwUiState& s);
   void drawProgram(const KwUiState& s);
   void info(int w, int h, const char* lab, const char* txt, uint16_t fg, int n, int of);

@@ -26,6 +26,18 @@ async function play(sc) {
   const s = new H5Sim({ manual: true }), out = []; s.trace = [];
   let line = 0, fails = 0, loose = false;
   const fail = (t) => { fails++; if (fails <= 4 || verbose) console.log(`FAIL ${sc.title}, line ${line}: ${t}`); };
+  // the part as the tool leaves it (stock): outer and inner radius along Z. Only a feed may take metal off, every other move has to stay in the air. The same in fw_test.cpp
+  let part = null; const C = 0.05;
+  s.watch = (x0, z0, m, r) => {
+    const cut = !r.trip && (['cut', 'feed', 'g'].includes(m.kind) || (m.kind === 'out' && s.mode === 7)), n = Math.max(1, Math.ceil(Math.hypot(s.x - x0, s.z - z0) / 0.04)), t = [s.limShown(0), s.limShown(1), s.limShown(2)];
+    if ((t[0] !== null && s.z > t[0] + 0.006 && s.z > z0) || (t[1] !== null && s.z < t[1] - 0.006 && s.z < z0) || (t[2] !== null && s.x < t[2] - 0.006 && s.x < x0)) fail(`past a limit: Ø ${(-2 * s.x).toFixed(3)} Z ${s.z.toFixed(3)}`);
+    for (let i = 1; part && i <= n; i++) {
+      const rr = Math.abs(x0 + (s.x - x0) * i / n), z = z0 + (s.z - z0) * i / n, k = Math.floor((z - part.z0) / C);
+      if (k < 0 || k >= part.o.length || rr >= part.o[k] - 0.025 || rr <= part.i[k] + 0.025) continue;
+      if (!cut) { fail(`the tool is in the metal: Ø ${(rr * 2).toFixed(2)} Z ${z.toFixed(2)}, the part there is Ø ${(part.o[k] * 2).toFixed(2)} / ${(part.i[k] * 2).toFixed(2)}`); part = null; return; }
+      for (let q = s.mode === 5 ? 0 : Math.max(0, k - 1); q <= Math.min(part.o.length - 1, k + 1); q++) if (part.in) part.i[q] = Math.max(part.i[q], rr); else part.o[q] = Math.min(part.o[q], rr);
+    }
+  };
   let status = null; s.onMessage((t) => { const m = JSON.parse(t); if (m.t !== 'st') out.push(m); });
   const step = (ms) => { let n = 0; for (let left = ms; left > 0; left -= 5) { s.step(Math.min(5, left)); n++; } status = s.st; return n; };
   const ws = async (t) => { out.length = 0; s.send(t); await null; };
@@ -64,7 +76,7 @@ async function play(sc) {
       case 'spin': s.spinScale = v; break;
       case 'phase': if (!until(() => (s.st.tap || {}).phase === a, 60000)) fail(`tapping never got to ${a}`); status = s.st; return true;
       case 'start': if (!s.locked) s.trace = [[s.x, s.z]]; tap(() => s.panel(B.ON)); break;
-      case 'stop': s.panel(B.OFF); step(60); s.panel(B.OFF, false); step(60); break;
+      case 'stop': s.panel(B.OFF); step(60); s.panel(B.OFF, false); step(60); if (s.awayOn) loose = true; break;
       case 'pause': tap(() => s.feedHold()); break;
       case 'reset': tap(() => s.machineReset(), 200); break;
       case 'redstop': tap(() => s.spindleStop()); break;
@@ -84,6 +96,7 @@ async function play(sc) {
       case 'prog': { const m = a.match(/^(\S+) (.*)$/); await ws(JSON.stringify({ t: 'prog', id: 7, name: m[1], gcode: m[2].replace(/\\n/g, '\n') })); break; }
       case 'go': step(60); { const [d, z] = a.split(' ').map(Number); s.x = -d / 2; s.z = z; for (const k of ['x', 'z']) { s.sl[k].dev = 0; s.scaleFresh(k); } loose = false; } break;
       case 'zero': { const [d, z] = a.split(' ').map(Number); zero(d, z); break; }
+      case 'stock': { const [w, ...q] = a.split(' '), v = q.map(Number), od = w === 'in' ? v.splice(1, 1)[0] : v[0], n = Math.ceil((v[2] - v[1]) / C); part = { in: w === 'in', z0: v[1], o: Array(n).fill(od / 2), i: Array(n).fill(w === 'in' ? v[0] / 2 : 0) }; return true; }
       case 'joy': { const [w, ms, keep] = a.split(' '); s.panel(JOY[w], true); step(+ms || 100); loose = true; if (keep) return true; s.panel(JOY[w], false); step(150); break; }
       case 'crank': {                                              // 5 mm/s, like in fw_test.cpp
         const ax = a[0], d = parseFloat(a.slice(1)) * (ax === 'x' ? -0.5 : 1); let ok = true;
@@ -135,8 +148,9 @@ function off(a, b) {
 
 function compare(f, st, path, loose, cmd) {
   const o = [], a = f.st, dif = (k, x, y) => o.push(`${k}: firmware ${JSON.stringify(x)}, simulator ${JSON.stringify(y)}`), near = (x, y, t = 0.0111) => (x === null || y === null || x === undefined || y === undefined ? (x ?? null) === (y ?? null) : Math.abs(x - y) <= t);
-  for (const k of ['on', 'mode', 'measure', 'starts', 'passes', 'pick', 'aux', 'setup', 'lastSetup', 'end', 'done', 'left', 'sharp', 'ratioSet', 'hold', 'paused', 'idle', 'alarm', 'rough', 'cutoff', 'edge', 'reset', 'kbd', 'estop', 'modeName']) if ((a[k] ?? null) !== (st[k] ?? null)) dif(k, a[k], st[k]);
+  for (const k of ['on', 'mode', 'measure', 'starts', 'passes', 'pick', 'aux', 'setup', 'lastSetup', ...(a.on && st.on && !a.hold && !st.hold && (a.away?.trip || st.away?.trip) ? [] : ['end']), 'done', 'left', 'sharp', 'ratioSet', 'hold', 'paused', 'idle', 'alarm', 'rough', 'cutoff', 'edge', 'reset', 'kbd', 'estop', 'modeName']) if ((a[k] ?? null) !== (st[k] ?? null)) dif(k, a[k], st[k]);
   if (!(a.on && st.on && !a.hold && !st.hold)) for (const k of ['phase', 'state']) if ((a[k] ?? null) !== (st[k] ?? null)) dif(k, a[k], st[k]);
+  if (!(a.on && st.on && !a.hold && !st.hold)) { const p = a.away || {}, q = st.away || {}; for (const k of ['on', 'trip', 'ask', 'can', 'op']) if (p[k] !== q[k]) dif(`away.${k}`, p[k], q[k]); if (!near(p.cut, q.cut, a.mode === 6 ? 0.1 : 0.0111)) dif('away.cut', p.cut, q.cut); if (!near(p.park?.[0], q.park?.[0]) || !near(p.park?.[1], q.park?.[1])) dif('away.park', p.park, q.park); }
   if (!!a.pbp !== !!st.pbp) dif('pbp', a.pbp, st.pbp);
   else if (a.pbp) for (const k of Object.keys(a.pbp)) if (typeof a.pbp[k] === 'boolean' || k === 'n' ? a.pbp[k] !== st.pbp[k] : !near(a.pbp[k], st.pbp[k], 0.0111)) dif(`pbp.${k}`, a.pbp[k], st.pbp[k]);
   if ((a.md ?? null) !== (st.md ?? null)) dif('md', a.md, st.md);

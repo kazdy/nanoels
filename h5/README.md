@@ -563,6 +563,7 @@ Troubleshooting:
 
 - Arduino IDE doesn't detect NanoEls H5: try a different USB cable
 - Arduino IDE fails to upload the sketch: make sure you plugged the extension into the `COM` port, **not** the `USB` port on the ESP32
+- KW fork: the sketch needs about 1.5 MB, more than the default 1.3 MB app partition. Compile with `esp32:esp32:esp32s3:FlashSize=8M,PartitionScheme=default_8MB` (or a 16 MB scheme on an N16R8 module). The first upload with a new partition scheme has to go over USB.
 - WiFi firmware upload fails with an OTA partition or space error: upload over USB after selecting an OTA-capable partition scheme. USB is also required when changing the partition scheme.
 - Not sure which COM port is NanoEls H5: unplug it, check the list of available ports in Arduino IDE, plug H5 in, see new port that appeared is H5
 - `ImportError: No module named serial` error on Linux: try `sudo apt install python3-serial`

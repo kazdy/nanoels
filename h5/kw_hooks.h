@@ -23,6 +23,21 @@ long kwLimitStep(Axis* a, long to);                    // stepTo(): granice masz
 long kwJogSpeed(Axis* a, int sign, long v);            // taskMoveZ/X: zwalnia przed granica
 bool kwMovePast(long xTo, long zTo);                   // G0/G1/G32: cel za granica = blad, zanim cos ruszy
 void kwPositionLost();                                 // reset(): kroki maszyny od nowa
+bool kwTripLoop();                                     // loop(): TOOL AWAY jedzie; true = cykl w tym obiegu nic nie robi
+bool kwTripWaits();                                    // modeTurn: noz wyszedl z rowka, dalej jedzie odjazd
+bool kwTripPress(bool on);                             // buttonOnOffPress(): START i STOP po pytaniu o odjazd
+long kwFirstOp();                                      // modeTurn / modeCut: po podjezdzie to przejscie (po powrocie nastepne)
+long kwRapidLimit(long prev, long start, long end);    // dosuw szybko najwyzej do zmierzonej powierzchni
+long kwThreadAt(Axis* a);                              // zwoj liczony od czesci: nowe zero Z po zmianie noza
+bool kwGcHeld();                                       // taskGcode(): najpierw przejazd, potem nastepna komenda
+void kwGcTick();                                       // taskGcode(): odjazd z pauzy M0 albo powrot
+bool kwGcBreak();                                      // G00_01(): przerwij ruch, noz odjezdza
+void kwGcTrip();                                       // taskGcode(): po komendzie
+void kwGcReset();                                      // resetGcodeState(): slad od nowa
+void kwGcCommand();                                    // handleGcodeCommand(): poczatek komendy
+void kwGcMove(bool thread);                            // G0 / G1 / G32: przed ruchem
+void kwGcEnter();                                      // G00_01(): zaczyna sie odcinek
+void kwGcMoved(bool thread);                           // odcinek doszedl do konca
 bool kwCutZ(long* steps);                              // CUTOFF: Z ostrza
 void kwCutCycle(long startStop, long endStop);         // modeCut(): GROOVE i CUTOFF na ekranie KW
 int kwRoughPasses(int passes, long depthDu);           // modeTurn(): TAPER, ile pierwszych przejsc to walce

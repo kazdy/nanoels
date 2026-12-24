@@ -6779,6 +6779,7 @@ void resetGcodeState() {
   gcodeInBrace = false;
   gcodeInSemicolon = false;
   kwGcodeUnits(false); // KW fork: jednostki programu nie zmieniaja jednostek ekranu
+  kwGcReset(); // KW fork: slad do TOOL AWAY
 }
 
 void waitForPendingPosNear0(Axis* a) {
@@ -7705,6 +7706,7 @@ void updateAxisSpeeds(long diffX, long diffZ, long diffY) {
 void gcodeWaitEpsilon(int epsilon) {
   // KW fork: czekanie na wrzeciono, gdy program go potrzebuje (G95 albo S); po M5 moze stac (live tool, os C)
   while (isOn && (abs(x.pendingPos) > epsilon || abs(z.pendingPos) > epsilon || abs(y.pendingPos) > epsilon || kwMotionHold())) {
+    if (kwGcBreak()) return; // KW fork: TOOL AWAY
     taskYIELD();
   }
 }
@@ -7726,13 +7728,14 @@ void G00_01(const String& command) {
   long zEnd = command.indexOf(z.name) >= 0 ? mmOrInchToAbsolutePos(&z, getFloat(command, z.name)) : zStart;
   long yEnd = command.indexOf(y.name) >= 0 ? mmOrInchToAbsolutePos(&y, getFloat(command, y.name)) : yStart;
   if (kwMovePast(xEnd, zEnd)) return; // KW fork: cel za granica maszyny
+  kwGcEnter(); // KW fork: slad do TOOL AWAY
   long xDiff = xEnd - xStart;
   long zDiff = zEnd - zStart;
   long yDiff = yEnd - yStart;
   updateAxisSpeeds(xDiff, zDiff, yDiff);
   long chunks = round(max(max(abs(xDiff), abs(zDiff)), abs(yDiff)) * LINEAR_INTERPOLATION_PRECISION);
   for (long i = 0; i < chunks; i++) {
-    if (!isOn) return;
+    if (!isOn || kwGcBreak()) return;
     if (kwFeedRefresh()) updateAxisSpeeds(xDiff, zDiff, yDiff); // KW fork: pokretlo SPEED dziala tez w trakcie ruchu
     float scale = i / float(chunks);
     stepToContinuous(&x, xStart + xDiff * scale);
@@ -7740,11 +7743,13 @@ void G00_01(const String& command) {
     if (ACTIVE_Y) stepToContinuous(&y, yStart + yDiff * scale);
     gcodeWaitNear();
   }
+  if (kwGcBreak()) return; // KW fork
   // To avoid any rounding error, move to precise position.
   stepToFinal(&x, xEnd);
   stepToFinal(&z, zEnd);
   if (ACTIVE_Y) stepToFinal(&y, yEnd);
   gcodeWaitStop();
+  if (x.pos == xEnd && z.pos == zEnd) kwGcMoved(false); // KW fork: przerwany ruch pojedzie jeszcze raz
 }
 
 bool gcodeError(const String& message, const String& command) {
@@ -7825,6 +7830,7 @@ bool G32(const String& command) {
   long zEnd = command.indexOf(z.name) >= 0 ? mmOrInchToAbsolutePos(&z, getFloat(command, z.name)) : zStart;
   long yEnd = command.indexOf(y.name) >= 0 ? mmOrInchToAbsolutePos(&y, getFloat(command, y.name)) : yStart;
   if (kwMovePast(xEnd, zEnd)) return false; // KW fork
+  kwGcMove(true); // KW fork: slad do TOOL AWAY
   long xDiff = xEnd - xStart;
   long zDiff = zEnd - zStart;
   long yDiff = yEnd - yStart;
@@ -7878,6 +7884,7 @@ bool G32(const String& command) {
   stepToFinal(&z, zDiff);
   if (ACTIVE_Y) stepToFinal(&y, yDiff);
   gcodeWaitStop();
+  kwGcMoved(true); // KW fork
   return true;
 }
 
@@ -7885,6 +7892,7 @@ bool handleGcode(const String& command) {
   int op = getInt(command, 'G');
   if (op == 0 || op == 1) { // 0 also covers X and Z commands without G.
     kwBeforeMove(command, op); // KW fork: G95 i ruch modalny
+    if (command.indexOf(x.name) >= 0 || command.indexOf(z.name) >= 0) kwGcMove(false); // KW fork: slad do TOOL AWAY
     if (!kwSplitMove(command)) G00_01(command); // KW fork
   } else if (op == 32) {
     kwG32Mark(); // KW fork: override obrotow zamrozony w gwincie
@@ -7936,6 +7944,7 @@ bool handleMcode(const String& command) {
 bool handleGcodeCommand(String command) {
   command.trim();
   if (command.length() == 0) return false;
+  kwGcCommand(); // KW fork: stad wraca program po TOOL AWAY
 
   // Trim N.. prefix.
   char code = command.charAt(0);
@@ -7979,7 +7988,8 @@ void taskGcode(void *param) {
     // Implementing a relevant subset of RS274 (Gcode) and GRBL (state management) covering basic use cases.
     char receivedChar = '\0';
     bool isWebSocket = false;
-    if (mode == MODE_GCODE && isOn && gcodeProgramCharIndex < kwProgLength()) { // KW fork: duze programy czytane z pliku
+    kwGcTick(); // KW fork: TOOL AWAY z pauzy, BACK TO CUT
+    if (mode == MODE_GCODE && isOn && !kwGcHeld() && gcodeProgramCharIndex < kwProgLength()) { // KW fork: duze programy czytane z pliku
       receivedChar = kwProgCharAt(gcodeProgramCharIndex);
       gcodeProgramCharIndex++;
     } else if (bufferAvailable(&inBuffer)) {
@@ -8092,7 +8102,8 @@ void taskGcode(void *param) {
         // to flush any commands coming after an error
       }
     }
-    if (mode == MODE_GCODE && isOn && gcodeProgramCharIndex > 0 && gcodeProgramCharIndex == kwProgLength()) {
+    kwGcTrip(); // KW fork: TOOL AWAY w ruchu
+    if (mode == MODE_GCODE && isOn && !kwGcHeld() && gcodeProgramCharIndex > 0 && gcodeProgramCharIndex == kwProgLength()) {
       kwCycleEnd(); // KW fork
       setIsOnFromTask(false);
     }
@@ -8403,6 +8414,7 @@ void buttonOnOffPress(bool on) {
   resetMillis = millis();
   if (on && kwIoBlocked()) { beep(); return; } // KW fork: E-STOP albo alarm serwa
   if (on && kwManualStart()) return; // KW fork: MANUAL (dzwignia MODE): START osi albo gwintu
+  if (kwTripPress(on)) return; // KW fork: START po TOOL AWAY? rusza odjazd, STOP cofa pytanie
   if (on && kwStartRefused()) { beep(); return; } // KW fork: najpierw F albo R i RESET
   if (on && kwHoldStart()) return; // KW fork: START po PAUZIE albo zatrzymanym wrzecionie
   if (on && kwRunningStart()) return; // KW fork: START w trakcie pracy nic nie robi
@@ -9340,7 +9352,7 @@ void modeTurn(Axis* main, Axis* aux) {
       stepToFinal(aux, auxPos);
       if (aux->pos == auxPos) {
         stepToFinal(main, mainStartStop);
-        opIndex = 1;
+        opIndex = kwFirstOp(); // KW fork: po BACK TO CUT nastepne przejscie
         opSubIndex = 0;
       }
     }
@@ -9372,6 +9384,7 @@ void modeTurn(Axis* main, Axis* aux) {
       // KW fork: szybko tylko do glebokosci poprzedniego przejscia, dalej posuwem (stozek i toczenie od srodka preta wjezdzaja w pelny material)
       if (mode != MODE_THREAD && kwUiActive()) {
         long prev = auxEndStop - (auxEndStop - auxStartStop) * kwPassLeft(pass - 1, turnPasses, depthDu, 1);
+        prev = kwRapidLimit(prev, auxStartStop, auxEndStop); // KW fork: po pomiarze
         if (cone && !stair) prev = min(aux->leftStop, max(aux->rightStop, prev + lround((main->pos - mainStartStop) * coneEffectRatio)));
         bool above = auxSafeDistance > 0 ? aux->pos > prev : aux->pos < prev;
         aux->speedMax = above ? aux->speedManualMove : kwPlungeSpeed(aux);
@@ -9381,7 +9394,7 @@ void modeTurn(Axis* main, Axis* aux) {
       if (aux->pos == auxPos) {
         aux->speedMax = aux->speedManualMove;
         opSubIndex = 1;
-        spindlePosSync = spindleModulo(spindlePosGlobal - spindleFromPos(main, main->posGlobal) + startOffset * (opIndex - 1));
+        spindlePosSync = spindleModulo(spindlePosGlobal - spindleFromPos(main, kwThreadAt(main)) + startOffset * (opIndex - 1)); // KW fork: kwThreadAt
         return; // Instead of jumping to the next step, let spindlePosSync get to 0 first.
       }
     }
@@ -9426,8 +9439,8 @@ void modeTurn(Axis* main, Axis* aux) {
       if (mode == MODE_THREAD && kwThreadLeaving()) stepToContinuous(main, posFromSpindle(main, spindlePosAvg, true)); // Z dalej za zwojem
       stepToFinal(aux, auxTargetPos);
       if (aux->pos == auxTargetPos) {
-        if (mode == MODE_THREAD && kwThreadLeaving(true)) { setIsOnFromLoop(false); return; }
         opSubIndex = 4;
+        if (mode == MODE_THREAD && kwThreadLeaving(true)) { if (!kwTripWaits()) setIsOnFromLoop(false); return; } // KW fork: po STOP koniec, po TOOL AWAY dalej jedzie kwTripLoop()
       }
     }
     // Returning to start of main.
@@ -9984,7 +9997,9 @@ void loop() {
     cancelJoystickLatheSync();
     resetJoystickLatheFeedPosition();
   }
-  if (!isOn || (dupr == 0 && mode != MODE_SLOT) || spindlePosSync != 0) {
+  if (kwTripLoop()) {
+    // KW fork: TOOL AWAY jedzie
+  } else if (!isOn || (dupr == 0 && mode != MODE_SLOT) || spindlePosSync != 0) {
     // None of the modes work.
     if (mode == MODE_JOYSTICK && (!isOn || dupr == 0)) {
       resetJoystickLatheFeedPosition();
