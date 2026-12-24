@@ -7,6 +7,7 @@ export const test = base.extend({
   one: [async ({ browser }, use) => { const c = await browser.newContext({ viewport: { width: 1280, height: 720 } }); c.setDefaultTimeout(5000); const page = await c.newPage(); await use({ page, cdp: await c.newCDPSession(page) }); await c.close(); }, { scope: 'worker' }],
   app: async ({ one, baseURL }, use, info) => {
     const { page, cdp } = one, errors = [], on = (e) => errors.push(String(e.stack || e).slice(0, 400)); page.on('pageerror', on);
+    await page.addInitScript(CLIP_JS);      // window.clipped(): the texts that are cut off in a button or a tile
     await page.goto('about:blank'); await cdp.send('Storage.clearDataForOrigin', { origin: new URL(baseURL).origin, storageTypes: 'all' });
     await page.goto(`${baseURL}/index.html?demo=1&view=lathe`, { timeout: 15000 });
     await page.waitForFunction(() => !!(window.kwApp && kwApp.sim && kwApp.views.lathe && kwApp.views.lathe.L.st), null, { timeout: 15000 });
@@ -15,5 +16,6 @@ export const test = base.extend({
     expect(errors, 'page errors').toEqual([]);
   },
 });
+export const CLIP_JS = fs.readFileSync(new URL('../clip.js', import.meta.url), 'utf8');
 export const PAGE_JS = fs.readFileSync(new URL('../sweep.page.js', import.meta.url), 'utf8');
 export const load = (page) => page.evaluate(`(async()=>{${PAGE_JS}})()`);

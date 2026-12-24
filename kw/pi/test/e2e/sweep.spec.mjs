@@ -1,7 +1,7 @@
 // every tab x every mix of sizes x tool places x bar cases, with the rules of sweep.page.js. Plain bar: all states. The other four cases: every 4th state, shifted, so that together they cover all (FULL=1: all of them).
 import fs from 'node:fs';
 import { test, expect, load } from './app.mjs';
-const TABS = ['turn', 'bore', 'face', 'groove', 'cutoff', 'thread', 'threadIn', 'threadLeft', 'taper', 'taperIn'];
+const TABS = ['turn', 'bore', 'face', 'groove', 'cutoff', 'thread', 'threadIn', 'threadLeft', 'taper', 'taperIn', 'taperAsk'];
 const CFGS = [{}, { face: -30.9, d: 70 }, { face: 12, d: 0 }, { face: -30.9, d: 0 }, { face: 12, d: 70 }];
 const OPT = (i) => ({ every: i === 0 || process.env.FULL ? 1 : 4, off: i === 0 || process.env.FULL ? 0 : i - 1, all: process.env.SHEETS === 'all' });
 const report = async (rows, sheets, name, testInfo) => {
@@ -27,3 +27,9 @@ for (const [k, st] of Object.entries({ right5: undefined, mm1: [-1, -2, -3, -4, 
   await load(page); const r = await page.evaluate((s) => window.sweepOwner(s), st); expect(r.bad).toEqual([]);
 });
 test('zero rule', async ({ app: page }) => { await load(page); const r = await page.evaluate(() => window.sweepZero()); expect(r.bad).toEqual([]); });
+test('dialogs: no text is cut off', async ({ app: page }, testInfo) => {
+  await load(page); const r = await page.evaluate(() => window.sweepDialogs()); const opened = r.rows.filter((q) => q.shown).length; testInfo.annotations.push({ type: 'dialogs opened', description: `${opened} of ${r.rows.length}` }); expect(opened, 'the dialogs really open').toBeGreaterThan(r.rows.length / 2); await report(r.rows, r.sheets, 'dialogs', testInfo);
+});
+test('pages: no text is cut off', async ({ app: page }, testInfo) => {
+  await load(page); const r = await page.evaluate(() => window.sweepPages()); await report(r.rows, r.sheets, 'pages', testInfo);
+});

@@ -77,6 +77,8 @@ static volatile int kwEndNext = KW_END_NONE, kwEnd = KW_END_NONE;
 static char kwErrText[96] = "";
 static int kwDone = 0;                 // KwUiState.done
 static long kwTakeDu = 0;
+static long kwStillDu = 0;             // TAPER / TURN z Pi: ile Ø jeszcze zostalo do zdjecia (stozek juz jest); wazne tylko przy tych samych wymiarach i stozku (kwStillNow)
+static long kwStillSig = 0;
 static int kwOncePasses = 0;           // jedno przejscie wykanczajace: tyle przejsc wroci po nim
 // PASS BY PASS (TURN, BORE, FACE, THREAD): START = jedno przejscie, potem czeka na pytanie "ile teraz?". Glebokosc to promien (FACE: Z), 0,1 um.
 static bool kwPbp = false;             // wybrane przez operatora
@@ -167,7 +169,7 @@ static String kwLimPast(const char* what, Axis* a, long du) {
 
 // {"t":"setup"}: caly cykl jedna komenda (watek WiFi zapisuje, petla wykonuje)
 struct KwCycle {
-  bool cone = false; float coneV = 0; long thickDu = -1; bool mode, pitch, starts, passes, aux, stop[4]; int modeV, startsV, passesV; bool auxV; long pitchDu, stopDu[4]; int pick; long lenDu, bladeDu, peckDu; int8_t rough, cut, mat; bool tap; float tapFwd, tapBack, tapRpm, tapLen; };
+  bool cone = false; float coneV = 0; long thickDu = -1; bool mode, pitch, starts, passes, aux, stop[4]; int modeV, startsV, passesV; bool auxV; long pitchDu, stopDu[4]; int pick; long lenDu, bladeDu, peckDu; int8_t rough, cut, mat; long stillDu; bool tap; float tapFwd, tapBack, tapRpm, tapLen; };
 static KwCycle kwCycle;
 static volatile bool kwSetupPending = false;
 // {"t":"stopset"} i {"t":"pos"}: wykonuje watek klawiatury, w kolejnosci z innymi akcjami
@@ -493,6 +495,9 @@ static void kwJobNew() {               // koniec "jeszcze jednego przejscia": wr
   kwDone = 0; kwTakeDu = 0;
   kwPbpDoneDu = 0; kwPbpN = 0;
 }
+static long kwStillAbs(Axis* a, long s, long none) { return s == none ? 0 : s + a->originPos; }     // gdzie stoi ogranicznik w maszynie, a nie na ekranie: nowe zero go nie rusza
+static long kwStillSigNow() { return (long) mode * 7 + (auxForward ? 1 : 0) + kwStillAbs(&z, z.leftStop, LONG_MAX) * 31 + kwStillAbs(&z, z.rightStop, LONG_MIN) * 131 + kwStillAbs(&x, x.leftStop, LONG_MAX) * 1031 + kwStillAbs(&x, x.rightStop, LONG_MIN) * 10007 + lroundf(coneRatio * 1e5f) * 977; }
+static long kwStillNow() { return kwStillDu > 0 && (mode == MODE_CONE || mode == MODE_TURN) && kwStillSig == kwStillSigNow() ? kwStillDu : 0; }
 static bool kwTapOk(float fwd, float back) { return fwd >= 0.25f && fwd <= 20 && back >= 0 && back <= 10 && back < fwd; }
 static float kwTapTurns() { return kwTapLenDu > 0 && dupr != 0 ? kwTapLenDu / (float) labs(dupr) : 0; }
 static bool kwPbpOn();
@@ -511,6 +516,7 @@ static void kwFinish() {
   kwEndXGlobal = x.posGlobal;
   kwDone = kwEnd == KW_END_DONE && isPassMode() ? 1 : 0;
   kwPbpEnd(run, done, n, kwEnd == KW_END_DONE);
+  if (kwEnd == KW_END_DONE) kwStillDu = 0;
 }
 void kwOnOff(bool on, bool was) {
   if (on) {
@@ -765,7 +771,7 @@ static void kwPbpJson(const KwUiState& s, String* o) {
 static KwUiState kwGuardState() {
   KwUiState s = kwNow();
   s.passes = turnPasses; s.finishDu = kwFinishDu; s.peckDu = kwPeckDu; s.bladeDu = kwBladeDu; s.partLenDu = kwCutLenDu;
-  s.done = kwDone; s.takeDu = kwTakeDu; s.measure = measure; s.alu = kwAlu;
+  s.done = kwDone; s.takeDu = kwTakeDu; s.measure = measure; s.alu = kwAlu; s.stillDu = kwStillNow();
   s.passLimDu[0] = kwPassLimDu[0]; s.passLimDu[1] = kwPassLimDu[1];
   if (kwPbpOn() && mode != MODE_THREAD && !kwOncePasses) { s.done = 2; s.takeDu = kwPbpTake; }   // pass by pass: one pass of that size
   return s;
@@ -1247,6 +1253,7 @@ static void kwGoJob(int m, bool inside, bool fresh = false, bool cutoff = false)
   int to = kwJobSlot(m, inside, cutoff), from = kwJobAt;
   if (to < 0 || (to == from && mode == m)) return;
   kwJobNew();
+  kwStillDu = 0;
   if (from == kwJobSlot(mode, kwInsideNow(), kwCutoff)) kwJobSave();
   kwJobAt = to;
   kwLastIn[m] = to >= 13 && to < 26;
@@ -1699,15 +1706,19 @@ float kwPassLeft(int pass, int passes, long depthDu, float stock) {
   return kwPassLeftAll(pass, passes, depthDu, stock);
 }
 static float kwPassLeftAll(int pass, int passes, long depthDu, float stock) {
+  // Pi powiedzialo, ile Ø metalu jeszcze jest (stozek juz prawie jest): przejscia licza sie od tego miejsca, wiec zadne nie tnie powietrza
+  long still = kwActive && mode != MODE_THREAD ? kwStillNow() : 0;
+  float sc = 1;
+  if (still > 0 && depthDu > 0 && still / 2 < depthDu) { sc = (still / 2) / (float) depthDu; depthDu = still / 2; } else still = 0;
   if (pass <= 0) {   // tyle na pewno jest puste przed pierwszym przejsciem: przy jednym przejsciu po pomiarze prawie cala glebokosc
     if (kwActive && kwOncePasses && mode != MODE_THREAD && depthDu > 0) return min(1.0f, (kwTakeDu / 2 + 2000) / (float) depthDu);
-    return 1;
+    return sc;
   }
   if (pass >= passes) return 0;
   if (!kwActive) return mode == MODE_THREAD ? stock * stock : stock;
   if (mode == MODE_THREAD) return powf(1.0f - pass / (float) passes, 1.25f);
-  if (kwFinishDu > 0 && depthDu > 2 * kwFinishDu) return 1 - pass / (float) (passes - 1) * (1 - kwFinishDu / (float) depthDu);
-  return 1 - pass / (float) passes;
+  if (kwFinishDu > 0 && depthDu > 2 * kwFinishDu) return sc * (1 - pass / (float) (passes - 1) * (1 - kwFinishDu / (float) depthDu));
+  return sc * (1 - pass / (float) passes);
 }
 // Posuw moze byc wolniejszy niz predkosc startowa silnika, wiec bez dolnej granicy speedStart
 long kwPlungeSpeed(Axis* a) {
@@ -1718,7 +1729,7 @@ long kwPlungeSpeed(Axis* a) {
 // TAPER z preta: tyle pierwszych przejsc to walce; po nich przejscie wzdluz stozka zdejmuje schodki, a ostatnie naddatek.
 // Glebokosci sa te same co przy przejsciach wzdluz stozka, wiec zadne nie bierze wiecej.
 int kwRoughPasses(int passes, long depthDu) {
-  if (!kwActive || !kwSteps || kwOncePasses) return 0;
+  if (!kwActive || !kwSteps || kwOncePasses || (kwStillNow() > 0 && kwStillNow() / 2 < depthDu)) return 0;
   return max(0, passes - (kwFinishDu > 0 && depthDu > 2 * kwFinishDu ? 2 : 1));
 }
 
@@ -2124,6 +2135,7 @@ static void kwSetupApply() {
   if (kwJobSlot(m, inside, cutoff) != kwJobAt || m != mode) kwGoJob(m, inside, sizes, cutoff);   // z wymiarami: nic starego poza start Z
   if (kwManual() && mode < 2) kwManSyncMode();        // posuw z setup trafia do MANUAL, nie ginie przy najblizszym kroku
   kwJobNew();
+  kwStillDu = 0;
   if (u.aux && !kwTwoSides(m)) auxForward = u.auxV;
   if (u.pitch) setDupr(u.pitchDu);
   if (u.starts || u.mode || u.pitch) setStarts(u.starts ? u.startsV : 1);
@@ -2156,6 +2168,8 @@ static void kwSetupApply() {
   if (u.rough >= 0) kwRoughSet(u.rough);
   if (u.mat >= 0) kwAlu = u.mat == 1;
   kwThickFollow();
+  kwFlush();
+  if (u.stillDu > 0 && (mode == MODE_CONE || mode == MODE_TURN)) { kwStillDu = u.stillDu; kwStillSig = kwStillSigNow(); }
   kwSetupPending = false;
 }
 
@@ -2320,7 +2334,7 @@ bool kwReadAction(int* code, bool* press) {
       case KW_PREP: kwPrepThread(); continue;
       case KW_ZIS: kwZis(); continue;
       case KW_MEASURED: kwMeasured(); continue;
-      case KW_NEWPART: if (kwLocked()) { beep(); continue; } kwJobNew(); kwManNew(); setupIndex = 0; continue;
+      case KW_NEWPART: if (kwLocked()) { beep(); continue; } kwJobNew(); kwStillDu = 0; kwManNew(); setupIndex = 0; continue;
       case KW_SPRING: kwOnePass(0); continue;
       case KW_DEEPER: kwOnePass(500); continue;
       case KW_INSERT:
@@ -2768,7 +2782,7 @@ void kwUiTick() {
   s.end = kwEnd; s.nowMs = now;
   for (int i = 0; i < 3; i++) { s.hasLim[i] = kwLimHas(i); s.limDu[i] = s.hasLim[i] ? kwLimDu(i) : 0; }
   s.limitsOk = kwLimitsOk; s.zeroXOk = kwZeroOk[0]; s.zeroZOk = kwZeroOk[1];
-  s.passLimDu[0] = kwPassLimDu[0]; s.passLimDu[1] = kwPassLimDu[1]; s.alu = kwAlu;
+  s.passLimDu[0] = kwPassLimDu[0]; s.passLimDu[1] = kwPassLimDu[1]; s.alu = kwAlu; s.stillDu = kwStillNow();
   for (int i = 0; i < 2; i++) { s.scMm[i] = lround(kwScale[i].perMm * 100); s.scRev[i] = kwScale[i].rev; }
   s.scSep = kwScaleSep; s.scLimDu = kwScaleLimDu; s.scWait = kwScaleWait;
   s.taperSteps = kwSteps; s.cutoff = kwCutoff && mode == MODE_CUT; s.bladeDu = kwBladeDu; s.peckDu = kwPeckDu; s.partLenDu = kwCutLenDu; s.edgeTail = kwEdgeTail;
@@ -2839,7 +2853,7 @@ void kwUiTick() {
       snprintf(dj, sizeof(dj), "{\"each\":%.4f,\"limit\":%.4f,\"need\":%d,\"peck\":%.4f,\"once\":%s,\"face\":%s,\"ask\":\"%s\"}", dp.eachDu / 10000.0, dp.limDu / 10000.0, dp.need, dp.peckDu / 10000.0,
                dp.once ? "true" : "false", dp.face ? "true" : "false", ask);
     }
-    snprintf(b, sizeof(b), "\"passLim\":{\"steel\":%.4f,\"alu\":%.4f},\"material\":\"%s\",\"deep\":%s,", s.passLimDu[0] / 10000.0, s.passLimDu[1] / 10000.0, s.alu ? "alu" : "steel", dj);
+    snprintf(b, sizeof(b), "\"passLim\":{\"steel\":%.4f,\"alu\":%.4f},\"material\":\"%s\",\"still\":%.4f,\"deep\":%s,", s.passLimDu[0] / 10000.0, s.passLimDu[1] / 10000.0, s.alu ? "alu" : "steel", s.stillDu / 10000.0, dj);
     o += b;
   }
   char len[16];
@@ -2950,7 +2964,7 @@ struct KwJson {
   float sCone = 0, sThick = 0;
   bool here = false, clear = false;   // stopset, limit: z pozycji noza, nie wpisany
   String which, rough, material;
-  double sLimS = -1, sLimA = -1;
+  double sLimS = -1, sLimA = -1, sStill = 0;
   int sCut = -1;
   float sLen = -1, sBlade = -1, sPeck = -1;
   double sMode = 0, sPitch = 0, sStarts = 1, sPasses = 0, sPick = -1, sStop[4] = {0, 0, 0, 0};
@@ -3056,6 +3070,7 @@ static bool kwParseJson(const char* p, const char* e, KwJson* j) {
       else if (key == "peck") { j->sPeck = v; j->hasSetup |= 4096; }
       else if (key == "thick") { j->sThick = v; j->hasSetup |= 2048; }
       else if (key == "pick") { j->sPick = v; j->hasSetup |= 512; }
+      else if (key == "still") { j->sStill = v; j->hasSetup |= 32768; }
       else if (key == "steel") j->sLimS = v;
       else if (key == "alu") j->sLimA = v;
       else if (key == "x") j->scPer[0] = v;
@@ -3263,6 +3278,8 @@ bool kwHandleWsText(uint8_t num, uint8_t* payload, size_t length) {
     else if (j.sTap[3] > 0 && (j.sTap[3] * 10000 > 200 * (j.hasSetup & 2 ? fabs(j.sPitch) * 10000 : labs(dupr)))) kwReply(num, j.id, "tapLen: up to 200 turns");
     else if (j.hasSetup & 4 && (j.sStarts < 1 || j.sStarts > STARTS_MAX)) kwReply(num, j.id, "starts out of range");
     else if (j.hasSetup & 8 && (j.sPasses < 1 || j.sPasses > PASSES_MAX)) kwReply(num, j.id, "passes out of range");
+    else if (j.hasSetup & 32768 && !(j.sStill >= 0.05 && j.sStill <= 250)) kwReply(num, j.id, "still: 0.05 to 250");
+    else if (j.hasSetup & 32768 && (j.hasSetup & 1 ? j.sMode : mode) != MODE_CONE && (j.hasSetup & 1 ? j.sMode : mode) != MODE_TURN) kwReply(num, j.id, "still: Taper and Turn only");
     else if (j.hasSetup & 16384 && j.material.length() && j.material != "steel" && j.material != "alu" && j.material != "aluminium" && j.material != "aluminum") kwReply(num, j.id, "material: steel or alu");
     else {
       KwCycle u;
@@ -3278,6 +3295,7 @@ bool kwHandleWsText(uint8_t num, uint8_t* payload, size_t length) {
       u.pick = j.hasSetup & 512 ? (int) j.sPick : -1;
       u.lenDu = j.sLen >= 0 ? lround(j.sLen * 10000) : -1; u.bladeDu = j.sBlade > 0 ? lround(j.sBlade * 10000) : -1; u.peckDu = j.sPeck >= 0 ? lround(j.sPeck * 10000) : -1;
       u.mat = j.hasSetup & 16384 ? (j.material == "alu" || j.material == "aluminium" || j.material == "aluminum") : (j.hasSetup & 1) ? 0 : -1;
+      u.stillDu = j.hasSetup & 32768 ? lround(j.sStill * 10000) : 0;
       u.cut = j.sCut; u.rough = j.rough == "steps" ? 1 : j.rough == "along" ? 0 : -1;
       kwCycle = u;
       kwSetupPending = true;

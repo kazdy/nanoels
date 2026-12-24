@@ -42,6 +42,7 @@ export class H5Sim {
     this.pbp = false; this.pbpTake = 0; this.pbpDone = 0; this.pbpDepth = 0; this.pbpEach = 0; this.pbpN = 0; this.pbpSaved = 0; this.pbpRun = this.pbpRest = false;   // PASS BY PASS (du): kwPbp* in the firmware
     this.setup = 0; this.passes = 3; this.once = 0; this.take = 0; this.done = 0; this.end = ''; this.errText = ''; this.op = 0; this.aux = true;
     this.cutoff = false; this.blade = 2; this.peck = 0; this.len = null; this.edgeTail = false;
+    this.still = 0; this.stillSig = '';      // TAPER / TURN: how much Ø is still on (the Pi says it for a cone that is there already); valid for these sizes and this taper only
     this.passLim = [4, 6]; this.alu = false;      // the depth guard: most Ø per pass in steel and in aluminium (Face: half, in mm); aluminium only when the job says so
     this.lim = [null, null, null]; this.limitsOk = true; this.zero = { x: false, z: false };
     this.kbd = 'els'; this.kbdAt = 0; this.ui = 'kw'; this.seq = 0; this.note = null;
@@ -315,7 +316,9 @@ export class H5Sim {
     if (has('starts') && (j.starts < 1 || j.starts > 124)) return err('starts out of range');
     if (has('passes') && (j.passes < 1 || j.passes > 999)) return err('passes out of range');
     if ('material' in j && j.material && !['steel', 'alu', 'aluminium', 'aluminum'].includes(j.material)) return err('material: steel or alu');
-    this.hush(); this.setup = 0; this.guide = null;
+    if ('still' in j && !(j.still >= 0.05 && j.still <= 250)) return err('still: 0.05 to 250');
+    if ('still' in j && ![3, 4].includes(has('mode') ? j.mode : this.mode)) return err('still: Taper and Turn only');
+    this.hush(); this.still = 0; this.setup = 0; this.guide = null;
     const m = has('mode') ? j.mode : this.mode, sameMode = m === this.mode, aux = typeof j.aux === 'boolean' ? j.aux : null;
     const inside = !TWO_SIDES.includes(m) ? false : m === 6 ? (has('pitch') ? j.pitch < 0 : sameMode && this.inside) : aux !== null ? !aux : sameMode ? !this.aux : m !== 4 && !!this.lastIn[m];
     const sizes = KEYS.some(has), cutoff = typeof j.cutoff === 'boolean' ? j.cutoff && m === 6 : sameMode && !has('mode') && this.cutoff;
@@ -344,6 +347,7 @@ export class H5Sim {
     if (j.rough === 'steps' || j.rough === 'along') this.rough = j.rough === 'steps';
     if ('material' in j) this.alu = ['alu', 'aluminium', 'aluminum'].includes(j.material); else if (has('mode')) this.alu = false;      // the Pi says the material with the job; not known = steel
     this.thickFollow();
+    if (has('still') && [3, 4].includes(this.mode)) { this.still = Math.round(j.still * 1e4) / 1e4; this.stillSig = this.stillSigNow(); }
     return ok();
   }
 
@@ -458,7 +462,7 @@ export class H5Sim {
     if (this.mdNow && !this.mdMove && (m < 2) !== (this.mdNow === 'manual')) throw MODE_LOCK;
     const to = this.slot(m, inside, cutoff), from = this.jobAt;
     if (to === from && this.mode === m) return;
-    this.jobNew();
+    this.jobNew(); this.still = 0;
     if (from === this.slot(this.mode, this.inside, this.cutoff)) this.jobSave();
     this.jobAt = to; this.lastIn[m] = to >= 13 && to < 26; this.mode = m; this.setup = 0; this.cutoff = to === 26;
     const j = this.jobs.get(to), was = this.jobs.get(from), wm = from === 27 ? 13 : from === 26 ? 6 : from % 13, pass = passMode(m);
@@ -616,7 +620,7 @@ export class H5Sim {
     if (code >= 310 && code < 340) return void this.fieldAction(Math.floor(code / 10) - 31, code % 10);
     if (code !== 380 && code !== 340 && code !== 346) this.setup = 0;
     if (code === 340) this.sideKey();
-    else if (code === 342) { this.jobNew(); this.mn.hx = null; }
+    else if (code === 342) { this.jobNew(); this.still = 0; this.mn.hx = null; }
     else if (code === 343) this.onePass(0);
     else if (code === 344) this.onePass(0.05);
     else if (code === 345) { this.sharp = !this.sharp; if (this.mode === 7 && this.pick >= 12) this.applyThread(this.pick); }
@@ -803,6 +807,10 @@ export class H5Sim {
   }
 
 
+  // how much Ø is still on, 0 = not known: only for these sizes, this taper and this mode (kwStillNow)
+  stillSigNow() { return JSON.stringify([this.mode, this.aux, Math.round(this.cone * 1e5), KEYS.map((k) => (this.getStop(k) === null ? null : r4(this.getStop(k) + this.org[k[0]])))]); }
+  stillNow() { return this.still > 0 && (this.mode === 3 || this.mode === 4) && this.stillSig === this.stillSigNow() ? this.still : 0; }
+
   // ---------------------------------------------------------------- the depth guard (kwPassGuard in kw_ui.cpp): START refuses a pass deeper than the machine allows
   // Ø per pass, Face in mm. A plunge of GROOVE or CUTOFF without pecking is no pass depth: the blade width and the feed decide the load there.
   guard() {
@@ -811,7 +819,8 @@ export class H5Sim {
     const r = this.roles(), v = r.map((k, i) => (this.getStop(k) === null ? null : i >= 2 ? Math.abs(du(this.getStop(k))) : du(this.getStop(k))));
     if (co && !(this.len > 0 && this.blade > 0)) return null;
     if (v.some((q, i) => q === null && !(m === 6 && i < 2))) return null;
-    const depth = m === 5 ? Math.abs(v[1] - v[0]) : Math.abs(v[2] - v[3]), base = du(this.passLim[this.alu ? 1 : 0]), face = m === 5;
+    let depth = m === 5 ? Math.abs(v[1] - v[0]) : Math.abs(v[2] - v[3]); const sd = du(this.stillNow()); if (sd > 0 && sd < 2 * depth) depth = Math.trunc(sd / 2);
+    const base = du(this.passLim[this.alu ? 1 : 0]), face = m === 5;
     if (depth <= 0 || base <= 0) return null;
     const lim = face ? Math.trunc(base / 2) : base, fin = du(this.finish);
     const each = (k) => { const e = m === 7 ? (k > 1 ? depth * (1 - Math.pow(1 - 1 / k, 1.25)) : depth) : m !== 6 && k > 1 && fin > 0 && depth > 2 * fin ? (depth - fin) / (k - 1) : depth / k; return Math.round(face ? e : 2 * e); };
@@ -956,6 +965,7 @@ export class H5Sim {
     this.end = end; this.jobNew(); this.note = null; this.endX = this.x + this.org.x;
     this.done = end === 'done' && passMode(this.mode) ? 1 : 0;
     this.pbpEnd(run, pd, pn, end === 'done');
+    if (this.end === 'done') this.still = 0;
   }
   stopAll() { this.finishRun('stopped'); this.held = null; this.moveTo = null; this.live = false; }
   holdState() {
@@ -987,13 +997,14 @@ export class H5Sim {
     // main axis = along the cut, aux axis = the depth
     const [M, A] = face ? ['x', 'z'] : ['z', 'x'], [ms, me, as, ae] = face ? [xs, xe, zs, ze] : [zs, ze, xs, xe], out = -sgn(ae - as), away = as + out * SAFE;
     const depth = Math.abs(ae - as), fin = m === 7 ? 0 : this.finish, starts = this.starts, total = n * starts;
+    const sn = m === 3 || m === 4 ? this.stillNow() : 0, sc = sn > 0 && sn / 2 < depth ? sn / 2 / depth : 1, dEff = sc < 1 ? sn / 2 : depth;      // a taper that is there already: the passes count from the metal, none cuts air
     const dd = Math.round(depth * 1e4), rem = Math.max(0, dd - this.pbpDone);
     const left = (p) => {
       if (this.pbpRun && dd > 0) { this.pbpDepth = dd; if (p <= 0) return rem / dd; this.pbpEach = this.pbpEachFn(dd); return Math.max(0, rem - this.pbpEach) / dd; }
       if (this.pbpRest && dd > this.pbpDone) { this.pbpDepth = dd; return passLeft(m, p, n, rem / 1e4, fin) * rem / dd; }
-      return p <= 0 && this.once && m !== 7 && depth > 0 ? Math.min(1, (this.take / 2 + 0.2) / depth) : passLeft(m, p, n, depth, fin);
+      return p <= 0 && this.once && m !== 7 && depth > 0 ? Math.min(1, (this.take / 2 + 0.2) / depth) : sc * passLeft(m, p, n, dEff, fin);
     }, at = (p) => ae - (ae - as) * left(p);
-    const stairs = m === 3 && this.rough && !this.once ? stairPasses(n, depth, fin) : 0, k = m === 3 ? out * this.cone / 2 : 0;   // the taper: aux per mm of main
+    const stairs = m === 3 && this.rough && !this.once && sc === 1 ? stairPasses(n, depth, fin) : 0, k = m === 3 ? out * this.cone / 2 : 0;   // the taper: aux per mm of main
     if (out > 0 ? this[A] < away : this[A] > away) go(0, 'rapid', { [A]: away });
     go(0, 'rapid', { [M]: ms }); go(0, 'rapid', { [A]: as });
     for (let i = 1; i <= total; i++) {
@@ -1405,7 +1416,7 @@ export class H5Sim {
       ...(alarm ? { alarm } : {}), ...(this.carLock ? { cl: true } : {}), ...(this.md ? { md: this.md, mdNow: this.mdNow } : {}), ...(this.manual() ? { man: this.manView() } : {}),
       lim: { chuck: this.limShown(0), tail: this.limShown(1), xout: this.limShown(2), ok: this.limitsOk }, zero: { ...this.zero }, rough: this.rough ? 'steps' : 'along',
       cutoff: this.cutoff && this.mode === 6, blade: this.blade, peck: this.peck, len: this.len, edge: this.edgeTail ? 'tail' : 'chuck',
-      passLim: { steel: this.passLim[0], alu: this.passLim[1] }, material: this.alu ? 'alu' : 'steel', deep: this.deepView(),
+      passLim: { steel: this.passLim[0], alu: this.passLim[1] }, material: this.alu ? 'alu' : 'steel', still: this.stillNow(), deep: this.deepView(),
       prg: { spindle: !!prg, rpm: prg ? this.scan.rpm : 0 }, reset: !this.permitRelay(), tap: this.tapView(),
       promptKind: alarm ? 3 : p.kind, ctx: 0, prompt: p.text,
       gc: this.mode === 9 ? { index: this.progIndex, count: names.length, progress: this.run && this.locked ? r3(this.run.progress()) : 0, prog: this.wanted, cmd: this.run && this.locked ? this.run.cmd : '' } : null,

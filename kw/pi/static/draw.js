@@ -508,7 +508,7 @@ export class PartView {
       let D = dims.filter((d) => (d.type === 'dia' || d.type === 'angle') === (row === 'top')); if (!D.length) continue;
       let vs = TAG.val; const mk = () => D.map((d) => {
         const empty = d.value === null || d.value === undefined || d.value === '';
-        c.font = `600 ${vs}px ${FONT}`; const v = empty ? 0 : c.measureText(String(d.value)).width; c.font = `500 ${TAG.lab}px ${FONT}`;
+        c.font = `600 ${vs}px ${FONT}`; const v = (empty ? 0 : c.measureText(String(d.value)).width) + (d.from ? 78 : 0); c.font = `500 ${TAG.lab}px ${FONT}`;
         const w = Math.max(96, v, c.measureText(d.label || '').width) + 2 * TAG.pad, z = d.type === 'len' ? (d.z0 + d.z1) / 2 : d.z;
         return { d, w, ax: Math.max(2, Math.min(W - 2, this.X(z))), empty };
       });
@@ -566,6 +566,7 @@ export class PartView {
       const m = String(d.value).match(/^(.*?)(\.?0*)$/), keep = st === 'ask' || d.live || !String(d.value).includes('.'), a = keep ? String(d.value) : m[1], b = keep ? '' : m[2]; c.font = `600 ${vs}px ${FONT}`; c.textAlign = 'right';
       const wb = b ? c.measureText(b).width : 0; if (b) { c.fillStyle = P.lab; c.fillText(b, x + w - TAG.pad, y + h - 10); } c.fillStyle = st === 'ask' && d.live ? P.ask : P.txt; c.fillText(a, x + w - TAG.pad - wb, y + h - 10);
     }
+    if (d.from && !t.empty) { c.font = `500 17px ${FONT}`; c.textAlign = 'left'; c.fillStyle = P.sec; c.fillText('from part', x + TAG.pad, y + h - 12); }
     c.restore();
   }
   tagOf(id) { return this.tags.find((t) => t.id === id) || null; }

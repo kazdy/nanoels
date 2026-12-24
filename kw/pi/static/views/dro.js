@@ -12,14 +12,14 @@ import { pickTool } from './lathe/pickers.js';
 import { alarmCard } from './lathe/cards.js';
 import { askLimits } from './lathe/zeros.js';
 import { overButton, barButton } from './lathe/startover.js';
-import { FreeStock, toLine, nearest, between } from './lathe/free.js';
+import { toLine, nearest, between } from './lathe/free.js';
 
 const MM = 1280 / 155, SCALES = [['FIT', 0], ['5:1', 5 * MM], ['1:1', MM], ['1:5', MM / 5]], KEY = 'kw-dro2';      // MM: px per mm on the 7" panel
 export function mount(el, app) {
   const P = app.points, O = { stop: true, sound: false, part: true, names: true, lock: false, list: true, scale: 'FIT', ...(() => { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch { return {}; } })() };
   const store = () => { try { localStorage.setItem(KEY, JSON.stringify(O)); } catch { /* sandboxed page: kept until reload */ } };
-  let said = false, shown = false, stock = null, auto = false, passed = new Set(), dir = { z: 0, r: 0 }, was = null, feed = 0, feedAt = null, M = null, beepAt = 0, sang = false, sig = '', alarmOn = '';
-  const L = () => app.lathe, st = () => app.els.st, free = (s) => s && !s.on && !s.paused, byHand = (s) => free(s) || s && s.on && s.mode < 2;      // feeding along Z or X cuts like driving by hand
+  let said = false, shown = false, auto = false, passed = new Set(), dir = { z: 0, r: 0 }, was = null, feed = 0, feedAt = null, M = null, beepAt = 0, sang = false, sig = '', alarmOn = '';
+  const L = () => app.lathe, st = () => app.els.st, free = (s) => s && !s.on && !s.paused;
 
   // ---------------------------------------------------------------- readouts
   const axis = (k) => {
@@ -56,15 +56,10 @@ export function mount(el, app) {
   const work = h('div.dwork', {}, stage, side, col), root = h('div.dro', {}, h('div.dtop', {}, ax.x.root, ax.z.root), work, over); el.append(root);
   const view = new PartView(cv, { onDim: (id) => { if (id === 'stick') { app.go('lathe', 'zeros'); L().zeros(true, 'dro'); return; } if (id.startsWith('sec-')) askSection(app, P.section, id.slice(4)); }, onMark: (i, to, how) => { if (!shown) return; if (M && how === 'tap') { mark(P.pts[P.shown[i]]); return; } P.onMark(i, to, how, { tap: target, drag: !O.lock }); }, onTap: (q) => (O.part && !M ? P.tap(q, view) : false), onLine: (q, how, by) => { if (!O.part || M || !free(st())) return false; if (O.lock) { if (how === 'move' && !said) { said = true; toast('LOCK is on: MORE, then LOCK lets you pull points and lines', 'warn', 5000); } if (how !== 'move') said = false; return how === 'hit' ? !!P.lineAt(q, view.k) : false; } return P.onLine(q, how, by, view.k); } });
   view.corner = 128; const alarm = alarmCard();
-  const newBar = (old = null) => { stock = old; if (old) stockFor = partSign(); if (shown) paint(); };
-  function freshStock() { const d = Math.max(P.bar, P.shape.max); stock = d > 0 ? new FreeStock(d, Math.max(P.shape.end, P.pts.length ? 0 : 60), P.faceZ(), P.turned.length ? P.barAt : null) : null; }
-  // the drawn metal belongs to the bar and the points of now, also before the next status comes
-  const sameBar = () => { if (stock && stockFor === partSign()) return; if (!stock || !stock.touched || stock.d !== Math.max(P.bar, P.shape.max)) freshStock(); else if (Math.abs(stock.z0 - P.faceZ()) > 1e-3) stock.start(P.faceZ()); stockFor = partSign(); };
-  const partSign = () => `${Math.max(P.bar, P.shape.max)}|${Math.ceil(P.shape.end / 30)}|${P.faceZ()}|${JSON.stringify(P.turned)}`; let stockFor = '';
   function draw(s) {
-    if (!shown || !s) return; if (free(s)) sameBar(); const base = L().plainScene(s, { bar: Math.max(P.barAt(P.shape.end || 0), P.shape.max) }), S = P.sceneOf(base, L().point, { sizes: false, names: O.names });
+    if (!shown || !s) return; const base = L().plainScene(s, { bar: Math.max(P.part.max(), P.shape.max) }), S = P.sceneOf(base, L().point, { sizes: false, names: O.names });
     if (!O.part) { S.final = null; S.icons = null; }
-    view.set({ ...S, model: stock, dims: [], cross: true, axes: true, over: O.part && !!(S.final && S.final.length), pad: 84, scale: (SCALES.find((q) => q[0] === O.scale) || SCALES[0])[1] || null });
+    view.set({ ...S, dims: [], cross: true, axes: true, over: O.part && !!(S.final && S.final.length), pad: 84, scale: (SCALES.find((q) => q[0] === O.scale) || SCALES[0])[1] || null });
   }
 
   // ---------------------------------------------------------------- targets
@@ -113,7 +108,7 @@ export function mount(el, app) {
   // ---------------------------------------------------------------- painting
   function paintAlarm(s) { const t = !app.els.connected ? 'NO LINK' : s && (s.alarm || (s.estop ? 'E-STOP' : '')) || ''; if (t === alarmOn) return; alarmOn = t; clear(over); over.classList.toggle('on', !!t); if (t) alarm.paint(over, t); }
   function paint() {
-    if (!shown || !app.lathe) return; const s = st(), q = L(); numbers(s); again.paint(s); barb.paint(s); paintAlarm(s); const t = app.tool(app.active.tool), k = JSON.stringify([P.section, P.hist.size, P.pts, P.bar, P.face, P.turned, O, auto, q.point, !!q.go, M && [M.a, M.b], app.active.tool, P.name]); if (M && M.live && k === sig) M.live();
+    if (!shown || !app.lathe) return; const s = st(), q = L(); numbers(s); again.paint(s); barb.paint(s); paintAlarm(s); const t = app.tool(app.active.tool), k = JSON.stringify([P.section, P.hist.size, P.pts, P.bar, P.face, O, auto, q.point, !!q.go, M && [M.a, M.b], app.active.tool, P.name]); if (M && M.live && k === sig) M.live();
     if (k !== sig) {
       sig = k; paintSide(); work.classList.toggle('wide', !O.list && !M && P.section < 0); listBtn.classList.toggle('on', O.list && !M); for (const b of scaleBar.children) b.classList.toggle('on', b.dataset.s === O.scale); autoBtn.classList.toggle('on', auto); step.lastChild.style.display = q.go || auto ? '' : 'none'; step.style.display = P.pts.length ? '' : 'none';
       toolName.textContent = t ? t.id : 'TOOL'; toolIcon(pic, t || { kind: 'turn' }, { pad: 2, live: t && isLive(t) ? t.live || 'radial' : null }); requestAnimationFrame(() => view.resize());
@@ -124,18 +119,17 @@ export function mount(el, app) {
     const now = performance.now(), r = Math.abs(s.x.pos), z = s.z.pos;
     if (was) { const dz = z - was.z, dr = r - was.r; if (Math.hypot(dz, dr) > 0.02) { const l = Math.hypot(dz, dr); dir = { z: dz / l, r: dr / l }; } }
     was = { z, r }; if (!feedAt) feedAt = { t: now, z, r }; else if (now - feedAt.t > 400) { const f = s.rpm > 20 ? Math.hypot(z - feedAt.z, r - feedAt.r) / ((now - feedAt.t) / 60000 * s.rpm) : 0; feed = f > 0.004 ? (feed ? 0.5 * feed + 0.5 * f : f) : 0; feedAt = { t: now, z, r }; }
-    if (byHand(s)) { sameBar(); if (stock) { stock.setTool(app.tool(app.active.tool) || { kind: 'turn' }); if (app.zeroing) stock.last = null; else stock.follow(s.x.pos, z); } }
     if (!shown) return; follow(s); sing(); paint();
   }
-  P.on(() => { if (shown) paint(); }); P.shifted = (d) => { if (stock) stock.shift(d); };
+  P.on(() => { if (shown) paint(); });
   return {
     status, conn() { was = feedAt = null; if (shown) paint(); },
     show() { shown = true; sig = ''; requestAnimationFrame(() => { view.resize(); paint(); }); }, hide() { shown = false; auto = false; }, theme() { view.touch(); },
-    active() { if (stock) stock.last = null; sig = ''; paint(); },
+    active() { sig = ''; paint(); },
     line(s) {
       const O2 = (line, kind = '') => ({ state: 'IDLE', cls: 'idle', line, kind }), d = dia(s.x.pos); if (askLimits(s)) return O2('Is the chuck limit still right? MORE, then ZEROS & LIMITS', 'warn'); if (s.promptKind === 2 && s.prompt && /limit|jaws|target|guide/i.test(s.prompt)) return O2(s.prompt, 'warn');
       if (!(s.rpm > 0)) return O2('The spindle stands'); return O2(`${Math.round(Math.PI * d * s.rpm / 1000)} m/min at Ø${short(d, 1)}${feed ? `\n${feed.toFixed(2)} mm per turn` : ''}`);
     },
-    get view() { return view; }, get stock() { return stock; }, options: O, setAuto, newBar,
+    get view() { return view; }, options: O, setAuto,
   };
 }

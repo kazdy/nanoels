@@ -174,11 +174,13 @@ function job(s) {
   const dx = labs(j.v[2] - j.v[3]), dz = labs(j.v[1] - j.v[0]);
   j.depth = j.all ? (s.mode === 5 ? dz : dx) : 0;
   j.len = j.all ? (s.mode === 5 || s.mode === 6 ? dx : dz) : 0;
+  j.sc = 1;
+  if (j.all && (s.mode === 3 || s.mode === 4) && s.stillDu > 0 && s.stillDu < 2 * j.depth) { j.sc = s.stillDu / 2 / j.depth; j.depth = idiv(s.stillDu, 2); }
   return j;
 }
 function passCount(s) { if (s.mode === 6 && s.cutoff) return 1; let n = s.passes * (s.mode === 7 && s.starts > 1 ? s.starts : 1); return n > 0 ? n : 1; }
 function finishing(s, j) { return (s.mode === 3 || s.mode === 4 || s.mode === 5) && s.passes > 1 && s.finishDu > 0 && j.depth > 2 * s.finishDu; }
-function passLeft(s, j, pass) {
+function passLeft0(s, j, pass) {
   let n = passCount(s);
   if (s.mode === 7 && s.starts > 1) { pass = idiv(pass + s.starts - 1, s.starts); n = s.passes; }      // wszystkie zwoje na te sama glebokosc
   if (pass <= 0) return 1;
@@ -187,8 +189,9 @@ function passLeft(s, j, pass) {
   if (finishing(s, j)) return 1 - pass / (n - 1) * (1 - s.finishDu / j.depth);
   return 1 - pass / n;
 }
+function passLeft(s, j, pass) { return j.sc * passLeft0(s, j, pass); }
 function stepCount(s, j) {
-  if (s.mode !== 3 || !s.taperSteps || s.done === 2) return 0;
+  if (s.mode !== 3 || !s.taperSteps || s.done === 2 || j.sc < 1) return 0;
   let n = s.passes - (finishing(s, j) ? 2 : 1);
   return n < 0 ? 0 : n;
 }
@@ -1217,7 +1220,7 @@ class Core {
       else if (dp.peckDu > 0) { a = kwDia(dp.peckDu, s.measure); ml = F('PECK EVERY %s', a); ms = F('then START'); mc = P.act; code = KW_DEEP_OK; }
       else {
         b = kwDia(deepEach(s, j.depth, dp.need, dp.face), s.measure);
-        ml = F('%d PASSES', dp.need); ms = F('%s%s each, then START', dp.face ? '' : 'Ø ', b); mc = P.act; code = KW_DEEP_OK;
+        ml = F('%d PASSES', dp.need); ms = F('%s%s%s each, then START', dp.face ? '' : 'Ø ', b, dp.face ? (s.measure ? ' in' : ' mm') : ''); mc = P.act; code = KW_DEEP_OK;
       }
       lay = SIDE; sl = 'LIMIT'; ss = 'change'; sideCode = U_SETTINGS;
     } else {
@@ -2140,7 +2143,7 @@ export function stateFromStatus(st, { piConnected = true, alarm = null } = {}) {
     piConnected, kbdToPi: st.kbd === 'pi', ip: st.ip, fw: st.fw, alarm: al, done: st.done || 0, takeDu: du(st.take), note: !!st.note, ratioSet: st.ratioSet ?? (st.cone || 0) > 0, pickLeft: !!st.left, sharp: st.sharp !== false,
     finishDu: du(st.finish), maxRpm: st.maxRpm || 0, nowMs: Math.floor(performance.now()), progPm: gc ? Math.round((gc.progress || 0) * 1000) : 0, end: Math.max(0, ['', 'done', 'stopped', 'estop', 'error'].indexOf(st.end || '')),
     hasLim: [some(lim.chuck), some(lim.tail), some(lim.xout)], limDu: [du(lim.chuck), du(lim.tail), du(lim.xout)], limitsOk: lim.ok !== false, zeroXOk: st.zero ? !!st.zero.x : true, zeroZOk: st.zero ? !!st.zero.z : true, taperSteps: st.rough === 'steps', cutoff: !!st.cutoff,
-    passLimDu: [du(st.passLim ? st.passLim.steel : 4), du(st.passLim ? st.passLim.alu : 6)], alu: st.material === 'alu',
+    passLimDu: [du(st.passLim ? st.passLim.steel : 4), du(st.passLim ? st.passLim.alu : 6)], alu: st.material === 'alu', stillDu: du(st.still),
     scMm: [Math.round((sc.x ?? 200) * 100), Math.round((sc.z ?? 200) * 100)], scRev: [!!sc.xrev, !!sc.zrev], scSep: !!sc.sep, scLimDu: du(sc.limit ?? 0.5), scWait: sc.wait ?? 200,
     bladeDu: some(st.blade) ? du(st.blade) : -1, peckDu: du(st.peck), partLenDu: some(st.len) ? du(st.len) : -1, edgeTail: st.edge === 'tail', progNeedsSpindle: !!prg.spindle, progRpm: prg.rpm || 0, needReset: !!st.reset,
     ...(st.tap ? { tapFwd: Math.round(st.tap.fwd * 100), tapBack: Math.round(st.tap.back * 100), tapRpm: st.tap.rpm, tapLenDu: some(st.tap.len) ? du(st.tap.len) : -1, tapTurns: Math.round((st.tap.turns || 0) * 100), tapAt: Math.round(st.tap.at * 100), tapPhase: Math.max(0, ['', 'in', 'back', 'out'].indexOf(st.tap.go)), tapHold: st.tap.phase === 'hold', tapLeft: !!st.tap.left, tapAsk: st.tap.ask === 'out' } : {}),

@@ -3,7 +3,7 @@
 import { h, sheet, toast, undoToast } from '../../ui.js';
 import { B } from '../../els.js';
 import { icon } from '../../icons.js';
-import { MODE, TABS, KEYS, stopOf, outside, passMode, tabOf, num, short } from './model.js';
+import { MODE, TABS, KEYS, stopOf, outside, passMode, tabOf, short } from './model.js';
 
 const running = (st) => !!(st && (st.on || st.paused));
 export function overButton(app) {
@@ -30,15 +30,12 @@ const jobOf = (st) => {
 };
 
 export function startOver(app) {
-  const L = app.lathe, st = app.els.st, dro = app.views.dro, inDro = app.current === 'dro', P = app.points; if (!L || !st || running(st)) return;
+  const L = app.lathe, st = app.els.st, inDro = app.current === 'dro', P = app.points; if (!L || !st || running(st)) return;
   const t = inDro || L.steps ? 'points' : L.tab === 'thread' && st.mode === MODE.TAP ? 'tap' : L.tab, say = (e) => toast(e.message || String(e), 'err', 5000);
 
   // a bar that nobody has cut yet, everywhere it is drawn
-  const fresh = () => {
-    L.panels.tap.reset(); const old = { stock: L.stock, key: L.stockKey, dro: dro.stock }, undoP = P.fresh(false); L.keepStock = false; L.stock = null; dro.newBar(); L.panels.program.fresh(); L.repaint(); L.draw();
-    return () => { undoP(); L.stock = old.stock; L.stockKey = old.key; L.keepStock = !!old.stock; dro.newBar(old.dro); L.repaint(); L.draw(); };
-  };
-  async function bar() { const back = fresh(), undoF = P.fresh(true); if (st.done) await app.els.code(342); undoToast('A new bar. The sizes are still there', () => { undoF(); back(); }); }
+  const fresh = (face = false) => { L.panels.tap.reset(); const back = P.fresh(face); L.panels.program.fresh(); L.repaint(); L.draw(); return () => { back(); L.repaint(); L.draw(); }; };
+  async function bar() { const back = fresh(true); if (st.done) await app.els.code(342); undoToast('A new bar. The sizes are still there', back); }
 
   async function sizes() {
     if (t === 'points') { const old = P.pts.length || P.bar; L.cancelGo(); fresh(); if (old) P.clear(); return; }
@@ -60,7 +57,7 @@ export function startOver(app) {
       await both('THREAD', MODE.THREAD, B.MODE_THREAD); await both('TAPER', MODE.TAPER, B.MODE_CONE); await one('FEED', () => E.setup({ mode: MODE.FEED }), (s) => s.mode === MODE.FEED);
       await plain(); await L.until((s) => s.mode === (passMode(was.mode) && was.mode !== MODE.TAP ? was.mode : MODE.TURN), 700);
     } finally { L.busy = false; }
-    L.panels.chamfer.fresh(); L.panels.tap.reset(); L.chamfer = tab === 'chamfer'; if (P.pts.length || P.bar || P.face !== null || P.turned.length) { P.name = ''; P.change([], '', 0, null); jobs.points = true; }
+    L.panels.chamfer.fresh(); L.panels.tap.reset(); L.chamfer = tab === 'chamfer'; if (P.pts.length || P.bar || P.face !== null) { P.name = ''; P.change([], '', 0, null); jobs.points = true; }
     L.tab = tab === 'program' || was.mode === MODE.TAP ? 'points' : tabOf(E.st, L.chamfer) === tab ? tab : 'points'; L.repaint(); L.draw(); const home = { ...{ mode: E.st.mode, aux: outside(E.st) }, ...(E.st.cutoff ? { cutoff: true } : {}) };
     undoToast('Everything is cleared. Zeros, limits and tools are still there', async () => { L.busy = true; try { for (const j of jobs) await E.setup(j); const h2 = jobs.find((j) => j.mode === home.mode && j.aux === home.aux && !!j.cutoff === !!home.cutoff); await E.setup(h2 || home); if (jobs.points) P.undo(); back(); } catch (e) { say(e); } finally { L.busy = false; L.repaint(); } });
   }
@@ -93,5 +90,5 @@ export function helpFor(L, st) {
   if (running(st) || L.zerosOpen || L.steps || st.done) return ''; const t = L.tab === 'thread' && st.mode === MODE.TAP && !L.askWay ? 'tap' : L.tab;
   if (t === 'points') return L.app.points.pts.length ? '' : HELP.points; if (t === 'program') return st.gc && st.gc.prog ? '' : HELP.program;
   if (t === 'chamfer') { const C = L.panels.chamfer.value; return C.d === null && !C.c ? HELP.chamfer : ''; } if (t === 'tap') return L.panels.tap.empty(st) ? HELP.tap : '';
-  return KEYS.some((k) => stopOf(st, k) !== null && !(st.cutoff && k === 'xi')) ? '' : HELP[t] || '';
+  const own = L.auto.from(st); return KEYS.some((k) => stopOf(st, k) !== null && !own.has(k) && !(st.cutoff && k === 'xi')) ? '' : HELP[t] || '';
 }

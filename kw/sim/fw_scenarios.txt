@@ -3000,6 +3000,57 @@ pi 0
 pi 1
 expect material=steel ; deep.need=3
 
+# ------------------------------------------------------------------ a taper that is there already: the Pi says how much Ø is still on
+== still: the guard and the passes use it, no pass cuts air
+go 41 -2
+ws {"t":"setup","mode":3,"cone":0.1,"passes":2,"pitch":0.2,"aux":true,"rough":"along","zr":0,"zl":20,"xo":-20,"xi":-15}
+expect still=0 ; deep.each=9.8 ; deep.need=4
+start
+expect setup=0 ; prompt~too much
+ws {"t":"setup","mode":3,"cone":0.1,"passes":2,"pitch":0.2,"aux":true,"rough":"along","zr":0,"zl":20,"xo":-20,"xi":-15,"still":1}
+expect still=1 ; deep=null
+start
+expect setup=3
+start
+cut 1 10
+expect d=31.2+-0.03 ; still=1
+run
+expect end=done ; dmin=30+-0.03 ; still=0
+== still: it belongs to these sizes, this taper and this job only
+go 41 -2
+ws {"t":"setup","mode":3,"cone":0.1,"passes":2,"pitch":0.2,"aux":true,"rough":"along","zr":0,"zl":20,"xo":-20,"xi":-15,"still":1}
+expect still=1 ; deep=null
+ws {"t":"setup","passes":2}
+expect still=0 ; deep.each=9.8
+ws {"t":"setup","mode":3,"cone":0.1,"passes":2,"aux":true,"zr":0,"zl":20,"xo":-20,"xi":-15,"still":1}
+expect still=1
+ws {"t":"stopset","axis":"x","side":"a","pos":-14.9}
+expect still=0
+ws {"t":"setup","mode":3,"cone":0.1,"passes":2,"aux":true,"zr":0,"zl":20,"xo":-20,"xi":-15,"still":1}
+expect still=1
+ws {"t":"setup","cone":0.2}
+expect still=0
+ws {"t":"setup","mode":3,"cone":0.1,"passes":2,"aux":true,"zr":0,"zl":20,"xo":-20,"xi":-15,"still":1}
+expect still=1
+ws {"t":"setup","mode":4,"aux":true}
+ws {"t":"setup","mode":3,"aux":true}
+expect still=0
+ws {"t":"setup","id":7,"mode":7,"pitch":2,"passes":2,"zr":-2,"zl":3,"xo":-10,"xi":-8,"still":1}
+expect err~Taper and Turn only
+ws {"t":"setup","id":8,"mode":3,"still":0}
+expect err~still: 0.05 to 250
+ws {"t":"setup","id":9,"mode":3,"still":300}
+expect err~still: 0.05 to 250
+== still: a turn that is nearly done, and a stop does not forget it
+go 41 -2
+ws {"t":"setup","mode":4,"pitch":0.2,"passes":2,"aux":true,"zr":0,"zl":10,"xo":-20,"xi":-15,"still":1}
+expect still=1 ; deep=null
+start
+start
+cut 1 5
+expect d=30.2+-0.03
+stop
+expect still=1
 # ------------------------------------------------------------------ scales on X and Z (2a): the crank and an open half nut
 == scales: not there = as always, the ELS knows nothing about the hand
 expect x.scale=null ; z.scale=null ; sc=null

@@ -65,6 +65,8 @@ function fnv(s) { let h = 2166136261; for (const c of enc.encode(s)) h = Math.im
   const dx = labs(j.v[2] - j.v[3]), dz = labs(j.v[1] - j.v[0]);
   j.depth = j.all ? (s.mode === 5 ? dz : dx) : 0;
   j.len = j.all ? (s.mode === 5 || s.mode === 6 ? dx : dz) : 0;
+  j.sc = 1;
+  if (j.all && (s.mode === 3 || s.mode === 4) && s.stillDu > 0 && s.stillDu < 2 * j.depth) { j.sc = s.stillDu / 2 / j.depth; j.depth = idiv(s.stillDu, 2); }
   return j;
 }''',
     'passText': '''function passText(s, j, w = 0) {
