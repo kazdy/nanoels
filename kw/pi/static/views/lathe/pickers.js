@@ -5,7 +5,9 @@ import { cutting } from '../../cutting.js';
 import { toolIcon, isTail, isLive, TAIL_NAMES } from '../../tooldraw.js';
 import { seatOf } from '../../toollib.js';
 import { pickInsert } from '../toolwizard.js';
-import { short, halfAngle, outside, depthOf, stopOf, roles, dia, prepDia } from './model.js';
+import { short, halfAngle, outside, stopOf, roles, dia, prepDia } from './model.js';
+import { LEVELS } from './depth.js';
+import { taperText } from './pointlist.js';
 
 export const threadSetup = (p, { left = false, aux = true, sharp = false } = {}) => ({ mode: MODE.THREAD, pitch: left ? -p.pitch : p.pitch, starts: 1, passes: threadPasses(p), aux, pick: p.i, xo: -(aux ? p.dia : tipDia(p, sharp)) / 2, xi: -(aux ? rootDia(p, sharp) : boreDia(p)) / 2 });
 // before the thread: the bar turned to size, or the hole bored; the thread is remembered
@@ -16,11 +18,10 @@ const tile = (big, sub, fn, cls = '', tag = '') => h('button.ptile' + cls, { onc
 // cutting data for what the lathe is set to do now; null without a material
 export function advice(app, st, kindIn) {
   const mat = app.material(app.workMaterial); if (!mat || !st) return null;
-  const r = roles(st), xs = stopOf(st, r[2]), tool = app.tool(app.active.tool), D = depthOf(st);
+  const r = roles(st), xs = stopOf(st, r[2]), tool = app.tool(app.active.tool);
   const kind = kindIn || (st.mode === MODE.THREAD ? 'thread' : st.mode === MODE.CUT ? 'groove' : 'rough'), d = Math.max(3, dia(xs !== null ? xs : st.x.pos));
   const cd = cutting({ material: mat, toolMat: tool && tool.material === 'hss' ? 'hss' : 'carbide', kind, dia: d, machine: app.machine }); if (!cd || cd.error) return null;
-  const ap = cd.ap || 0, cuts = ![MODE.THREAD, MODE.CUT].includes(st.mode) && D && ap ? Math.max(1, Math.ceil((D - (st.finish || 0)) / ap - 1e-6)) + (st.finish > 0 && D > 2 * st.finish ? 1 : 0) : 0;
-  return { ...cd, mat, d, passes: cuts, name: mat.name.split(' ')[0] };
+  return { ...cd, mat, d, name: mat.name.split(' ')[0] };
 }
 
 export function pickFeed(L) {
@@ -55,20 +56,30 @@ export function pickTaper(L) {
   const { app } = L, st = L.st; let out = outside(st); const use = (cone, done) => { done(); app.els.setup({ mode: MODE.TAPER, cone, aux: out }).catch(L.err); }, side = h('div.seg', {}), sides = () => side.replaceChildren(...[[true, 'Outside'], [false, 'Inside']].map(([k, l]) => h('button' + (out === k ? '.on' : ''), { onclick: () => { out = k; sides(); } }, l))); sides();
   const type = (title, unit, f, hint, done) => async () => { const v = await numpad({ title, unit, hint, check: (q) => (f(q) > 0 && f(q) <= 12 ? null : 'This angle is not possible') }); if (v > 0) use(f(v), done); };
   sheet({ title: 'Which taper?', width: 980, body: (done) => h('div', {}, h('div.row', { style: { marginBottom: '10px' } }, side, h('div.dim', {}, 'outside on a shaft, inside in a hole')), h('div.ptiles.c4', {}, TAPERS.map((t) => tile(t.label, t.sub, () => use(t.ratio, done), st.ratioSet !== false && Math.abs(t.ratio - st.cone) < 2e-5 ? '.on' : '', `${halfAngle(t.ratio).toFixed(3)}° on the slide`))),
-    h('div.g3', { style: { marginTop: '12px' } }, h('button.big', { onclick: type('Half angle', '°', ratioOf.half, 'what a compound slide would be set to', done) }, 'TYPE HALF ANGLE'), h('button.big', { onclick: type('Full angle', '°', ratioOf.full, 'both sides together', done) }, 'TYPE FULL ANGLE'), h('button.big', { onclick: type('1 : N', '', ratioOf.n, 'the Ø changes 1 mm on N mm of length', done) }, 'TYPE 1 : N'))) });
+    h('div.g3', { style: { marginTop: '12px' } }, h('button.big', { onclick: type('Half angle', '°', ratioOf.half, 'what a compound slide would be set to', done) }, 'TYPE HALF ANGLE'), h('button.big', { onclick: type('Full angle', '°', ratioOf.full, 'both sides together', done) }, 'TYPE FULL ANGLE'), h('button.big', { onclick: type('1 : N', '', ratioOf.n, 'the Ø changes 1 mm on N mm of length', done) }, 'TYPE 1 : N')),
+    h('div.g2', { style: { marginTop: '12px' } }, h('button.big', { onclick: () => { done(); app.points.barSheet(); } }, 'TOUCH A TAPER THAT IS THERE'), app.points && app.points.part.taper(!outside(st)) ? h('button.big.primary', { onclick: () => { done(); sameAngle(L); } }, 'SAME ANGLE AS THE PART') : null)) });
 }
 
-export async function pickPasses(L) {
-  const st = L.st, D = depthOf(st), a = advice(L.app, st), set = (n) => L.setPasses(n);
-  if (!D || st.mode === MODE.THREAD || st.mode === MODE.CUT) { const v = await numpad({ title: st.mode === MODE.CUT ? 'How many steps?' : 'How many passes?', int: true, value: st.passes, chips: [1, 2, 3, 5, 8, 12], check: (q) => (q > 200 ? 'Too many' : null) }); if (v >= 1) set(v); return; }
-  const f = st.finish > 0 && D > 2 * st.finish ? st.finish : 0, n = (dep) => Math.max(1, Math.ceil((D - f) / dep - 1e-6)) + (f ? 1 : 0), opts = [0.1, 0.25, 0.5, 1].filter((d) => d <= D * 1.01 && n(d) <= 60); if (a && a.ap && a.ap <= D && !opts.some((d) => Math.abs(d - a.ap) < 0.03)) opts.push(a.ap); opts.sort((p, q) => p - q);
-  sheet({ title: 'How deep is one pass?', sub: `${short(D, 2)} mm to take off per side${f ? `, the last ${short(f)} mm for finishing` : ''}`, width: 860, body: (done) => h('div', {}, h('div.ptiles.c4', {}, opts.map((d) => tile(`${short(d, 2)} mm`, `${n(d)} ${n(d) === 1 ? 'pass' : 'passes'}`, () => { done(); set(n(d)); }, n(d) === st.passes ? '.on' : '', a && Math.abs(d - a.ap) < 0.03 ? `good for ${a.name}` : a && d > a.ap * 1.5 ? `heavy for ${a.name}` : ''))),
-    h('div.row.end', { style: { marginTop: '12px' } }, h('button.big', { onclick: async () => { const v = await numpad({ title: 'How deep is one pass?', unit: 'mm per side', check: (q) => (n(q) > 200 ? 'Too many passes' : null) }); if (v > 0) { done(); set(n(v)); } } }, 'TYPE THE DEPTH'), h('button.big', { onclick: async () => { const v = await numpad({ title: 'How many passes?', int: true, value: st.passes }); if (v >= 1) { done(); set(v); } } }, 'TYPE HOW MANY'))) });
+export async function pickPasses(L) { const v = await numpad({ title: 'How many passes?', int: true, value: L.st.passes, chips: [1, 2, 3, 5, 8, 12], check: (q) => (q > 200 ? 'Too many' : null) }); if (v >= 1) L.setPasses(v); }
+// how deep one pass goes, as the Ø that it takes off. Three levels set depth, feed and the last pass together; without a number of your own it follows material, tool and part
+export async function pickDepth(L) {
+  const st = L.st, p = L.auto.plan(st), u = p.unit, all = LEVELS.map((l) => [l, L.auto.plan(st, l).hint]), face = p.job === 'face';
+  const v = await numpad({ title: face ? 'How deep is one pass?' : 'How much off the Ø in one pass?', unit: 'mm', value: short(p.doc, 2), hint: p.hint.why ? `less than usual: ${p.hint.why}` : p.mat ? `for ${p.mat.name.split(' ')[0]} on this lathe` : 'no material chosen: numbers for steel',
+    chips: all.map(([l, q]) => ({ label: `${l} ${u}${short(q.doc, 2)}`, value: l })), clearLabel: p.typed ? `✕ auto ${u}${short(p.hint.doc, 2)}` : '', check: (q) => (q > p.cap ? `${u}${p.cap} at most on this lathe` : q < 0.02 ? 'More than 0.02, please' : null) });
+  if (v === null || !L.sameJob(st)) return; if (v === 'clear') await L.auto.depth(null); else if (LEVELS.includes(v)) { await L.auto.setLevel(v, (f) => setFinish(L, f)); toast(`${v}: ${u}${short(L.auto.plan(L.st).doc, 2)} per pass, feed and last pass are set too`, 'ok'); } else if (v > 0) await L.auto.depth(v);
+}
+// a cut parallel to a taper that is on the part already: only how much
+export async function sameAngle(L) {
+  const st = L.st, P = L.app.points, part = P.part, out = outside(st), t = part.taper(!out); if (!t) return; if (t.grows !== out) { toast(`This taper gets ${out ? 'thinner' : 'wider'} to the chuck: the lathe cannot cut it from this side`, 'warn', 6000); return; }
+  const p = L.auto.plan(st), most = Math.min(p.cap, p.doc + (st.finish > 0 ? 2 * st.finish : 0)), v = await numpad({ title: 'How much off the Ø?', unit: 'mm', hint: `along the taper, ${taperText(t)}`, check: (q) => (q > most + 1e-9 ? `Ø ${short(most, 2)} at most in one go, see depth per pass` : out && q >= t.d0 ? 'More than the part has' : q <= 0 ? 'More than 0, please' : null) }); if (!(v > 0) || !L.sameJob(st)) return;
+  const s = out ? -1 : 1, d0 = t.d0 + s * v, behind = out ? part.at(t.z1 + 0.5) : part.wall(t.z1 + 0.5), on = Math.abs(behind - t.d1) < 0.05 + t.cone * 0.6 ? v / t.cone : 0, start = out ? Math.max(t.d1, part.max(t.z0, t.z1)) : Math.min(t.d1, part.wall(t.z1) || t.d1), air = !out || d0 - 2 * t.cone > 0.5 ? 2 : 0, e = d0 + s * t.cone * air, X = (d) => -Math.max(0, d) / 2;
+  L.app.els.setup({ mode: MODE.TAPER, aux: out, cone: t.cone, rough: 'along', passes: st.finish > 0 && v > 4 * st.finish ? 2 : 1, zr: t.z0 - air, zl: Math.round((t.z1 + on) * 1000) / 1000, ...(out ? { xo: X(start), xi: X(e) } : { xi: X(start), xo: X(e) }) }).catch(L.err);
 }
 
+export async function setFinish(L, v) { for (let i = 0; i < 4 && Math.abs((L.st.finish ?? 0) - v) > 1e-6; i++) { const was = L.st.finish; try { await L.app.els.code(349); } catch (e) { L.err(e); return; } await L.until((s) => s.finish !== was, 900); } }
 export function pickFinish(L) {
-  const st = L.st, go = async (v, done) => { done(); for (let i = 0; i < 4 && Math.abs((L.st.finish ?? 0) - v) > 1e-6; i++) { const was = L.st.finish; try { await L.app.els.code(349); } catch (e) { L.err(e); return; } await L.until((s) => s.finish !== was, 900); } };
-  sheet({ title: 'Last pass', sub: 'A light last cut gives the size and the finish. It is taken off per side', width: 760, body: (done) => h('div.ptiles.c4', {}, [[0, 'none', 'all passes are equal'], [0.05, '0.05', 'mm'], [0.1, '0.10', 'mm'], [0.2, '0.20', 'mm']].map(([v, l, s]) => tile(l, s, () => go(v, done), Math.abs((st.finish ?? 0) - v) < 1e-6 ? '.on' : ''))) });
+  const st = L.st, face = st.mode === MODE.FACE, u = face ? 1 : 2;
+  sheet({ title: 'Last pass', sub: `A light last cut gives the size and the finish${face ? '' : '. So much comes off the Ø'}`, width: 760, body: (done) => h('div.ptiles.c4', {}, [0, 0.05, 0.1, 0.2].map((v) => tile(v ? `${face ? '' : 'Ø '}${short(v * u)}` : 'none', v ? 'mm' : 'all passes are equal', () => { done(); setFinish(L, v); }, Math.abs((st.finish ?? 0) - v) < 1e-6 ? '.on' : ''))) });
 }
 
 export function pickMaterial(L) {
@@ -76,8 +87,8 @@ export function pickMaterial(L) {
   const paint = () => {
     const a = advice(app, st), canUse = a && !st.on && st.mode !== MODE.THREAD && st.mode !== MODE.PROGRAM;
     box.replaceChildren(h('div.ptiles.c4', {}, app.materials.map((m) => tile(m.name.split(' ')[0], m.name.split(' ').slice(1).join(' ') || ' ', () => { app.setMaterial(m.id); L.repaint(); paint(); }, app.workMaterial === m.id ? '.on' : ''))),
-      h('div.advice', {}, a ? h('div.grow', {}, h('b', {}, `${a.rpm} rpm${st.mode === MODE.THREAD ? '' : `, feed ${short(a.f)}`}${a.passes ? `, ${a.passes} ${a.passes === 1 ? 'pass' : 'passes'}` : ''}`), h('span', {}, `for ${a.mat.name} at Ø${short(a.d, 1)}${a.vc ? `, ${a.vc} m/min` : ''}${a.ap ? `, up to ${short(a.ap, 2)} mm deep` : ''}. Turn SPEED on the panel to ${a.rpm}`)) : h('div.grow.dim', {}, 'Choose the material: speed, feed and depth are worked out for it'),
-        canUse ? h('button.big.primary', { onclick: () => { close(); L.app.els.setup({ pitch: a.f * (st.pitch < 0 ? -1 : 1), aux: outside(st), ...(a.passes ? { passes: a.passes } : {}) }).then(() => toast('Feed and passes are set. Speed is on the SPEED knob', 'ok')).catch(L.err); } }, a.passes ? 'USE FEED AND PASSES' : 'USE THIS FEED') : null));
+      h('div.advice', {}, a ? h('div.grow', {}, h('b', {}, `${a.rpm} rpm${st.mode === MODE.THREAD ? '' : `, feed ${short(a.f)}`}`), h('span', {}, `for ${a.mat.name} at Ø${short(a.d, 1)}${a.vc ? `, ${a.vc} m/min` : ''}${a.ap ? `, up to Ø ${short(2 * a.ap, 1)} per pass` : ''}. Turn SPEED on the panel to ${a.rpm}`)) : h('div.grow.dim', {}, 'Choose the material: speed, feed and depth are worked out for it'),
+        canUse ? h('button.big.primary', { onclick: () => { close(); L.app.els.setup({ pitch: a.f * (st.pitch < 0 ? -1 : 1), aux: outside(st) }).then(() => toast('Feed is set. Speed is on the SPEED knob', 'ok')).catch(L.err); } }, 'USE THIS FEED') : null));
   };
   sheet({ title: 'Material', width: 1040, body: (done) => { close = done; paint(); return box; } });
 }

@@ -4,9 +4,12 @@
 import { h, clear, numpad, toast, undoToast } from '../ui.js';
 import { B } from '../els.js';
 import { PartView } from '../draw.js';
-import { MAX_DIA, checkSize } from '../threads.js';
-import { MODE, TABS, TAB_MODE, tabOf, passMode, MODE_WORD, num, short, dia, stopOf, KEYS, SIDE, roles, names, nameOf, farName, jobStep, check, taperInfo, outside, cycleMinutes } from './lathe/model.js';
-import { CycleStock, geometry, geometryKey, cycleScene, plainScene, toolFor, NOBAR } from './lathe/scene.js';
+import { MAX_DIA, METRIC, checkSize } from '../threads.js';
+import { undercutFor } from '../cutting.js';
+import { autoSizes } from './lathe/auto.js';
+import { nothingToCut } from './lathe/frompart.js';
+import { MODE, TABS, TAB_MODE, tabOf, passMode, MODE_WORD, num, short, dia, stopOf, KEYS, SIDE, roles, names, nameOf, farName, jobStep, check, taperInfo, outside, cycleMinutes, leftAfter, depthOf } from './lathe/model.js';
+import { geometry, jobKey, cycleScene, plainScene, toolFor, NOBAR } from './lathe/scene.js';
 import { cyclePanel, runPanel, feedPanel } from './lathe/cycle.js';
 import { chamferPanel } from './lathe/chamfer.js';
 import { pointsPanel } from './lathe/points.js';
@@ -22,7 +25,7 @@ import { overButton, barButton, helpFor } from './lathe/startover.js';
 const ARRIVE = 0.0051, OVER_W = 128;                               // room of the START OVER button at the bottom left of the drawing
 
 export function mount(el, app) {
-  const L = { app, el, st: null, tab: 'points', chamfer: false, shown: false, mode: { x: 'abs', z: 'abs' }, inc: { x: 0, z: 0 }, go: null, from: {}, stock: null, stockKey: '', runs: null, waits: new Set() };
+  const L = { app, el, st: null, tab: 'points', chamfer: false, shown: false, mode: { x: 'abs', z: 'abs' }, inc: { x: 0, z: 0 }, go: null, from: {}, runs: null, waits: new Set() };
   L.err = (e) => toast(e.message || String(e), 'err', 4000);
   app.lathe = L;
 
@@ -54,6 +57,7 @@ export function mount(el, app) {
     if (v > 0) return app.touchOff('x', v); return false;
   };
   const locked = () => { const s = L.st; return !s || (s.on || s.paused) && !(s.mode === MODE.PROGRAM && s.paused); };
+  L.askGo = (k) => askGo(k);
   async function askGo(k) {
     if (locked()) return; const v = await numpad(k === 'x' ? { title: 'Stop at which Ø?', unit: 'mm', hint: 'drive X with the joystick: it stops there', check: (q) => (q > MAX_DIA ? `The lathe swings ${MAX_DIA} mm at most` : null) } : { title: 'Stop at which Z?', unit: 'mm', allowNeg: true, hint: 'drive Z with the joystick: it stops there', check: (q) => (Math.abs(q) > 600 ? 'Z is outside the lathe' : null) });
     if (typeof v === 'number') L.goTo({ [k]: k === 'x' ? Math.abs(v) : v, one: true });
@@ -139,17 +143,20 @@ export function mount(el, app) {
     const st = L.st, old = KEYS.map((k) => stopOf(st, k)), thick = st.thick; for (const k of KEYS) if (stopOf(st, k) !== null) await L.set(k, null);
     undoToast('All sizes of this job are cleared', async () => { const o = {}; KEYS.forEach((k, i) => { if (old[i] !== null) o[k] = old[i]; }); if (thick !== undefined && thick !== null) o.thick = thick; app.els.setup({ mode: st.mode, aux: outside(st), passes: st.passes, pick: st.pick, ...o }).catch(L.err); });
   };
+  L.auto = autoSizes(L);
   // tap a size on the drawing: type it, take it from the tool, or clear it
   L.typeSize = async (k) => {
     const st = L.st; if (!st || st.on || st.paused) return; if (k === 'thick') return typeFar();
-    const isX = k[0] === 'x', cur = stopOf(st, k), name = passMode(st.mode) ? nameOf(st, k) : { zr: 'start Z', zl: 'end Z', xo: 'start Ø', xi: 'end Ø' }[k];
+    const isX = k[0] === 'x', cur = stopOf(st, k), kn = L.auto.known(st, k), name = passMode(st.mode) ? nameOf(st, k) : { zr: 'start Z', zl: 'end Z', xo: 'start Ø', xi: 'end Ø' }[k];
     const v = await numpad({ check: (q) => (isX && q < 0 ? 'A Ø is never negative' : check(L.st, k, q)), title: name, unit: 'mm', value: cur === null ? '' : short(isX ? dia(cur) : cur), allowNeg: !isX, hint: isX ? 'type the Ø' : 'measured from the face, + towards the chuck',
-      chips: k === roles(st)[3] && st.mode === MODE.FACE ? [{ label: 'to the centre', value: 0 }] : [], here: { label: `SET ${name.toUpperCase()} HERE`, pos: () => (isX ? `Ø${num(dia(L.st.x.pos))}` : `Z ${num(L.st.z.pos)}`) }, clearLabel: cur === null ? '' : `Clear ${name}` });
+      chips: k === roles(st)[3] && st.mode === MODE.FACE ? [{ label: 'to the centre', value: 0 }] : k === roles(st)[3] && st.mode === MODE.CUT && outside(st) && !st.cutoff ? undercutChips(dia(stopOf(st, roles(st)[2]) ?? 0)) : [], here: { label: `SET ${name.toUpperCase()} HERE`, pos: () => (isX ? `Ø${num(dia(L.st.x.pos))}` : `Z ${num(L.st.z.pos)}`) }, clearLabel: cur === null || L.auto.from(st).has(k) ? '' : kn !== undefined ? `FROM THE PART: ${isX ? 'Ø' : 'Z '}${short(isX ? dia(kn) : kn)}` : `Clear ${name}` });
     if (v === null || !L.sameJob(st)) return;
     if (v === 'here') L.set(k, isX ? L.st.x.pos : L.st.z.pos, true);
     else if (v === 'clear') { await L.set(k, null); undoToast(`${name} is cleared`, () => L.set(k, cur)); }
     else if (typeof v === 'number') L.set(k, isX ? -Math.abs(v) / 2 : v);
   };
+  // the bottom of a groove in front of a thread: the usual metric thread for this Ø
+  const undercutChips = (d) => { const p = METRIC.filter((q) => q.dia <= d + 0.3 && q.dia > d - 1.6).sort((a, b) => b.dia - a.dia || b.pitch - a.pitch)[0], u = p && undercutFor(p.dia, p.pitch); return u ? [{ label: `for ${p.label}: Ø${short(u.dg)}, ${short(u.w)} wide`, value: u.dg }] : []; };
   async function typeFar() {
     const st = L.st, o = outside(st), [, , xs, xe] = roles(st).map((k) => stopOf(st, k)); if (xe === null) { toast(`Set the ${names(st)[3]} first`, 'warn'); return; }
     const near = dia(xe), bar = xs === null ? null : dia(xs), t = taperInfo(st), name = farName(st);
@@ -208,22 +215,23 @@ export function mount(el, app) {
     [...box.children].forEach((e, i) => { e.firstChild.style.width = `${i < s.i ? 100 : i === s.i ? Math.round(100 * Math.max(0.02, s.f || 0)) : 0}%`; });
   }
 
-  // material that is still there, and the time left, while a cycle runs
+  // everything that takes metal off writes into the one part: a cycle, feeding, driving by hand. Programs do it in program.js. And the time left.
   function track(st) {
-    if (!passMode(st.mode)) { L.stock = null; L.runs = null; return; }
-    const B = L.bar(), g = geometry(st, toolFor(st, app.tool(app.active.tool)), B); if (!g) { L.stock = null; L.runs = null; return; }
-    if (st.done === 1 && st.mode === MODE.TURN && g.out && app.points) app.points.addTurned(g.ze, 2 * g.xe);      // an outside Turn is done: the bar is that thin up to there
-    const key = geometryKey(st, B), kept = ['stopped', 'estop', 'error'].includes(st.end), side = st.mode === MODE.CUT || st.mode === MODE.FACE;
-    const fresh = (n) => { L.stock = new CycleStock(st, g); L.stockKey = key; L.stock.passes(st, n); };
-    if (L.stock && !st.on && (L.stockKey !== key || st.mode === MODE.CUT && Math.abs(L.stock.g.zs - st.z.pos) > 0.03)) L.stock = null;
-    if (st.on && !L.was && !L.again) { L.stock = null; L.keepStock = false; }
-    if (st.on && !L.stock) fresh((st.op || 1) - 1); else if (!st.on && st.done && !L.stock) fresh(st.passes); else if (!st.on && !st.done && !kept && !L.keepStock) L.stock = null;
-    L.again = !st.on && (st.done === 2 || kept);
+    const P = app.points, part = P && P.part; if (!part) return; if (part.run && !st.on && !st.done) part.end(); P.savePart();
+    if (!passMode(st.mode)) { L.runs = null; if (st.mode !== MODE.PROGRAM || !st.on && !st.paused) byHand(st, part); return; }
+    if (!st.on) byHand(st, part); else part.hands = null;
+    const g = geometry(st, toolFor(st, app.tool(app.active.tool)), L.bar()), key = jobKey(st), left = (i) => leftAfter(st, i, depthOf(st) || 0); if (!g) { L.runs = null; return; }
+    if (st.on && (!part.run || L.runKey !== key)) { part.begin(g); L.runKey = key; L.runOp = 0; P.tell(); }
+    if (st.done !== 1) { part.doneKey = ''; } else if (part.doneKey !== key) { if (!part.run) part.begin(g); part.missed(st.passes, left); part.doneZ = part.run.zs; part.end(); part.doneKey = key; P.tell(); }      // also a cycle that ended while this page was closed
     if (!st.on) { L.runs = null; return; }
-    if (!st.paused) L.stock.follow(st);
-    const a = side ? g.xs : g.zs, b = side ? g.xe : g.ze, p = side ? Math.abs(st.x.pos) : st.z.pos, f = Math.max(0, Math.min(1, (p - a) / (b - a || 1))), n = st.passes * (st.starts || 1);
+    const op = Math.max(1, Math.ceil((st.op || 1) / (st.starts || 1))); if (op - 1 > L.runOp) { L.runOp = op - 1; if (st.done !== 2 && !st.take) part.missed(op - 1, left); } if (!st.paused) part.follow(st);
+    const side = st.mode === MODE.CUT || st.mode === MODE.FACE, a = side ? g.xs : g.zs, b = side ? g.xe : g.ze, p = side ? Math.abs(st.x.pos) : st.z.pos, f = Math.max(0, Math.min(1, (p - a) / (b - a || 1))), n = st.passes * (st.starts || 1);
     const r = L.runs = L.runs && L.runs.op === st.op ? L.runs : { op: st.op, f: 0, rpm: L.runs ? L.runs.rpm : 0 }; r.f = Math.max(r.f, f); if (!st.paused && !(st.sp && st.sp.wait)) r.rpm = st.rpm || r.rpm; r.toGo = Math.abs(b - p);
     const all = cycleMinutes(st, r.rpm); r.left = all === null ? null : all * (1 - (Math.max(1, st.op) - 1 + r.f) / n);
+  }
+  // the bar must be known, or at least the shape: otherwise driving in the air would be cutting. A new zero (app.zeroing) is no motion
+  function byHand(st, part) {
+    if (st.paused || st.on && st.mode > 1 || app.zeroing || !part.known && !(app.points.shape.max > 0)) { part.hands = null; return; } part.setTool(app.tool(app.active.tool) || { kind: 'turn' }); part.hand(st.x.pos, st.z.pos);
   }
 
   function draw() {
@@ -231,9 +239,12 @@ export function mount(el, app) {
   }
   L.draw = draw;
   // what is known about the bar, for every drawing: where it starts, how thick it is at a Z
-  L.bar = () => { const P = app.points; return P ? { z0: P.faceZ(), given: P.face !== null, d: P.bar, at: P.barAt } : NOBAR; };
-  L.cycleScene = (st, x = {}) => cycleScene(st, { bar: L.bar(), tool: app.tool(app.active.tool), tail: app.tool(app.active.tail), stock: L.stock, typed: st.num && st.num.active ? st.num.text : '', ...x });
-  L.plainScene = (st, x = {}) => plainScene(st, { face: L.bar().z0, tool: app.tool(app.active.tool), tail: app.tool(app.active.tail), target: L.go ? { ...(L.go.x !== undefined ? { x: L.go.x / 2 } : {}), ...(L.go.z !== undefined ? { z: L.go.z } : {}) } : null, ...x });
+  L.bar = () => { const P = app.points; return P ? { z0: P.faceZ(), given: P.face !== null || P.part.faced !== null, d: P.bar, at: (z) => P.part.at(z), part: P.part } : NOBAR; };
+  L.cycleScene = (st, x = {}) => cycleScene(st, { bar: L.bar(), tool: app.tool(app.active.tool), tail: app.tool(app.active.tail), from: L.auto.from(st), typed: st.num && st.num.active ? st.num.text : '', ...x });
+  L.plainScene = (st, x = {}) => plainScene(st, { face: L.bar().z0, part: L.bar().part, tool: app.tool(app.active.tool), tail: app.tool(app.active.tail), target: L.go ? { ...(L.go.x !== undefined ? { x: L.go.x / 2 } : {}), ...(L.go.z !== undefined ? { z: L.go.z } : {}) } : null, ...x });
+
+  // '' or one sentence: every size is there, but there is no metal to take off
+  L.noMetal = (st) => (st.on || st.paused || st.done || st.alarm || st.estop || st.num && st.num.active || !passMode(st.mode) || jobStep(st) || !app.points || L.tab === 'points' || L.tab === 'chamfer' ? '' : nothingToCut(app.points.part, st, toolFor(st, app.tool(app.active.tool))));
 
   // ---------------------------------------------------------------- status
   let last = null;
@@ -241,7 +252,7 @@ export function mount(el, app) {
     L.st = st; for (const w of [...L.waits]) if (w.f(st)) w.done(true);
     if (askLimits(st) && !L.asked && !st.on && !st.alarm && !st.estop) { L.asked = true; if (!L.zerosOpen) L.zeros(true); } else if (st.lim && st.lim.ok) L.asked = false;      // after switching on: ask once by itself
     if (st.on && L.zerosOpen) L.zeros(false);
-    follow(st); track(st);
+    follow(st); track(st); L.auto.track(st);
     if (L.go) {                                                          // the other axis is being moved: guard that one
       if (st.on) { dropGo(); } else {
         for (const k of ['x', 'z']) if (L.go[k] !== undefined && k !== L.axis && last && Math.abs(st[k].pos - last[k]) > 0.004) { guard(k); break; }
@@ -263,7 +274,7 @@ export function mount(el, app) {
     show(sub) { L.shown = true; if (sub === 'program') { if (L.zerosOpen) L.zeros(false); if (L.steps) L.endSteps(); L.tab = 'program'; if (L.st && L.st.mode !== MODE.PROGRAM) openTab('program'); } else if (sub === 'points') { L.tab = 'points'; } requestAnimationFrame(() => { L.view.resize(); if (L.st) status(L.st); }); },
     hide() { L.shown = false; },
     started(st) { L.quick = false; const t = tabOf(st, L.chamfer); if (t && !L.steps) L.tab = t; },
-    line(st) { const s = L.panel, x = { asked: null }; if (st.num && st.num.active) { const q = jobStep(st); x.asked = q ? nameOf(st, q.k) : null; } if (st.mode === MODE.PROGRAM) Object.assign(x, P.program.line(st)); else if (L.steps && !st.on && !st.alarm && !st.estop) Object.assign(x, P.steps.line(st)); else if (s && s.line && !st.on) Object.assign(x, s.line(st) || {}); return x; },
+    line(st) { const s = L.panel, x = { asked: null }; if (st.num && st.num.active) { const q = jobStep(st); x.asked = q ? nameOf(st, q.k) : null; } if (st.mode === MODE.PROGRAM) Object.assign(x, P.program.line(st)); else if (L.steps && !st.on && !st.alarm && !st.estop) Object.assign(x, P.steps.line(st)); else if (s && s.line && !st.on) Object.assign(x, s.line(st) || {}); if (!x.own && !L.steps) { const no = L.noMetal(st); if (no) x.own = { state: 'SET UP', cls: 'idle', line: no, kind: 'warn' }; } return x; },
     again(op, tries = 20) { const A = P.program.again.list(); if (A && A.length) P.program.again.open((A[Math.min(op, A.length) - 1] || A[0]).id ?? op); else if (tries) setTimeout(() => this.again(op, tries - 1), 250); },
     active() { L.repaint(); draw(); }, programChanged(name) { P.program.changed(name); },
     theme() { L.view.touch(); },

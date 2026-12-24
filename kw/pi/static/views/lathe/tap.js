@@ -71,7 +71,7 @@ export function tapPanel(L) {
     get T() { return T; }, use, enter, wayTile, now, name, paintRun,
     empty: (st) => st.mode === MODE.TAP && !st.pitch, reset() { deep = 0; },
     async clear() { deep = 0; const len = L.st.tap && L.st.tap.len; await set({ tapLen: 0 }); toast('The length is cleared. The thread stays', 'info', 5000, len ? { label: 'UNDO', fn: () => set({ tapLen: len }) } : null); },
-    track(st) { const t = st.tap; if (st.on && !wasOn && t && t.at < 0.5) deep = 0; wasOn = !!st.on; if (t && (st.on || st.paused)) deep = Math.max(deep, t.at); },
+    track(st) { const t = st.tap; if (st.on && !wasOn && t && t.at < 0.5) deep = 0; wasOn = !!st.on; if (!t || !st.on && !st.paused) return; deep = Math.max(deep, t.at); const q = now(st), P = app.points; if (st.mode === MODE.TAP && q.known && deep > 0.3 && P) P.part.tapped({ kind: q.kind, d: q.d, p: q.pitch, left: q.left, z: deep * q.pitch, drill: q.kind === 'die' ? barFor(q.d, q.pitch) : drillFor(q.d, q.pitch) }); },
     get deep() { return deep; },
     key: (st) => { const t = st.tap || {}; return JSON.stringify([st.on, st.paused, st.reset, t.fwd, t.back, t.rpm, t.len, t.phase, t.go, t.stuck, t.ask, t.left, st.pitch, st.pick, st.end, inside(st), st.sp && st.sp.auto, app.active, app.workMaterial, T]); },
     paint(side, st) {

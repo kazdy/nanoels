@@ -3,7 +3,7 @@
 import { originZ } from '../../tooldraw.js';
 import { h, sheet } from '../../ui.js';
 import { MODE, short, clock, tapLine } from './model.js';
-import { readProgram, Player, findPause, pauseInfo } from '../../stock.js';
+import { readProgram, Player, findPause } from '../../stock.js';
 import { stateBefore, withWear } from '../../rerun.js';
 import { againPart, badge } from './again.js';
 import { cap } from './cycle.js';
@@ -15,15 +15,15 @@ const threadEnd = (t, rd) => { if (t.inside) return t.z1; for (let z = Math.max(
 export const tidy = (rd) => { rd.threads = rd.threads.map((t) => ({ ...t, z0: Math.max(0, t.z0), z1: threadEnd(t, rd) })); return rd; };
 const TAIL = /^(tail|tailtool|support)$/;
 export function programPanel(L) {
-  const { app } = L; let name = null, src = null, rd = null, pl = null, was = false, view = '2d', wait = null, holding = false, clean = false;
+  const { app } = L, part = () => app.points.part; let name = null, src = null, rd = null, pl = null, was = false, view = '2d', wait = null, holding = false, clean = false, begun = null;
   async function load(n) {
-    name = n; src = rd = pl = ready = null; wait = n; if (!n) { wait = null; return; }
+    name = n; src = rd = pl = ready = idle = null; wait = n; if (!n) { wait = null; return; }
     const p = await app.programOf(n).catch(() => null); if (name !== n) return; wait = null; src = p;
     let before = null; if (p && p.rerun) { const o = await app.programOf(p.rerun.of).catch(() => null); if (name !== n) return; if (o) try { before = stateBefore(withWear(o.text, app.tools, app.machine), p.rerun.done ?? p.rerun.op, { after: p.rerun.done !== undefined, tools: app.tools, machine: app.machine }); } catch (e) { console.warn('rerun', e); } }
-    if (p) try { rd = tidy(readProgram(p.text, { tools: app.tools, machine: app.machine, before })); pl = new Player(rd); } catch (e) { console.warn('program', n, e); rd = null; }
+    if (p) try { rd = tidy(readProgram(p.text, { tools: app.tools, machine: app.machine, before })); rd.bar.d > 0 && (pl = new Player(rd, () => part().ready(rd))); } catch (e) { console.warn('program', n, e); rd = null; }
     L.repaint(); L.draw();
   }
-  const again = againPart(L, () => ({ name, src, rd })), note = () => (src && src.rerun ? src.rerun.note.replace(/Ø /g, 'Ø\u00a0') : ''), whole = new Set(); let ready = null;
+  const again = againPart(L, () => ({ name, src, rd })), note = () => (src && src.rerun ? src.rerun.note.replace(/Ø /g, 'Ø\u00a0') : ''), whole = new Set(); let ready = null, idle = null;
   const prog = (st) => (st.gc && st.gc.prog) || '';
   const isPause = (st) => { if (!st.paused || tapping(st)) return null; const t = String(st.prompt || '').replace(/^Pause:\s*/i, '').replace(/\.?\s*START = continue.*$/i, '').replace(/\s*\(now C.*\)$/, ''), w = st.sp && st.sp.wait && /spindle|RESET|set F|machine is off/i.test(t); if (!t || w || /^(Feed hold|Paused|Pause in the program|Spindle stopped)/i.test(t)) return null; return (rd && findPause(rd, t)) || { ...pauseInfo(null, t.replace(/^KW /, '')), line: -1 }; };
   const next = () => (rd && pl ? rd.pauses.find((p) => p.at > pl.at || (p.at === pl.at && !holding && !was)) : null);
@@ -42,7 +42,8 @@ export function programPanel(L) {
   return {
     track(st) {
       const n = st.mode === MODE.PROGRAM ? prog(st) : name; if (st.mode === MODE.PROGRAM && n !== name && n !== wait) load(n);
-      const on = st.mode === MODE.PROGRAM && (st.on || st.paused); if (st.mode === MODE.PROGRAM && !on && st.end === 'done') whole.add(n); if (on && !was) { whole.delete(n); clean = false; if (pl) pl.reset(); L.freshTicks?.(); } was = on; holding = !!st.paused;
+      const on = st.mode === MODE.PROGRAM && (st.on || st.paused); if (st.mode === MODE.PROGRAM && !on && st.end === 'done') whole.add(n); if (on && !was) { whole.delete(n); clean = false; begun = null;  L.freshTicks?.(); } was = on; holding = !!st.paused;
+      if (!on) begun = null; else if (pl && begun !== pl) { begun = pl; part().program(rd); pl.reset(); app.points.tell(); }
       if (on && pl && !st.paused) pl.follow({ x: st.x.pos, z: st.z.pos, progress: st.gc ? st.gc.progress : null, cmd: st.gc ? st.gc.cmd : '' });
       const G = rd && pl ? rd.path[pl.at] : null; if (on && G && G.kind === 'tap' && tapping(st) && tapInfo()) pl.seek(pl.at, Math.max(pl.f, Math.min(0.999, Math.max(0, st.tap.at / tapInfo().turns))));
       else if (!on && pl && st.end !== 'stopped' && st.end !== 'done' && st.end !== 'estop' && st.end !== 'error' && pl.at > 0) pl.reset();
@@ -85,14 +86,15 @@ export function programPanel(L) {
       if (cutOff) side.append(h('button.hintbtn', { onclick: () => again.open(cutOff.i, 'from') }, h('b', {}, 'GO ON'), h('span', {}, `from ${rd.ops.indexOf(cutOff) + 1}. ${cutOff.name}`)));
       else if (src && src.stale) side.append(h('button.hintbtn', { onclick: () => again.resend().catch(L.err) }, h('b', {}, 'SEND AGAIN'), h('span', {}, 'the correction is new')));
       else if (src && src.rerun) side.append(h('button.hintbtn', { onclick: () => app.els.select(src.rerun.of).catch(L.err) }, h('b', {}, 'WHOLE PROGRAM'), h('span', {}, `back to ${src.rerun.of}`)));
+      else if (st.end === 'done' && !clean && part().touched) side.append(h('button.hintbtn', { onclick: () => { app.points.fresh(true); this.fresh(); L.repaint(); L.draw(); } }, h('b', {}, 'NEW PART'), h('span', {}, 'a new bar is in the chuck')));
       else if (A && A.length) side.append(h('div.lhint', {}, 'Tap an operation to run it again or to correct it'));
       side.append(h('div.lact', {}, h('button.ltype', { onclick: () => choose() }, 'CHOOSE', h('span', {}, 'another')), st.sp && st.sp.auto === false && !(st.prg && st.prg.spindle === false) ? cap('white', 'SPINDLE to ELS', 'then RESET and START') : st.reset ? cap('white', 'RESET on the panel', 'once, then START') : cap('green', 'START on the panel', st.setup >= 2 ? 'the chuck will turn' : 'asks first')));
     },
     scene(st, small) {
       if (!rd || !pl) return small ? null : { ...L.plainScene(st, {}), title: name || '' };
-      const run = st.on || st.paused, T = toolNow(), seg = rd.path[pl.at], passes = seg ? rd.path.filter((q) => q.op === seg.op) : [], near = passes.length > 240 ? passes.slice(Math.max(0, rd.path.indexOf(seg) - rd.path.indexOf(passes[0]) - 60), rd.path.indexOf(seg) - rd.path.indexOf(passes[0]) + 160) : passes;
+      const run = st.on || st.paused, M = part(), real = run || M.known, T = toolNow(), seg = rd.path[pl.at], passes = seg ? rd.path.filter((q) => q.op === seg.op) : [], near = passes.length > 240 ? passes.slice(Math.max(0, rd.path.indexOf(seg) - rd.path.indexOf(passes[0]) - 60), rd.path.indexOf(seg) - rd.path.indexOf(passes[0]) + 160) : passes;
       const sup = rd.support && app.tool(rd.support), tail = sup || (app.tool(app.active.tail));
-      return { noTool: false, bar: { d: rd.bar.d, len: rd.bar.len, bore: rd.bar.bore, z0: -(rd.bar.face || 0) }, model: !run && !pl.at && view === '3d' && !small ? ready || (ready = rd.model()) : pl.model, final: rd.final.length ? rd.final : null, finalIn: rd.bore.length ? rd.bore : null, threads: !run && !pl.at ? rd.threads : pl.model.threads.map((t) => ({ z0: Math.max(0, Math.min(t.zStart, t.zEnd)), z1: threadEnd({ z0: Math.min(t.zStart, t.zEnd), z1: Math.max(t.zStart, t.zEnd), d: t.dMajor, inside: t.inside }, rd), d: t.dMajor, root: t.dMinor, pitch: t.pitch, inside: !!t.inside, left: !!t.left })), chuck: chuckOf(st).jawZ ? chuckOf(st) : { jawZ: rd.bar.len }, limits: limitsOf(st), rays: null, marks: null, points: null, guide: null, section: false,
+      return { noTool: false, bar: { d: Math.max(rd.bar.d, M.max()), len: rd.bar.len, bore: rd.bar.bore, z0: real ? M.faceZ() : -(rd.bar.face || 0) }, model: !run && !M.touched && view === '3d' && !small ? ready || (ready = rd.model()) : real ? M.view({ len: rd.bar.len }) : idle || (idle = rd.fresh()), final: rd.final.length ? rd.final : null, finalIn: rd.bore.length ? rd.bore : null, threads: !run && !M.touched ? rd.threads : M.threads.map((t) => ({ z0: Math.max(0, Math.min(t.zStart, t.zEnd)), z1: threadEnd({ z0: Math.min(t.zStart, t.zEnd), z1: Math.max(t.zStart, t.zEnd), d: t.dMajor, inside: t.inside }, rd), d: t.dMajor, root: t.dMinor, pitch: t.pitch, inside: !!t.inside, left: !!t.left })), chuck: chuckOf(st).jawZ ? chuckOf(st) : { jawZ: rd.bar.len }, limits: limitsOf(st), rays: null, marks: null, points: null, guide: null, section: false,
         pass: seg && (run || pl.at) ? seg.pass : null, path: tapping(st) ? null : run || pl.at ? near.filter((q) => seg && (q.pass === seg.pass || q.kind !== 'rapid' && q.pass > seg.pass && q.pass <= seg.pass + 2)) : null, upto: null, finish: 0.0, lens: null, dims: !run && !small && again.on && view !== '3d' ? again.dims() : [], room: { z0: -rd.bar.face - 2, z1: 0, r: rd.bar.d / 2 }, title: small ? (src && src.program && src.program.title) || name : '', time: '', view: view === '3d' && !small ? '3d' : 'side', angle: st.angle, machine: app.machine,
         tool: tapping(st) ? null : { x: st.x.pos, z: originZ(T.t, st.z.pos), at: st.z.pos, shape: T.t, live: T.live, ang: T.ang, feed: T.live && seg && seg.kind === 'cut' ? [seg.z1 - seg.z0, seg.x1 - seg.x0] : null }, tailstock: tapping(st) && tapInfo() ? { ...tapInfo().tool, z: st.tap.at * tapInfo().pitch } : tail && tail.kind !== 'empty' && /centre$/.test(tail.kind) ? { ...tail, z: 0 } : null, tint: null };
     },

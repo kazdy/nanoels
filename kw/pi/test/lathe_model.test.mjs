@@ -39,9 +39,12 @@ assert.equal(sc.bar.bore, 12, 'Bore: the hole follows the tool, not Ø35: ' + sc
 sc = cycleScene(mk(3, false, { zr: 0, zl: 30, xo: -17.5 }, [-6, 2]), { }); sc.bar && assert.ok(sc.bar.bore < 35, 'inside Taper: hole not at the finished size');
 
 // ---------------------------------------------------------------- the bar: where it starts and how thick it is (task 1c)
-import { geometry, CycleStock, NOBAR } from '../static/views/lathe/scene.js';
+import { geometry, NOBAR } from '../static/views/lathe/scene.js';
+import { PartModel } from '../static/part-model.js';
 import { pointList } from '../static/views/lathe/pointlist.js';
-const Bar = (z0, d = 0, given = true, turned = []) => ({ z0, given, d, at: (z) => turned.reduce((m, t) => (z <= t.z + 1e-6 && (!m || t.d < m) ? t.d : m), 0) || d });
+// a cylinder of Ø d from the start of the bar to z, cut by a finished Turn
+const turnTo = (part, z, d) => { const f = part.faceZ(); part.begin({ mode: 4, out: true, xs: Math.max(part.max(), d) / 2, xe: d / 2, zs: f - 2, ze: z, D: 1, w: 2, left: true, face: f, z0: f - 2, z1: z, taper: 0 }); part.missed(1, () => 0); part.end(); };
+const Bar = (z0, d = 0, given = true, turned = []) => { const part = new PartModel().setBar({ ...(d ? { d } : {}), ...(given ? { face: z0 } : { start: z0 }) }); for (const t of turned) turnTo(part, t.z, t.d); return { z0, given, d, at: (z) => part.at(z), part }; };
 // a thread from Z -30.9 to Z -6 on a Ø70 bar that starts at Z -34: the bar is drawn from there, Ø70, with the part to turn off first
 const th = mk(7, true, { zr: -30.9, zl: -6, xo: -12, xi: -11.5 }, [-40, -40]); th.pitch = 3;
 sc = cycleScene(th, { bar: Bar(-34, 70) }); assert.equal(sc.bar.z0, -34); assert.equal(sc.bar.d, 70); assert.deepEqual(sc.final.map((p) => [p.z, p.r]), [[-34, 12], [-6, 12]], 'the part that must be turned off first');
@@ -58,14 +61,14 @@ sc = cycleScene(mk(4, true, { zr: 0, zl: 15, xo: -25, xi: -20 }, [-30, 2]), { ba
 sc = cycleScene(mk(5, true, { zr: -2, zl: 3, xo: -30, xi: 0 }, [-35, -2]), { bar: Bar(0, 0, false) }); assert.equal(sc.bar.z0, -2);
 sc = cycleScene(mk(5, true, { zr: -2, zl: 3, xo: -30, xi: 0 }, [-35, -2]), { bar: Bar(-1, 0, true) }); assert.equal(sc.bar.z0, -1);
 sc = cycleScene(mk(5, true, { zr: -2, zl: 3, xo: -30, xi: 0 }, [-35, -2]), { bar: Bar(-34, 0, false) }); assert.equal(sc.bar.z0, -34);
-// CycleStock cuts right with a bar that starts at a negative and at a positive Z
+// a cycle cuts right with a bar that starts at a negative and at a positive Z
 for (const z0 of [-30.9, 12]) {
-  const s1 = mk(4, true, { zr: z0 + 5, zl: z0 + 20, xo: -30, xi: -20 }, [-35, z0 + 4]), g1 = geometry(s1, { kind: 'turn' }, Bar(z0, 0, true)), k = new CycleStock(s1, g1);
-  assert.equal(k.rAt(z0 - 1), 0, 'nothing in front of the bar'); assert.equal(k.rAt(z0 + 1), 30); k.cut(z0 + 10, 25); assert.equal(k.rAt(z0 + 10), 25); assert.equal(k.rAt(z0 + 3), 30); assert.equal(k.rAt(z0 - 3), 0);
+  const s1 = mk(4, true, { zr: z0 + 5, zl: z0 + 20, xo: -30, xi: -20 }, [-35, z0 + 4]), b1 = Bar(z0, 0, true), g1 = geometry(s1, { kind: 'turn' }, b1), k = b1.part; k.begin(g1);
+  assert.equal(k.rAt(z0 - 1), 0, 'nothing in front of the bar'); assert.equal(k.rAt(z0 + 1), 30); k.cutAt(z0 + 10, 25); assert.equal(k.rAt(z0 + 10), 25); assert.equal(k.rAt(z0 + 3), 30); assert.equal(k.rAt(z0 - 3), 0);
 }
 // Groove and Cutoff take the metal under the drawn blade: the blade shows its chuck-side edge, 2 mm towards the tailstock
 for (const cutoff of [false, true]) {
-  const s2 = { ...mk(6, true, { xo: -30, xi: -20 }, [-35, 10]), cutoff, blade: 2 }, T = { kind: 'groove', width: 2, reach: 14 }, sc2 = cycleScene(s2, { tool: T, bar: NOBAR }), g2 = geometry(s2, T, NOBAR), k2 = new CycleStock(s2, g2); k2.cut(10, 20);
+  const s2 = { ...mk(6, true, { xo: -30, xi: -20 }, [-35, 10]), cutoff, blade: 2 }, T = { kind: 'groove', width: 2, reach: 14 }, sc2 = cycleScene(s2, { tool: T, bar: NOBAR }), g2 = geometry(s2, T, NOBAR), k2 = new PartModel(); k2.begin(g2); k2.cutAt(10, 20);
   const cells = []; for (let z = 5; z <= 15; z += 0.1) if (k2.rAt(z) < 30 - 1e-6) cells.push(z); const I = toolShape(sc2.tool.shape).insert, lo = sc2.tool.z - Math.max(...I.map((p) => p[0])), hi = sc2.tool.z - Math.min(...I.map((p) => p[0]));
   assert.ok(Math.abs(Math.min(...cells) - lo) < 0.15 && Math.abs(Math.max(...cells) - hi) < 0.15, `cutoff ${cutoff}: removed ${Math.min(...cells).toFixed(2)}..${Math.max(...cells).toFixed(2)}, drawn ${lo.toFixed(2)}..${hi.toFixed(2)}`);
 }
@@ -74,11 +77,14 @@ for (const cutoff of [false, true]) {
 const app = { els: { st: null } }, P = pointList(app); P.set([{ d: 57.359, z: -20 }, { d: 57.359, z: -34.312 }, { d: 30, z: null }], 0);
 assert.equal(P.faceZ(), -34.312, 'not given: Z 0 or the first point'); P.change(P.pts, '', 60, -40); assert.equal(P.faceZ(), -40); P.change(P.pts, '', 60, null); assert.equal(P.faceZ(), -34.312);
 P.set([{ d: 30, z: 5 }], 0); assert.equal(P.faceZ(), 0);
-P.set([{ d: 30, z: -10 }], 60); P.addTurned(20, 50); P.addTurned(10, 40); assert.equal(P.barAt(5), 40); assert.equal(P.barAt(15), 50); assert.equal(P.barAt(30), 60); P.addTurned(10, 40); assert.equal(P.turned.length, 2, 'the same cut twice is one');
-P.change(P.pts, '', 61); assert.deepEqual(P.turned, [], 'a new bar Ø: not known any more'); P.addTurned(10, 40); P.change(P.pts, '', 61, 3); assert.deepEqual(P.turned, [], 'a new start: not known any more');
+P.set([{ d: 30, z: -10 }], 60); const cut = (z, d) => turnTo(P.part, z, d), at = (z) => P.part.at(z); cut(20, 50); cut(10, 40); assert.equal(at(5), 40); assert.equal(at(15), 50); assert.equal(at(30), 60); cut(10, 40); assert.equal(P.part.steps().length, 2, 'the same cut twice is one');
+// the rule of the plan since U1: only NEW PART and START OVER clear the metal. Another bar Ø or start leaves what was cut; UNDO brings the old bar back
+P.change(P.pts, '', 61); assert.equal(at(5), 40); assert.equal(at(15), 50); assert.equal(at(30), 61); P.change(P.pts, '', 61, 3); assert.equal(at(5), 40); assert.equal(P.faceZ(), 3); P.undo(); P.undo(); assert.equal(at(30), 60); assert.equal(P.face, null); assert.equal(at(5), 40);
+// undoing a point never brings metal back that was cut after it
+P.change([...P.pts, { name: 'P2', d: 20, z: -5 }]); cut(25, 45); P.undo(); assert.equal(P.pts.length, 1); assert.equal(at(22), 45); P.fresh(true);
 // the owner's case: bar from 0, tool at Z -30, Z = 0 -> the bar starts at Z 30, a point at Z -10 is at Z 20; undo puts it all back
-P.change([{ name: 'P1', d: 30, z: -10 }], '', 60, 0); P.addTurned(5, 40); const back = P.shiftZero(30); assert.equal(P.faceZ(), 30); assert.equal(P.face, 30); assert.equal(Number(P.pts[0].z), 20); assert.deepEqual(P.turned, [{ z: 35, d: 40 }]);
-back(); assert.equal(P.face, 0); assert.equal(P.faceZ(), 0); assert.equal(Number(P.pts[0].z), -10); assert.deepEqual(P.turned, [{ z: 5, d: 40 }]);
+P.change([{ name: 'P1', d: 30, z: -10 }], '', 60, 0); cut(5, 40); const back = P.shiftZero(30); assert.equal(P.faceZ(), 30); assert.equal(P.face, 30); assert.equal(Number(P.pts[0].z), 20); assert.equal(P.part.shoulder().z, 35); assert.equal(at(33), 40);
+back(); assert.equal(P.face, 0); assert.equal(P.faceZ(), 0); assert.equal(Number(P.pts[0].z), -10); assert.equal(P.part.shoulder().z, 5); P.fresh(true);
 // a start that was not given moves too (and is not given again after the undo)
 P.change(P.pts, '', 60, null); const u0 = P.shiftZero(3); assert.equal(P.face, -7); u0(); assert.equal(P.face, null); assert.equal(P.faceZ(), -10);
 // twice in a row, undone in the other order
@@ -86,8 +92,8 @@ P.change(P.pts, '', 60, 0); const u1 = P.shiftZero(30), u2 = P.shiftZero(-5); as
 // the tool touches the face: the bar starts there, undo puts the old start back
 P.change(P.pts, '', 60, 7); const f1 = P.setFace(0); assert.equal(P.face, 0); f1(); assert.equal(P.face, 7);
 // START OVER: new bar keeps the Ø and clears the start and what was turned; its undo brings both back
-P.change(P.pts, '', 60, 4); P.addTurned(2, 50); const undoNew = P.fresh(true); assert.equal(P.face, null); assert.deepEqual(P.turned, []); assert.equal(P.bar, 60); undoNew(); assert.equal(P.face, 4); assert.equal(P.turned.length, 1);
-const keepFace = P.fresh(false); assert.equal(P.face, 4, 'only what was turned goes'); assert.deepEqual(P.turned, []); keepFace(); assert.equal(P.turned.length, 1);
+P.change(P.pts, '', 60, 4); cut(9, 50); const undoNew = P.fresh(true); assert.equal(P.face, null); assert.equal(at(5), 60); assert.equal(P.bar, 60); undoNew(); assert.equal(P.face, 4); assert.equal(at(5), 50);
+const keepFace = P.fresh(false); assert.equal(P.face, 4, 'only what was turned goes'); assert.equal(at(5), 60); keepFace(); assert.equal(at(5), 50);
 // saved ones are not touched by a zero: they are a file of their own
 // Shift: 4x on the joystick line only; limits and guide targets still catch the tool exactly
 const sim = new H5Sim({ speed: 1, programs: [] }); sim.setSpindleSwitch(0);

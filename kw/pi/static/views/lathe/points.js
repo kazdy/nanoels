@@ -29,7 +29,7 @@ export function pointsPanel(L) {
 
   return {
     get points() { return P.pts; }, get shape() { return P.shape; }, set: P.set,
-    key: (st) => JSON.stringify([P.pts, P.bar, P.face, P.turned, L.point, P.hist.size, st.on, P.shape.even, P.section]),
+    key: (st) => JSON.stringify([P.pts, P.bar, P.face, L.point, P.hist.size, st.on, P.shape.even, P.section]),
     paint(side) {
       const lit = P.section >= 0 && sectionPanel(app, P.section, () => P.light(-1)); if (lit) { side.append(lit); return; }
       const list = h('div.lpts.scroll'), sel = L.point, S = P.shape, even = S.even;
@@ -43,7 +43,7 @@ export function pointsPanel(L) {
     },
     scene(st) {
       const prog = st.mode === MODE.PROGRAM && !P.pts.length ? L.panels.program.scene(st, true) : null; if (prog) return prog;
-      return P.sceneOf(L.plainScene(st, { bar: Math.max(P.barAt(P.shape.end || 0), P.shape.max) }), L.point);
+      return P.sceneOf(L.plainScene(st, { bar: Math.max(P.part.max(), P.shape.max) }), L.point);
     },
     onDim(id) { if (id === 'stick') { L.zeros(true); return; } if (id.startsWith('sec-')) { askSection(app, P.section, id.slice(4)); return; } const i = Number(id.slice(1)); if (P.pts[i]) P.askInto(i, id[0]); },
     onMark: (n, to, how) => P.onMark(n, to, how, { tap: L.goPoint }),

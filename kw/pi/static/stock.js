@@ -13,7 +13,7 @@
 // PAUSES: `(@pause <what> key=value ...)` on its own line, then `M0 (text for the operator)`. pauseInfo() reads the pair.
 
 import { tapSeconds } from './tapdie.js';
-const DZ = 0.05;
+export const DZ = 0.05;                      // one cell of the model along Z
 export const TIP = 0.3;                      // length of a 118 degree drill point: 0.3 x diameter
 
 export class StockModel {
@@ -408,8 +408,9 @@ function flatsOf(moves, ops) {                            // hexagons and flats 
 
 // Plays a read program: by index, by time, or by following the real tool.
 export class Player {
-  constructor(rd) { this.rd = rd; this.reset(); }
-  reset() { this.model = this.rd.fresh(); this.n = 0; this.at = 0; this.f = 0; this.t = 0; this.synced = false; return this; }
+  // metal = () => the model to cut in: the part in the chuck (part-model.js). Without it the program cuts its own bar (Part, Check)
+  constructor(rd, metal = null) { this.rd = rd; this.metal = metal; this.reset(); }
+  reset() { this.model = this.metal ? this.metal() : this.rd.fresh(); this.n = 0; this.at = 0; this.f = 0; this.t = 0; this.synced = false; return this; }
   get op() { const s = this.rd.path[this.at]; return s ? s.op : 0; }
   // everything up to path[index] is done, path[index] itself up to the fraction
   seek(index, f = 1) {

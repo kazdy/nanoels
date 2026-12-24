@@ -3,7 +3,7 @@ import { test, expect } from './app.mjs';
 
 const drive = (page, x, z) => page.evaluate(([x, z]) => { const s = kwApp.sim; if (x !== null) s.x = -x / 2; if (z !== null) s.z = z; }, [x, z]);
 const here = (page, z) => expect.poll(() => page.evaluate(() => Math.round(kwApp.els.st.z.pos * 1000) / 1000)).toBe(z);
-const bar = (page) => page.evaluate(() => { const P = kwApp.points; return { face: P.faceZ(), given: P.face, d: P.bar, pts: P.pts.map((p) => Number(p.z)), turned: P.turned.map((t) => t.z) }; });
+const bar = (page) => page.evaluate(() => { const P = kwApp.points; return { face: P.faceZ(), given: P.face, d: P.bar, pts: P.pts.map((p) => Number(p.z)), turned: P.part.steps().map((t) => t.z) }; });
 const quiet = (page) => page.evaluate(() => { kwApp.sim.setSpindleSwitch(0); kwApp.sim.guide = null; kwApp.points.change([], '', 0, null); });
 
 test('points to the right with ADD POINT HERE: all names, all tags, each at its own point', async ({ app: page }, testInfo) => {
@@ -30,7 +30,7 @@ test('blade in the DRO: T3 plunged in a bar of Ø25 leaves its slot under the dr
   await drive(page, 6.224, null); await expect.poll(() => page.evaluate(() => Math.round(Math.abs(kwApp.els.st.x.pos) * 2 * 1000) / 1000)).toBe(6.224);
   await expect(page.locator('.dro')).toContainText('6.224');
   // the metal that is gone lies between Z 26.862 and 28.862: the width of the blade, from its chuck-side edge towards the tailstock
-  const slot = await page.evaluate(() => { const F = kwApp.views.dro.stock, cut = []; for (let i = 0; i < F.n; i++) if (F.r[i] < 12.5 - 1e-3 && F.zAt(i) > 0) cut.push(F.zAt(i)); return [Math.min(...cut), Math.max(...cut)]; });
+  const slot = await page.evaluate(() => { const F = kwApp.points.part, cut = []; for (let i = 0; i < F.n; i++) if (F.r[i] < 12.5 - 1e-3 && F.zAt(i) > 0) cut.push(F.zAt(i)); return [Math.min(...cut), Math.max(...cut)]; });
   expect(slot[0]).toBeCloseTo(26.862, 0); expect(slot[1]).toBeCloseTo(28.862, 0);
   await testInfo.attach('dro-blade', { body: await page.screenshot(), contentType: 'image/png' });
 });
@@ -69,7 +69,7 @@ test('cut by hand in the DRO, then a new zero: the cut stays where it is', async
   await page.getByRole('button', { name: 'DRO', exact: true }).click();
   await drive(page, 26, 10); await here(page, 10); for (let d = 26; d >= 14; d -= 2) { await drive(page, d, null); await expect.poll(() => page.evaluate(() => Math.round(-kwApp.els.st.x.pos * 2))).toBe(d); }
   // where the slot lies against the tool, and how much metal is gone altogether
-  const look = () => page.evaluate(() => { const F = kwApp.views.dro.stock, z = kwApp.els.st.z.pos, cut = []; for (let i = 0; i < F.n; i++) if (F.r[i] > 0 && F.r[i] < 12.4) cut.push(F.zAt(i) - z); return cut.length ? [+Math.min(...cut).toFixed(1), +Math.max(...cut).toFixed(1), cut.length] : null; });
+  const look = () => page.evaluate(() => { const F = kwApp.points.part, z = kwApp.els.st.z.pos, cut = []; for (let i = 0; i < F.n; i++) if (F.r[i] > 0 && F.r[i] < 12.4) cut.push(F.zAt(i) - z); return cut.length ? [+Math.min(...cut).toFixed(1), +Math.max(...cut).toFixed(1), cut.length] : null; });
   const was = await look(); expect(was).not.toBeNull();
   await page.evaluate(() => kwApp.touchOff('z', 4, { scope: 'all' })); await here(page, 4);      // 6 mm: less than a jump, it must not count as a motion either
   await expect.poll(look).toEqual(was);
@@ -177,7 +177,7 @@ for (const where of ['points', 'dro']) test(`a tap lights a section up and its c
   const tap = async (z, d) => { const p = await page.evaluate(([z, d, w]) => { const V = w === 'dro' ? kwApp.views.dro.view : kwApp.lathe.view, r = V.cv.getBoundingClientRect(); return [r.left + V.X(z), r.top + V.Y(d / 2)]; }, [z, d, where]); await page.mouse.click(...p); }, panel = page.locator('.view.on [data-k="section"]'), sizes = () => page.evaluate(() => { const S = kwApp.sim, r = (v) => v === null ? null : Math.round(v * 1000) / 1000; return ['zr', 'zl', 'xo', 'xi'].map((k) => r(S.getStop(k))); });
   await open(); await tap(10, 6); await expect(panel).toContainText('Ø14'); await expect(panel).toContainText('20 long'); await expect(panel.locator('[data-cut="taper"]')).toBeDisabled(); await info.attach('lit', { body: await page.screenshot(), contentType: 'image/png' });
   await tap(2, 5); await expect(panel).toHaveCount(0); await page.waitForTimeout(200); await tap(10, 6);
-  await panel.locator('[data-cut="turn"]').click(); await expect(page.locator('.ltabs .on')).toHaveText('Turn'); await expect.poll(sizes).toEqual([-2, 20, -12.5, -7]); expect(await page.evaluate(() => kwApp.sim.passes)).toBe(6);
+  await panel.locator('[data-cut="turn"]').click(); await expect(page.locator('.ltabs .on')).toHaveText('Turn'); await expect.poll(sizes).toEqual([-2, 20, -12.5, -7]); await expect.poll(() => page.evaluate(() => { const p = kwApp.lathe.auto.plan(kwApp.els.st); return kwApp.sim.passes === p.n && p.n === Math.ceil((11 - p.fin) / p.doc - 1e-6) + (p.fin ? 1 : 0); })).toBe(true);      // the depth of one pass says how many
   await open(); await tap(26, 8); await expect(panel).toContainText('Slope'); await panel.locator('[data-cut="taper"]').click(); await expect(page.locator('.ltabs .on')).toHaveText('Taper'); await expect.poll(sizes).toEqual([20, 32, -12.5, -7]); expect(await page.evaluate(() => kwApp.sim.cone)).toBeCloseTo(8 / 12, 3);
   await open(); await tap(10, 6); await panel.locator('[data-cut="chamfer"]').click(); await expect(page.locator('.ltabs .on')).toHaveText('Chamfer'); await expect.poll(() => page.evaluate(() => { const c = kwApp.lathe.panels.chamfer.value; return [c.d, c.z, c.c]; })).toEqual([14, 0, null]);
 });
