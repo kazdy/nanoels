@@ -72,12 +72,19 @@ static bool kwPickLeft = false;       // ten gwint jest lewy (zostaje po przygot
 static bool kwSharp = true;            // plytka 60 stopni z ostrym czubkiem (AG60); false = pelny zarys
 static long kwFinishDu = 1000;         // ostatnie przejscie toczenia, planowania i stozka: 0,1 mm
 // Koniec pracy: kto ja skonczyl. Od tego zaleza ekrany "Done" i prowadzenie na Pi.
-enum { KW_END_NONE = 0, KW_END_DONE, KW_END_STOPPED, KW_END_ESTOP, KW_END_ERROR };
+enum { KW_END_NONE = 0, KW_END_DONE, KW_END_STOPPED, KW_END_ESTOP, KW_END_ERROR, KW_END_PASS /* PASS BY PASS: one pass done, more to come */, KW_END_AWAY /* TOOL AWAY: the tool waits at the park place */ };
 static volatile int kwEndNext = KW_END_NONE, kwEnd = KW_END_NONE;
 static char kwErrText[96] = "";
 static int kwDone = 0;                 // KwUiState.done
 static long kwTakeDu = 0;
 static int kwOncePasses = 0;           // jedno przejscie wykanczajace: tyle przejsc wroci po nim
+// PASS BY PASS (TURN, BORE, FACE, THREAD): START = jedno przejscie, potem czeka na pytanie "ile teraz?". Glebokosc to promien (FACE: Z), 0,1 um.
+static bool kwPbp = false;             // wybrane przez operatora
+static bool kwTripOn = false, kwAwayOn = false;   // TOOL AWAY: noz jedzie na miejsce odjazdu; noz czeka tam i wraca do nastepnego przejscia
+static long kwPbpTake = 0;             // ile zebrac w nastepnym przejsciu: Ø (FACE: mm Z); THREAD: 0 = podpowiedz ELS
+static long kwPbpDoneDu = 0, kwPbpDepthDu = 0, kwPbpEachDu = 0;   // zebrane do tej pory, glebokosc cyklu, tyle zbierze to przejscie
+static int kwPbpN = 0, kwPbpSaved = 0; // ile przejsc zrobiono; przejscia sprzed jedynki na czas przejscia
+static bool kwPbpRun = false, kwPbpRest = false;   // to przejscie jest pass by pass; PASS BY PASS wylaczone w polowie: reszta zwyklymi przejsciami
 static char kwProgWanted[44] = "";     // wybrany program po nazwie (do 40 znakow): numer zmienia sie po wgraniu innego
 static volatile uint32_t kwProgGen = 1; // rosnie po kazdej zmianie plikow: nazwy z pamieci podrecznej sa wtedy niewazne
 void kwProgsChanged() { kwProgGen = kwProgGen + 1; }
@@ -484,17 +491,26 @@ void kwGcodePause() {
 static void kwJobNew() {               // koniec "jeszcze jednego przejscia": wracaja wszystkie przejscia
   if (kwOncePasses) { turnPasses = kwOncePasses; kwOncePasses = 0; }
   kwDone = 0; kwTakeDu = 0;
+  kwPbpDoneDu = 0; kwPbpN = 0;
 }
 static bool kwTapOk(float fwd, float back) { return fwd >= 0.25f && fwd <= 20 && back >= 0 && back <= 10 && back < fwd; }
 static float kwTapTurns() { return kwTapLenDu > 0 && dupr != 0 ? kwTapLenDu / (float) labs(dupr) : 0; }
+static bool kwPbpOn();
+static long kwPbpEach(long depthDu);
+static long kwPbpSuggest(long depthDu);
+static void kwPbpEnd(bool run, long done, int n, bool ok);
 static void kwFinish() {
   kwEnd = kwEndNext == KW_END_NONE ? KW_END_STOPPED : kwEndNext;
   kwEndNext = KW_END_NONE;
   kwThreadOut = kwThreadRedo = kwResume = kwHold = kwCycleHeld = false;
+  bool run = kwPbpRun;
+  long done = kwPbpDoneDu;
+  int n = kwPbpN;
   kwJobNew();
   kwHush();
   kwEndXGlobal = x.posGlobal;
   kwDone = kwEnd == KW_END_DONE && isPassMode() ? 1 : 0;
+  kwPbpEnd(run, done, n, kwEnd == KW_END_DONE);
 }
 void kwOnOff(bool on, bool was) {
   if (on) {
@@ -507,6 +523,8 @@ void kwOnOff(bool on, bool was) {
       kwTap.start(t);
     }
     kwErrText[0] = 0; kwDone = 0; kwThreadOut = kwThreadRedo = false; kwG32Tail = 0;
+    kwPbpRun = kwPbpOn() && !kwOncePasses; kwPbpRest = !kwPbpRun && kwPbpDoneDu > 0 && !kwOncePasses && isPassMode();
+    if (kwPbpRun) { kwPbpSaved = turnPasses; turnPasses = 1; }
     kwProgRpm = kwCssVc = kwCapRpm = 0; kwSpinDir = 0;
     kwRelOn[0] = kwRelOn[1] = kwAfterPause = false;
     kwManThreadOn();
@@ -693,6 +711,55 @@ static bool kwLimitRefused() {
   kwSay(t.c_str());
   return true;
 }
+// Stan cyklu slowami (TURN, BORE, FACE, THREAD, TAPER): READY, GOING IN, CUTTING 2 of 5, GOING BACK, NEXT PASS?, DONE...
+static void kwPhase(const KwUiState& s, const char** word, String* text) {
+  *word = ""; *text = "";
+  if (!kwActive || !(mode == MODE_TURN || mode == MODE_FACE || mode == MODE_THREAD || kwConeCycle())) return;
+  long total = turnPasses * starts;
+  if (s.on) {
+    if (kwTripOn) { *word = "away"; *text = "GOING AWAY"; }
+    else if (s.hold == 2) { *word = "held"; *text = "PAUSED"; }
+    else if (opIndex <= total && opSubIndex == 2) { *word = "cutting"; *text = kwPbpRun ? "CUTTING " + String(kwPbpN + 1) : "CUTTING " + String(opIndex) + " of " + String(total); }
+    else if (opIndex > total || opSubIndex >= 3) { *word = "back"; *text = "GOING BACK"; }
+    else { *word = "approach"; *text = "GOING IN"; }
+  } else if (kwEnd == KW_END_ESTOP) { *word = "stopped"; *text = "STOPPED"; }
+  else if (kwEnd == KW_END_AWAY && kwAwayOn) { *word = "away"; *text = "TOOL AWAY"; }
+  else if (kwEnd == KW_END_STOPPED || kwEnd == KW_END_ERROR) { *word = "stopped"; *text = "STOPPED"; }
+  else if (kwDone == 2) { *word = "next"; *text = "NEXT PASS?"; }
+  else if (kwDone == 1) { *word = "done"; *text = "DONE"; }
+  else { *word = "ready"; *text = "READY"; }
+}
+// "Next pass: Ø 0.1 off, to Ø 29.8" (the last one: "Last pass: ...")
+static String kwPbpNextText() {
+  KwUiState s = kwNow();
+  long st, fin, depth;
+  if (!kwJobSizes(s, &st, &fin, &depth)) return "Next pass?";
+  bool face = mode == MODE_FACE, thread = mode == MODE_THREAD;
+  long each = kwPbpEach(depth), sign = fin < st ? -1 : 1, k = face ? 1 : 2, done = min(kwPbpDoneDu, depth);
+  bool last = each >= depth - done;
+  long tv = st + sign * k * (done + each);
+  char off[24], to[24];
+  kwDia(off, sizeof(off), k * each, measure);
+  kwDia(to, sizeof(to), face ? tv : labs(tv), measure);
+  return String(last ? "Last pass: " : "Next pass: ") + (face ? "" : "Ø ") + off + (thread ? " deeper" : " off") + (thread && kwPbpTake <= 0 ? " (suggested)" : "") + ", to " + (face ? "Z " : "Ø ") + to;
+}
+// PASS BY PASS dla Pi: null, gdy wylaczone albo ten tryb go nie ma. Ø (FACE: Z) w mm.
+static void kwPbpJson(const KwUiState& s, String* o) {
+  if (!kwPbpOn()) { *o += "\"pbp\":null,"; return; }
+  long st = 0, fin = 0, depth = 0;
+  bool has = kwJobSizes(s, &st, &fin, &depth), face = mode == MODE_FACE, thread = mode == MODE_THREAD;
+  char b[200], at[16] = "null", nx[16] = "null", lf[16] = "null", sg[16] = "null";
+  if (has) {
+    long done = min(kwPbpDoneDu, depth), each = kwPbpEach(depth), sign = fin < st ? -1 : 1, k = face ? 1 : 2;
+    snprintf(at, sizeof(at), "%.4f", (st + sign * k * done) / 10000.0);
+    snprintf(lf, sizeof(lf), "%.4f", labs(fin - st - sign * k * done) / 10000.0);
+    if (each > 0 && (thread || kwPbpTake > 0)) snprintf(nx, sizeof(nx), "%.4f", (st + sign * k * (done + each)) / 10000.0);
+    if (thread && each > 0) snprintf(sg, sizeof(sg), "%.4f", k * kwPbpSuggest(depth) / 10000.0);
+  }
+  snprintf(b, sizeof(b), "\"pbp\":{\"take\":%.4f,\"n\":%d,\"at\":%s,\"next\":%s,\"left\":%s,\"suggest\":%s,\"last\":%s},", kwPbpTake / 10000.0, kwPbpN, at, nx, lf, sg,
+           has && kwPbpEach(depth) >= depth - kwPbpDoneDu && depth > kwPbpDoneDu && (thread || kwPbpTake > 0) ? "true" : "false");
+  *o += b;
+}
 // Bezpiecznik glebokosci (kw_ui.cpp: kwPassGuard): START odmawia, gdy najglebsze przejscie jest glebsze niz granica maszyny,
 // niezaleznie od tego, kto ustawil przejscia i wymiary: Nextion, klawiatura, Pi. Mowi, ile przejsc trzeba, a jedno dotkniecie je ustawia.
 static KwUiState kwGuardState() {
@@ -700,6 +767,7 @@ static KwUiState kwGuardState() {
   s.passes = turnPasses; s.finishDu = kwFinishDu; s.peckDu = kwPeckDu; s.bladeDu = kwBladeDu; s.partLenDu = kwCutLenDu;
   s.done = kwDone; s.takeDu = kwTakeDu; s.measure = measure; s.alu = kwAlu;
   s.passLimDu[0] = kwPassLimDu[0]; s.passLimDu[1] = kwPassLimDu[1];
+  if (kwPbpOn() && mode != MODE_THREAD && !kwOncePasses) { s.done = 2; s.takeDu = kwPbpTake; }   // pass by pass: one pass of that size
   return s;
 }
 static bool kwDeepRefused() {
@@ -748,6 +816,7 @@ bool kwStartRefused() {
   if (kwActive && kwLimitRefused()) return true;
   if (kwActive && mode == MODE_CUT && kwCutoff && kwCutLenDu < 0) { kwSay("How long is the part? Type it"); return true; }
   if (kwActive && mode == MODE_CONE && (!kwRatioSet || coneRatio <= 0)) { kwSay("Which taper? Pick one first"); return true; }
+  if (kwPbpOn() && mode != MODE_THREAD && !kwOncePasses && kwPbpTake <= 0) { kwSay(mode == MODE_FACE ? "How much to take? Set the depth per pass" : "How much to take? Set Ø per pass"); return true; }
   if (kwDeepRefused()) return true;
   return false;
 }
@@ -1570,8 +1639,66 @@ static void kwSideKey() {
   kwFlush();
 }
 
+// ------------------------------------------------------------------ PASS BY PASS
+static bool kwPbpOn() { return kwActive && kwPbp && (mode == MODE_TURN || mode == MODE_FACE || mode == MODE_THREAD); }
+static int kwPbpAll() { return max(1, kwPbpRun ? kwPbpSaved : turnPasses); }       // przejscia do wszystkich naraz: podpowiedz gwintu liczy z nich
+// THREAD: glebokosc, ktora podpowiada ELS: ten sam plan co przy wszystkich przejsciach, liczony od tego, co juz zebrano
+static long kwPbpSuggest(long depthDu) {
+  int n = kwPbpAll();
+  float c = kwPbpDoneDu / (float) depthDu;
+  for (int k = 1; k <= n; k++) {
+    float cum = k >= n ? 1.0f : 1.0f - powf(1.0f - k / (float) n, 1.25f);
+    if (cum > c + 0.004f) return max(1L, lroundf(cum * depthDu) - kwPbpDoneDu);
+  }
+  return max(1L, depthDu - kwPbpDoneDu);
+}
+// promien (FACE: Z) nastepnego przejscia; reszta ponizej 0,005 mm idzie w tym samym przejsciu
+static long kwPbpEach(long depthDu) {
+  long rem = depthDu - kwPbpDoneDu, e;
+  if (rem <= 0) return 0;
+  if (mode == MODE_THREAD) e = kwPbpTake > 0 ? kwPbpTake / 2 : kwPbpSuggest(depthDu);
+  else e = mode == MODE_FACE ? kwPbpTake : kwPbpTake / 2;
+  e = max(1L, min(e, rem));
+  return rem - e < 50 ? rem : e;
+}
+static void kwPbpEnd(bool run, long done, int n, bool ok) {
+  if (run) { turnPasses = kwPbpSaved; kwPbpRun = false; }
+  bool rest = kwPbpRest;
+  kwPbpRest = false;
+  if (!run && !rest) return;
+  long depth = kwPbpDepthDu;
+  if (ok) {
+    done = run ? done + kwPbpEachDu : depth;
+    n++;
+    if (!run || depth - done <= 50) return;                 // wymiar: DONE, nic nie zostaje
+    kwEnd = KW_END_PASS;
+  }
+  kwPbpDoneDu = done; kwPbpN = n;                           // STOP: stan sprzed przerwanego przejscia
+  if (done > 0 && kwPbpOn()) {
+    kwDone = 2;
+    kwTakeDu = mode == MODE_THREAD ? 0 : kwPbpTake;
+    if (ok && mode == MODE_THREAD) kwPbpTake = 0;           // wpisana glebokosc jest na jedno przejscie, potem znowu podpowiedz
+  }
+}
+
 // Naddatek na wykonczenie i malejace przejscia gwintu
+static float kwPassLeftAll(int pass, int passes, long depthDu, float stock);
 float kwPassLeft(int pass, int passes, long depthDu, float stock) {
+  if (kwActive && kwPbpRun && depthDu > 0) {
+    kwPbpDepthDu = depthDu;
+    long rem = max(0L, depthDu - kwPbpDoneDu);
+    if (pass <= 0) return rem / (float) depthDu;
+    kwPbpEachDu = kwPbpEach(depthDu);
+    return max(0L, rem - kwPbpEachDu) / (float) depthDu;
+  }
+  if (kwActive && kwPbpRest && depthDu > kwPbpDoneDu) {      // PASS BY PASS wylaczone w polowie: reszta zwyklymi przejsciami
+    long rem = depthDu - kwPbpDoneDu;
+    kwPbpDepthDu = depthDu;
+    return kwPassLeftAll(pass, passes, rem, stock) * rem / (float) depthDu;
+  }
+  return kwPassLeftAll(pass, passes, depthDu, stock);
+}
+static float kwPassLeftAll(int pass, int passes, long depthDu, float stock) {
   if (pass <= 0) {   // tyle na pewno jest puste przed pierwszym przejsciem: przy jednym przejsciu po pomiarze prawie cala glebokosc
     if (kwActive && kwOncePasses && mode != MODE_THREAD && depthDu > 0) return min(1.0f, (kwTakeDu / 2 + 2000) / (float) depthDu);
     return 1;
@@ -1875,7 +2002,7 @@ static void kwFieldApply(int f, bool typed) {
 
 // Jedno przejscie na gotowo: po pomiarze, jeszcze raz to samo albo 0,05 glebiej w gwincie
 static void kwOnePass(long deeperDu) {
-  if (kwLocked() || !kwDone || (deeperDu && mode != MODE_THREAD) || kwCutoff) { beep(); return; }
+  if (kwLocked() || !kwDone || (deeperDu && mode != MODE_THREAD) || kwCutoff || (kwPbpOn() && kwDone == 2)) { beep(); return; }
   KwUiState s = kwNow();
   int ro[4];
   kwCycleFields(s, ro);
@@ -1946,18 +2073,41 @@ static void kwMeasured() {
   int ro[4];
   kwCycleFields(s, ro);
   bool out = ro[3] == KW_FD_XIN;             // skrawanie konczy sie blizej osi
+  bool between = kwPbpOn() && mode == MODE_TURN && kwDone == 2 && kwPbpDoneDu > 0 && !kwOncePasses;   // pomiar miedzy przejsciami pass by pass
   long fin = 2 * labs(out ? s.x.stopADu : s.x.stopBDu), left = (d - fin) * (out ? 1 : -1);
-  if (labs(d - fin) > 20000) { kwSay("More than 2 mm off: measure again"); return; }
-  x.originPos += duToSteps(&x, (fin - d) / 2.0);
+  long st = 2 * labs(out ? s.x.stopBDu : s.x.stopADu), at = between ? st + (out ? -2 : 2) * kwPbpDoneDu : fin;    // gdzie skonczylo sie ostatnie przejscie
+  if (labs(d - at) > 20000) { kwSay("More than 2 mm off: measure again"); return; }
+  x.originPos += duToSteps(&x, (at - d) / 2.0);
   kwTyped[2] = kwTyped[3] = true; kwTypedDu[2] = s.x.stopBDu; kwTypedDu[3] = s.x.stopADu;
   kwOriginSet(0);
-  if (left > 50) { kwOnePass(0); kwTakeDu = left; }
+  if (between && left > 50) { kwPbpDoneDu = max(0L, (out ? st - d : d - st) / 2); kwTakeDu = kwPbpTake; }   // dalej pass by pass od tego, co jest
+  else if (left > 50) { kwOnePass(0); kwTakeDu = left; }
   else {
     kwJobNew(); kwDone = 1;                  // nic juz nie zostalo do zebrania
     kwSay(left < -50 ? "Too much came off: Ø is under size" : "On size");
   }
 }
 
+static volatile int kwPbpCmdOn = -1;
+static volatile long kwPbpCmdTake = -1;
+static void kwPbpApply() {
+  int on = kwPbpCmdOn;
+  long tk = kwPbpCmdTake;
+  kwPbpCmdOn = -1; kwPbpCmdTake = -1;
+  kwHush();
+  if (kwLocked() || (mode != MODE_TURN && mode != MODE_FACE && mode != MODE_THREAD)) { beep(); return; }
+  if (on >= 0 && (on != 0) != kwPbp) {
+    kwPbp = on != 0;
+    setupIndex = 0;
+    if (!kwPbp && kwDone == 2) { kwDone = 0; kwTakeDu = 0; }        // the rest goes with ordinary passes from where it stands
+    else if (kwPbp && kwDone == 0 && kwEnd == KW_END_NONE) kwTakeDu = 0;
+  }
+  if (tk >= 0) {
+    kwPbpTake = tk;
+    if (kwDone == 2 && mode != MODE_THREAD) kwTakeDu = tk;
+    setupIndex = 0;
+  }
+}
 static void kwSetupApply() {
   KwCycle u = kwCycle;
   if (kwLocked()) { kwSetupPending = false; return; }
@@ -2180,6 +2330,7 @@ bool kwReadAction(int* code, bool* press) {
         if (mode == MODE_THREAD && kwPickIdx >= KW_PICK_FEEDS) kwApplyThread(kwPickIdx);
         continue;
       case KW_DEEP_OK: kwDeepOk(); continue;
+      case KW_PBP: kwPbpApply(); continue;
       case KW_PLIM: case KW_PLIM + 1: kwPassLimNumber(a.code - KW_PLIM); continue;
       case KW_SC: case KW_SC + 1: case KW_SC + 2: case KW_SC + 3: kwScaleNumber(a.code - KW_SC); continue;
       case KW_SC_ON: case KW_SC_ON + 1: case KW_SC_REV: case KW_SC_REV + 1: case KW_SC_SEP: kwScaleKey(a.code); continue;
@@ -2452,9 +2603,11 @@ static String kwBuildPrompt(long numpadResult, bool spindleStopped, int pitchDir
       r = kwSpinHint();
       *kind = KW_P_WARN;
     } else if (isOn) {
-      r = "Pass " + String(opIndex) + " of " + String(max(opIndex, long(turnPasses * starts)));
+      r = kwPbpRun ? "Pass " + String(kwPbpN + 1) : "Pass " + String(max(opIndex, 1L)) + " of " + String(max(opIndex, long(turnPasses * starts)));
     } else if (kwDone == 1) {
       r = mode == MODE_THREAD ? "Try it. Do not move the part" : kwCutoff ? "Done. The part is off" : "Done. Measure it";
+    } else if (kwDone == 2 && kwPbpOn() && !kwOncePasses) {
+      r = kwPbpNextText();
     } else if (kwDone == 2) {
       r = kwTakeDu > 0 ? "One pass: " + printDeciMicrons(kwTakeDu, 3) + " off the Ø" : String("One pass at the same size");
     } else {
@@ -2659,10 +2812,17 @@ void kwUiTick() {
            numpadResult, s.numDu / 10000.0, s.numActive ? s.numText : "", kind, ctx);
   o += b;
   if (s.coneEndDu >= 0) { snprintf(b, sizeof(b), "\"thick\":%.4f,", s.coneEndDu / 10000.0); o += b; }
-  static const char* ends[5] = {"", "done", "stopped", "estop", "error"};
+  static const char* ends[7] = {"", "done", "stopped", "estop", "error", "pass", "away"};
   snprintf(b, sizeof(b), "\"end\":\"%s\",\"done\":%d,\"take\":%.4f,\"left\":%s,\"sharp\":%s,\"finish\":%.3f,\"maxRpm\":%d,\"ratioSet\":%s,", ends[kwEnd], kwDone,
            kwDone == 2 ? kwTakeDu / 10000.0 : 0.0, kwPickLeft ? "true" : "false", kwSharp ? "true" : "false", kwFinishDu / 10000.0, s.maxRpm, s.ratioSet ? "true" : "false");
   o += b;
+  {
+    const char* pw; String pt;
+    kwPhase(s, &pw, &pt);
+    kwJsonStr(&o, "phase", pw);
+    kwJsonStr(&o, "state", pt);
+    kwPbpJson(s, &o);
+  }
   if (s.alarm) kwJsonStr(&o, "alarm", String(s.alarm));
   char lim[3][16];
   for (int i = 0; i < 3; i++) if (s.hasLim[i]) snprintf(lim[i], sizeof(lim[i]), "%.4f", s.limDu[i] / 10000.0); else snprintf(lim[i], sizeof(lim[i]), "null");
@@ -2672,8 +2832,10 @@ void kwUiTick() {
   {
     KwDeep dp;
     char ask[96] = "", dj[200] = "null";
-    if (!s.on && mode != MODE_GCODE && kwPassGuard(s, &dp)) {
-      kwDeepAsk(s, dp, ask, sizeof(ask));
+    KwUiState gs = s;
+    if (kwPbpOn() && mode != MODE_THREAD && !kwOncePasses) { gs.done = 2; gs.takeDu = kwPbpTake; }
+    if (!s.on && mode != MODE_GCODE && kwPassGuard(gs, &dp)) {
+      kwDeepAsk(gs, dp, ask, sizeof(ask));
       snprintf(dj, sizeof(dj), "{\"each\":%.4f,\"limit\":%.4f,\"need\":%d,\"peck\":%.4f,\"once\":%s,\"face\":%s,\"ask\":\"%s\"}", dp.eachDu / 10000.0, dp.limDu / 10000.0, dp.need, dp.peckDu / 10000.0,
                dp.once ? "true" : "false", dp.face ? "true" : "false", ask);
     }
@@ -2779,7 +2941,9 @@ struct KwJson {
   double code = 0, value = 0, dia = 0, pos = 0, raw = 0;
   long id = 0;
   bool press = true, capture = false, hasValue = false, hasDia = false, hasPos = false, hasRaw = false, axisNull = false;
-  bool hasCapture = false;
+  bool hasCapture = false, hasTake = false;
+  int pbpOn = -1;
+  double pbpTake = 0;
   // setup
   unsigned hasSetup = 0;
   float sTap[4] = {-1, -1, -1, -1};      // tapFwd, tapBack, tapRpm, tapLen (null = 0 = bez dlugosci)
@@ -2858,6 +3022,7 @@ static bool kwParseJson(const char* p, const char* e, KwJson* j) {
       else if (key == "cutoff") { j->sCut = v; j->hasSetup |= 4096; }
       else if (key == "aux") { j->sAux = v; j->hasSetup |= 16; }
       else if (key == "capture") { j->capture = v; j->hasCapture = true; }
+      else if (key == "on") j->pbpOn = v;
     } else if (*p == 'n') {
       p += 4;
       if (key == "axis") j->axisNull = true;
@@ -2874,6 +3039,7 @@ static bool kwParseJson(const char* p, const char* e, KwJson* j) {
       else if (key == "raw") { j->raw = v; j->hasRaw = true; }
       else if (key == "dia") { j->dia = v; j->hasDia = true; }
       else if (key == "pos") { j->pos = v; j->hasPos = true; }
+      else if (key == "take") { j->pbpTake = v; j->hasTake = true; }
       else if (key == "size") j->raw = v;
       else if (key.startsWith("tap")) { int i = key == "tapFwd" ? 0 : key == "tapBack" ? 1 : key == "tapRpm" ? 2 : key == "tapLen" ? 3 : -1; if (i >= 0) { j->sTap[i] = v; j->hasSetup |= 8192; } }
       else if (key == "mode") { j->sMode = v; j->hasSetup |= 1; }
@@ -3159,6 +3325,18 @@ bool kwHandleWsText(uint8_t num, uint8_t* payload, size_t length) {
     if (!no) no = kwScaleSetAll(j.scSep, j.scLim < 0 ? -1 : lround(j.scLim * 10000), j.scWait < 0 ? -1 : lround(j.scWait));
     for (int k = 0; k < 2 && !no; k++) if (j.scPer[k] >= 0 || j.scRev[k] >= 0) no = kwScaleSet(k, j.scPer[k] < 0 ? -1 : j.scPer[k] > 0, j.scPer[k], j.scRev[k]);
     kwReply(num, j.id, no);
+  } else if (j.t == "pbp") {                 // PASS BY PASS: on = true / false, take = Ø (FACE: mm) of the next pass; THREAD: take 0 = ELS suggests
+    if (kwLocked()) kwReply(num, j.id, "mode is on");
+    else if (j.pbpOn < 0 && !j.hasTake) kwReply(num, j.id, "pbp: on and / or take");
+    else if (j.hasTake && (j.pbpTake < 0 || j.pbpTake > 20)) kwReply(num, j.id, "pbp: take 0 to 20 mm");
+    else if (j.hasTake && j.pbpTake < 0.01 && j.pbpTake != 0) kwReply(num, j.id, "pbp: take at least 0.01 mm");
+    else if (mode != MODE_TURN && mode != MODE_FACE && mode != MODE_THREAD) kwReply(num, j.id, "pass by pass is for Turn, Bore, Face and Thread");
+    else if (j.hasTake && j.pbpTake == 0 && mode != MODE_THREAD) kwReply(num, j.id, "pbp: take at least 0.01 mm");
+    else {
+      kwPbpCmdOn = j.pbpOn; kwPbpCmdTake = j.hasTake ? lround(j.pbpTake * 10000) : -1;
+      kwPushAction(KW_PBP, true);
+      kwReply(num, j.id, NULL);
+    }
   } else if (j.t == "deepok") {
     kwPushAction(KW_DEEP_OK, true);
     kwReply(num, j.id, NULL);

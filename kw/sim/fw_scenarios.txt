@@ -3397,3 +3397,240 @@ joy left 1000 keep
 still 300
 expect prompt~Z stopped
 joy0
+
+# ------------------------------------------------------------------ PASS BY PASS: Turn, Bore, Face, Thread (plan tasks 3 and 4)
+# START is one pass: in, cut, X out, Z back, and then it waits ("NEXT PASS?"). The answer to "how much now?" is a number in mm of Ø.
+== pass by pass: Turn, take 0.5, then 0.2, then once again, the tool returns after every pass
+ws {"t":"passlimit","steel":20,"alu":20}
+go 40 1
+ws {"t":"setup","id":1,"mode":4,"pitch":0.2,"passes":3,"aux":true,"zr":0,"zl":10,"xo":-20,"xi":-15}
+expect pbp=null ; phase=ready ; state=READY
+ws {"t":"pbp","on":true}
+expect pbp.take=0 ; pbp.n=0 ; pbp.at=40 ; pbp.next=null ; phase=ready ; state=READY
+start
+expect on=false ; prompt~How much to take
+ws {"t":"pbp","take":0.5}
+expect pbp.next=39.5 ; pbp.left=10 ; pbp.last=false
+start
+expect prompt~To Ø40 Z0
+start
+expect on=true ; end=
+run
+expect on=false ; end=pass ; done=2 ; take=0.5 ; phase=next ; state=NEXT PASS? ; pbp.n=1 ; pbp.at=39.5 ; pbp.next=39 ; pbp.left=9.5 ; dmin=39.5 ; d=40 ; z=0 ; prompt~Next pass: Ø 0.5 off, to Ø 39
+ws {"t":"pbp","take":0.2}
+expect take=0.2 ; pbp.next=39.3 ; prompt~Ø 0.2 off, to Ø 39.3
+start
+start
+run
+expect on=false ; done=2 ; pbp.n=2 ; pbp.at=39.3 ; dmin=39.3 ; d=40 ; z=0
+start
+start
+run
+expect done=2 ; pbp.n=3 ; pbp.at=39.1 ; dmin=39.1 ; state=NEXT PASS?
+ws {"t":"pbp","take":20}
+expect pbp.last=true ; prompt~Last pass: Ø 9.1 off, to Ø 30
+start
+start
+run
+expect on=false ; end=done ; done=1 ; phase=done ; state=DONE ; dmin=30 ; d=40 ; z=0 ; pbp.n=0 ; pbp.at=40 ; prompt~Measure
+== pass by pass: the state while it runs: GOING IN, CUTTING 1, GOING BACK
+ws {"t":"passlimit","steel":20,"alu":20}
+go 60 40
+ws {"t":"setup","id":1,"mode":4,"pitch":0.2,"passes":3,"aux":true,"zr":0,"zl":10,"xo":-20,"xi":-15}
+ws {"t":"pbp","on":true,"take":1}
+start
+start
+expect on=true ; phase=approach ; state=GOING IN ; prompt=Pass 1
+cut 1 5
+expect phase=cutting ; state=CUTTING 1 ; prompt=Pass 1
+zabove 10
+wait 10
+expect phase=back ; state=GOING BACK
+run
+expect phase=next ; pbp.n=1
+== all passes: the same words, CUTTING 2 of 3, and the tool is back after the last pass
+ws {"t":"passlimit","steel":20,"alu":20}
+go 60 40
+ws {"t":"setup","id":1,"mode":4,"pitch":0.2,"passes":3,"aux":true,"zr":0,"zl":10,"xo":-20,"xi":-15}
+expect phase=ready ; state=READY ; pbp=null
+start
+start
+expect phase=approach ; state=GOING IN ; prompt=Pass 1 of 3
+cut 2 5
+expect phase=cutting ; state=CUTTING 2 of 3 ; prompt=Pass 2 of 3
+run
+expect phase=done ; state=DONE ; d=40 ; z=0
+== pass by pass: the take is checked against the depth limit
+ws {"t":"passlimit","steel":0.4}
+go 40 0
+ws {"t":"setup","id":1,"mode":4,"pitch":0.2,"passes":3,"aux":true,"zr":0,"zl":10,"xo":-20,"xi":-15}
+ws {"t":"pbp","on":true,"take":0.5}
+expect deep.once=true ; deep.each=0.5 ; deep.limit=0.4
+start
+expect on=false ; prompt~Ø 0.5 in one pass is too much
+ws {"t":"pbp","take":0.3}
+expect deep=null
+start
+expect prompt~Way clear ; setup=3
+== pass by pass: Bore, Ø grows to the size, the last pass is the size
+ws {"t":"passlimit","steel":20,"alu":20}
+go 16 0
+ws {"t":"setup","id":1,"mode":4,"aux":false,"pitch":0.2,"passes":3,"zr":0,"zl":10,"xo":-10,"xi":-8}
+ws {"t":"pbp","on":true,"take":2}
+expect xo=20 ; xi=16 ; pbp.at=16 ; pbp.next=18 ; pbp.left=4 ; pbp.last=false
+start
+start
+run
+expect done=2 ; pbp.at=18 ; pbp.next=20 ; pbp.last=true ; dmax=18 ; d=16 ; z=0 ; prompt~Last pass: Ø 2 off, to Ø 20
+start
+start
+run
+expect done=1 ; end=done ; dmax=20 ; d=16 ; z=0
+== pass by pass: Face, the depth is in Z, the tool goes back to the start
+go 14 -2
+ws {"t":"setup","id":1,"mode":5,"pitch":0.3,"passes":2,"zr":0,"zl":1,"xo":-6,"xi":0}
+ws {"t":"pbp","on":true,"take":0.4}
+expect pbp.at=0 ; pbp.next=0.4 ; pbp.left=1
+start
+start
+run
+expect done=2 ; end=pass ; pbp.n=1 ; pbp.at=0.4 ; pbp.next=0.8 ; pbp.left=0.6 ; zmax=0.4 ; d=12 ; z=0 ; prompt~Next pass: 0.4 off, to Z 0.8
+start
+start
+run
+expect done=2 ; pbp.n=2 ; pbp.at=0.8 ; pbp.next=1 ; pbp.last=true ; zmax=0.8
+start
+start
+run
+expect done=1 ; end=done ; zmax=1
+== pass by pass: STOP in the pass: the pass is repeated from the same depth
+ws {"t":"passlimit","steel":20,"alu":20}
+go 40 0
+ws {"t":"setup","id":1,"mode":4,"pitch":0.2,"passes":3,"aux":true,"zr":0,"zl":10,"xo":-20,"xi":-15}
+ws {"t":"pbp","on":true,"take":1}
+start
+start
+run
+expect done=2 ; pbp.at=39 ; pbp.n=1
+start
+start
+cut 1 5
+stop
+expect on=false ; end=stopped ; pbp.n=1 ; pbp.at=39 ; done=2 ; phase=stopped
+start
+start
+run
+expect done=2 ; pbp.n=2 ; pbp.at=38 ; dmin=38
+== pass by pass: measured between the passes corrects the frame, the next pass goes on from it
+ws {"t":"passlimit","steel":20,"alu":20}
+go 40 0
+ws {"t":"setup","id":1,"mode":4,"pitch":0.2,"passes":3,"aux":true,"zr":0,"zl":10,"xo":-20,"xi":-15}
+ws {"t":"pbp","on":true,"take":1}
+start
+start
+run
+expect done=2 ; pbp.at=39
+key 38.8C
+expect done=2 ; xi=30 ; xo=40 ; pbp.at=38.8 ; pbp.next=37.8 ; prompt~Next pass: Ø 1 off, to Ø 37.8
+start
+start
+run
+expect done=2 ; pbp.at=37.8 ; dmin=37.8
+key 34C
+expect prompt~More than 2 mm off ; pbp.at=37.8
+== pass by pass: PASS BY PASS off between passes, the rest goes with ordinary passes to the size
+ws {"t":"passlimit","steel":20,"alu":20}
+go 40 0
+ws {"t":"setup","id":1,"mode":4,"pitch":0.2,"passes":2,"aux":true,"zr":0,"zl":10,"xo":-20,"xi":-15}
+ws {"t":"pbp","on":true,"take":5}
+start
+start
+run
+expect done=2 ; pbp.at=35
+ws {"t":"pbp","on":false}
+expect pbp=null ; done=0 ; passes=2
+start
+start
+run
+expect end=done ; done=1 ; dmin=30 ; dmax<41.1 ; prompt~Measure
+== pass by pass: a take bigger than what is left goes to the size, and a typed size starts over
+ws {"t":"passlimit","steel":20,"alu":20}
+go 40 0
+ws {"t":"setup","id":1,"mode":4,"pitch":0.2,"passes":3,"aux":true,"zr":0,"zl":10,"xo":-20,"xi":-15}
+ws {"t":"pbp","on":true,"take":8}
+start
+start
+run
+expect done=2 ; pbp.at=32 ; pbp.next=30 ; pbp.last=true
+ws {"t":"setup","id":2,"xi":-14}
+expect done=0 ; pbp.n=0 ; pbp.at=40
+== pass by pass: a rest of 0.004 would be left a rest that is not worth a pass
+ws {"t":"passlimit","steel":20,"alu":20}
+go 40 0
+ws {"t":"setup","id":1,"mode":4,"pitch":0.2,"passes":3,"aux":true,"zr":0,"zl":10,"xo":-20,"xi":-19.9}
+ws {"t":"pbp","on":true,"take":0.196}
+expect pbp.last=true ; pbp.next=39.8
+== pass by pass: Thread, the depth of every pass is suggested, the tool is in the same groove each time
+go 10 -2
+ws {"t":"setup","mode":7,"pitch":1,"passes":4,"starts":1,"zr":-2,"zl":3,"xo":-3,"xi":-2.4}
+ws {"t":"pbp","on":true}
+expect pbp.take=0 ; pbp.n=0 ; pbp.at=6 ; pbp.left=1.2 ; pbp.suggest=0.3619 ; pbp.next=5.6381 ; pbp.last=false
+start
+start
+cut 1 1
+mark
+expect d=5.64+-0.02 ; phase=cutting ; state=CUTTING 1 ; prompt=Pass 1
+run
+expect on=false ; end=pass ; done=2 ; pbp.n=1 ; pbp.at=5.6381 ; phase=next ; state=NEXT PASS? ; prompt~Next pass: Ø 0.33 deeper (suggested), to Ø 5.3 ; d=6 ; z=-2
+redstop
+wait 2500
+reset
+wait 700
+start
+start
+cut 1 1
+expect zoff<0.012 ; d=5.3048+-0.02
+run
+expect done=2 ; pbp.n=2 ; pbp.at=5.3048 ; pbp.suggest=0.2924
+ws {"t":"pbp","take":0.1}
+expect pbp.next=5.2048 ; prompt~Ø 0.1 deeper, to Ø 5.2 ; pbp.suggest=0.2924
+start
+start
+cut 1 1
+expect zoff<0.012 ; d=5.2+-0.02
+run
+expect done=2 ; pbp.n=3 ; pbp.at=5.2048 ; pbp.next=5.0123
+start
+start
+run
+expect done=2 ; pbp.n=4 ; pbp.at=5.0123 ; pbp.last=true ; prompt~Last pass
+start
+start
+run
+expect end=done ; done=1 ; dmin=4.8+-0.011 ; prompt~Try it
+== pass by pass: Thread, the groove stays the same after STOP and a stopped spindle
+go 10 -2
+ws {"t":"setup","mode":7,"pitch":1,"passes":4,"starts":1,"zr":-2,"zl":3,"xo":-3,"xi":-2.4}
+ws {"t":"pbp","on":true}
+start
+start
+cut 1 1
+mark
+stop
+expect on=false ; end=stopped ; pbp.n=0 ; pbp.at=6
+redstop
+wait 2500
+reset
+wait 700
+start
+start
+cut 1 1
+expect zoff<0.012 ; d=5.64+-0.02
+run
+expect pbp.n=1
+start
+start
+cut 1 1
+expect zoff<0.012 ; d=5.3048+-0.02
+run
+expect pbp.n=2 ; phase=next

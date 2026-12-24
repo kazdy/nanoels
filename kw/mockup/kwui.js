@@ -212,7 +212,7 @@ function kwPassGuard(s) {
   const co = s.mode === 6 && s.cutoff, d = { eachDu: 0, limDu: 0, need: 0, peckDu: 0, face: s.mode === 5, once: false };
   d.limDu = d.face ? idiv(base, 2) : base;
   if (s.done === 2) {
-    if (s.mode === 7 || d.face || s.takeDu <= 0) return null;
+    if (s.mode === 7 || s.takeDu <= 0) return null;
     d.once = true; d.eachDu = s.takeDu;
     return d.eachDu > d.limDu ? d : null;
   }

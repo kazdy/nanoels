@@ -655,6 +655,17 @@ static int deepPasses(const KwUiState& s, const Job& j) {
   if (s.mode == 6 && s.cutoff) return s.peckDu > 0 ? cap999((j.depth + s.peckDu - 1) / s.peckDu) : 1;
   return s.passes > 0 ? s.passes : 1;
 }
+// Wymiary cyklu dla pass by pass: start, koniec i glebokosc. Turn, Bore, Thread: Ø (a glebokosc to promien); Face: Z. 0,1 um
+bool kwJobSizes(const KwUiState& s, long* startDu, long* finDu, long* depthDu) {
+  if (s.mode != 4 && s.mode != 5 && s.mode != 7) return false;
+  Job j = job(s);
+  if (!j.all || j.depth <= 0) return false;
+  bool face = s.mode == 5;
+  *startDu = face ? j.v[0] : 2 * j.v[2];
+  *finDu = face ? j.v[1] : 2 * j.v[3];
+  *depthDu = j.depth;
+  return true;
+}
 bool kwPassGuard(const KwUiState& s, KwDeep* d) {
   *d = KwDeep{0, 0, 0, 0, false, false};
   if (s.mode < 3 || s.mode > 7) return false;
@@ -665,7 +676,7 @@ bool kwPassGuard(const KwUiState& s, KwDeep* d) {
   d->face = s.mode == 5;
   d->limDu = d->face ? base / 2 : base;
   if (s.done == 2) {                      // jedno przejscie do wymiaru: bierze tyle, ile zostalo na Ø
-    if (s.mode == 7 || d->face || s.takeDu <= 0) return false;
+    if (s.mode == 7 || s.takeDu <= 0) return false;      // Face: pass by pass, takeDu is the depth in Z
     d->once = true; d->eachDu = s.takeDu;
     return d->eachDu > d->limDu;
   }

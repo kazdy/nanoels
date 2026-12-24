@@ -39,6 +39,7 @@ export class H5Sim {
     this.stops = { x: [null, null], z: [null, null] }; this.typed = { zr: true, zl: true, xo: true, xi: true }; this.ena = { x: true, z: true };
     this.held = null; this.jogMul = 1; this.jogStopped = false; this.guide = null; this.guideHit = 0; this.moveTo = null;
     this.pick = -1; this.pickLeft = false; this.sharp = true; this.finish = 0.1; this.cone = 1; this.ratioSet = false; this.rough = true; this.thick = null; this.num = null;
+    this.pbp = false; this.pbpTake = 0; this.pbpDone = 0; this.pbpDepth = 0; this.pbpEach = 0; this.pbpN = 0; this.pbpSaved = 0; this.pbpRun = this.pbpRest = false;   // PASS BY PASS (du): kwPbp* in the firmware
     this.setup = 0; this.passes = 3; this.once = 0; this.take = 0; this.done = 0; this.end = ''; this.errText = ''; this.op = 0; this.aux = true;
     this.cutoff = false; this.blade = 2; this.peck = 0; this.len = null; this.edgeTail = false;
     this.passLim = [4, 6]; this.alu = false;      // the depth guard: most Ø per pass in steel and in aluminium (Face: half, in mm); aluminium only when the job says so
@@ -276,6 +277,16 @@ export class H5Sim {
         ['x', 'z'].forEach((k, i) => { if (per[i] !== undefined || j[`${k}rev`] !== undefined) this.scaleSet(k, { on: per[i] === undefined ? undefined : per[i] > 0, mm: per[i], rev: j[`${k}rev`] }); });
         return ok();
       }
+      case 'pbp': {                                                  // PASS BY PASS: on, take (Ø, FACE: mm; THREAD: 0 = ELS suggests)
+        const take = typeof j.take === 'number' ? j.take : undefined, on = typeof j.on === 'boolean' ? j.on : undefined;
+        if (this.locked) return err(busy);
+        if (on === undefined && take === undefined) return err('pbp: on and / or take');
+        if (take !== undefined && (take < 0 || take > 20)) return err('pbp: take 0 to 20 mm');
+        if (take !== undefined && take < 0.01 && take !== 0) return err('pbp: take at least 0.01 mm');
+        if (![4, 5, 7].includes(this.mode)) return err('pass by pass is for Turn, Bore, Face and Thread');
+        if (take === 0 && this.mode !== 7) return err('pbp: take at least 0.01 mm');
+        this.pbpApply(on, take === undefined ? -1 : Math.round(take * 1e4)); return ok();
+      }
       case 'deepok': this.deepOk(); return ok();
       case 'setup': return this.setupCmd(j, ok, err);
       case 'kbd': if (j.capture && this.on) return err(busy); this.kbd = j.capture ? 'pi' : 'els'; this.kbdAt = this.clock; return ok();
@@ -434,7 +445,7 @@ export class H5Sim {
 
   // ---------------------------------------------------------------- jobs: every mode and side remembers its own sizes (kwGoJob)
   slot(m, inside, cutoff) { return m === 13 ? 27 : cutoff && m === 6 ? 26 : m + (inside && TWO_SIDES.includes(m) ? 13 : 0); }
-  jobNew() { if (this.once) { this.passes = this.once; this.once = 0; } this.done = 0; this.take = 0; }
+  jobNew() { if (this.once) { this.passes = this.once; this.once = 0; } this.done = 0; this.take = 0; this.pbpDone = 0; this.pbpN = 0; }
   jobSave() {
     const o = { pitch: this.pitch, passes: this.once || this.passes, pick: this.pick, left: this.pickLeft, starts: this.starts, cone: this.cone, ratioSet: this.ratioSet, thick: this.thick, len: this.len, sharp: this.sharp, at: {}, typed: { ...this.typed } };
     for (const k of KEYS) { const v = this.getStop(k); o.at[k] = v === null ? null : this.typed[k] ? v : v + this.org[k[0]]; }   // typed = the number, SET HERE = the place
@@ -645,8 +656,83 @@ export class H5Sim {
     if (this.mode === 4) this.jobAt = -1;
     this.goJob(4, !ext, true); this.setStop(ext ? 'xi' : 'xo', -prepDia(p, ext) / 2); this.pick = i; this.pickLeft = left;
   }
+  // ---- PASS BY PASS (kwPbp* in h5/kw_glue.h). Depth is the radius (FACE: Z) in du
+  pbpOn() { return this.pbp && [4, 5, 7].includes(this.mode); }
+  pbpAll() { return Math.max(1, this.pbpRun ? this.pbpSaved : this.passes); }
+  pbpSuggest(depth) {                                // THREAD: the depth ELS suggests, the plan of all passes counted from what is cut
+    const n = this.pbpAll(), c = this.pbpDone / depth;
+    for (let k = 1; k <= n; k++) { const cum = k >= n ? 1 : 1 - Math.pow(1 - k / n, 1.25); if (cum > c + 0.004) return Math.max(1, Math.round(cum * depth) - this.pbpDone); }
+    return Math.max(1, depth - this.pbpDone);
+  }
+  pbpEachFn(depth) {                                 // radius (FACE: Z) of the next pass; a rest below 0.005 goes in the same pass
+    const rem = depth - this.pbpDone; if (rem <= 0) return 0;
+    let e = this.mode === 7 ? (this.pbpTake > 0 ? Math.trunc(this.pbpTake / 2) : this.pbpSuggest(depth)) : this.mode === 5 ? this.pbpTake : Math.trunc(this.pbpTake / 2);
+    e = Math.max(1, Math.min(e, rem));
+    return rem - e < 50 ? rem : e;
+  }
+  pbpApply(on, take) {
+    this.hush();
+    if (this.locked || ![4, 5, 7].includes(this.mode)) return;
+    if (on !== undefined && on !== this.pbp) {
+      this.pbp = on; this.setup = 0;
+      if (!on && this.done === 2) { this.done = 0; this.take = 0; } else if (on && this.done === 0 && this.end === '') this.take = 0;
+    }
+    if (take >= 0) { this.pbpTake = take; if (this.done === 2 && this.mode !== 7) this.take = take / 1e4; this.setup = 0; }
+  }
+  pbpEnd(run, done, n, ok) {
+    if (run) { this.passes = this.pbpSaved; this.pbpRun = false; }
+    const rest = this.pbpRest; this.pbpRest = false;
+    if (!run && !rest) return;
+    const depth = this.pbpDepth;
+    if (ok) { done = run ? done + this.pbpEach : depth; n++; if (!run || depth - done <= 50) return; this.end = 'pass'; }
+    this.pbpDone = done; this.pbpN = n;
+    if (done > 0 && this.pbpOn()) { this.done = 2; this.take = this.mode === 7 ? 0 : this.pbpTake / 1e4; if (ok && this.mode === 7) this.pbpTake = 0; }
+  }
+  pbpSizes() {                                       // kwJobSizes(): start, end and depth of the cycle, null when a size is missing
+    if (![4, 5, 7].includes(this.mode)) return null;
+    const du = (v) => Math.round(v * 1e4), r = this.roles(), g = r.map((k) => this.getStop(k));
+    if (g.some((q) => q === null)) return null;
+    const v = g.map((q, i) => (i >= 2 ? Math.abs(du(q)) : du(q))), face = this.mode === 5, depth = face ? Math.abs(v[1] - v[0]) : Math.abs(v[2] - v[3]);
+    if (depth <= 0) return null;
+    return { start: face ? v[0] : 2 * v[2], fin: face ? v[1] : 2 * v[3], depth, face, thread: this.mode === 7 };
+  }
+  pbpNextText() {
+    const z = this.pbpSizes(); if (!z) return 'Next pass?';
+    const each = this.pbpEachFn(z.depth), sign = z.fin < z.start ? -1 : 1, k = z.face ? 1 : 2, done = Math.min(this.pbpDone, z.depth), last = each >= z.depth - done;
+    const tv = z.start + sign * k * (done + each), to = this.dia(z.face ? tv : Math.abs(tv)), off = this.dia(k * each);
+    return `${last ? 'Last pass: ' : 'Next pass: '}${z.face ? '' : 'Ø '}${off}${z.thread ? ' deeper' : ' off'}${z.thread && this.pbpTake <= 0 ? ' (suggested)' : ''}, to ${z.face ? 'Z ' : 'Ø '}${to}`;
+  }
+  pbpView() {
+    if (!this.pbpOn()) return null;
+    const z = this.pbpSizes();
+    let at = null, next = null, left = null, suggest = null, last = false;
+    if (z) {
+      const done = Math.min(this.pbpDone, z.depth), each = this.pbpEachFn(z.depth), sign = z.fin < z.start ? -1 : 1, k = z.face ? 1 : 2;
+      at = r4((z.start + sign * k * done) / 1e4); left = r4(Math.abs(z.fin - z.start - sign * k * done) / 1e4);
+      if (each > 0 && (z.thread || this.pbpTake > 0)) next = r4((z.start + sign * k * (done + each)) / 1e4);
+      if (z.thread && each > 0) suggest = r4(k * this.pbpSuggest(z.depth) / 1e4);
+      last = each >= z.depth - this.pbpDone && z.depth > this.pbpDone && (z.thread || this.pbpTake > 0);
+    }
+    return { take: r4(this.pbpTake / 1e4), n: this.pbpN, at, next, left, suggest, last };
+  }
+  phase() {                                          // kwPhase(): the state of a pass cycle in words
+    if (![3, 4, 5, 7].includes(this.mode)) return ['', ''];
+    const total = this.passes * this.starts;
+    if (this.locked) {
+      const seg = this.run && this.run.cycle ? (this.run.seg || this.run.segs[this.run.i]) : null;
+      if (this.holdState() === 2) return ['held', 'PAUSED'];
+      if (seg && seg.kind === 'cut' && seg.op <= total) return ['cutting', this.pbpRun ? `CUTTING ${this.pbpN + 1}` : `CUTTING ${seg.op} of ${total}`];
+      if (seg && (seg.kind === 'out' || seg.kind === 'back')) return ['back', 'GOING BACK'];
+      return ['approach', 'GOING IN'];
+    }
+    if (this.end === 'estop') return ['stopped', 'STOPPED'];
+    if (this.end === 'stopped' || this.end === 'error') return ['stopped', 'STOPPED'];
+    if (this.done === 2) return ['next', 'NEXT PASS?'];
+    if (this.done === 1) return ['done', 'DONE'];
+    return ['ready', 'READY'];
+  }
   onePass(deeper) {
-    if (!this.done || (deeper && this.mode !== 7) || this.cutoff) return;
+    if (!this.done || (deeper && this.mode !== 7) || this.cutoff || (this.pbpOn() && this.done === 2)) return;
     if (deeper) { const k = this.roles()[3]; this.setStop(k, this.getStop(k) + (k === 'xi' ? deeper : -deeper)); }
     if (!this.once) this.once = this.passes;
     this.passes = 1; this.take = 2 * deeper; this.done = 2; this.setup = 0;
@@ -660,10 +746,12 @@ export class H5Sim {
       this.shiftOrigin('x', -d / 2); return;
     }
     const k = this.roles()[3], out = k === 'xi', fin = 2 * Math.abs(this.getStop(k)), left = (d - fin) * (out ? 1 : -1);
-    if (Math.abs(d - fin) > 2) return void this.say('More than 2 mm off: measure again');
+    const between = this.pbpOn() && this.mode === 4 && this.done === 2 && this.pbpDone > 0 && !this.once;       // measured between the passes
+    const st = 2 * Math.abs(this.getStop(this.roles()[2])), at = between ? st + (out ? -2 : 2) * this.pbpDone / 1e4 : fin;
+    if (Math.abs(d - at) > 2) return void this.say('More than 2 mm off: measure again');
     this.typed.xo = this.typed.xi = true;          // the sizes keep their numbers, only the place of X changes
-    this.shiftOrigin('x', quant(this.x + (fin - d) / 2));
-    if (left > 0.005) { this.onePass(0); this.take = r4(left); } else { this.jobNew(); this.done = 1; this.say(left < -0.005 ? 'Too much came off: Ø is under size' : 'On size'); }
+    this.shiftOrigin('x', quant(this.x + (at - d) / 2));
+    if (between && left > 0.005) { this.pbpDone = Math.max(0, Math.trunc(Math.round((out ? st - d : d - st) * 1e4) / 2)); this.take = this.pbpTake / 1e4; } else if (left > 0.005) { this.onePass(0); this.take = r4(left); } else { this.jobNew(); this.done = 1; this.say(left < -0.005 ? 'Too much came off: Ø is under size' : 'On size'); }
   }
   // a new zero: typed sizes keep their number, sizes set with SET HERE, the guide target and the limits keep their place
   shiftOrigin(ax, newPos) {
@@ -728,9 +816,10 @@ export class H5Sim {
     const lim = face ? Math.trunc(base / 2) : base, fin = du(this.finish);
     const each = (k) => { const e = m === 7 ? (k > 1 ? depth * (1 - Math.pow(1 - 1 / k, 1.25)) : depth) : m !== 6 && k > 1 && fin > 0 && depth > 2 * fin ? (depth - fin) / (k - 1) : depth / k; return Math.round(face ? e : 2 * e); };
     const g = { each: 0, limit: lim, need: 0, peck: 0, once: false, face };
-    if (this.done === 2) {
-      if (m === 7 || face || !(du(this.take) > 0)) return null;
-      g.once = true; g.each = du(this.take); return g.each > lim ? g : null;
+    const pb = this.pbpOn() && m !== 7 && !this.once, dn = pb ? 2 : this.done, tk = pb ? this.pbpTake : du(this.take);
+    if (dn === 2) {
+      if (m === 7 || !(tk > 0)) return null;
+      g.once = true; g.each = tk; return g.each > lim ? g : null;
     }
     const pk = du(this.peck), n = co ? (pk > 0 ? Math.min(999, Math.trunc((depth + pk - 1) / pk)) : 1) : this.passes > 0 ? this.passes : 1;
     if ((co && pk <= 0) || (m === 6 && !co && n <= 1)) return null;
@@ -782,6 +871,7 @@ export class H5Sim {
       if (this.limitRefused()) return;
       if (this.cutoff && this.len === null) return no('How long is the part? Type it');
       if (this.mode === 3 && !(this.ratioSet && this.cone > 0)) return no('Which taper? Pick one first');
+      if (this.pbpOn() && this.mode !== 7 && !this.once && this.pbpTake <= 0) return no(this.mode === 5 ? 'How much to take? Set the depth per pass' : 'How much to take? Set Ø per pass');
       if (this.deepRefused()) return;
     }
     if (this.hold) {
@@ -813,6 +903,8 @@ export class H5Sim {
     if (pass) this.run = this.cycle();
   }
   begin() {
+    this.pbpRun = this.pbpOn() && !this.once; this.pbpRest = !this.pbpRun && this.pbpDone > 0 && !this.once && passMode(this.mode);
+    if (this.pbpRun) { this.pbpSaved = this.passes; this.passes = 1; }
     this.on = true; this.setup = 0; this.op = 0; this.end = ''; this.errText = ''; this.done = 0; this.hold = this.held2 = false; this.sp = { dir: 0, rpm: 0, css: 0, cap: 0, frozenUntil: -1e9, cmdAt: 0 }; this.live = false;
     if (this.trace) this.trace = [[this.x, this.z]];
   }
@@ -860,8 +952,10 @@ export class H5Sim {
     const was = this.locked;
     this.on = this.m0 = this.g84 = false; this.run = null; this.hold = this.held2 = false; this.setup = 0;
     if (!was) return;
+    const run = this.pbpRun, pd = this.pbpDone, pn = this.pbpN;
     this.end = end; this.jobNew(); this.note = null; this.endX = this.x + this.org.x;
     this.done = end === 'done' && passMode(this.mode) ? 1 : 0;
+    this.pbpEnd(run, pd, pn, end === 'done');
   }
   stopAll() { this.finishRun('stopped'); this.held = null; this.moveTo = null; this.live = false; }
   holdState() {
@@ -893,7 +987,12 @@ export class H5Sim {
     // main axis = along the cut, aux axis = the depth
     const [M, A] = face ? ['x', 'z'] : ['z', 'x'], [ms, me, as, ae] = face ? [xs, xe, zs, ze] : [zs, ze, xs, xe], out = -sgn(ae - as), away = as + out * SAFE;
     const depth = Math.abs(ae - as), fin = m === 7 ? 0 : this.finish, starts = this.starts, total = n * starts;
-    const left = (p) => (p <= 0 && this.once && m !== 7 && depth > 0 ? Math.min(1, (this.take / 2 + 0.2) / depth) : passLeft(m, p, n, depth, fin)), at = (p) => ae - (ae - as) * left(p);
+    const dd = Math.round(depth * 1e4), rem = Math.max(0, dd - this.pbpDone);
+    const left = (p) => {
+      if (this.pbpRun && dd > 0) { this.pbpDepth = dd; if (p <= 0) return rem / dd; this.pbpEach = this.pbpEachFn(dd); return Math.max(0, rem - this.pbpEach) / dd; }
+      if (this.pbpRest && dd > this.pbpDone) { this.pbpDepth = dd; return passLeft(m, p, n, rem / 1e4, fin) * rem / dd; }
+      return p <= 0 && this.once && m !== 7 && depth > 0 ? Math.min(1, (this.take / 2 + 0.2) / depth) : passLeft(m, p, n, depth, fin);
+    }, at = (p) => ae - (ae - as) * left(p);
     const stairs = m === 3 && this.rough && !this.once ? stairPasses(n, depth, fin) : 0, k = m === 3 ? out * this.cone / 2 : 0;   // the taper: aux per mm of main
     if (out > 0 ? this[A] < away : this[A] > away) go(0, 'rapid', { [A]: away });
     go(0, 'rapid', { [M]: ms }); go(0, 'rapid', { [A]: as });
@@ -1116,6 +1215,7 @@ export class H5Sim {
   runTick(dt) {
     if (this.m0) return;
     let budget = dt;
+    const full = dt;                                // this.spun is updated after the run: the angle now is further by what this tick has used
     while (budget > 1e-12 && this.run) {
       const r = this.run, cyc = r.cycle;
       if (cyc) {
@@ -1126,6 +1226,13 @@ export class H5Sim {
         if (thread && s.kind === 'cut' && this.hold && this.spinOff() && Math.abs(this.rpm) < 1) { r.redo = true; r.skipTo('out'); continue; }   // the spindle stopped in the thread: out of it, later the same pass again
         this.held2 = this.hold && !thread;
         if (this.held2) return;
+        if (thread && s.kind === 'cut' && !s.synced && this.starts === 1 && this.pitch) {      // the cut starts when the spindle is at the angle of the groove: z - pitch * turns is the same every time
+          if (s.wait === undefined) s.wait = (((this.z + this.org.z) / this.pitch - this.spun - Math.abs(this.rpm) / 60 * (full - budget)) % 1 + 1) % 1;
+          const n = Math.abs(this.rpm) / 60;
+          if (s.wait > n * budget) { s.wait -= n * budget; return; }
+          budget -= n > 0 ? s.wait / n : 0; s.synced = true;
+          if (budget <= 1e-12) return;
+        }
       } else {
         if (r.tap) {                               // G84.1: the spindle of the program stops first, then the tap or die
           if (r.tap === true) { if (this.tap.done()) { this.g84 = false; r.tap = null; continue; } } else if (!this.hold && this.rpm === 0) { this.tap.start(r.tap); this.g84 = r.tap; r.tap = true; }
@@ -1274,8 +1381,9 @@ export class H5Sim {
       }
       if (this.on && this.hold) return P(this.clBlocks() && this.holdState() === 2 ? CL_HOLD : this.spinOff() ? (this.cutoff && this.op > 0 ? 'Blade in the cut. RESET, then START' : this.spinHint()) : this.holdState() === 1 ? 'Pause after this pass' : 'Paused', 1);
       if (!this.on && !missing && this.spinOff()) return P(this.spinHint(), 2);
-      if (this.on) return P(`Pass ${this.op} of ${Math.max(this.op, this.passes * this.starts)}`);
+      if (this.on) return P(this.pbpRun ? `Pass ${this.pbpN + 1}` : `Pass ${Math.max(this.op, 1)} of ${Math.max(this.op, this.passes * this.starts)}`);
       if (this.done === 1) return P(this.mode === 7 ? 'Try it. Do not move the part' : this.cutoff ? 'Done. The part is off' : 'Done. Measure it');
+      if (this.done === 2 && this.pbpOn() && !this.once) return P(this.pbpNextText());
       if (this.done === 2) return P(this.take > 0 ? `One pass: ${this.fmtLen(this.take, 3)} off the Ø` : 'One pass at the same size');
       return P(this.end === 'stopped' ? 'Stopped. START begins again' : this.end === 'estop' ? 'Ended by E-STOP: check X and Z' : 'Ready', this.end === 'estop' ? 2 : 0);
     }
@@ -1291,7 +1399,7 @@ export class H5Sim {
       angle: r2(this.angle), turns: r2(this.turns), x: ax('x'), z: ax('z'), y: null,
       setup: this.setup, lastSetup: LAST_SETUP[this.mode] || 0, passes: this.passes, pick: this.pick, op: this.op, aux: this.aux, cone: Math.round(this.cone * 1e5) / 1e5, ...(this.thick !== null ? { thick: r4(this.thick) } : {}),
       num: { active: !!this.num, raw: this.num ? this.num.raw : 0, value: this.num ? this.num.value : 0, text: this.num ? this.num.text : '' },
-      end: this.end, done: this.done, take: this.done === 2 ? r4(this.take) : 0, left: this.pickLeft, sharp: this.sharp, finish: this.finish,
+      end: this.end, done: this.done, take: this.done === 2 ? r4(this.take) : 0, phase: this.phase()[0], state: this.phase()[1], pbp: this.pbpView(), left: this.pickLeft, sharp: this.sharp, finish: this.finish,
       maxRpm: (this.mode === 7 || (this.manual() && this.mn.sel === 't' && this.mode < 2)) && this.pitch ? Math.min(9999, Math.floor(RAPID_MM_S * 60 / (Math.abs(this.pitch) * this.starts))) : 0, ratioSet: this.ratioSet && this.cone > 0,
       ...(this.sc.x.on || this.sc.z.on ? { sc: { x: this.sc.x.mm, z: this.sc.z.mm, xrev: this.sc.x.rev, zrev: this.sc.z.rev, sep: this.sc.sep, limit: this.sc.limit, wait: this.sc.wait } } : {}),
       ...(alarm ? { alarm } : {}), ...(this.carLock ? { cl: true } : {}), ...(this.md ? { md: this.md, mdNow: this.mdNow } : {}), ...(this.manual() ? { man: this.manView() } : {}),

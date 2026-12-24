@@ -60,6 +60,7 @@ enum KwAdapterCode {
   KW_SC_ON = 1269,       // linial X zamontowany albo nie; +1 Z
   KW_SC_REV = 1271,      // liczy w druga strone X; +1 Z
   KW_SC_SEP = 1273,      // X_EN i Z_EN: osobno albo razem (AX_EN)
+  KW_PBP = 1290,         // PASS BY PASS: kwPbpCmdOn / kwPbpCmdTake z komendy Pi
   KW_DEEP_OK = 1264,     // START odmowil: przejscie za gleboke; jedno dotkniecie ustawia tyle przejsc, ile trzeba (CUTOFF: peck)
   KW_PLIM = 1262,        // wpisana liczba: granica glebokosci przejscia (Ø) w stali; +1 w aluminium
 };
@@ -203,6 +204,7 @@ struct KwUiState {
 
 // Bezpiecznik glebokosci: najglebsze przejscie cyklu jest glebsze niz granica maszyny. eachDu: Ø (Face: mm), 0,1 um.
 struct KwDeep { long eachDu, limDu; int need; long peckDu; bool face, once; };
+bool kwJobSizes(const KwUiState& s, long* startDu, long* finDu, long* depthDu);   // pass by pass: start, end and depth of the cycle
 bool kwPassGuard(const KwUiState& s, KwDeep* d);                      // true = START ma odmowic
 void kwDeepText(const KwUiState& s, const KwDeep& d, char* b, int n); // "Ø 27.4 in one pass is too much"
 void kwDeepAsk(const KwUiState& s, const KwDeep& d, char* b, int n);  // to samo i pytanie: "... 8 passes?"

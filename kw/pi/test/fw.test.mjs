@@ -136,6 +136,9 @@ function off(a, b) {
 function compare(f, st, path, loose, cmd) {
   const o = [], a = f.st, dif = (k, x, y) => o.push(`${k}: firmware ${JSON.stringify(x)}, simulator ${JSON.stringify(y)}`), near = (x, y, t = 0.0111) => (x === null || y === null || x === undefined || y === undefined ? (x ?? null) === (y ?? null) : Math.abs(x - y) <= t);
   for (const k of ['on', 'mode', 'measure', 'starts', 'passes', 'pick', 'aux', 'setup', 'lastSetup', 'end', 'done', 'left', 'sharp', 'ratioSet', 'hold', 'paused', 'idle', 'alarm', 'rough', 'cutoff', 'edge', 'reset', 'kbd', 'estop', 'modeName']) if ((a[k] ?? null) !== (st[k] ?? null)) dif(k, a[k], st[k]);
+  if (!(a.on && st.on && !a.hold && !st.hold)) for (const k of ['phase', 'state']) if ((a[k] ?? null) !== (st[k] ?? null)) dif(k, a[k], st[k]);
+  if (!!a.pbp !== !!st.pbp) dif('pbp', a.pbp, st.pbp);
+  else if (a.pbp) for (const k of Object.keys(a.pbp)) if (typeof a.pbp[k] === 'boolean' || k === 'n' ? a.pbp[k] !== st.pbp[k] : !near(a.pbp[k], st.pbp[k], 0.0111)) dif(`pbp.${k}`, a.pbp[k], st.pbp[k]);
   if ((a.md ?? null) !== (st.md ?? null)) dif('md', a.md, st.md);
   if ((a.mdNow ?? null) !== (st.mdNow ?? null)) dif('mdNow', a.mdNow, st.mdNow);
   if ((a.cl ?? null) !== (st.cl ?? null)) dif('cl', a.cl, st.cl);
