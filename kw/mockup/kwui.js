@@ -33,7 +33,7 @@ export const kwModeName = (m) => MODE_NAMES[m] ?? '?';
 const kwModeHint = (m) => MODE_HINTS[m] ?? '';
 
 // >>> from h5/kw_ui.cpp by port.py, do not edit by hand
-const KW_F_S = 0, KW_F_M = 1, KW_F_L = 2, KW_F_XL = 3, KW_F_XXL = 4, KW_TAP = 290, KW_TAP_FWD = 291, KW_TAP_BACK = 292, KW_TAP_RPM = 293, KW_TAP_LEN = 294, KW_TAP_OUT = 295, KW_TAP_HAND = 296, KW_NUM_CANCEL = 301, KW_UI_CLASSIC = 302, KW_XDIA_TOGGLE = 303, KW_GUIDE_CLEAR = 304, KW_MAN_CLEAR_X = 297, KW_MAN_CLEAR_Z = 299, KW_MAN_RIGHT = 300, KW_MAN_LEFT = 309, KW_MAN_OUTSIDE = 399, KW_FIELD_SET = 310, KW_FIELD_HERE = 320, KW_FIELD_CLEAR = 330, KW_NEWPART = 342, KW_SPRING = 343, KW_DEEPER = 344, KW_INSERT = 345, KW_MEASURED = 348, KW_FINISH = 349, KW_PREP = 346, KW_ZIS = 347, KW_PROG = 600, KW_SIDE = 340, KW_DOT = 341, KW_TAPER_HALF = 350, KW_TAPER_FULL = 351, KW_TAPER_RATIO = 352, KW_MAN_INSIDE = 353, KW_MAN_XIN = 354, KW_MAN_XOUT = 355, KW_MAN_ZCHUCK = 356, KW_MAN_ZTAIL = 357, KW_MAN_THREAD = 358, KW_MAN_STOP = 359, KW_MAN_SEL_Z = 360, KW_MAN_SEL_X = 361, KW_MAN_SEL_T = 362, KW_MAN_FEED = 363, KW_MAN_PLUS = 364, KW_MAN_MINUS = 365, KW_MAN_HERE_X = 366, KW_MAN_HERE_Z = 367, KW_MAN_STOP_X = 368, KW_MAN_STOP_Z = 369, KW_LIM_CHUCK = 370, KW_LIM_TAIL = 371, KW_LIM_XOUT = 372, KW_LIM_CLEAR = 375, KW_TAPER_STEPS = 378, KW_LIM_OK = 379, KW_CUTOFF = 380, KW_BLADE = 381, KW_PARTLEN = 382, KW_PECK = 383, KW_EDGE = 384, KW_TAPER = 385, KW_THEME = 397, KW_MAN_STOP_ZNEG = 398, KW_PICK = 400, KW_MAN_SET = 1200, KW_MAN_NEW = 1261, KW_SC = 1265, KW_SC_ON = 1269, KW_SC_REV = 1271, KW_SC_SEP = 1273, KW_DEEP_OK = 1264, KW_PLIM = 1262, KW_P_INFO = 0, KW_P_ASK = 1, KW_P_WARN = 2, KW_P_ALARM = 3, KW_P_PI = 4, KW_CTX_PITCH = 0, KW_CTX_PASSES = 1, KW_CTX_STARTS = 2, KW_CTX_DIRECTION = 3, KW_CTX_PROGRAM = 4, KW_CTX_NONE = 5, KW_FD_NONE = 0, KW_FD_ZR = 1, KW_FD_ZL = 2, KW_FD_XOUT = 3, KW_FD_XIN = 4, KW_FD_PASSES = 5, KW_FD_FEED = 6, KW_FD_START = 7, KW_FD_THREAD = 8, KW_FD_THICK = 9, KW_FD_RATIO = 10, KW_FD_MEAS = 11, KW_FD_ZIS = 12, KW_FD_BLADE = 71, KW_FD_PARTLEN = 72, KW_FD_PECK = 73, KW_FD_PLIM = 74, KW_FD_SC = 76, KW_FD_TAPF = -19, KW_FD_TAPB = -18, KW_FD_TAPR = -17, KW_FD_TAPL = -16, KW_PICK_FEEDS = 12, KW_PICK_METRIC = 16, KW_PICK_INCH = 16, KW_PICK_COUNT = 44, KW_TAPER_COUNT = 12, K_LEFT = 21, K_RIGHT = 22, K_UP = 23, K_DOWN = 24, K_MINUS = 60, K_PLUS = 95, K_ON = 30, K_OFF = 27, K_STOPL = 65, K_STOPR = 68, K_STOPU = 87, K_STOPD = 83, K_MULTISTART = 84, K_STEP = 64, K_MEASURE = 77, K_REVERSE = 82, K_DIAMETER = 79, K_0 = 48, K_BACKSPACE = 28, K_X = 88, K_Z = 90, K_X_ENA = 67, K_Z_ENA = 81, K_MODE_GEARS = 97, K_MODE_TURN = 98, K_MODE_FACE = 99, K_MODE_CONE = 100, K_MODE_CUT = 101, K_MODE_THREAD = 102, K_MODE_ASYNC = 103, K_MODE_ELLIPSE = 104, K_MODE_GCODE = 105, K_MODE_Y = 106, K_MODE_JOYSTICK = 108, K_MODE_XGEAR = 109, K_MODE_SLOT = 110, U_MAIN = 1001, U_MODES = 1002, U_SETTINGS = 1003, U_AXIS_X = 1004, U_AXIS_Z = 1005, U_PICK = 1006, U_TAB_METRIC = 1007, U_TAB_INCH = 1008, U_PICK_HAND = 1009, U_DRO = 1010, U_TAPER = 1011, U_PROGS = 1012, U_PROG_PREV = 1013, U_PROG_NEXT = 1014, U_MORE = 1015, U_BORE = 1016, U_CHAMFER = 1017, U_CHAMFER45 = 1018, U_SKIP = 1019, U_ZERO_Z = 1020, U_LIMITS = 1021, U_LIM_AGAIN = 1022, U_LIM_STEP = 1023, U_MAN_AX = 1030, U_MAN_TAB = 1032, U_MAN_LIST = 1036, U_MAN_TYPE = 1037, U_MAN_PITCH = 1038, U_MAN_DIA = 1039, U_MAN_STOPAT = 1040, U_MAN_NEG = 1041, U_MAN_SLIDE = 1042, U_SCALES = 1050, U_FIELD = 1100, MODES = 1, NUM = 2, AXIS_X = 3, AXIS_Z = 4, SETTINGS = 5, PICK = 6, FIELD = 7, TAPER = 8, PROGS = 9, LIMITS = 10, SCALES = 11, MAN_AXIS = 12, MAN_LIST = 13, MAN_NUM = 14, MAIN = 0, ST_SET = 0, ST_ASK = 1, ST_TYPED = 2, ST_READ = 3, ST_LIVE = 4, ST_CHOSEN = 5, ST_WARN = 6;
+const KW_F_S = 0, KW_F_M = 1, KW_F_L = 2, KW_F_XL = 3, KW_F_XXL = 4, KW_TAP = 290, KW_TAP_FWD = 291, KW_TAP_BACK = 292, KW_TAP_RPM = 293, KW_TAP_LEN = 294, KW_TAP_OUT = 295, KW_TAP_HAND = 296, KW_NUM_CANCEL = 301, KW_UI_CLASSIC = 302, KW_XDIA_TOGGLE = 303, KW_GUIDE_CLEAR = 304, KW_MAN_CLEAR_X = 297, KW_MAN_CLEAR_Z = 299, KW_MAN_RIGHT = 300, KW_MAN_LEFT = 309, KW_MAN_OUTSIDE = 399, KW_FIELD_SET = 310, KW_FIELD_HERE = 320, KW_FIELD_CLEAR = 330, KW_NEWPART = 342, KW_SPRING = 343, KW_DEEPER = 344, KW_INSERT = 345, KW_MEASURED = 348, KW_FINISH = 349, KW_PREP = 346, KW_ZIS = 347, KW_PROG = 600, KW_SIDE = 340, KW_DOT = 341, KW_TAPER_HALF = 350, KW_TAPER_FULL = 351, KW_TAPER_RATIO = 352, KW_MAN_INSIDE = 353, KW_MAN_XIN = 354, KW_MAN_XOUT = 355, KW_MAN_ZCHUCK = 356, KW_MAN_ZTAIL = 357, KW_MAN_THREAD = 358, KW_MAN_STOP = 359, KW_MAN_SEL_Z = 360, KW_MAN_SEL_X = 361, KW_MAN_SEL_T = 362, KW_MAN_FEED = 363, KW_MAN_PLUS = 364, KW_MAN_MINUS = 365, KW_MAN_HERE_X = 366, KW_MAN_HERE_Z = 367, KW_MAN_STOP_X = 368, KW_MAN_STOP_Z = 369, KW_LIM_CHUCK = 370, KW_LIM_TAIL = 371, KW_LIM_XOUT = 372, KW_LIM_CLEAR = 375, KW_TAPER_STEPS = 378, KW_LIM_OK = 379, KW_CUTOFF = 380, KW_BLADE = 381, KW_PARTLEN = 382, KW_PECK = 383, KW_EDGE = 384, KW_TAPER = 385, KW_THEME = 397, KW_MAN_STOP_ZNEG = 398, KW_PICK = 400, KW_MAN_SET = 1200, KW_MAN_NEW = 1261, KW_SC = 1265, KW_SC_ON = 1269, KW_SC_REV = 1271, KW_SC_SEP = 1273, KW_PBP = 1290, KW_AWAY = 1291, KW_PARK = 1292, KW_PARK_CLEAR = 1293, KW_PBP_KEY = 1294, KW_PBP_TAKE = 1295, KW_PBP_QUICK = 1296, KW_PBP_SUGGEST = 1300, KW_PBP_LAST = 1300, KW_DEEP_OK = 1264, KW_PLIM = 1262, KW_P_INFO = 0, KW_P_ASK = 1, KW_P_WARN = 2, KW_P_ALARM = 3, KW_P_PI = 4, KW_CTX_PITCH = 0, KW_CTX_PASSES = 1, KW_CTX_STARTS = 2, KW_CTX_DIRECTION = 3, KW_CTX_PROGRAM = 4, KW_CTX_NONE = 5, KW_FD_NONE = 0, KW_FD_ZR = 1, KW_FD_ZL = 2, KW_FD_XOUT = 3, KW_FD_XIN = 4, KW_FD_PASSES = 5, KW_FD_FEED = 6, KW_FD_START = 7, KW_FD_THREAD = 8, KW_FD_THICK = 9, KW_FD_RATIO = 10, KW_FD_MEAS = 11, KW_FD_ZIS = 12, KW_FD_TAKE = 70, KW_FD_BLADE = 71, KW_FD_PARTLEN = 72, KW_FD_PECK = 73, KW_FD_PLIM = 74, KW_FD_SC = 76, KW_FD_TAPF = -19, KW_FD_TAPB = -18, KW_FD_TAPR = -17, KW_FD_TAPL = -16, KW_PICK_FEEDS = 12, KW_PICK_METRIC = 16, KW_PICK_INCH = 16, KW_PICK_COUNT = 44, KW_TAPER_COUNT = 12, K_LEFT = 21, K_RIGHT = 22, K_UP = 23, K_DOWN = 24, K_MINUS = 60, K_PLUS = 95, K_ON = 30, K_OFF = 27, K_STOPL = 65, K_STOPR = 68, K_STOPU = 87, K_STOPD = 83, K_MULTISTART = 84, K_STEP = 64, K_MEASURE = 77, K_REVERSE = 82, K_DIAMETER = 79, K_0 = 48, K_BACKSPACE = 28, K_X = 88, K_Z = 90, K_X_ENA = 67, K_Z_ENA = 81, K_MODE_GEARS = 97, K_MODE_TURN = 98, K_MODE_FACE = 99, K_MODE_CONE = 100, K_MODE_CUT = 101, K_MODE_THREAD = 102, K_MODE_ASYNC = 103, K_MODE_ELLIPSE = 104, K_MODE_GCODE = 105, K_MODE_Y = 106, K_MODE_JOYSTICK = 108, K_MODE_XGEAR = 109, K_MODE_SLOT = 110, U_MAIN = 1001, U_MODES = 1002, U_SETTINGS = 1003, U_AXIS_X = 1004, U_AXIS_Z = 1005, U_PICK = 1006, U_TAB_METRIC = 1007, U_TAB_INCH = 1008, U_PICK_HAND = 1009, U_DRO = 1010, U_TAPER = 1011, U_PROGS = 1012, U_PROG_PREV = 1013, U_PROG_NEXT = 1014, U_MORE = 1015, U_BORE = 1016, U_CHAMFER = 1017, U_CHAMFER45 = 1018, U_SKIP = 1019, U_ZERO_Z = 1020, U_LIMITS = 1021, U_LIM_AGAIN = 1022, U_LIM_STEP = 1023, U_MAN_AX = 1030, U_MAN_TAB = 1032, U_MAN_LIST = 1036, U_MAN_TYPE = 1037, U_MAN_PITCH = 1038, U_MAN_DIA = 1039, U_MAN_STOPAT = 1040, U_MAN_NEG = 1041, U_MAN_SLIDE = 1042, U_SCALES = 1050, U_FIELD = 1100, MODES = 1, NUM = 2, AXIS_X = 3, AXIS_Z = 4, SETTINGS = 5, PICK = 6, FIELD = 7, TAPER = 8, PROGS = 9, LIMITS = 10, SCALES = 11, MAN_AXIS = 12, MAN_LIST = 13, MAN_NUM = 14, MAIN = 0, ST_SET = 0, ST_ASK = 1, ST_TYPED = 2, ST_READ = 3, ST_LIVE = 4, ST_CHOSEN = 5, ST_WARN = 6;
 const C = (rgb) => ((((rgb >> 16) & 0xF8) << 8) | (((rgb >> 8) & 0xFC) << 3) | ((rgb & 0xFF) >> 3));
 const DARK = { bg: C(0x080C10), well: C(0x101418), touch: C(0x293442), press: C(0x4A5D73), line: C(0x4A5563), txt: C(0xF7FBFF), lab: C(0xADB6C6), unset: C(0x8B949E), act: C(0x1065E7), ask: C(0x52AEFF), askbg: C(0x103052), go: C(0x18793A), warn: C(0xF7AE18), onwarn: C(0x080C10), stop: C(0xCE2829), on: C(0xFFFFFF), steel: [C(0x7FB2E5), C(0x6A98C5), C(0x5680A8), C(0x41668A), C(0x2C4C6B)], cut: C(0xBDD5EC), cutLine: C(0x5680A8), chuck: C(0x42515A), hold: C(0x63717B), tool: C(0xFFD35C), danger: C(0xE5534B) };
 const LIGHT = { bg: C(0xDEE3E7), well: C(0xF7FBFF), touch: C(0xFFFFFF), press: C(0xB5C3D6), line: C(0x8C96A5), txt: C(0x080C10), lab: C(0x42515A), unset: C(0x63717B), act: C(0x1059CE), ask: C(0x1059CE), askbg: C(0xCEE3FF), go: C(0x18713A), warn: C(0xF7AE18), onwarn: C(0x080C10), stop: C(0xBD2429), on: C(0xFFFFFF), steel: [C(0x7FB2E5), C(0x6A98C5), C(0x5680A8), C(0x41668A), C(0x2C4C6B)], cut: C(0xBDD5EC), cutLine: C(0x5680A8), chuck: C(0x63717B), hold: C(0x8C96A5), tool: C(0xD89A00), danger: C(0xCE2829) };
@@ -128,6 +128,7 @@ export function nextStep(s) {
   return !has[b] ? { f: ro[b], n: 2, of: 3 } : !has[c] ? { f: ro[c], n: 3, of: 3 } : { f: 0 };
 }
 function canMeasure(s) { return !s.on && s.done === 1 && (s.mode === 4 || (s.mode === 6 && !s.cutoff)); }
+function cutMeasure(s) { return canMeasure(s) || (!s.on && s.mode === 4 && s.pbp && s.pbpN > 0) || (!s.on && s.awayOn && s.awayCutDu >= 0); }
 export function kwFmtLen(du, measure, decimals) {
   const b = measure === 0 ? fixed(du / 10000, decimals) : fixed(du / 254000, decimals + 1);
   return /^-0\.0+$/.test(b) ? b.slice(1) : b;
@@ -214,9 +215,11 @@ function kwPassGuard(s) {
   if (!j.all || j.depth <= 0 || base <= 0) return null;
   const co = s.mode === 6 && s.cutoff, d = { eachDu: 0, limDu: 0, need: 0, peckDu: 0, face: s.mode === 5, once: false };
   d.limDu = d.face ? idiv(base, 2) : base;
-  if (s.done === 2) {
-    if (s.mode === 7 || d.face || s.takeDu <= 0) return null;
-    d.once = true; d.eachDu = s.takeDu;
+  const one = s.pbp && s.mode !== 7;
+  if (one || s.done === 2) {
+    const take = one ? s.pbpTakeDu : s.takeDu;
+    if (s.mode === 7 || take <= 0) return null;
+    d.once = true; d.eachDu = take;
     return d.eachDu > d.limDu ? d : null;
   }
   const n = deepPasses(s, j);
@@ -253,6 +256,8 @@ const turnText = (c) => (c % 100 === 0 ? String(idiv(c, 100)) : F(c % 10 ? '%.2f
 const begins = (t, w) => t.startsWith(w);
 function isM0(s, was) {
   if (s.mode !== 9 || !s.on || s.hold !== 2 || s.alarm) return false;
+  if (s.awayOn) return true;                                 // TOOL AWAY: tez mierzenie i zmiana narzedzia
+  if (s.awayAsk) return was;
   if (s.note || !s.prompt || !s.prompt[0]) return was;        // chwilowy komunikat nie zmienia ekranu
   return !begins(s.prompt, 'Paused') && !begins(s.prompt, 'Waiting') && !begins(s.prompt, 'Spindle') && !begins(s.prompt, 'Set F') && !begins(s.prompt, 'F/0/R') && !begins(s.prompt, 'Machine');
 }
@@ -304,13 +309,19 @@ function manWhyText(w) { return w === 1 ? 'nothing can move now' : w === 2 ? 'pr
 function manTab(s) { return s.man.pick >= KW_PICK_FEEDS && s.man.pick < KW_PICK_COUNT && kwPicks[s.man.pick].du === s.man.pitchDu; }
 function manFeed(s) { return s.man.sel === 'x' ? s.man.fxDu : s.man.fzDu; }
 function manSame(s) { return s.man.sel === 't' && s.man.same && !s.man.run; }
-function manLayout(s) { return 4000000 + (s.man.sel === 't' ? 1 : 0) + (s.man.run ? 2 : 0) + (manWhy(s, true) ? 4 : 0) + (manWhy(s, false) ? 8 : 0) + (s.alarm ? 16 : 0) + (manSame(s) ? 32 : 0); }
+function manLayout(s) { return 40000000 + (s.man.sel === 't' ? 1 : 0) + (s.man.run ? 2 : 0) + (manWhy(s, true) ? 4 : 0) + (manWhy(s, false) ? 8 : 0) + (s.alarm ? 16 : 0) + (manSame(s) ? 32 : 0); }
 function manKnob(fv, hi) {
   let n = fv / 100.0, p = n > 1 ? sqrt((n - 1) / (hi - 1)) : 0;
   if (p > 1) p = 1;
   let k = lround(p * 500) - 11;
   return k < 0 ? 0 : k > 478 ? 478 : k;
 }
+function awayShown(s) {
+  if (s.man.on || s.alarm || !(kwPassMode(s.mode) || s.mode === 9)) return false;
+  return s.awayOn || s.awayTrip || (s.awayCan && (s.on || (job(s).all && (s.zeroXOk || s.done))));
+}
+function tripRows(s) { return s.on && kwPassMode(s.mode) && (s.awayTrip || s.op < 1); }
+function pbpAsk(s) { return s.pbp && !s.on && s.done !== 1 && !s.alarm && job(s).all; }
 function passText(s, j, w = 0) {
   if (!j.all || s.mode === 7) return String(s.passes);
   const k = s.mode === 5 ? 1 : 2;      // na srednicy; Face w mm
@@ -331,6 +342,7 @@ class Core {
   field(s) {                                               // where a typed number goes on # (0 = nowhere, ask)
     if (this.page_ === FIELD && this.m_.field >= KW_FD_SC) return KW_SC + this.m_.field - KW_FD_SC - KW_FIELD_SET;
     if (this.page_ === FIELD && this.m_.field >= KW_FD_PLIM) return KW_PLIM + this.m_.field - KW_FD_PLIM - KW_FIELD_SET;
+    if (this.page_ === FIELD && this.m_.field === KW_FD_TAKE) return KW_PBP_TAKE - KW_FIELD_SET;
     if (this.page_ === FIELD) return this.m_.field === KW_FD_MEAS ? KW_MEASURED - KW_FIELD_SET : this.m_.field === KW_FD_ZIS ? KW_ZIS - KW_FIELD_SET : this.m_.field;
     if (this.page_ === TAPER) return KW_TAPER_HALF - KW_FIELD_SET;
     if (s.man.on && (this.page_ === MAIN || this.page_ >= MAN_AXIS)) {      // MANUAL: # takes the number to what is chosen
@@ -499,7 +511,7 @@ class Core {
     else if (!man && this.page_ !== FIELD && this.page_ !== TAPER && this.field(s) === 0) this.go(NUM);
   }
   let sz = 2166136261;
-  { let d = ''; d = F('%d,%d,%d,%ld|%d%d%d%d|%ld|%ld|%ld|%ld|%ld|%d|%ld|%ld|%ld|%ld|%ld|%ld|%ld|%ld', s.tapFwd, s.tapBack, s.tapRpm, s.tapLenDu, s.x.hasStopA, s.x.hasStopB, s.z.hasStopA, s.z.hasStopB, s.x.stopADu, s.x.stopBDu, s.z.stopADu, s.z.stopBDu, s.duprDu, s.passes, s.coneE5, s.x.posDu, s.z.posDu, s.man.fzDu, s.man.fxDu, s.man.pitchDu, s.man.sxDu, s.man.szDu); sz = fnv(d); }
+  { let d = ''; d = F('%ld|%d,%d,%d,%ld|%d%d%d%d|%ld|%ld|%ld|%ld|%ld|%d|%ld|%ld|%ld|%ld|%ld|%ld|%ld|%ld', s.pbpTakeDu, s.tapFwd, s.tapBack, s.tapRpm, s.tapLenDu, s.x.hasStopA, s.x.hasStopB, s.z.hasStopA, s.z.hasStopB, s.x.stopADu, s.x.stopBDu, s.z.stopADu, s.z.stopBDu, s.duprDu, s.passes, s.coneE5, s.x.posDu, s.z.posDu, s.man.fzDu, s.man.fxDu, s.man.pitchDu, s.man.sxDu, s.man.szDu); sz = fnv(d); }
   // przyjeta liczba (#, START, przycisk) zamyka strone; skasowanie ostatniej cyfry zostawia ja otwarta
   if (!s.numActive && this.lastNumActive_ && (this.page_ === NUM || ((this.page_ === FIELD || this.page_ === TAPER || this.page_ === MAN_NUM) && (this.lastNumLen_ > 1 || sz !== this.lastSizes_ || s.note)))) {
     if (m0 && this.page_ === FIELD && !s.note) this.m_.m0 |= this.m_.field === KW_FD_MEAS ? 1 : 2;
@@ -518,7 +530,7 @@ class Core {
   this.lastNumActive_ = s.numActive; this.lastNumLen_ = s.numText ? s.numText.length : 0; this.lastSizes_ = sz; this.lastOn_ = s.on;
 
   // inny uklad glownego ekranu = rysuj wszystko; poza tym tylko pola, ktore sie zmienily
-  let body = this.page_ === MAIN && man ? manLayout(s) : this.page_ === MAIN ? 1 + s.mode * 16 + s.on * 2 + (s.alarm !== 0) * 512 + m0 * 1024 + this.askZero(s) * 131072 + (this.m_.dro || s.x.hasGuide || s.z.hasGuide) * 2048 + (!s.on ? s.done : 0) * 4096 + (s.mode === 6 && s.cutoff) * 65536 + insideNow(s) * 32768 : 0;
+  let body = this.page_ === MAIN && man ? manLayout(s) : this.page_ === MAIN ? 1 + s.mode * 16 + s.on * 2 + (s.alarm !== 0) * 512 + m0 * 1024 + this.askZero(s) * 131072 + (this.m_.dro || s.x.hasGuide || s.z.hasGuide) * 2048 + (!s.on ? s.done : 0) * 4096 + (s.mode === 6 && s.cutoff) * 65536 + insideNow(s) * 32768 + awayShown(s) * 262144 + pbpAsk(s) * 524288 + (s.pbpN > 0) * 1048576 + s.awayOn * 2097152 + tripRows(s) * 4194304 : 0;
   if (body !== this.bodySig_) { this.bodySig_ = body; this.full_ = true; }
   if (this.page_ !== this.drawnPage_) this.full_ = true;
   if (this.full_) { this.fill(0, 0, W, H, P.bg); this.actSig_ = 0; }
@@ -547,11 +559,13 @@ class Core {
   drawMain(s) {
   if (s.man.on) { this.drawMan(s); return; }
   this.drawTopBar(s);
-  this.pic_ = s.mode !== 9 && !this.m_.dro && !s.x.hasGuide && !s.z.hasGuide;
+  let dro = this.m_.dro || s.x.hasGuide || s.z.hasGuide;
+  this.foot_ = awayShown(s);
+  this.pic_ = this.foot_ || (s.mode !== 9 && !dro);
   this.cy_ = this.pic_ ? 200 : 296;
   if (s.mode === 9) this.drawProgram(s);
   else {
-    if (this.pic_) this.drawSketch(s); else this.drawDro(s);
+    if (dro) this.drawDro(s); else if (pbpAsk(s)) this.drawTake(s); else this.drawSketch(s);
     this.drawRows(s);
     this.drawCells(s);
   }
@@ -585,11 +599,12 @@ class Core {
   let lim = overLimit(s).f !== 0 && !s.done, zero = this.askZero(s);
   // Z bez zera nie zatrzymuje pracy: napis zamiast SET UP / READY, dotkniecie otwiera ZEROS & LIMITS
   let noZ = !s.zeroZOk && !s.on && !s.done && j.pm && (s.mode !== 6 || s.cutoff) && !zero && !lim && !(ready && (warn || check));
-  let st = s.on ? (s.hold === 2 ? 'PAUSED' : s.hold === 1 ? 'PAUSING' : 'RUNNING') : s.done === 1 ? 'DONE' : s.mode === 13 && s.spinManual ? 'SET TO ELS' : tapIn(s) && !check && !offNow(s) ? 'STOPPED' : lim ? 'LIMIT' : noZ ? 'Z = 0 NOT SET' : !ready ? 'SET UP' : offNow(s) ? (s.mode === 9 || s.mode === 13 ? 'PRESS RESET' : 'SPINDLE OFF') : man ? 'SET TO ELS' : askLimits(s) ? 'CHECK LIMITS' : check ? 'CONFIRM' : 'READY';
-  let c = s.on ? (s.hold ? P.warn : P.go) : warn || lim || noZ || (ready && s.done !== 1 && check) ? P.warn : ready ? P.go : P.bg;
+  let word = s.state && s.state[0], left = s.awayOn && (!s.on || s.hold === 2);      // left: noz czeka na miejscu odjazdu
+  let st = word && (left || (s.on && (s.awayTrip || !s.hold))) ? s.state : s.on ? (s.hold === 2 ? 'PAUSED' : s.hold === 1 ? 'PAUSING' : 'RUNNING') : s.done === 1 ? 'DONE' : s.mode === 13 && s.spinManual ? 'SET TO ELS' : tapIn(s) && !check && !offNow(s) ? 'STOPPED' : lim ? 'LIMIT' : noZ ? 'Z = 0 NOT SET' : !ready ? 'SET UP' : offNow(s) ? (s.mode === 9 || s.mode === 13 ? 'PRESS RESET' : 'SPINDLE OFF') : man ? 'SET TO ELS' : askLimits(s) ? 'CHECK LIMITS' : check ? 'CONFIRM' : word ? s.state : 'READY';
+  let c = left ? P.warn : s.on ? (s.hold && !s.awayTrip ? P.warn : P.go) : warn || lim || noZ || (ready && s.done !== 1 && check) ? P.warn : ready ? P.go : P.bg;
   if (tapIn(s) && !check) c = P.warn;
-  let rim = !s.on && ready && c === P.go, off = warn || lim || noZ || (tapIn(s) && !check);
-  if (noZ) this.hit(184, M, 224, 56, U_ZERO_Z, 3);
+  let rim = !s.on && ready && c === P.go, off = left || warn || lim || noZ || (tapIn(s) && !check);
+  if (noZ && !left) this.hit(184, M, 224, 56, U_ZERO_Z, 3);
   d = F('%s|%u|%d', st, c, rim);
   if (this.dirty(3, fnv(d))) {
     if (rim) this.ring(184, M, 224, 56, c, P.bg); else if (off) this.ring(184, M, 224, 56, c, P.bg); else if (c === P.bg) this.fill(184, M, 224, 56, c); else this.box(184, M, 224, 56, c);
@@ -616,14 +631,22 @@ class Core {
   drawDro(s) {
   for (let i = 0; i < 2; i++) {
     let a = i ? s.z : s.x;
-    let y = BY + i * 112, slot = 36 + i * 2;
+    let y = BY + (this.foot_ ? 0 : i * 112), slot = 36 + i * 2;
     let on = a.active && a.enabled, g = on && a.hasGuide;
     let v = '', l = '', d = '';
     if (on) v = num(g ? (i ? a.guideDu - a.posDu : 2 * (labs(a.guideDu) - labs(a.posDu))) : i ? a.posDu : 2 * labs(a.posDu), s.measure);
     l = F('%s%s', i ? 'Z' : 'Ø', !a.active ? ', no axis' : !a.enabled ? ', motor off' : g ? ', to go' : '');
-    if (!s.on) this.hit(8, y, 400, 104, i ? U_AXIS_Z : U_AXIS_X, slot);
+    if (!s.on && !this.foot_) this.hit(8, y, 400, 104, i ? U_AXIS_Z : U_AXIS_X, slot);
     let bg = this.pressable(slot, s.on ? P.well : P.touch);
     d = F('%d%s%u', y, l, bg);
+    if (this.foot_) {                // nizej jest opis i TOOL AWAY: obok siebie, w miejscu piktogramu
+      let x = 8 + i * 204;
+      if (!s.on) this.hit(x, y, 196, 120, i ? U_AXIS_Z : U_AXIS_X, slot);
+      if (this.dirty(slot, fnv(d))) { this.box(x, y, 196, 120, bg); this.put(x + 12, y + 4, 176, 34, KW_F_M, on ? P.lab : P.warn, bg, 0, l); this.cache_[slot + 1] = 0; }
+      d = F('%s%d', v, g);
+      if (this.dirty(slot + 1, fnv(d)) && on) this.value(x + 10, y + 44, 176, 68, KW_F_XL, g ? P.ask : P.txt, bg, false, v);
+      continue;
+    }
     if (this.dirty(slot, fnv(d))) { this.box(8, y, 400, 104, bg); this.put(20, y + (g || !on ? 2 : 35), g || !on ? 370 : 40, 34, KW_F_M, on ? P.lab : P.warn, bg, 0, l); this.cache_[slot + 1] = 0; }
     d = F('%s%d', v, g);
     if (this.dirty(slot + 1, fnv(d)) && on) this.value(60, y + (g ? 35 : 6), 336, g || !on ? 68 : 92, g || !on ? KW_F_XL : KW_F_XXL, g ? P.ask : on ? P.txt : P.lab, bg, false, v);
@@ -723,6 +746,12 @@ class Core {
     let n = passCount(s);
     let pass = s.op >= 1 && s.op <= n;
     let togo = 0;
+    if (tripRows(s)) {          // odjazd, powrot, podjazd: gdzie jest noz i dokad zmierza praca
+      v = dia(s.x.posDu, s.measure); this.row(10, 0, 'tool Ø', v, ST_LIVE, 0);
+      v = num(s.z.posDu, s.measure); this.row(12, 1, 'tool Z', v, ST_LIVE, 0);
+      this.sizeField(s, 14, 2, j.ro[s.mode === 5 ? 1 : 3]);
+      return;
+    }
     if (s.mode < 3 || !j.pm) {
       v = dia(s.x.posDu, s.measure); this.row(10, 0, 'tool Ø', v, ST_LIVE, 0);
       v = num(s.z.posDu, s.measure); this.row(12, 1, 'tool Z', v, ST_LIVE, 0);
@@ -739,13 +768,13 @@ class Core {
       return;
     }
     if (s.mode === 5) {
-      v = num(lround(j.v[1] - (j.v[1] - j.v[0]) * passLeft(s, j, pass ? s.op : 1)), s.measure);
+      v = num(s.pbp && s.pbpHasNext ? s.pbpNextDu : lround(j.v[1] - (j.v[1] - j.v[0]) * passLeft(s, j, pass ? s.op : 1)), s.measure);
       this.row(10, 0, 'this pass Z', v, ST_LIVE, 0);
       this.sizeField(s, 12, 1, j.ro[1]);
       v = dia(s.x.posDu, s.measure); this.row(14, 2, 'tool Ø', v, ST_LIVE, 0);
       togo = labs(j.v[3] - labs(s.x.posDu));
     } else {
-      let r = lround(j.v[3] - (j.v[3] - j.v[2]) * passLeft(s, j, pass ? s.op : 1));
+      let r = s.pbp && s.pbpHasNext && s.mode !== 6 ? idiv(s.pbpNextDu, 2) : lround(j.v[3] - (j.v[3] - j.v[2]) * passLeft(s, j, pass ? s.op : 1));
       if (s.mode === 3 || (s.mode === 6 && s.cutoff)) v = dia(s.x.posDu, s.measure); else v = dia(r, s.measure);
       this.row(10, 0, s.mode === 3 || (s.mode === 6 && s.cutoff) ? 'tool Ø' : 'this pass Ø', v, ST_LIVE, 0);
       this.sizeField(s, 12, 1, j.ro[3]);
@@ -776,6 +805,15 @@ class Core {
     if (c.ok) v = num(lround(c.len), s.measure);
     this.cell(18, RX, BY + 206, 184, 94, 'length', v, KW_F_L, ST_READ, 0);
     this.sizeField(s, 20, 5, j.ro[1]);
+    return;
+  }
+  if (pbpAsk(s) && s.pbpN > 0) {        // miedzy przejsciami: co jest, co bedzie, dokad
+    let face = s.mode === 5;
+    v = num(s.pbpAtDu, s.measure); this.row(10, 0, face ? 'now Z' : 'now Ø', v, ST_LIVE, s.mode === 4 ? U_FIELD + KW_FD_MEAS : 0);
+    v = '';
+    if (s.pbpHasNext) v = num(s.pbpNextDu, s.measure);
+    this.row(12, 1, face ? 'next pass Z' : 'next pass Ø', v, s.pbpHasNext ? ST_LIVE : ST_ASK, U_FIELD + KW_FD_TAKE);
+    this.sizeField(s, 14, 2, j.ro[face ? 1 : 3]); this.sizeField(s, 16, 3, j.ro[face ? 3 : 1]);
     return;
   }
   if (canMeasure(s) || this.askZero(s)) this.row(10, 0, 'measured Ø', s.numActive ? s.numText : '', s.numActive ? ST_TYPED : ST_ASK, U_FIELD + KW_FD_MEAS);
@@ -828,6 +866,11 @@ class Core {
     } else if (s.mode !== 6) this.button(34, 8, this.cy_, 400, CH, P.touch, P.txt, KW_F_M, 'ONE MORE PASS', 'same size', KW_SPRING);
     return;
   }
+  let more = pbpAsk(s) && s.pbpN > 0;      // zaczeta czesc: przycisk na nastepna
+  let tk = '';                  // pass by pass: ile w nastepnym
+  tk = '';
+  if (s.pbp && (s.pbpTakeDu > 0 || thr)) tk = kwDia(s.pbpTakeDu > 0 ? s.pbpTakeDu : s.pbpSuggestDu, s.measure);
+  let tc = lock ? 0 : U_FIELD + KW_FD_TAKE, ts = tk[0] ? ST_LIVE : ST_ASK;
   let feed = lock ? 0 : U_PICK, side = lock ? 0 : s.mode === 6 ? K_REVERSE : KW_SIDE, pass = lock ? 0 : U_FIELD + KW_FD_PASSES;
   let tab = threadPicked(s);
   if (thr) {
@@ -838,11 +881,12 @@ class Core {
     if (s.starts > 1 && kwTextW(KW_F_S, v) > 108) { v = F('%s', kwPicks[s.pick].label); l = F('%d starts', s.starts); }
     this.cell(24, 8, this.cy_, 124, CH, l, v, KW_F_M, j.step === KW_FD_THREAD ? ST_ASK : ST_LIVE, feed);
     v = F('%d', s.passes);
-    this.cell(26, 140, this.cy_, 76, CH, 'passes', v, KW_F_M, ST_LIVE, pass);
+    if (s.pbp) this.cell(26, 140, this.cy_, 76, CH, 'next Ø', tk, KW_F_M, ST_LIVE, tc); else this.cell(26, 140, this.cy_, 76, CH, 'passes', v, KW_F_M, ST_LIVE, pass);
     this.cell(28, 224, this.cy_, 76, CH, s.duprDu < 0 ? 'left' : 'right', s.aux ? 'bolt' : 'nut', KW_F_M, ST_LIVE, lock ? 0 : KW_SIDE);
     v = '';
     if (tab) { let d = ''; d = kwFmtLen(kwThreadPrepDu(kwPicks[s.pick], s.aux), s.measure, 2); v = F('Ø%s', d); }
-    this.cell(30, 308, this.cy_, 100, CH, s.aux ? 'bar first' : 'hole first', v, KW_F_M, ST_LIVE, tab && !lock ? KW_PREP : 0);
+    if (more) this.button(30, 308, this.cy_, 100, CH, P.touch, P.txt, KW_F_M, 'NEW PART', '', KW_NEWPART);
+    else this.cell(30, 308, this.cy_, 100, CH, s.aux ? 'bar first' : 'hole first', v, KW_F_M, ST_LIVE, tab && !lock ? KW_PREP : 0);
     return;
   }
   v = passText(s, j, s.mode === 4 && s.pick < KW_PICK_FEEDS ? 0 : 156);
@@ -869,9 +913,12 @@ class Core {
   }
   if (s.mode === 4) {            // strona jest w nazwie trybu: TURN albo BORE
     let q = s.pick >= KW_PICK_FEEDS && s.pick < KW_PICK_COUNT ? kwPicks[s.pick] : 0;
-    this.cell(24, 8, this.cy_, q ? 92 : 128, CH, 'feed', p, KW_F_L, ST_LIVE, feed);
-    this.cell(26, q ? 108 : 144, this.cy_, q ? 172 : 264, CH, 'passes, Ø each', v, KW_F_L, ST_LIVE, pass);
-    if (q) this.cell(28, 288, this.cy_, 120, CH, s.pickLeft ? 'then left' : 'then cut', q.label, KW_F_M, ST_LIVE, lock ? 0 : KW_PICK + s.pick + (s.pickLeft ? 100 : 0));
+    let three = q || more;
+    this.cell(24, 8, this.cy_, three ? 92 : 128, CH, 'feed', p, KW_F_L, ST_LIVE, feed);
+    if (s.pbp) this.cell(26, three ? 108 : 144, this.cy_, three ? 172 : 264, CH, 'next pass, Ø off', tk, KW_F_L, ts, tc);
+    else this.cell(26, three ? 108 : 144, this.cy_, three ? 172 : 264, CH, 'passes, Ø each', v, KW_F_L, ST_LIVE, pass);
+    if (more) this.button(28, 288, this.cy_, 120, CH, P.touch, P.txt, KW_F_M, 'NEW PART', 'first pass', KW_NEWPART);
+    else if (q) this.cell(28, 288, this.cy_, 120, CH, s.pickLeft ? 'then left' : 'then cut', q.label, KW_F_M, ST_LIVE, lock ? 0 : KW_PICK + s.pick + (s.pickLeft ? 100 : 0));
     return;
   }
   if (s.mode === 6 && s.cutoff) {
@@ -882,9 +929,33 @@ class Core {
     return;
   }
   this.cell(24, 8, this.cy_, 92, CH, 'feed', p, KW_F_L, ST_LIVE, feed);
-  this.cell(26, 108, this.cy_, 172, CH, s.mode === 5 ? 'passes, mm each' : 'passes, Ø each', v, KW_F_L, ST_LIVE, pass);
-  if (s.mode === 5) this.cell(28, 288, this.cy_, 120, CH, 'direction', s.duprDu >= 0 ? 'to centre' : 'outward', KW_F_M, ST_LIVE, lock ? 0 : K_REVERSE);
+  if (s.pbp && s.mode === 5) this.cell(26, 108, this.cy_, 172, CH, 'next pass, mm', tk, KW_F_L, ts, tc);
+  else this.cell(26, 108, this.cy_, 172, CH, s.mode === 5 ? 'passes, mm each' : 'passes, Ø each', v, KW_F_L, ST_LIVE, pass);
+  if (more) this.button(28, 288, this.cy_, 120, CH, P.touch, P.txt, KW_F_M, 'NEW PART', 'first pass', KW_NEWPART);
+  else if (s.mode === 5) this.cell(28, 288, this.cy_, 120, CH, 'direction', s.duprDu >= 0 ? 'to centre' : 'outward', KW_F_M, ST_LIVE, lock ? 0 : K_REVERSE);
   else this.cell(28, 288, this.cy_, 120, CH, 'side', insideNow(s) ? 'inside' : 'outside', KW_F_M, ST_LIVE, side);
+}
+
+  drawTake(s) {
+  const quick = [500, 1000, 2000, 5000];
+  let thr = s.mode === 7;
+  let w = thr ? 65 : 73, n = thr ? 3 : 4, x0 = thr ? 116 : 8;
+  let known = s.pbpTakeDu <= 0;
+  let v = '';
+  this.text(46, 16, BY, 384, 26, KW_F_S, P.txt, P.bg, 0, s.mode === 5 ? (s.measure ? 'how deep now, inch?' : 'how deep now, mm?') : thr ? 'how much deeper now, Ø?' : 'how much off the Ø now?');
+  if (thr) {                    // glebokosc podpowiada ELS
+    let c = s.pbpTakeDu <= 0;
+    v = kwDia(s.pbpSuggestDu, s.measure);
+    this.button(74, 8, BY + 30, 100, 88, c ? P.txt : P.touch, c ? P.bg : P.txt, KW_F_M, 'SUGGEST', v, KW_PBP_SUGGEST);
+  }
+  for (let i = 0; i < n; i++) {
+    let c = s.pbpTakeDu === quick[i];
+    known = known || c;
+    v = kwDia(quick[i], s.measure);
+    this.button(75 + i, x0 + i * (w + 8), BY + 30, w, 88, c ? P.txt : P.touch, c ? P.bg : P.txt, KW_F_M, v, '', KW_PBP_QUICK + i);
+  }
+  v = kwDia(s.pbpTakeDu, s.measure);
+  this.button(79, x0 + n * (w + 8), BY + 30, w, 88, known ? P.touch : P.txt, known ? P.txt : P.bg, KW_F_M, known ? 'TYPE' : v, known ? '' : 'typed', U_FIELD + KW_FD_TAKE);
 }
 
   drawProgram(s) {
@@ -903,20 +974,22 @@ class Core {
       if (this.pageN_ > 1) { v = F('%d of %d', this.pageI_ + 1, this.pageN_); this.put(W - M - 120, BY + 10, 100, 28, KW_F_S, P.lab, P.bg, 2, v); }
     }
   } else {
-    let h = s.on ? 224 : 300;
+    let h = this.foot_ ? 76 : s.on ? 224 : 300;            // this.foot_: opis lezy wyzej, nad TOOL AWAY
     let code = s.on || s.alarm ? 0 : U_PROGS;
     if (code) this.hit(8, BY, 400, h, code, 10);
     let bg = this.pressable(10, any ? (code ? P.touch : P.bg) : code && s.progCount ? P.askbg : P.bg);
     d = F('%s|%u|%d', any ? s.gcodeName : '', bg, h);
     if (this.dirty(10, fnv(d))) {
       if (!any && code && s.progCount) this.ring(8, BY, 400, h, P.ask, bg); else if (code) this.box(8, BY, 400, h, bg); else this.fill(8, BY, 400, h, bg);
-      this.put(24, BY + 10, 368, 28, KW_F_S, P.lab, bg, 0, s.on ? 'program' : any ? 'program, tap to change' : 'program');
-      this.message(24, BY + 42, 368, 96, any ? P.txt : P.lab, bg, 0, any ? s.gcodeName : s.progCount ? 'none chosen' : 'no programs here yet', KW_F_L, KW_F_M);
+      if (this.foot_) { this.put(24, BY + 2, 368, 26, KW_F_S, P.lab, bg, 0, 'program'); this.message(24, BY + 28, 376, 46, P.txt, bg, 0, s.gcodeName, KW_F_L, KW_F_M); }
+      else this.put(24, BY + 10, 368, 28, KW_F_S, P.lab, bg, 0, s.on ? 'program' : any ? 'program, tap to change' : 'program');
+      if (!this.foot_) this.message(24, BY + 42, 368, 96, any ? P.txt : P.lab, bg, 0, any ? s.gcodeName : s.progCount ? 'none chosen' : 'no programs here yet', KW_F_L, KW_F_M);
       this.cache_[12] = this.cache_[14] = 0;
     }
     if (s.on) {
       let c = s.gcodeCmd ? s.gcodeCmd : '';
-      if (this.dirty(12, fnv(c) ^ 5)) { this.fill(8, BY + 146, 400, 78, P.bg); this.put(24, BY + 146, 300, 26, KW_F_S, P.lab, P.bg, 0, 'line'); this.message(24, BY + 174, 376, 46, P.txt, P.bg, 0, c, KW_F_M, KW_F_S); }
+      if (this.foot_) { if (this.dirty(12, fnv(c) ^ 5)) { this.fill(8, BY + 78, 400, 74, P.bg); this.put(24, BY + 78, 300, 26, KW_F_S, P.lab, P.bg, 0, 'line'); this.message(24, BY + 104, 376, 46, P.txt, P.bg, 0, c, KW_F_M, KW_F_S); } }
+      else if (this.dirty(12, fnv(c) ^ 5)) { this.fill(8, BY + 146, 400, 78, P.bg); this.put(24, BY + 146, 300, 26, KW_F_S, P.lab, P.bg, 0, 'line'); this.message(24, BY + 174, 376, 46, P.txt, P.bg, 0, c, KW_F_M, KW_F_S); }
     } else {                    // jak skonczyl sie ostatni raz
       const ends = ['', 'Finished', 'Stopped', 'Ended by E-STOP', 'Stopped by an error'];
       let e = s.end >= 0 && s.end <= 4 && any ? s.end : 0;
@@ -952,9 +1025,10 @@ class Core {
     let c = '';
     let px = idiv(384 * clampi(s.progPm, 0, 1000), 4000) * 4;
     c = F('%d|%d', px, s.hold);
-    if (this.dirty(24, fnv(c))) { this.fill(16, 316, px, 24, s.hold ? P.warn : P.go); this.fill(16 + px, 316, 384 - px, 24, P.touch); }
+    let by = this.foot_ ? 230 : 316, bh = this.foot_ ? 16 : 24;
+    if (this.dirty(24, fnv(c))) { this.fill(16, by, px, bh, s.hold ? P.warn : P.go); this.fill(16 + px, by, 384 - px, bh, P.touch); }
     v = F('%d %% done', idiv(s.progPm + 5, 10));
-    this.text(26, 16, 344, 384, 28, KW_F_S, P.lab, P.bg, 0, v);
+    this.text(26, 16, this.foot_ ? 250 : 344, 384, 28, KW_F_S, P.lab, P.bg, 0, v);
   } else {
     if (any && s.progNeedsSpindle && s.progRpm > 0) { v = F('%d', s.progRpm); this.row(20, 2, 'chuck, rpm', v, ST_LIVE, 0); }
     else { v = F('%d', s.progCount); this.row(20, 2, 'programs here', v, ST_LIVE, 0); }
@@ -968,8 +1042,9 @@ class Core {
   d = F('%d,%d|%u|%d/%d|%s|%s', w, h, fg, n, of, lab, txt);
   let hs = fnv(d);
   if (!this.full_ && this.cache_[42] === (hs ^ pg * 2654435761)) return;
-  let t = this.pic_ ? IY : AY, end = t + h - (of > 0 ? 12 : of < 0 ? 28 : 0), tw = w - 12, cw = this.pic_ ? 384 : tw;
-  if (this.pic_ && w < 400) { this.fill(8, t, 400, AY - t, P.bg); this.fill(8, AY, w, AH, P.bg); } else this.fill(8, t, w, h, P.bg);
+  let t = this.pic_ ? IY - 2 * this.foot_ : AY, end = t + h - (of > 0 ? 12 : of < 0 ? 28 : 0), tw = w - 12, cw = this.pic_ ? 384 : tw;
+  if (this.foot_) this.fill(8, t, 400, h, P.bg);
+  else if (this.pic_ && w < 400) { this.fill(8, t, 400, AY - t, P.bg); this.fill(8, AY, w, AH, P.bg); } else this.fill(8, t, w, h, P.bg);
   this.cache_[43] = 0;                        // pasek przejsc lezy na tym samym polu
   if (!this.pic_) t += 2;
   if (this.pic_) this.message(16, t, tw, end - t, fg, P.bg, 0, txt, of === 0 && w === 400 && end - t - (lab[0] ? 30 : 0) >= FH[KW_F_XL] && kwTextW(KW_F_XL, txt) <= tw ? KW_F_XL : KW_F_L, KW_F_M, lab, cw);
@@ -1016,6 +1091,9 @@ class Core {
   let fg = P.txt, mc = P.act, mf = P.on;
   let code = 0, sideCode = 0, n = 0, of = 0;
   let sl = '', ss = '';
+  let xl = '', xs = '';      // przycisk obok TOOL AWAY (tylko WIDE)
+  let xc = 0;
+  let pbq = pbpAsk(s), need = pbq && s.mode !== 7 && s.pbpTakeDu <= 0;      // pass by pass: ile teraz?
   const WIDE = 0, SIDE = 1, HOLD = 2, TAPPING = 3; let lay = WIDE;
   let tap = s.mode === 13;
 
@@ -1067,16 +1145,15 @@ class Core {
     let np = passCount(s), op = s.op < 1 ? 0 : s.op > np ? np : s.op;
     if (s.hold === 2) {
       lay = HOLD;
-      if (prog) {
-        a = fmtTime(this.now_ ? idiv(this.m_.runMs, 1000) : -1);
-        small = F('%d %%%s%s', idiv(s.progPm + 5, 10), a[0] ? ', ' : '', a);
+      if (s.awayAsk) { small = F('%s', s.note ? '' : 'is the way clear?'); big = F('%s', prompt); big = cutAt(big, '. START'); }
+      else if (prog) {
         let own = !this.m_.m0 && prompt[0] && !begins(prompt, 'Paused');
         big = F('%s', this.m_.m0 ? 'Your turn' : own ? prompt : 'Waits for you');
-        if (own) small = '';
         big = cutAt(big, '. START');            // START jest tuz obok
       }
       else if (pm) {
-        if (offNow(s)) { small = F('pass %d of %d', op ? op : 1, np); big = F('Press RESET'); }
+        if (offNow(s)) { small = F(s.pbp ? 'pass %d' : 'pass %d of %d', s.pbp ? s.pbpN + 1 : op ? op : 1, np); big = F('Press RESET'); }
+        else if (s.pbp) big = F('Pass %d', s.pbpN + 1);
         else if (this.pic_) big = F('Pass %d of %d', op ? op : 1, np);
         else { small = F('paused in'); big = F('pass %d of %d', op ? op : 1, np); }
         if (s.cutoff && s.mode === 6) { small = F('%s', offNow(s) && begins(prompt, 'Blade') ? 'blade in the cut' : ''); big = F('%s', offNow(s) ? 'Press RESET' : 'Paused'); }
@@ -1084,11 +1161,14 @@ class Core {
       else big = F('%s', offNow(s) ? 'Press RESET' : 'Paused');
       fg = P.warn;
     } else {
-      if (prog) big = F('%s', s.gcodeCmd && !(prompt !== s.gcodeCmd) ? 'Program runs' : prompt[0] ? prompt : 'Program runs');
+      if (s.awayTrip || begins(prompt, 'Back to the cut')) big = F('%s', prompt);
+      else if (prog) big = F('%s', s.gcodeCmd && !(prompt !== s.gcodeCmd) ? 'Program runs' : prompt[0] ? prompt : 'Program runs');
       else if (!pm) big = F('%s', s.note ? prompt : s.mode === 1 ? (s.duprDu >= 0 ? 'Feeds to the centre' : 'Feeds outward') : s.duprDu >= 0 ? 'Feeds to the chuck' : 'Feeds to the tailstock');
       else if (s.note) big = F('%s', prompt);
+      else if (s.pbp && s.hold === 1) big = F('Stops after this pass');
       else if (s.hold === 1) big = F('Stops after pass %d of %d', op ? op : 1, np);
-      else if (op === 0) big = F('Goes to the start corner');
+      else if (op === 0) { big = F('Goes to the start corner'); if (begins(prompt, 'Pass')) small = F('%s', prompt); }
+      else if (s.pbp) big = F('Pass %d', s.pbpN + 1);
       else if (s.mode === 6 && s.cutoff) big = F('Cutting off');
       else big = F('Pass %d of %d', op, np);
       if (s.sync) small = F('waiting for the spindle mark');
@@ -1097,6 +1177,24 @@ class Core {
     ml = F('%s', pm || prog ? 'STOP CYCLE' : 'STOP FEED');
     ms = F('%s', s.rpm ? 'the spindle keeps turning' : prog ? 'ends the program' : pm ? 'ends the cycle' : 'ends the feed');
     mc = P.stop; code = K_OFF;
+    if (s.awayAsk) { ml = F('CANCEL'); ms = F('the tool stays here'); }
+    else if (s.awayTrip && pm) { ml = F('STOP'); ms = F('stays here, knows the way back'); }
+  } else if (s.awayAsk === 1) {    // TOOL AWAY na stojacej maszynie: najpierw dokad
+    small = F('%s', s.note ? '' : 'is the way clear?');
+    big = F('%s', prompt);
+    big = cutAt(big, '. START');
+    fg = P.warn; mc = P.go; code = K_ON; lay = SIDE; sl = 'NO'; ss = 'cancel'; sideCode = K_OFF;
+    ml = F('START'); ms = F('moves now');
+  } else if (s.awayOn && j.all && !s.setupIndex && !typed) {      // noz czeka na miejscu odjazdu
+    small = F('%s', s.note ? '' : s.rpm ? 'stop the spindle to measure' : 'measure, or change the tool');
+    big = F('%s', s.note ? prompt : afterFirst(prompt));
+    big = cap(big);
+    if (s.note || s.rpm) fg = P.warn;
+    ml = F('START'); ms = F('back to the cut, asks first');
+    mc = P.go; code = K_ON;
+    if (offNow(s)) { mc = P.bg; mf = P.unset; ms = F('press RESET first'); }
+    if (cutMeasure(s)) { xl = 'MEASURED Ø'; xs = s.done === 1 ? 'type it' : 'the next pass uses it'; xc = U_FIELD + KW_FD_MEAS; }
+    else if (pbq) { xl = 'ALL PASSES'; xs = 'the rest in one go'; xc = KW_PBP_KEY; }
   } else if (canMeasure(s)) {
     small = F('%d %s cut', s.passes, s.passes === 1 ? 'pass' : 'passes');
     big = F('%s', typed ? 'Is this right?' : s.note ? prompt : 'Done. Measure it');
@@ -1216,7 +1314,7 @@ class Core {
       fg = P.warn;
       a = kwDia(dp.face ? dp.limDu : s.passLimDu[s.alu ? 1 : 0], s.measure);
       small = F('limit %s%s %s', dp.face ? '' : 'Ø ', a, dp.face ? (s.measure ? 'in' : 'mm') : s.alu ? 'aluminium' : 'steel');
-      if (dp.once) { mc = P.bg; mf = P.unset; ml = F('TOO DEEP'); ms = F('take less: measure again'); code = 0; }
+      if (dp.once) { mc = P.bg; mf = P.unset; ml = F('TOO DEEP'); ms = F('%s', s.pbp ? 'choose less' : 'take less: measure again'); code = 0; }
       else if (dp.peckDu > 0) { a = kwDia(dp.peckDu, s.measure); ml = F('PECK EVERY %s', a); ms = F('then START'); mc = P.act; code = KW_DEEP_OK; }
       else {
         b = kwDia(deepEach(s, j.depth, dp.need, dp.face), s.measure);
@@ -1226,10 +1324,11 @@ class Core {
     } else {
       if (man) { mc = P.bg; mf = P.unset; ms = F('set SPINDLE to ELS'); }
       else if (miss || off) { mc = P.bg; mf = P.unset; ms = F('%s', miss ? 'set all sizes first' : 'press RESET first'); if (miss) code = 0; }
+      else if (need) { mc = P.bg; mf = P.unset; code = 0; ms = F('choose how much first'); }
       else if (check) ms = F(prog ? 'press again to run' : 'moves now');
       else if (pm || prog) ms = F('1st press: check, 2nd: run');
       else ms = F('%s', s.mode === 1 ? (s.duprDu >= 0 ? 'feeds to the centre' : 'feeds outward') : s.duprDu >= 0 ? 'feeds to the chuck' : s.mode === 0 ? 'feeds to the tailstock' : '');
-      let plain = !prompt[0] || !(prompt !== 'Ready') || (s.done === 2 && begins(prompt, 'One pass'));
+      let plain = !prompt[0] || !(prompt !== 'Ready') || (s.done === 2 && begins(prompt, 'One pass')) || (pbq && (begins(prompt, 'Next pass') || begins(prompt, 'Last pass')));
       big = F('%s', plain ? 'Ready' : prompt);
       if (off && !miss && !s.note && begins(prompt, 'Spindle off')) { big = F('Press RESET'); plain = false; }
       if (man && !s.note) { big = F('Set SPINDLE to ELS'); fg = P.warn; }
@@ -1248,7 +1347,15 @@ class Core {
       else if (pm && j.all) {
         let each = passDepth(s, j), deep = s.mode === 5 || (s.mode === 4 && !s.aux) ? 10000 : 15000;
         a = kwFmtLen(s.mode === 5 ? each : 2 * each, s.measure, 2);      // na srednicy; Face w mm
-        if (s.done === 2) {
+        if (pbq && !check) {      // co zrobi nastepne przejscie
+          small = F(s.pbpLast ? 'last pass' : 'pass %d', s.pbpN + 1);
+          if (plain && need) { big = F('How much now?'); fg = P.ask; }
+          else if (plain && s.pbpHasNext) {
+            a = kwDia(labs(s.pbpNextDu - s.pbpAtDu), s.measure); b = kwDia(s.pbpNextDu, s.measure);
+            big = F(s.mode === 5 ? '%s off, to Z %s' : s.mode === 7 ? 'Ø %s deeper, to Ø %s' : 'Ø %s off, to Ø %s', a, b);
+          }
+        } else if (pbq) small = F('is the way clear?');
+        else if (s.done === 2) {
           if (s.takeDu > 0) { b = num(s.takeDu, s.measure); small = F('%s to take off the Ø', b); } else small = F('same size again');
           if (plain) big = F('One pass left');
         } else if (check) small = F('is the way clear?');
@@ -1273,15 +1380,20 @@ class Core {
         }
       } else if (!pm) { if (plain) big = F('%s', s.spinManual ? 'SPEED drives the spindle' : 'Ready to feed'); }
       if (lim) {}
+      else if (pbq && !check) { xl = 'ALL PASSES'; xs = 'the rest in one go'; xc = KW_PBP_KEY; }
       else if (check && !miss) { lay = SIDE; sl = 'NO'; ss = 'cancel'; sideCode = K_OFF; }
       else if ((s.x.hasStopA || s.x.hasStopB || s.z.hasStopA || s.z.hasStopB) && !prog) { lay = SIDE; sl = 'CLEAR'; ss = 'sizes'; sideCode = KW_FIELD_CLEAR; }
     }
   }
 
-  if (this.actSig_ !== lay + 1) {
-    if (!this.full_) this.fill(8, this.pic_ ? IY : AY, 400, this.pic_ ? H - M - IY : AH, P.bg);
+  let as = lay + 1 + 10 * this.foot_ + 20 * (xc !== 0) + 40 * s.awayTrip + 80 * (this.m_.m0 !== 0);
+  if (this.actSig_ !== as) {
+    if (!this.full_ && this.foot_ && this.m_.m0) this.fill(8, AY, 400, AH, P.bg);
+    else if (!this.full_) this.fill(8, this.pic_ ? IY : AY, 400, this.pic_ ? H - M - IY : AH, P.bg);
     this.cache_[41] = this.cache_[42] = this.cache_[43] = this.cache_[44] = this.cache_[45] = 0;
-    this.actSig_ = lay + 1;
+    if (this.foot_ && !this.m_.m0) this.fill(8, IY - 2, 400, 2, P.bg);
+    this.cache_[47] = this.cache_[48] = 0;
+    this.actSig_ = as;
   }
   // START obok STOP pojawia sie sam (pauza): przez chwile nie reaguje, zeby palec idacy do STOP nie ruszyl noza
   let again = lay === HOLD || (lay === TAPPING && s.on && s.hold === 2);
@@ -1289,21 +1401,39 @@ class Core {
   if (mc === P.bg) { this.hit(RX, AY, RW, AH, code, 40); let d = ''; d = F('g%s|%s', ml, ms); if (this.dirty(40, fnv(d))) { this.ring(RX, AY, RW, AH, P.line, P.bg); this.put(RX + 8, AY + 9, RW - 16, 46, KW_F_L, mf, P.bg, 1, ml); this.put(RX + 8, AY + 57, RW - 16, 26, KW_F_S, P.lab, P.bg, 1, ms); } }
   else this.mainButton(40, RX, RW, mc, mf, ml, ms, mb, code);
   if (lay === SIDE) this.button(41, 304, AY, 104, AH, P.touch, P.txt, KW_F_M, sl, ss, sideCode);
-  let IH = this.pic_ ? H - M - IY : AH;
+  let IH = this.foot_ ? 98 : this.pic_ ? H - M - IY : AH;
+  if (this.foot_) {                  // zawsze w tym samym miejscu: TOOL AWAY, a po odjezdzie BACK TO CUT
+    let back = s.awayOn && !s.awayTrip, asked = s.awayAsk || (back && s.setupIndex > 0);
+    let bs = '';
+    if (back && prog) bs = F('asks first');
+    else if (back && s.done === 1) bs = F('nothing left to cut');
+    else if (back && s.pbp) bs = F('next: pass %d', s.pbpN + 1);
+    else if (back) bs = F('pass %d of %d', s.awayOp, s.mode === 6 && s.cutoff ? s.passes : passCount(s));
+    else bs = F('%s', s.on && s.hold !== 2 ? 'stops the cut' : 'to measure');
+    if (asked) bs = F('tap to cancel');
+    if (s.awayTrip || !s.awayCan) this.dead(47, 8, AY, 184, AH, KW_F_M, 'TOOL AWAY', 'on the way');
+    else this.button(47, 8, AY, 184, AH, asked ? P.txt : P.touch, asked ? P.bg : P.txt, KW_F_M, back ? 'BACK TO CUT' : 'TOOL AWAY', bs, KW_AWAY);
+    if (xc && lay === WIDE) this.button(48, 200, AY, 208, AH, P.touch, P.txt, KW_F_M, xl, xs, xc);
+  }
   if (lay === TAPPING) {
     let off = offNow(s) || s.spinManual, out = !(s.on && s.tapPhase === 3) && code !== KW_TAP_OUT;
     if (again) this.button(44, 8, AY, 180, AH, off ? P.touch : P.go, off ? P.lab : P.on, KW_F_L, 'START', off ? 'first RESET' : 'continue', K_ON); else if (this.dirty(44, 7)) this.fill(8, AY, 180, AH, P.bg);
     if (out) this.button(45, 196, AY, 184, AH, P.touch, P.txt, KW_F_M, 'BACK OUT', 'take the tool out', KW_TAP_OUT); else if (this.dirty(45, 7)) this.fill(196, AY, 184, AH, P.bg);
     this.info(400, AY - IY, small, big, fg, 0, 0);
   } else if (lay === HOLD) {                     // START szeroki, ale 36 px od STOP
-    let off = offNow(s) && (!prog || begins(prompt, 'Spindle') || begins(prompt, 'Set F'));
-    this.button(44, this.pic_ ? 8 : 184, AY, this.pic_ ? 372 : 196, AH, off ? P.touch : P.go, off ? P.lab : P.on, KW_F_L, 'START', off ? 'first RESET' : 'continue', K_ON);
+    let off = offNow(s) && s.awayAsk !== 1 && (!prog || s.awayOn || begins(prompt, 'Spindle') || begins(prompt, 'Set F'));
+    this.button(44, this.foot_ ? 200 : this.pic_ ? 8 : 184, AY, this.foot_ ? 180 : this.pic_ ? 372 : 196, AH, off ? P.touch : P.go, off ? P.lab : P.on, KW_F_L, 'START', off ? 'first RESET' : s.awayAsk ? 'moves now' : s.awayOn ? 'back, asks first' : 'continue', K_ON);
+    if (this.foot_ && this.m_.m0) return;           // polecenie jest w duzej ramce u gory
+    if (this.foot_ && (!pm || s.awayAsk)) { this.info(400, 98, small, big, fg, 0, 0); return; }
     if (this.pic_) this.info(400, 76, small, big, fg, 0, 0); else this.info(168, AH, small, big, fg, 0, pm ? -1 : 0);
     if (pm) { if (this.pic_) this.progress(s, 16, 360, 364, 12, P.warn); else this.progress(s, 16, AY + 78, 156, 8, P.warn); }
+  } else if (s.on && this.foot_) {
+    this.info(400, 98, small, big, fg, 0, 0);
+    if (pm && !s.awayTrip) this.progress(s, 200, 412, 200, 32, s.hold ? P.warn : P.go);
   } else if (s.on && pm) {
     this.info(400, this.pic_ ? 120 : AH, small, big, fg, 0, this.pic_ ? 0 : -1);
     if (this.pic_) this.progress(s, 16, 412, 384, 32, s.hold ? P.warn : P.go); else this.progress(s, 16, AY + 68, 384, 20, s.hold ? P.warn : P.go);
-  } else this.info(lay === SIDE ? 288 : 400, IH, small, big, fg, n, of);
+  } else this.info(lay === SIDE && !this.foot_ ? 288 : 400, IH, small, big, fg, n, of);
 }
 
   arrowV(x, y1, y2, c) {
@@ -1591,16 +1721,17 @@ class Core {
   let t = '', v = '', sub = '', lab = '', pos = '';
   let on = s.numActive;
   let j = job(s);
-  t = F('%s', f === KW_FD_ZIS ? 'Where is the tool in Z?' : kwFieldName(s, f));
+  t = F('%s', f === KW_FD_TAKE ? 'How much now?' : f === KW_FD_ZIS ? 'Where is the tool in Z?' : kwFieldName(s, f));
   t = cap(t);
-  if (f === KW_FD_MEAS || f === KW_FD_ZIS || f === KW_FD_PASSES || f === KW_FD_FEED || f >= KW_FD_BLADE || f < 0) {
+  if (f === KW_FD_MEAS || f === KW_FD_ZIS || f === KW_FD_PASSES || f === KW_FD_FEED || f >= KW_FD_TAKE || f < 0) {
     if (f < 0) {
       if (f === KW_FD_TAPR) v = F('%d', s.tapRpm); else if (f === KW_FD_TAPL) { if (s.tapLenDu > 0) v = num(s.tapLenDu, s.measure); } else v = turnText(f === KW_FD_TAPF ? s.tapFwd : s.tapBack);
       sub = F('%s', f === KW_FD_TAPR ? 'now, rpm' : f === KW_FD_TAPL ? (s.tapLenDu > 0 ? 'now' : 'now: until BACK OUT') : f === KW_FD_TAPB && !s.tapBack ? 'now: never back' : 'now, turns');
     }
+    else if (f === KW_FD_TAKE) { if (s.pbpTakeDu > 0) v = kwDia(s.pbpTakeDu, s.measure); sub = F('%s', s.mode === 5 ? (s.measure ? 'next pass, inch in Z' : 'next pass, mm in Z') : 'next pass, off the Ø'); }
     else if (f === KW_FD_MEAS) { v = dia(s.x.posDu, s.measure); sub = F('%s', canMeasure(s) ? '' : 'now the screen says'); }
     else if (f === KW_FD_ZIS) { v = num(s.z.posDu, s.measure); sub = F('now the screen says'); }
-    else if (f === KW_FD_PASSES) { v = F('%d', s.passes); sub = F('now'); }
+    else if (f === KW_FD_PASSES) { v = F('%d', s.passes); sub = F('now. Type another number'); }
     else if (f === KW_FD_SC || f === KW_FD_SC + 1) { v = turnText(s.scMm[f - KW_FD_SC]); sub = F('now, counts per mm'); }
     else if (f === KW_FD_SC + 2) { v = kwDia(s.scLimDu, s.measure); sub = F('now, in Z'); }
     else if (f === KW_FD_SC + 3) { v = F('%d', s.scWait); sub = F('now, ms'); }
@@ -1611,11 +1742,24 @@ class Core {
       sub = F(f === KW_FD_PARTLEN ? 'now, from the face' : f === KW_FD_BLADE ? 'now, the whole blade' : d > 0 ? 'now, back out every' : 'now: no pecking');
     }
     else { v = kwFmtPitch(labs(s.duprDu), s.measure); sub = F(s.measure ? 'now, inch/rev' : 'now, mm/rev'); }
-    if (f === KW_FD_MEAS && canMeasure(s)) { v = ''; sub = F('Ø on the caliper'); }
+    if (f === KW_FD_MEAS && cutMeasure(s)) {
+      v = ''; sub = F('Ø on the caliper');
+      if (!canMeasure(s)) { pos = num(s.awayCutDu >= 0 ? s.awayCutDu : s.pbpAtDu, s.measure); sub = F('the ELS thinks Ø %s', pos); }
+    }
     this.entry(s, t, sub, v, ST_ASK, 0);
-    let w = f === KW_FD_MEAS ? (canMeasure(s) ? 'the end Ø stays, X is corrected' : 'sets X here') : f === KW_FD_ZIS ? 'sets Z here' : f === KW_FD_PECK && !on ? '0 = cut in one go' : f === KW_FD_TAPL && !on ? '0 = until BACK OUT' : f === KW_FD_TAPB && !on ? '0 = never back' : 'or # on the keypad';
-    if (on) this.button(67, EX, y1, EW, LH, P.act, P.on, KW_F_L, 'SET', w, f === KW_FD_MEAS ? KW_MEASURED : f === KW_FD_ZIS ? KW_ZIS : f >= KW_FD_SC ? KW_SC + f - KW_FD_SC : f >= KW_FD_PLIM ? KW_PLIM + f - KW_FD_PLIM : KW_FIELD_SET + f);
+    let w = f === KW_FD_MEAS ? (cutMeasure(s) ? 'the end Ø stays, X is corrected' : 'sets X here') : f === KW_FD_ZIS ? 'sets Z here' : f === KW_FD_PECK && !on ? '0 = cut in one go' : f === KW_FD_TAPL && !on ? '0 = until BACK OUT' : f === KW_FD_TAPB && !on ? '0 = never back' : 'or # on the keypad';
+    if (on) this.button(67, EX, y1, EW, LH, P.act, P.on, KW_F_L, 'SET', w, f === KW_FD_MEAS ? KW_MEASURED : f === KW_FD_ZIS ? KW_ZIS : f === KW_FD_TAKE ? KW_PBP_TAKE : f >= KW_FD_SC ? KW_SC + f - KW_FD_SC : f >= KW_FD_PLIM ? KW_PLIM + f - KW_FD_PLIM : KW_FIELD_SET + f);
+    else if (f === KW_FD_PASSES && (s.mode === 4 || s.mode === 5 || s.mode === 7)) this.button(67, EX, y1, EW, LH, P.touch, P.txt, KW_F_M, 'PASS BY PASS', 'stops after each pass and asks how much', KW_PBP_KEY);
     else this.button(67, EX, y1, EW, LH, P.bg, P.unset, KW_F_M, 'TYPE A NUMBER', f === KW_FD_PECK || f === KW_FD_TAPL || f === KW_FD_TAPB ? w : 'here or on the keypad', 0);
+    if (f === KW_FD_TAKE) {
+      const quick = [500, 1000, 2000, 5000];
+      for (let i = 0; i < 4; i++) {
+        let c = s.pbpTakeDu === quick[i];
+        lab = kwDia(quick[i], s.measure);
+        this.button(74 + i, EX + i * 101, y2, 93, LH, c ? P.txt : P.touch, c ? P.bg : P.txt, KW_F_M, lab, '', KW_PBP_QUICK + i);
+      }
+      this.button(68, EX, y3, EW, LH, P.touch, P.txt, KW_F_M, 'ALL PASSES', 'the rest in one go', KW_PBP_KEY);
+    }
     if (f === KW_FD_PARTLEN && s.bladeDu > 0) {
       pos = num(s.z.posDu - (s.edgeTail ? 0 : s.bladeDu), s.measure); lab = F('%s from the face', pos);
       this.button(68, EX, y2, EW, LH, P.touch, P.txt, KW_F_M, 'CUT HERE', lab, KW_FIELD_HERE + KW_FD_ZL);
@@ -1696,7 +1840,8 @@ class Core {
   if (co) { bs[n++] = { l: 'PART LENGTH', sub: 'from the face', code: KW_PARTLEN }; bs[n++] = { l: 'BLADE WIDTH', sub: '', code: KW_BLADE }; bs[n++] = { l: 'PECK EVERY', sub: '0 = in one go', code: KW_PECK }; }
   if (s.mode === 13) { bs[n++] = { l: 'FORWARD', sub: 'turns', code: KW_TAP_FWD }; bs[n++] = { l: 'BACK', sub: 'turns, 0 = never', code: KW_TAP_BACK }; bs[n++] = { l: 'SPEED', sub: 'rpm', code: KW_TAP_RPM }; bs[n++] = { l: 'LENGTH', sub: '0 = no end', code: KW_TAP_LEN }; }
   else if (s.mode !== 9) bs[n++] = { l: s.mode === 7 ? 'PITCH' : 'FEED', sub: s.measure ? 'inch/rev' : 'mm/rev', code: KW_FIELD_SET + KW_FD_FEED };
-  if (pm && !co) bs[n++] = { l: 'PASSES', sub: 'how many', code: KW_FIELD_SET + KW_FD_PASSES };
+  if (pm && s.pbp) bs[n++] = { l: 'NEXT PASS', sub: s.mode === 5 ? 'how deep' : 'off the Ø', code: KW_PBP_TAKE };
+  else if (pm && !co) bs[n++] = { l: 'PASSES', sub: 'how many', code: KW_FIELD_SET + KW_FD_PASSES };
   bs[n++] = { l: 'MEASURED Ø', sub: 'sets X here', code: KW_MEASURED };
   bs[n++] = { l: 'Z IS', sub: 'sets Z here', code: KW_ZIS };
   for (let i = 0; i < 8; i++) if (i < n)
@@ -1704,28 +1849,30 @@ class Core {
 }
 
   drawLimits(s) {
-  const name = ['Bar Ø', 'Face, Z = 0', 'Chuck limit', 'Tailstock limit', 'X limit'];
-  const say = ['Touch the bar, then type its Ø', 'Touch the face', 'Drive the tool close to the jaws', 'Drive close to the tailstock', 'Drive X out to the end'];
-  const tip = ['measure it with the caliper', 'the tip just rubs the end of the bar', 'the ELS never goes past this place', 'only when the tailstock is in use', 'toolpost against the end or the guard'];
-  const act = ['MEASURED Ø', 'Z = 0 HERE', 'SET CHUCK LIMIT HERE', 'SET TAILSTOCK LIMIT HERE', 'SET X LIMIT HERE'];
-  let ask = askLimits(s) && !this.m_.again, ok = [s.zeroXOk, s.zeroZOk, s.hasLim[0], s.hasLim[1], s.hasLim[2]];
-  let v = '', b = '', d = '';
+  const name = ['Bar Ø', 'Face, Z = 0', 'Chuck limit', 'Tailstock limit', 'X limit', 'Tool away'];
+  const say = ['Touch the bar, then type its Ø', 'Touch the face', 'Drive the tool close to the jaws', 'Drive close to the tailstock', 'Drive X out to the end', 'Drive to where you measure'];
+  const tip = ['measure it with the caliper', 'the tip just rubs the end of the bar', 'the ELS never goes past this place', 'only when the tailstock is in use', 'toolpost against the end or the guard', 'in front of the face. TOOL AWAY goes there'];
+  const act = ['MEASURED Ø', 'Z = 0 HERE', 'SET CHUCK LIMIT HERE', 'SET TAILSTOCK LIMIT HERE', 'SET X LIMIT HERE', 'PARK HERE'];
+  let ask = askLimits(s) && !this.m_.again, ok = [s.zeroXOk, s.zeroZOk, s.hasLim[0], s.hasLim[1], s.hasLim[2], s.parkOwn];
+  let v = '', b = '', a = '', d = '';
   this.header('Zeros and limits', 610, 0);
   let st = ask ? 2 : this.m_.lim;
-  for (let i = 0; i < 5; i++) {
-    let y = LY + i * 77, slot = 52 + i;
+  for (let i = 0; i < 6; i++) {
+    let y = LY + i * 65, slot = i < 5 ? 52 + i : 59;
     let cur = i === st;
     v = '';
-    if (i >= 2 && ok[i]) { b = num(i === 4 ? 2 * labs(s.limDu[2]) : s.limDu[i - 2], s.measure, 1); v = F('%s%s', i === 4 ? 'Ø' : 'Z ', b); }
+    if (i === 5 && ok[i]) { a = kwDia(s.parkXDu, s.measure); b = num(s.parkZDu, s.measure, 1); v = F('Ø%s, Z %s', a, b); }
+    else if (i === 5) v = F('usual: Ø + 10, Z −50');
+    else if (i >= 2 && ok[i]) { b = num(i === 4 ? 2 * labs(s.limDu[2]) : s.limDu[i - 2], s.measure, 1); v = F('%s%s', i === 4 ? 'Ø' : 'Z ', b); }
     else v = F('%s', ok[i] ? 'set' : i < 3 ? 'not set' : 'not set, optional');
-    if (!ask) this.hit(8, y, 292, 69, U_LIM_STEP + i, slot);
+    if (!ask) this.hit(8, y, 292, 61, U_LIM_STEP + i, slot);
     let bg = this.pressable(slot, cur ? P.askbg : P.touch);
     d = F('%d%d%u%s%d', cur, ok[i], bg, v, ask);
     if (!this.dirty(slot, fnv(d))) continue;
-    if (cur) this.ring(8, y, 292, 69, P.ask, bg); else this.box(8, y, 292, 69, bg);
-    this.put(20, y + 4, 220, 34, KW_F_M, P.txt, bg, 0, name[i]);
-    this.put(20, y + 38, 220, 26, KW_F_S, ask && ok[i] && i >= 2 ? P.warn : P.lab, bg, 0, v);
-    if (ok[i] && !(ask && i >= 2)) this.tick(250, y + 17, 36);
+    if (cur) this.ring(8, y, 292, 61, P.ask, bg); else this.box(8, y, 292, 61, bg);
+    this.put(20, y + 1, 220, 34, KW_F_M, P.txt, bg, 0, name[i]);
+    this.put(20, y + 33, 220, 26, KW_F_S, ask && ok[i] && i >= 2 && i < 5 ? P.warn : P.lab, bg, 0, v);
+    if (ok[i] && !(ask && i >= 2 && i < 5)) this.tick(250, y + 13, 36);
   }
   // maly schemat: uchwyt, pret, konik, noz tam, gdzie ma podjechac
   if (this.dirty(60, 100 + st)) {
@@ -1742,6 +1889,7 @@ class Core {
     if (st === 2) { this.cutter(1, X + 76, ro + 2, false); this.arrowH(X + 190, X + 116, ro + 24, P.ask); }
     if (st === 3) { this.cutter(1, f + 24, ro - 12, false); this.arrowH(f - 80, f + 14, ro + 24, P.ask); }
     if (st === 4) { this.cutter(1, X + 170, ro + 2, false); this.arrowV(X + 230, ro + 4, by - 6, P.ask); }
+    if (st === 5) { this.cutter(1, f + 60, ro + 14, false); this.arrowH(f - 40, f + 50, ro + 30, P.ask); }
   }
   // zdanie, przyciski
   let p = s.note && s.prompt ? s.prompt : 0;
@@ -1753,17 +1901,19 @@ class Core {
     this.message(320, 208, 468, 164, p || ask ? P.warn : P.txt, P.bg, 0, h, KW_F_L, KW_F_M, q, 468);
   }
   let side = ask || (st >= 2 && ok[st]);
+  let park = st === 5;
   if (this.dirty(62, 1 + side + 2 * ask)) { if (!this.full_) this.fill(316, AY, 476, AH, P.bg); this.cache_[63] = this.cache_[64] = 0; }
   if (ask) {
     this.button(63, 316, AY, 160, AH, P.touch, P.txt, KW_F_M, 'SET AGAIN', '', U_LIM_AGAIN);
     this.mainButton(64, 484, 308, P.act, P.on, 'STILL RIGHT', 'nothing was moved', '', KW_LIM_OK);
     return;
   }
-  if (side) this.button(63, 316, AY, 92, AH, P.touch, P.txt, KW_F_M, 'CLEAR', '', KW_LIM_CLEAR + st - 2);
+  if (side) this.button(63, 316, AY, 92, AH, P.touch, P.txt, KW_F_M, 'CLEAR', '', park ? KW_PARK_CLEAR : KW_LIM_CLEAR + st - 2);
   let x = st === 0 || st === 4;
   if (x) { b = dia(s.x.posDu, s.measure); v = F('Ø%s', b); } else v = num(s.z.posDu, s.measure);
+  if (park) { b = dia(s.x.posDu, s.measure); a = num(s.z.posDu, s.measure); v = F('Ø%s  Z %s', b, a); }
   if (st === 0) this.mainButton(64, RX, RW, P.act, P.on, act[0], 'type what you measured', '', U_FIELD + KW_FD_MEAS);
-  else this.mainButton(64, RX, RW, P.act, P.on, act[st], '', v, st === 1 ? K_Z : KW_LIM_CHUCK + st - 2);
+  else this.mainButton(64, RX, RW, P.act, P.on, act[st], '', v, park ? KW_PARK : st === 1 ? K_Z : KW_LIM_CHUCK + st - 2);
 }
 
   dead(slot, x, y, w, h, font, label, sub) {
@@ -2131,7 +2281,7 @@ export function stateFromStatus(st, { piConnected = true, alarm = null } = {}) {
     scale: some(a.scale), free: !!a.free, scaleDu: du(a.scale),
   });
   const names = (st.sim && st.sim.progs) || [], al = st.alarm || (st.estop ? 'E-STOP: release it, then press RESET' : alarm);
-  const mn = st.man || null, sc = st.sc || {};
+  const mn = st.man || null, sc = st.sc || {}, aw = st.away || {};
   return {
     man: mn ? { on: true, sel: mn.sel, fzDu: du(mn.fz), fxDu: du(mn.fx), pitchDu: du(mn.pitch), left: !!mn.left, inside: !!mn.in, pick: mn.pick ?? -1, hasSx: some(mn.sx), hasSz: some(mn.sz), sxDu: du(mn.sx), szDu: du(mn.sz), dir: mn.dir || 1,
       run: !!st.on, hasTogo: some(mn.togo), togoDu: du(mn.togo), carLock: !!st.cl, same: !!mn.same } : { on: false, sel: 'z', fzDu: 0, fxDu: 0, pitchDu: 0, left: false, inside: false, pick: -1, hasSx: false, hasSz: false, sxDu: 0, szDu: 0, dir: 1, run: false, hasTogo: false, togoDu: 0, carLock: false, same: false },
@@ -2145,6 +2295,9 @@ export function stateFromStatus(st, { piConnected = true, alarm = null } = {}) {
     hasLim: [some(lim.chuck), some(lim.tail), some(lim.xout)], limDu: [du(lim.chuck), du(lim.tail), du(lim.xout)], limitsOk: lim.ok !== false, zeroXOk: st.zero ? !!st.zero.x : true, zeroZOk: st.zero ? !!st.zero.z : true, taperSteps: st.rough === 'steps', cutoff: !!st.cutoff,
     passLimDu: [du(st.passLim ? st.passLim.steel : 4), du(st.passLim ? st.passLim.alu : 6)], alu: st.material === 'alu', stillDu: du(st.still),
     scMm: [Math.round((sc.x ?? 200) * 100), Math.round((sc.z ?? 200) * 100)], scRev: [!!sc.xrev, !!sc.zrev], scSep: !!sc.sep, scLimDu: du(sc.limit ?? 0.5), scWait: sc.wait ?? 200,
+    state: st.state || '', pbp: !!st.pbp, pbpN: st.pbp ? st.pbp.n || 0 : 0, pbpTakeDu: st.pbp ? du(st.pbp.take) : 0, pbpAtDu: st.pbp ? du(st.pbp.at) : 0, pbpNextDu: st.pbp ? du(st.pbp.next) : 0, pbpSuggestDu: st.pbp ? du(st.pbp.suggest) : 0,
+    pbpHasNext: !!st.pbp && some(st.pbp.next), pbpLast: !!st.pbp && !!st.pbp.last, awayCan: !!aw.can, awayTrip: !!aw.trip, awayOn: !!aw.on, awayAsk: aw.ask === 'away' ? 1 : aw.ask === 'back' ? 2 : 0, awayOp: aw.op || 0,
+    awayCutDu: some(aw.cut) ? du(aw.cut) : -1, parkOwn: !!aw.park, parkXDu: aw.park ? du(aw.park[0]) : 0, parkZDu: aw.park ? du(aw.park[1]) : 0,
     bladeDu: some(st.blade) ? du(st.blade) : -1, peckDu: du(st.peck), partLenDu: some(st.len) ? du(st.len) : -1, edgeTail: st.edge === 'tail', progNeedsSpindle: !!prg.spindle, progRpm: prg.rpm || 0, needReset: !!st.reset,
     ...(st.tap ? { tapFwd: Math.round(st.tap.fwd * 100), tapBack: Math.round(st.tap.back * 100), tapRpm: st.tap.rpm, tapLenDu: some(st.tap.len) ? du(st.tap.len) : -1, tapTurns: Math.round((st.tap.turns || 0) * 100), tapAt: Math.round(st.tap.at * 100), tapPhase: Math.max(0, ['', 'in', 'back', 'out'].indexOf(st.tap.go)), tapHold: st.tap.phase === 'hold', tapLeft: !!st.tap.left, tapAsk: st.tap.ask === 'out' } : {}),
   };

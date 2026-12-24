@@ -97,9 +97,11 @@ function fnv(s) { let h = 2166136261; for (const c of enc.encode(s)) h = Math.im
   if (!j.all || j.depth <= 0 || base <= 0) return null;
   const co = s.mode === 6 && s.cutoff, d = { eachDu: 0, limDu: 0, need: 0, peckDu: 0, face: s.mode === 5, once: false };
   d.limDu = d.face ? idiv(base, 2) : base;
-  if (s.done === 2) {
-    if (s.mode === 7 || d.face || s.takeDu <= 0) return null;
-    d.once = true; d.eachDu = s.takeDu;
+  const one = s.pbp && s.mode !== 7;
+  if (one || s.done === 2) {
+    const take = one ? s.pbpTakeDu : s.takeDu;
+    if (s.mode === 7 || take <= 0) return null;
+    d.once = true; d.eachDu = take;
     return d.eachDu > d.limDu ? d : null;
   }
   const n = deepPasses(s, j);
@@ -137,7 +139,7 @@ function fnv(s) { let h = 2166136261; for (const c of enc.encode(s)) h = Math.im
     'threadPicked': 'const threadPicked = (s) => s.pick >= KW_PICK_FEEDS && s.pick < KW_PICK_COUNT && kwPicks[s.pick].du === labs(s.duprDu);',
 }
 # funkcje z tablicami i wzorami, ktore makieta ma w threads.js
-SKIP = {'kwThreadRootDu', 'kwThreadTipDu', 'kwThreadBoreDu', 'kwThreadPrepDu', 'kwThreadPasses', 'kwPassMode', 'kwCycleFields', 'kwModeName', 'kwModeHint', 'begin', 'out', 'hit', 'takeAction_'}
+SKIP = {'kwJobSizes', 'kwThreadRootDu', 'kwThreadTipDu', 'kwThreadBoreDu', 'kwThreadPrepDu', 'kwThreadPasses', 'kwPassMode', 'kwCycleFields', 'kwModeName', 'kwModeHint', 'begin', 'out', 'hit', 'takeAction_'}
 METH_HAND = {
     'put': '''put(x, y, w, h, font, fg, bg, align, t, sta = 1) {
     t = clean(t);
@@ -167,6 +169,7 @@ METH_HAND = {
     'field': '''field(s) {                                               // where a typed number goes on # (0 = nowhere, ask)
     if (this.page_ === FIELD && this.m_.field >= KW_FD_SC) return KW_SC + this.m_.field - KW_FD_SC - KW_FIELD_SET;
     if (this.page_ === FIELD && this.m_.field >= KW_FD_PLIM) return KW_PLIM + this.m_.field - KW_FD_PLIM - KW_FIELD_SET;
+    if (this.page_ === FIELD && this.m_.field === KW_FD_TAKE) return KW_PBP_TAKE - KW_FIELD_SET;
     if (this.page_ === FIELD) return this.m_.field === KW_FD_MEAS ? KW_MEASURED - KW_FIELD_SET : this.m_.field === KW_FD_ZIS ? KW_ZIS - KW_FIELD_SET : this.m_.field;
     if (this.page_ === TAPER) return KW_TAPER_HALF - KW_FIELD_SET;
     if (s.man.on && (this.page_ === MAIN || this.page_ >= MAN_AXIS)) {      // MANUAL: # takes the number to what is chosen

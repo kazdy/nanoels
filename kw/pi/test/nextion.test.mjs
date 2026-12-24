@@ -17,7 +17,7 @@ const cmds = (name) => readFileSync(`${out}${name}.cmds`, 'utf8').trim().split('
 const bool = (o, keys) => { for (const k of keys) o[k] = !!o[k]; };
 function load(name) {
   const s = JSON.parse(readFileSync(`${out}${name}.json`, 'utf8'));
-  bool(s, ['on', 'aux', 'numActive', 'piConnected', 'kbdToPi', 'spinManual', 'note', 'ratioSet', 'pickLeft', 'sharp', 'limitsOk', 'zeroXOk', 'zeroZOk', 'taperSteps', 'cutoff', 'edgeTail', 'progNeedsSpindle', 'needReset', 'alu', 'scSep', 'tapHold', 'tapLeft', 'tapAsk']);
+  bool(s, ['on', 'aux', 'numActive', 'piConnected', 'kbdToPi', 'spinManual', 'note', 'ratioSet', 'pickLeft', 'sharp', 'limitsOk', 'zeroXOk', 'zeroZOk', 'taperSteps', 'cutoff', 'edgeTail', 'progNeedsSpindle', 'needReset', 'alu', 'scSep', 'tapHold', 'tapLeft', 'tapAsk', 'pbp', 'pbpHasNext', 'pbpLast', 'awayCan', 'awayTrip', 'awayOn', 'parkOwn']);
   for (const a of [s.x, s.z]) bool(a, ['active', 'enabled', 'hasStopA', 'hasStopB', 'hasGuide', 'scale', 'free']);
   s.scRev = s.scRev.map(Boolean);
   bool(s.mem, ['pickLeft', 'more', 'dro', 'light', 'again', 'back', 'skip', 'neg']);

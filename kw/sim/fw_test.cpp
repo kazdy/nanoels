@@ -115,9 +115,33 @@ static std::string pathText() {
 // ---------------------------------------------------------------- time
 static uint64_t lastStart = 0, lastNum = 0; static bool pinging = true, wasOn = false; static uint64_t holdSince = 0;
 static int nMoves = 0, lastX = 0, lastZ = 0;
+// the part as the tool leaves it: outer and inner radius along Z. Only a feed may take metal off; every other move has to stay in the air
+static struct Stock {
+  static constexpr double C = 0.05; std::vector<double> o, i; double z0 = 0; bool in = false;
+  void set(bool inside, double d, double od, double a, double b) { in = inside; z0 = a; int n = (int) std::ceil((b - a) / C); o.assign(n, (inside ? od : d) / 2); i.assign(n, inside ? d / 2 : 0); }
+  static bool feeding() {
+    if (kwTripOn || kwTripBack || !isOn) return false;
+    if (mode == MODE_GCODE) return !kwMoveRapid || kwG32Tail == 1;
+    if (opIndex < 1) return false;
+    if (mode == MODE_THREAD && opSubIndex == 3) return true;                        // out of the groove along the thread
+    Axis* a = mode == MODE_FACE ? &z : &x;
+    return opSubIndex == 0 ? a->speedMax != a->speedManualMove : opSubIndex <= (mode == MODE_CUT ? 1 : 2);
+  }
+  void at(double r, double zz) {
+    if (o.empty()) return;
+    r = std::fabs(r); int k = (int) std::floor((zz - z0) / C), n = (int) o.size(); if (k < 0 || k >= n) return;
+    if (r >= o[k] - 0.025 || r <= i[k] + 0.025) return;
+    if (!feeding()) { fail("the tool is in the metal: Ø %.2f Z %.2f, the part there is Ø %.2f / %.2f", r * 2, zz, o[k] * 2, i[k] * 2); o.clear(); return; }
+    for (int q = mode == MODE_FACE ? 0 : std::max(0, k - 1); q <= std::min(n - 1, k + 1); q++) if (in) i[q] = std::max(i[q], r); else o[q] = std::min(o[q], r);
+  }
+} part;
 static void watch() {                         // rules that hold in every scenario
   int gx = hostFalls[x.step], gz = hostFalls[z.step];                              // pulses, not the position: a slide moved by hand sends none
   bool moved = gx != lastX || gz != lastZ; lastX = gx; lastZ = gz; if (moved) nMoves++;
+  if (moved) part.at(toolD() / 2, toolZ());
+  static double was[2] = {0, 0}; double now[2] = {(double) (x.pos + kwFrame(&x)), (double) (z.pos + kwFrame(&z))};
+  if (moved) for (int i = 0; i < 3; i++) if (kwLimHas(i)) { int a = i == 2 ? 0 : 1, s = i == 0 ? 1 : -1; if (s * (now[a] - kwLimAt[i]) > 1 && s * (now[a] - was[a]) > 0) { fail("past the %s: Ø %.3f Z %.3f", kwLimName(i), toolD(), toolZ()); break; } }
+  was[0] = now[0]; was[1] = now[1];
   if (kwUiActive()) {
     if (moved && !isOn && !x.movingManually && !z.movingManually && kwNowUs - lastNum > 60000000) fail("an axis moves without START and without the joystick (X %.3f Z %.3f)", toolD(), toolZ());
     if (isOn && !wasOn && kwNowUs - lastStart > 400000) fail("the cycle runs without START");
@@ -246,6 +270,7 @@ static void command(const std::string& line) {
   else if (c == "slip") { slide[a[0] == 'z'].slip = atof(a.c_str() + 1) != 0; }           // the motor turns, the slide does not
   else if (c == "lash") { for (Slide& q : slide) q.lash = v * q.k(); }
   else if (c == "glass") { std::istringstream l(a); std::string w; double n; l >> w >> n; Slide& q = slide[w == "z"]; q.rev = n < 0; q.perMm = std::fabs(n); q.cable = n != 0; }   // what the scale on the machine gives: counts per mm, - = the other way, 0 = cable off
+  else if (c == "stock") { std::istringstream l(a); std::string w; double d, od = 0, z0, z1; l >> w >> d; if (w == "in") l >> od; l >> z0 >> z1; part.set(w == "in", d, od, z0, z1); quiet = true; }      // stock out Ø Z0 Z1 | stock in HOLE BAR Z0 Z1
   else if (c == "zero") { double d = v, zz = atof(a.c_str() + a.find(' ')); x.originPos = (int) std::lround(-d / 2 * 10000 * x.motorSteps / x.screwPitch) - x.pos; z.originPos = (int) std::lround(zz * 10000 * z.motorSteps / z.screwPitch) - z.pos; kwOriginSet(0); kwOriginSet(1); }
   else if (c == "joy") { std::istringstream l(a); std::string w; double ms = 100; l >> w >> ms; m.joyX = w == "in" ? 1 : w == "out" ? -1 : 0; m.joyZ = w == "left" ? 1 : w == "right" ? -1 : 0; step(ms); if (l >> w) return; m.joyX = m.joyZ = 0; step(150); }   // "joy in 500 keep": stays deflected
   else if (c == "joy0") m.joyX = m.joyZ = 0;

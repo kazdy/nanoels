@@ -13,6 +13,7 @@
 #         slip x|z 1|0 (the motor turns, the slide stands)  cd, cz: where the slides really are, coff: zoff of the carriage itself
 #         reload (the scale settings are read from the flash again)  lash MM (loose screw)  glass x|z COUNTS (what the scale gives per mm, - = the other way, 0 = cable off): only in "fw:"
 #         cut PASS POS (until the tool is there: Z, in FACE and GROOVE the Ø)  zabove Z (program)  still MS  moves MS
+#         stock out Ø Z0 Z1 | stock in HOLE BAR Z0 Z1 (the metal: only a feed may touch it, any other move into it fails)
 # expect KEY=VALUE ; KEY~part of the text ; KEY!~part ; KEY>n ; KEY<n     (=n+-tolerance)
 #         nxrestart 1|0 (heard or not)  nxbest BAUD  nxdeaf 1|0  nxslow: the display, only in "fw:" scenarios
 # keys: the status JSON (num.text, gc.prog, x.pos ...) and d z (tool: Ø, Z), xo xi zr zl (sizes, Ø and Z), dmin dmax zmin zmax and
@@ -1926,7 +1927,8 @@ start
 expect prompt~will turn at 500
 start
 phase back
-expect tap.at=1+-0.1 ; on=true ; tap.fwd=1 ; tap.back=0.25 ; tap.rpm=80 ; tap.turns=3 ; tap.len=null
+# the status comes about every 80 ms = 0.1 turn at 80 rpm: the first one after the turn-round is already on the way back
+expect tap.at=1+-0.15 ; on=true ; tap.fwd=1 ; tap.back=0.25 ; tap.rpm=80 ; tap.turns=3 ; tap.len=null
 phase in
 pause
 expect hold=2 ; tap.phase=hold ; prompt=Paused ; rpm=0
@@ -3051,6 +3053,1089 @@ cut 1 5
 expect d=30.2+-0.03
 stop
 expect still=1
+== still: pass by pass starts at the metal that is there, a stopped first pass does not forget it
+ws {"t":"passlimit","steel":20,"alu":20}
+go 41 -2
+ws {"t":"setup","mode":4,"pitch":0.2,"passes":2,"aux":true,"zr":0,"zl":10,"xo":-20,"xi":-15,"still":2}
+ws {"t":"pbp","on":true,"take":0.5}
+expect still=2 ; pbp.at=32 ; pbp.next=31.5 ; pbp.left=2 ; pbp.last=false
+start
+start
+cut 1 5
+expect d=31.5
+stop
+expect still=2 ; pbp.at=32 ; pbp.n=0 ; pbp.next=31.5
+start
+start
+run
+expect done=2 ; still=0 ; pbp.at=31.5 ; pbp.next=31 ; pbp.n=1 ; dmin=31.5 ; prompt~Ø 0.5 off, to Ø 31
+start
+start
+run
+expect pbp.at=31 ; dmin=31 ; pbp.left=1
+== still: PASS BY PASS off midway, the rest is counted from the last pass, not from still
+ws {"t":"passlimit","steel":20,"alu":20}
+go 41 -2
+ws {"t":"setup","mode":4,"pitch":0.2,"passes":3,"aux":true,"zr":0,"zl":10,"xo":-20,"xi":-15,"still":2}
+ws {"t":"pbp","on":true,"take":0.5}
+start
+start
+run
+expect done=2 ; still=0 ; pbp.at=31.5
+ws {"t":"pbp","on":false}
+expect pbp=null ; done=0 ; passes=3
+start
+start
+cut 1 5
+expect d=30.85+-0.03
+cut 2 5
+expect d=30.2+-0.03
+run
+expect end=done ; done=1 ; dmin=30
+== still: PASS BY PASS off before any pass, the passes count from still as always
+ws {"t":"passlimit","steel":20,"alu":20}
+go 41 -2
+ws {"t":"setup","mode":4,"pitch":0.2,"passes":2,"aux":true,"zr":0,"zl":10,"xo":-20,"xi":-15,"still":1}
+ws {"t":"pbp","on":true,"take":0.5}
+ws {"t":"pbp","on":false}
+start
+start
+cut 1 5
+expect d=30.2+-0.03
+run
+expect end=done ; dmin=30 ; still=0
+== pass by pass: off midway, the depth limit looks at what is left, and other passes do not forget what is cut
+ws {"t":"passlimit","steel":3,"alu":3}
+go 40 0
+ws {"t":"setup","id":1,"mode":4,"pitch":0.2,"passes":2,"aux":true,"zr":0,"zl":5,"xo":-20,"xi":-15}
+ws {"t":"pbp","on":true,"take":3}
+start
+start
+run
+start
+start
+run
+expect pbp.at=34 ; pbp.n=2
+ws {"t":"pbp","on":false}
+expect deep.need=3 ; deep.each=3.8
+nx 1264
+expect passes=3 ; deep=null
+start
+start
+cut 1 3
+expect d=32.1+-0.03
+run
+expect end=done ; dmin=30
+# ------------------------------------------------------------------ TOOL AWAY / BACK TO CUT (3b)
+== away: Turn, in the middle of a pass: X out, then Z to 50 mm in front of the face; BACK TO CUT repeats the pass and goes on
+ws {"t":"passlimit","steel":20,"alu":20}
+go 40 0
+stock out 40 0 40
+ws {"t":"setup","id":1,"mode":4,"pitch":0.3,"passes":5,"aux":true,"zr":0,"zl":10,"xo":-20,"xi":-15}
+expect away.can=true ; away.on=false
+start
+start
+cut 2 5
+nx 1291
+expect state=GOING AWAY ; away.trip=true ; prompt=Tool away to Ø 50 Z -50
+run
+expect on=false ; state=TOOL AWAY ; phase=away ; end=away ; away.on=true ; away.op=2 ; d=50 ; z=-50 ; prompt=Stop the spindle to measure. Next: pass 2 of 5 to Ø 35.1
+still 500
+redstop
+wait 2500
+expect prompt=Measure. Next: pass 2 of 5 to Ø 35.1 ; state=TOOL AWAY
+start
+expect on=false ; prompt~press RESET
+still 300
+reset
+wait 700
+start
+expect on=false ; away.ask=back ; prompt=Back to Ø40 Z0, pass 2 of 5 to Ø 35.1 ; promptKind=1
+still 300
+start
+expect on=true ; state=GOING IN
+run
+expect end=done ; done=1 ; dmin=30 ; zmax=10 ; zmin=-50 ; dmax=50 ; away.on=false ; prompt~Measure
+== away: a paused Turn cycle only asks, START goes, STOP takes the question back
+ws {"t":"passlimit","steel":20,"alu":20}
+go 40 0
+stock out 40 0 40
+ws {"t":"setup","id":1,"mode":4,"pitch":0.3,"passes":4,"aux":true,"zr":0,"zl":10,"xo":-20,"xi":-16}
+start
+start
+cut 3 4
+pause
+nx 1291
+expect away.ask=away ; prompt=Tool away to Ø 50 Z -50. START? ; promptKind=1 ; on=true
+still 500
+stop
+expect away.ask= ; state=PAUSED ; on=true
+still 300
+nx 1291
+nx 1291
+expect away.ask= ; state=PAUSED
+ws {"t":"act","id":3,"code":1291}
+expect away.ask=away
+ws {"t":"act","id":4,"code":30}
+expect err=start only on the machine
+start
+run
+expect state=TOOL AWAY ; away.op=3 ; d=50 ; z=-50
+nx 1291
+expect away.ask=back ; prompt~pass 3 of 4 to Ø 32.2
+nx 1291
+expect away.ask= ; state=TOOL AWAY
+nx 1291
+start
+run
+expect end=done ; dmin=32
+== away: from READY and from DONE, and back
+ws {"t":"passlimit","steel":20,"alu":20}
+go 40 0
+stock out 40 0 40
+ws {"t":"setup","id":1,"mode":4,"pitch":0.3,"passes":3,"aux":true,"zr":0,"zl":5,"xo":-20,"xi":-17}
+nx 1291
+expect away.ask=away ; on=false
+still 300
+start
+run
+expect state=TOOL AWAY ; away.op=1 ; d=50 ; z=-50
+start
+start
+run
+expect end=done ; done=1 ; dmin=34
+nx 1291
+start
+run
+expect state=TOOL AWAY ; done=1 ; prompt~nothing left to cut
+start
+expect prompt=Back to Ø40 Z0, nothing left to cut
+start
+run
+expect end=done ; dmin=40 ; d=40 ; z=0
+== away: STOP on the way out stops there, the way back stays known
+ws {"t":"passlimit","steel":20,"alu":20}
+go 40 0
+stock out 40 0 40
+ws {"t":"setup","id":1,"mode":4,"pitch":0.3,"passes":5,"aux":true,"zr":0,"zl":20,"xo":-20,"xi":-15}
+start
+start
+cut 3 10
+nx 1291
+wait 400
+stop
+expect on=false ; state=TOOL AWAY ; away.on=true ; away.op=3 ; z<20 ; z>-50
+still 500
+go 50 -10
+start
+start
+run
+expect end=done ; dmin=30
+== away: PAUSE holds the way out, START goes on
+ws {"t":"passlimit","steel":20,"alu":20}
+go 40 0
+stock out 40 0 40
+ws {"t":"setup","id":1,"mode":4,"pitch":0.3,"passes":5,"aux":true,"zr":0,"zl":20,"xo":-20,"xi":-15}
+start
+start
+cut 1 10
+nx 1291
+wait 300
+pause
+still 500
+start
+run
+expect state=TOOL AWAY ; d=50 ; z=-50 ; away.op=1
+== away: the spindle may stand on the way out
+ws {"t":"passlimit","steel":20,"alu":20}
+go 40 0
+stock out 40 0 40
+ws {"t":"setup","id":1,"mode":4,"pitch":0.3,"passes":5,"aux":true,"zr":0,"zl":20,"xo":-20,"xi":-15}
+start
+start
+cut 1 10
+redstop
+wait 2500
+expect hold=2
+nx 1291
+expect away.ask=away
+start
+run
+expect state=TOOL AWAY ; d=50 ; z=-50 ; prompt~Measure. Next: pass 1 of 5
+== away: Turn, measured at the park place: X is put right and the next pass goes on from the measured Ø
+ws {"t":"passlimit","steel":20,"alu":20}
+go 40 0
+stock out 40 0 40
+ws {"t":"setup","id":1,"mode":4,"pitch":0.3,"passes":5,"aux":true,"zr":0,"zl":10,"xo":-20,"xi":-15}
+start
+start
+cut 3 5
+nx 1291
+run
+expect away.op=3 ; away.cut=32.65
+key 32.85C
+expect away.on=true ; away.op=3 ; away.cut=32.85 ; xo=40 ; xi=30 ; d=50.2 ; state=TOOL AWAY
+key 36.5C
+expect prompt~More than 2 mm off ; away.cut=32.85
+start
+expect prompt=Back to Ø40 Z0, pass 3 of 5 to Ø 32.65
+stock out 40.2 0.1 40
+start
+run
+expect end=done ; dmin=30
+== away: Turn, measured much thicker: an earlier pass is repeated, none is deeper than planned
+ws {"t":"passlimit","steel":1.2,"alu":20}
+go 40 0
+stock out 40 0 40
+ws {"t":"setup","id":1,"mode":4,"pitch":0.3,"passes":11,"aux":true,"zr":0,"zl":6,"xo":-20,"xi":-15}
+start
+start
+cut 5 3
+nx 1291
+run
+expect away.op=5 ; away.cut=35.1
+key 36.9C
+expect away.op=3 ; away.on=true ; away.cut=36.9
+start
+start
+run
+expect end=done ; dmin=30
+== away: Turn, measured at the size: nothing is left
+ws {"t":"passlimit","steel":20,"alu":20}
+go 40 0
+ws {"t":"setup","id":1,"mode":4,"pitch":0.3,"passes":2,"aux":true,"zr":0,"zl":6,"xo":-20,"xi":-19.8}
+start
+start
+cut 2 3
+nx 1291
+run
+expect away.op=2 ; away.cut=39.6
+key 39.6C
+expect done=0 ; away.op=2
+key 39.4C
+expect done=1 ; prompt~Too much came off
+== away: a new tool: touched Ø and Z by the joystick, the sizes keep their numbers and the pass goes on
+ws {"t":"passlimit","steel":20,"alu":20}
+go 40 0
+stock out 40 0 40
+ws {"t":"setup","id":1,"mode":4,"pitch":0.3,"passes":4,"aux":true,"zr":0,"zl":10,"xo":-20,"xi":-16}
+start
+start
+cut 2 5
+nx 1291
+run
+redstop
+joy in 300
+expect state=TOOL AWAY ; away.on=true
+ws {"t":"pos","id":8,"axis":"x","pos":-23.3}
+ws {"t":"pos","id":9,"axis":"z","pos":-40.2}
+expect away.on=true ; away.op=2 ; xo=40 ; xi=32 ; zr=0 ; zl=10 ; state=TOOL AWAY
+wait 1500
+reset
+wait 700
+start
+start
+run
+expect end=done ; dmin=32 ; zmax=10
+== away: new sizes while the tool is away: the cycle begins again
+ws {"t":"passlimit","steel":20,"alu":20}
+go 40 0
+stock out 40 0 40
+ws {"t":"setup","id":1,"mode":4,"pitch":0.3,"passes":4,"aux":true,"zr":0,"zl":10,"xo":-20,"xi":-16}
+start
+start
+cut 3 5
+nx 1291
+run
+expect away.op=3
+ws {"t":"setup","id":2,"xi":-15}
+expect away.on=true ; away.op=1
+start
+expect prompt=Back to Ø40 Z0, pass 1 of 4 to Ø 36.73
+start
+run
+expect end=done ; dmin=30
+== away: E-STOP forgets the way back and says so
+ws {"t":"passlimit","steel":20,"alu":20}
+go 40 0
+stock out 40 0 40
+ws {"t":"setup","id":1,"mode":4,"pitch":0.3,"passes":4,"aux":true,"zr":0,"zl":10,"xo":-20,"xi":-16}
+start
+start
+cut 3 5
+nx 1291
+run
+estop 1
+wait 300
+estop 0
+reset
+expect away.on=false ; state=STOPPED ; prompt=E-STOP: the way back is gone. Check X and Z ; promptKind=2 ; op=3
+wait 6000
+expect prompt=E-STOP: the way back is gone. Check X and Z
+reset
+wait 700
+start
+expect setup=3 ; prompt~To Ø40 Z0
+== away: E-STOP on the way out
+ws {"t":"passlimit","steel":20,"alu":20}
+go 40 0
+ws {"t":"setup","id":1,"mode":4,"pitch":0.3,"passes":4,"aux":true,"zr":0,"zl":10,"xo":-20,"xi":-16}
+start
+start
+cut 3 5
+nx 1291
+estop 1
+wait 300
+expect on=false ; away.on=false ; end=estop
+still 300
+estop 0
+reset
+expect prompt~the way back is gone
+== away: a motor switched off forgets the way back
+ws {"t":"passlimit","steel":20,"alu":20}
+go 40 0
+ws {"t":"setup","id":1,"mode":4,"pitch":0.3,"passes":4,"aux":true,"zr":0,"zl":10,"xo":-20,"xi":-16}
+start
+start
+cut 3 5
+nx 1291
+run
+nx 67
+expect away.on=false ; prompt=A motor was off: the way back is gone. Check X and Z
+nx 1291
+expect prompt=The X motor is off ; away.ask=
+== away: another job forgets the way back and says so
+ws {"t":"passlimit","steel":20,"alu":20}
+go 40 0
+ws {"t":"setup","id":1,"mode":4,"pitch":0.3,"passes":4,"aux":true,"zr":0,"zl":10,"xo":-20,"xi":-16}
+start
+start
+cut 3 5
+nx 1291
+run
+nx 99
+expect mode=5 ; away.on=false ; prompt=The way back is gone: another job
+== away: Carriage Lock refuses the way out and the way back, and holds it on the way
+ws {"t":"passlimit","steel":20,"alu":20}
+go 40 0
+stock out 40 0 40
+ws {"t":"setup","id":1,"mode":4,"pitch":0.3,"passes":4,"aux":true,"zr":0,"zl":10,"xo":-20,"xi":-16}
+carriage 1
+nx 1291
+expect prompt=Carriage Lock is on: release it ; away.ask=
+carriage 0
+start
+start
+cut 1 5
+nx 1291
+wait 500
+carriage 1
+wait 200
+still 500
+start
+still 300
+carriage 0
+start
+run
+expect state=TOOL AWAY ; z=-50 ; d=50
+carriage 1
+start
+expect prompt=Carriage Lock is on: release it ; away.ask= ; on=false
+nx 1291
+expect prompt=Carriage Lock is on: release it ; away.ask=
+carriage 0
+start
+start
+run
+expect end=done
+== away: the tool was driven over the part: BACK TO CUT says it and does not move
+ws {"t":"passlimit","steel":20,"alu":20}
+go 40 0
+stock out 40 0 40
+ws {"t":"setup","id":1,"mode":4,"pitch":0.3,"passes":4,"aux":true,"zr":0,"zl":10,"xo":-20,"xi":-16}
+start
+start
+cut 1 5
+nx 1291
+run
+stock out 1 0 1
+go 36 5
+start
+expect prompt=The tool is over the part: drive X out first ; away.ask= ; on=false
+nx 1291
+expect away.ask= ; prompt~drive X out first
+still 300
+go 44 5
+start
+expect away.ask=back
+== away: the limits: the trip stops short of the tailstock and X limits
+ws {"t":"passlimit","steel":20,"alu":20}
+ws {"t":"limit","id":1,"which":"tail","pos":-20}
+ws {"t":"limit","id":2,"which":"xout","pos":-21.5}
+go 40 0
+stock out 40 0 40
+ws {"t":"setup","id":3,"mode":4,"pitch":0.3,"passes":4,"aux":true,"zr":0,"zl":10,"xo":-20,"xi":-16}
+start
+start
+cut 2 5
+nx 1291
+run
+expect state=TOOL AWAY ; d=43 ; z=-20
+start
+start
+run
+expect end=done ; dmin=32 ; zmin=-20 ; dmax=43
+== away: no room: it says why and does not move
+ws {"t":"passlimit","steel":20,"alu":20}
+go 40 0
+ws {"t":"setup","id":3,"mode":4,"pitch":0.3,"passes":4,"aux":true,"zr":0,"zl":10,"xo":-20,"xi":-16}
+ws {"t":"limit","id":2,"which":"xout","pos":-20.2}
+nx 1291
+expect away.ask= ; prompt=No room to take X out: the X limit is too close
+still 300
+ws {"t":"limit","id":2,"which":"xout","clear":true}
+nx 1291
+expect away.ask=away
+nx 1291
+nx 331
+expect zr=null
+nx 1291
+expect prompt=Set the sizes first
+== away: no room in front of a hole
+ws {"t":"limit","id":1,"which":"tail","pos":-1}
+go 20 0
+ws {"t":"setup","id":1,"mode":4,"pitch":0.2,"passes":3,"aux":false,"zr":0,"zl":10,"xi":-10,"xo":-11}
+nx 1291
+expect prompt=No room in front of the hole: the tailstock limit is too close ; away.ask=
+still 300
+== away: PARK HERE: a place of its own, in front of the face, kept from the zeros
+ws {"t":"passlimit","steel":20,"alu":20}
+go 90 -30
+nx 1292
+expect away.park~90 ; away.park~-30
+go 40 0
+stock out 40 0 40
+ws {"t":"setup","id":1,"mode":4,"pitch":0.3,"passes":4,"aux":true,"zr":0,"zl":10,"xo":-20,"xi":-16}
+start
+start
+cut 2 5
+nx 1291
+run
+expect state=TOOL AWAY ; d=90 ; z=-30
+start
+start
+run
+expect end=done ; dmin=32
+go 90 1
+nx 1292
+expect prompt=PARK has to be in front of the face, at least Z -2 ; away.park~90 ; away.park~-30
+nx 1293
+expect away.park=null
+nx 1291
+expect prompt~Ø 50 Z -50
+== away: Bore, in the middle of a pass: X to the axis, Z out of the hole, back only at a safe Ø
+ws {"t":"passlimit","steel":20,"alu":20}
+go 20 -2
+stock in 20 60 0 40
+ws {"t":"setup","id":1,"mode":4,"pitch":0.3,"passes":5,"aux":false,"zr":0,"zl":20,"xi":-10,"xo":-15}
+start
+start
+cut 2 10
+nx 1291
+expect prompt=Tool away to Ø 19 Z -50
+run
+expect state=TOOL AWAY ; d=19 ; z=-50 ; away.op=2
+start
+expect prompt=Back to Ø20 Z0, pass 2 of 5 to Ø 24.9
+start
+run
+expect end=done ; dmax=30 ; dmin=19 ; zmin=-50
+nx 1291
+expect prompt=Tool away to Ø 20 Z -50. START?
+start
+run
+expect d=20 ; z=-50
+== away: Bore, an own park place far out: X goes there only in front of the face
+ws {"t":"passlimit","steel":20,"alu":20}
+go 80 -40
+nx 1292
+go 20 -2
+stock in 20 60 0 40
+ws {"t":"setup","id":1,"mode":4,"pitch":0.3,"passes":5,"aux":false,"zr":0,"zl":20,"xi":-10,"xo":-15}
+start
+start
+cut 4 15
+nx 1291
+run
+expect state=TOOL AWAY ; d=80 ; z=-40 ; away.op=4
+start
+start
+run
+expect end=done ; dmax=80
+== away: Bore, measured at the park place
+ws {"t":"passlimit","steel":20,"alu":20}
+go 20 -2
+stock in 20 60 0 40
+ws {"t":"setup","id":1,"mode":4,"pitch":0.3,"passes":5,"aux":false,"zr":0,"zl":10,"xi":-10,"xo":-15}
+start
+start
+cut 3 5
+nx 1291
+run
+expect away.cut=27.35
+key 27.15C
+expect away.cut=27.15 ; away.op=3
+start
+start
+run
+expect end=done
+== away: Bore, the tool stands in the bar outside the hole: refused
+go 30 5
+ws {"t":"setup","id":1,"mode":4,"pitch":0.3,"passes":5,"aux":false,"zr":0,"zl":10,"xi":-10,"xo":-11}
+nx 1291
+expect prompt=The tool is outside the hole: drive it in front of the face first
+still 300
+== away: Face, in the middle of a pass: Z off the face, X out, Z to the park place
+ws {"t":"passlimit","steel":20,"alu":20}
+go 40 -2
+stock out 40 -1 30
+ws {"t":"setup","id":1,"mode":5,"pitch":0.3,"passes":3,"aux":true,"zr":-1,"zl":1,"xo":-20,"xi":0}
+start
+start
+cut 2 20
+nx 1291
+run
+expect state=TOOL AWAY ; d=50 ; z=-50 ; away.op=2
+start
+expect prompt=Back to Ø40 Z-1, pass 2 of 3 to Z 0.9
+start
+run
+expect end=done ; dmin=0 ; zmax=1
+== away: Groove, in the middle: back into the same groove, a new Z zero moves it with the part
+ws {"t":"passlimit","steel":20,"alu":20}
+go 40 12
+stock out 40 0 40
+ws {"t":"setup","id":1,"mode":6,"pitch":0.05,"passes":4,"xo":-20,"xi":-17}
+start
+start
+cut 2 37.6
+nx 1291
+expect state=GOING AWAY
+run
+expect state=TOOL AWAY ; d=50 ; z=-50 ; away.op=2
+start
+expect prompt=Back to Ø40 Z12, pass 2 of 4 to Ø 37
+start
+cut 3 36
+expect z=12 ; state=CUTTING 3 of 4
+nx 1291
+run
+expect away.op=3
+ws {"t":"pos","id":9,"axis":"z","pos":-49.5}
+start
+expect prompt~Back to Ø40 Z12, pass 3
+start
+cut 4 35
+expect z=12
+run
+expect end=done ; dmin=34 ; d=40 ; z=12
+== away: Groove, new part: the next groove is where the tool stands, not the old place
+ws {"t":"passlimit","steel":20,"alu":20}
+go 40 12
+ws {"t":"setup","id":1,"mode":6,"pitch":0.05,"passes":4,"xo":-20,"xi":-19}
+start
+start
+cut 2 39.4
+nx 1291
+run
+start
+start
+run
+expect end=done ; z=12
+go 40 20
+start
+expect prompt=Way clear?
+start
+run
+expect end=done ; z=20 ; zmin=20
+== away: Groove inside a hole
+ws {"t":"passlimit","steel":20,"alu":20}
+go 30 8
+stock in 30 60 0 40
+ws {"t":"setup","id":1,"mode":6,"pitch":-0.05,"passes":3,"xi":-15,"xo":-17}
+start
+start
+cut 1 100
+nx 1291
+run
+expect state=TOOL AWAY ; d=29 ; z=-50
+start
+start
+run
+expect end=done ; dmax=34 ; z=8 ; d=30
+== away: Cutoff, in the middle
+ws {"t":"passlimit","steel":20,"alu":20}
+go 30 5
+stock out 30 0 40
+ws {"t":"setup","id":1,"mode":6,"cutoff":true,"pitch":0.05,"xo":-15,"xi":-5,"len":10,"blade":2,"peck":2}
+start
+start
+cut 2 24
+nx 1291
+run
+expect state=TOOL AWAY ; d=40 ; z=-50 ; away.op=2
+start
+expect prompt=Back to Ø30 Z12, pass 2 of 5 to Ø 22
+start
+run
+expect end=done ; dmin=10 ; z=12
+== away: Taper outside, along the cone and in the steps
+ws {"t":"passlimit","steel":20,"alu":20}
+go 40 -1
+stock out 40 0 60
+ws {"t":"setup","id":1,"mode":3,"pitch":0.3,"passes":5,"aux":true,"cone":0.2,"zr":0,"zl":20,"xo":-20,"xi":-17}
+start
+start
+cut 2 5
+nx 1291
+run
+expect state=TOOL AWAY ; d=50 ; z=-50 ; away.op=2 ; prompt~Next: pass 2 of 5
+start
+start
+cut 5 12
+nx 1291
+run
+expect away.op=5
+start
+start
+run
+expect end=done ; dmin=34
+== away: Taper inside
+ws {"t":"passlimit","steel":20,"alu":20}
+go 20 -1
+stock in 20 60 0 60
+ws {"t":"setup","id":1,"mode":3,"pitch":0.3,"passes":4,"aux":false,"cone":0.2,"zr":0,"zl":20,"xi":-10,"xo":-13}
+start
+start
+cut 3 6
+nx 1291
+run
+expect state=TOOL AWAY ; d=19 ; z=-50 ; away.op=3
+start
+start
+run
+expect end=done
+== away: Chamfer, 45 degrees on the edge
+ws {"t":"passlimit","steel":20,"alu":20}
+go 40 0
+stock out 40 0 60
+ws {"t":"setup","id":1,"mode":3,"pitch":0.05,"passes":3,"aux":true,"cone":2,"zr":0,"zl":2,"xo":-20,"xi":-18}
+start
+start
+cut 2 0.5
+nx 1291
+run
+expect state=TOOL AWAY ; d=50 ; z=-50 ; away.op=2
+start
+start
+run
+expect end=done ; dmin=36
+== away: Thread, in the middle of a pass: out of the groove with the spindle, back into the same groove
+go 10 -2
+stock out 6 0 30
+ws {"t":"setup","mode":7,"pitch":1,"passes":4,"starts":1,"zr":-2,"zl":8,"xo":-3,"xi":-2.4}
+start
+start
+cut 2 4
+mark
+nx 1291
+run
+expect state=TOOL AWAY ; d=16 ; z=-50 ; away.op=2 ; prompt~Next: pass 2 of 4 to Ø 5.3
+redstop
+wait 2500
+reset
+wait 700
+start
+expect prompt=Back to Ø6 Z-2, pass 2 of 4 to Ø 5.3
+start
+cut 2 4
+expect zoff<0.012 ; d=5.3048+-0.02
+cut 4 4
+expect zoff<0.012
+run
+expect end=done ; done=1 ; dmin=4.8+-0.011
+== away: Thread, STOP after TOOL AWAY still leaves the groove and stops there
+go 10 -2
+stock out 6 0 30
+ws {"t":"setup","mode":7,"pitch":2,"passes":4,"starts":1,"zr":-2,"zl":8,"xo":-3,"xi":-2}
+start
+start
+cut 2 4
+nx 1291
+wait 100
+stop
+run
+expect on=false
+still 300
+== away: Thread, paused between the passes
+go 10 -2
+stock out 6 0 30
+ws {"t":"setup","mode":7,"pitch":1,"passes":4,"starts":1,"zr":-2,"zl":5,"xo":-3,"xi":-2.4}
+start
+start
+cut 1 2
+mark
+pause
+run
+expect hold=2
+nx 1291
+expect away.ask=away
+start
+run
+expect state=TOOL AWAY ; away.op=2
+start
+start
+cut 2 3
+expect zoff<0.012
+run
+expect end=done
+== away: Thread, a new tool: Z set again moves the thread with the zero and the screen says to check the groove
+go 10 -2
+stock out 6 0 30
+ws {"t":"setup","mode":7,"pitch":1,"passes":4,"starts":1,"zr":-2,"zl":5,"xo":-3,"xi":-2.4}
+start
+start
+cut 2 2
+mark
+nx 1291
+run
+ws {"t":"pos","id":9,"axis":"z","pos":-49.7}
+expect away.on=true ; zr=-2 ; zl=5
+start
+expect prompt=Z was set again: check the tip is in the groove. START? ; promptKind=2
+start
+cut 3 3
+expect zphase=-0.3+-0.012
+run
+expect end=done
+== away: Thread inside
+go 7 -2
+stock in 8 30 0 30
+ws {"t":"setup","mode":7,"pitch":1,"passes":4,"starts":1,"aux":false,"zr":-2,"zl":6,"xi":-4,"xo":-4.6}
+start
+start
+cut 2 3
+mark
+nx 1291
+run
+expect state=TOOL AWAY ; d=7 ; z=-50 ; away.op=2
+start
+start
+cut 2 3
+expect zoff<0.012
+run
+expect end=done ; dmax=9.2+-0.011
+== away: pass by pass: between the passes and in the middle of one, measured there too
+ws {"t":"passlimit","steel":20,"alu":20}
+go 40 0
+stock out 40 0 40
+ws {"t":"setup","id":1,"mode":4,"pitch":0.3,"passes":3,"aux":true,"zr":0,"zl":8,"xo":-20,"xi":-17}
+ws {"t":"pbp","on":true,"take":2}
+start
+start
+run
+expect state=NEXT PASS?
+nx 1291
+start
+run
+expect state=TOOL AWAY ; prompt~Next: next pass: Ø 2 off, to Ø 36 ; pbp.n=1 ; pbp.at=38
+key 38.2C
+expect pbp.at=38.2 ; away.on=true ; pbp.next=36.2
+start
+expect prompt=Back to Ø40 Z0, next pass: Ø 2 off, to Ø 36.2
+stock out 38.21 0 40
+start
+cut 1 4
+nx 1291
+run
+expect state=TOOL AWAY ; pbp.n=1 ; pbp.at=38.2 ; pbp.next=36.2
+start
+start
+run
+expect state=NEXT PASS? ; pbp.n=2 ; pbp.at=36.2
+== away: PASS BY PASS on while a cycle of all passes is away: goes on from what is cut
+ws {"t":"passlimit","steel":20,"alu":20}
+go 40 0
+stock out 40 0 40
+ws {"t":"setup","id":1,"mode":4,"pitch":0.3,"passes":5,"aux":true,"zr":0,"zl":8,"xo":-20,"xi":-15}
+start
+start
+cut 3 4
+nx 1291
+run
+ws {"t":"pbp","on":true,"take":0.5}
+expect pbp.at=35.1 ; pbp.next=34.6 ; pbp.n=2 ; away.on=true
+start
+expect prompt=Back to Ø40 Z0, next pass: Ø 0.5 off, to Ø 34.6
+start
+run
+expect state=NEXT PASS? ; pbp.at=34.6 ; dmin=34.6
+nx 1294
+expect pbp=null
+start
+start
+run
+expect end=done ; dmin=30
+== away: Face pass by pass and still on Turn
+ws {"t":"passlimit","steel":20,"alu":20}
+go 40 0
+stock out 36 0 40
+ws {"t":"setup","id":1,"mode":4,"pitch":0.3,"passes":3,"aux":true,"zr":0,"zl":8,"xo":-20,"xi":-15,"still":6}
+start
+start
+cut 2 4
+nx 1291
+run
+expect away.op=2 ; still=6
+ws {"t":"pos","id":9,"axis":"z","pos":-50.1}
+expect still=6
+start
+start
+run
+expect end=done ; dmin=30 ; still=0
+== away: one more pass after measuring, broken off by TOOL AWAY, is repeated
+ws {"t":"passlimit","steel":20,"alu":20}
+go 40 0
+stock out 40 0 40
+ws {"t":"setup","id":1,"mode":4,"pitch":0.3,"passes":2,"aux":true,"zr":0,"zl":8,"xo":-20,"xi":-19}
+start
+start
+run
+key 38.3C
+expect done=2 ; take=0.3
+start
+start
+cut 1 4
+nx 1291
+run
+expect state=TOOL AWAY ; done=2 ; prompt~one pass, Ø 0.3 off
+start
+start
+run
+expect end=done ; done=1 ; passes=2 ; dmin=38
+== away: not in FEED, not with no program running
+mode manual
+nx 1291
+expect prompt=TOOL AWAY is for cycles and programs ; away.can=false
+mode auto
+nx 105
+nx 1291
+expect prompt=The program is not running ; away.can=false
+== away: Program, in the middle of a cut: back along the cut, out, the spindle stops, and the cut is made again
+prog cut G21 G90 G18\nG97 S600 M3\nG95\nG0 X-15 Z-2\nG0 X-14\nG1 Z20 F0.3\nG1 X-15.5\nG0 Z-2\nG0 X-13\nG1 Z20\nG1 X-15.5\nG0 Z-2\nM5\n
+ws {"t":"select","name":"cut"}
+stock out 30 0 40
+start
+start
+zabove 10
+nx 1291
+expect state=GOING AWAY ; away.trip=true
+run
+expect paused=true ; state=TOOL AWAY ; away.on=true ; d=38 ; z=-50 ; prompt=Measure or change the tool. Next: line 6
+wait 2500
+expect rpm=0
+still 500
+start
+expect prompt=Back to line 6, the chuck will turn. START? ; promptKind=1 ; away.ask=back
+still 300
+stop
+expect away.ask= ; paused=true ; away.on=true
+start
+start
+run
+expect end=done ; d=31 ; z=-2 ; dmin=26
+== away: Program, in the second cut, own park place, the tool moved by hand in between
+go 90 -40
+nx 1292
+prog cut G21 G90 G18\nG97 S600 M3\nG95\nG0 X-15 Z-2\nG0 X-14\nG1 Z20 F0.3\nG1 X-15.5\nG0 Z-2\nG0 X-13\nG1 Z20\nG1 X-15.5\nG0 Z-2\nM5\n
+ws {"t":"select","name":"cut"}
+stock out 30 0 40
+start
+start
+zabove 19.9
+wait 1500
+zabove 10
+nx 1291
+run
+expect d=90 ; z=-40 ; prompt~Next: line 10
+joy in 300
+expect away.on=true
+start
+start
+run
+expect end=done ; dmin=26
+== away: Program, a contour of many feeds is left the way it was cut, also under a shoulder
+prog cont G21 G90 G18 G94\nG97 S800 M3\nG0 X-16 Z-2\nG0 X-10\nG1 Z5 F400\nG1 X-12 Z8\nG1 Z12\nG1 X-9 Z15\nG1 Z18\nG1 X-14 Z22\nG1 X-16\nG0 Z-2\nM5\n
+ws {"t":"select","name":"cont"}
+stock out 30 0 40
+start
+start
+zabove 16
+nx 1291
+run
+expect state=TOOL AWAY ; prompt~Next: line 5 ; z=-50
+start
+start
+run
+expect end=done ; dmin=18
+== away: Program, boring: out of the hole along the cut, never through the bar
+prog bore G21 G90 G18 G95\nG97 S600 M3\nG0 X-9 Z-2\nG0 X-11\nG1 Z20 F0.3\nG1 X-9\nG0 Z-2\nG0 X-12\nG1 Z20\nG1 X-9\nG0 Z-2\nM5\n
+ws {"t":"select","name":"bore"}
+go 18 -5
+stock in 20 60 0 40
+start
+start
+zabove 19.9
+wait 1500
+zabove 8
+nx 1291
+run
+expect state=TOOL AWAY ; z=-50 ; prompt~Next: line 9
+start
+start
+run
+expect end=done ; dmax>31
+== away: Program, relative moves and units go on as they were
+prog rel G21 G90 G18 G94\nG97 S800 M3\nG0 X-16 Z-2\nG0 X-14\nG91\nG1 Z10 F600\nG1 Z10\nG1 X-2\nG0 Z-20\nG0 X3\nG1 Z20\nG90\nG1 X-16\nG0 Z-2\nM5\n
+ws {"t":"select","name":"rel"}
+stock out 30 0 40
+start
+start
+zabove 12
+nx 1291
+run
+expect prompt~Next: line 6
+start
+start
+run
+expect end=done ; dmin=26 ; zmax=18 ; d=32 ; z=-2
+== away: Program, a thread pass is finished first
+prog thr G21 G90 G18 G94\nG97 S500 M3\nG0 X-6 Z-3\nG0 X-4.8\nG32 Z15 F1\nG0 X-6\nG0 Z-3\nG0 X-4.6\nG32 Z15 F1\nG0 X-6\nG0 Z-3\nM5\n
+ws {"t":"select","name":"thr"}
+stock out 10 0 40
+start
+start
+zabove 5
+nx 1291
+expect prompt=Tool away after this cut ; away.trip=true
+run
+expect state=TOOL AWAY ; prompt~Next: line 7 ; zmax=15 ; z=-50
+start
+start
+run
+expect end=done ; dmin=9.2
+== away: Program, from an M0 pause, a new tool with its zeros, then the program goes on
+prog m0 G21 G90 G18 G94\nG97 S800 M3\nG0 X-16 Z-2\nG0 X-14\nG1 Z20 F600\nG1 X-16\nG0 Z-2\nM5\nM0 (change the tool)\nG97 S700 M3\nG0 X-13\nG1 Z20\nG1 X-16\nG0 Z-2\nM5\n
+ws {"t":"select","name":"m0"}
+stock out 30 0 40
+start
+start
+run
+expect prompt=change the tool ; paused=true
+nx 1291
+expect away.ask=away ; prompt~START?
+still 300
+start
+run
+expect state=TOOL AWAY ; z=-50 ; paused=true ; prompt~Next: line 10
+ws {"t":"pos","id":9,"axis":"z","pos":-49.6}
+start
+expect prompt=Back to line 10. START?
+stock out 30 0.1 40
+start
+run
+expect end=done ; dmin=26 ; z=-2
+== away: Program, PAUSE and then TOOL AWAY asks
+prog cut G21 G90 G18 G94\nG97 S800 M3\nG0 X-16 Z-2\nG0 X-14\nG1 Z20 F600\nG1 X-16\nG0 Z-2\nM5\n
+ws {"t":"select","name":"cut"}
+stock out 30 0 40
+start
+start
+zabove 6
+pause
+nx 1291
+expect away.ask=away ; on=true
+still 300
+start
+run
+expect state=TOOL AWAY ; z=-50
+redstop
+start
+expect prompt~press RESET ; away.ask=
+reset
+start
+start
+run
+expect end=done
+== away: Program, STOP while it is away ends the program; E-STOP says the way back is gone
+prog cut G21 G90 G18 G94\nG97 S800 M3\nG0 X-16 Z-2\nG0 X-14\nG1 Z20 F600\nG1 X-16\nG0 Z-2\nM5\n
+ws {"t":"select","name":"cut"}
+start
+start
+zabove 6
+nx 1291
+run
+expect away.on=true
+stop
+expect on=false ; away.on=false ; end=stopped
+start
+start
+zabove 6
+nx 1291
+run
+estop 1
+wait 200
+estop 0
+reset
+expect away.on=false ; paused=false ; end=estop ; prompt=E-STOP: the way back is gone. Check X and Z
+== away: Program, the limits hold on the way too
+ws {"t":"limit","id":1,"which":"tail","pos":-20}
+ws {"t":"limit","id":2,"which":"xout","pos":-17}
+prog cut G21 G90 G18 G94\nG97 S800 M3\nG0 X-16 Z-2\nG0 X-14\nG1 Z20 F600\nG1 X-16\nG0 Z-2\nM5\n
+ws {"t":"select","name":"cut"}
+stock out 30 0 40
+go 32 -2
+start
+start
+zabove 6
+nx 1291
+run
+expect state=TOOL AWAY ; d=34 ; z=-20
+start
+start
+run
+expect end=done
+== pass by pass: the keys of the Nextion: on, 0.05 / 0.1 / 0.2 / 0.5, a typed depth, suggested
+ws {"t":"passlimit","steel":20,"alu":20}
+go 40 0
+ws {"t":"setup","id":1,"mode":4,"pitch":0.3,"passes":3,"aux":true,"zr":0,"zl":5,"xo":-20,"xi":-19}
+nx 1294
+expect pbp.take=0
+nx 1297
+expect pbp.take=0.1 ; pbp.next=39.9
+nx 1299
+expect pbp.take=0.5
+key 0.35
+nx 1295
+expect pbp.take=0.35 ; pbp.next=39.65 ; num.active=false
+key 30
+nx 1295
+expect pbp.take=0.35 ; prompt=A pass takes 0.01 to 20 mm
+nx 1300
+expect pbp.take=0.35
+nx 1294
+expect pbp=null
+
 # ------------------------------------------------------------------ scales on X and Z (2a): the crank and an open half nut
 == scales: not there = as always, the ELS knows nothing about the hand
 expect x.scale=null ; z.scale=null ; sc=null
@@ -3448,3 +4533,240 @@ joy left 1000 keep
 still 300
 expect prompt~Z stopped
 joy0
+
+# ------------------------------------------------------------------ PASS BY PASS: Turn, Bore, Face, Thread (plan tasks 3 and 4)
+# START is one pass: in, cut, X out, Z back, and then it waits ("NEXT PASS?"). The answer to "how much now?" is a number in mm of Ø.
+== pass by pass: Turn, take 0.5, then 0.2, then once again, the tool returns after every pass
+ws {"t":"passlimit","steel":20,"alu":20}
+go 40 1
+ws {"t":"setup","id":1,"mode":4,"pitch":0.2,"passes":3,"aux":true,"zr":0,"zl":10,"xo":-20,"xi":-15}
+expect pbp=null ; phase=ready ; state=READY
+ws {"t":"pbp","on":true}
+expect pbp.take=0 ; pbp.n=0 ; pbp.at=40 ; pbp.next=null ; phase=ready ; state=READY
+start
+expect on=false ; prompt~How much to take
+ws {"t":"pbp","take":0.5}
+expect pbp.next=39.5 ; pbp.left=10 ; pbp.last=false
+start
+expect prompt~To Ø40 Z0
+start
+expect on=true ; end=
+run
+expect on=false ; end=pass ; done=2 ; take=0.5 ; phase=next ; state=NEXT PASS? ; pbp.n=1 ; pbp.at=39.5 ; pbp.next=39 ; pbp.left=9.5 ; dmin=39.5 ; d=40 ; z=0 ; prompt~Next pass: Ø 0.5 off, to Ø 39
+ws {"t":"pbp","take":0.2}
+expect take=0.2 ; pbp.next=39.3 ; prompt~Ø 0.2 off, to Ø 39.3
+start
+start
+run
+expect on=false ; done=2 ; pbp.n=2 ; pbp.at=39.3 ; dmin=39.3 ; d=40 ; z=0
+start
+start
+run
+expect done=2 ; pbp.n=3 ; pbp.at=39.1 ; dmin=39.1 ; state=NEXT PASS?
+ws {"t":"pbp","take":20}
+expect pbp.last=true ; prompt~Last pass: Ø 9.1 off, to Ø 30
+start
+start
+run
+expect on=false ; end=done ; done=1 ; phase=done ; state=DONE ; dmin=30 ; d=40 ; z=0 ; pbp.n=0 ; pbp.at=40 ; prompt~Measure
+== pass by pass: the state while it runs: GOING IN, CUTTING 1, GOING BACK
+ws {"t":"passlimit","steel":20,"alu":20}
+go 60 40
+ws {"t":"setup","id":1,"mode":4,"pitch":0.2,"passes":3,"aux":true,"zr":0,"zl":10,"xo":-20,"xi":-15}
+ws {"t":"pbp","on":true,"take":1}
+start
+start
+expect on=true ; phase=approach ; state=GOING IN ; prompt=Pass 1
+cut 1 5
+expect phase=cutting ; state=CUTTING 1 ; prompt=Pass 1
+zabove 10
+wait 10
+expect phase=back ; state=GOING BACK
+run
+expect phase=next ; pbp.n=1
+== all passes: the same words, CUTTING 2 of 3, and the tool is back after the last pass
+ws {"t":"passlimit","steel":20,"alu":20}
+go 60 40
+ws {"t":"setup","id":1,"mode":4,"pitch":0.2,"passes":3,"aux":true,"zr":0,"zl":10,"xo":-20,"xi":-15}
+expect phase=ready ; state=READY ; pbp=null
+start
+start
+expect phase=approach ; state=GOING IN ; prompt=Pass 1 of 3
+cut 2 5
+expect phase=cutting ; state=CUTTING 2 of 3 ; prompt=Pass 2 of 3
+run
+expect phase=done ; state=DONE ; d=40 ; z=0
+== pass by pass: the take is checked against the depth limit
+ws {"t":"passlimit","steel":0.4}
+go 40 0
+ws {"t":"setup","id":1,"mode":4,"pitch":0.2,"passes":3,"aux":true,"zr":0,"zl":10,"xo":-20,"xi":-15}
+ws {"t":"pbp","on":true,"take":0.5}
+expect deep.once=true ; deep.each=0.5 ; deep.limit=0.4
+start
+expect on=false ; prompt~Ø 0.5 in one pass is too much
+ws {"t":"pbp","take":0.3}
+expect deep=null
+start
+expect prompt~Way clear ; setup=3
+== pass by pass: Bore, Ø grows to the size, the last pass is the size
+ws {"t":"passlimit","steel":20,"alu":20}
+go 16 0
+ws {"t":"setup","id":1,"mode":4,"aux":false,"pitch":0.2,"passes":3,"zr":0,"zl":10,"xo":-10,"xi":-8}
+ws {"t":"pbp","on":true,"take":2}
+expect xo=20 ; xi=16 ; pbp.at=16 ; pbp.next=18 ; pbp.left=4 ; pbp.last=false
+start
+start
+run
+expect done=2 ; pbp.at=18 ; pbp.next=20 ; pbp.last=true ; dmax=18 ; d=16 ; z=0 ; prompt~Last pass: Ø 2 off, to Ø 20
+start
+start
+run
+expect done=1 ; end=done ; dmax=20 ; d=16 ; z=0
+== pass by pass: Face, the depth is in Z, the tool goes back to the start
+go 14 -2
+ws {"t":"setup","id":1,"mode":5,"pitch":0.3,"passes":2,"zr":0,"zl":1,"xo":-6,"xi":0}
+ws {"t":"pbp","on":true,"take":0.4}
+expect pbp.at=0 ; pbp.next=0.4 ; pbp.left=1
+start
+start
+run
+expect done=2 ; end=pass ; pbp.n=1 ; pbp.at=0.4 ; pbp.next=0.8 ; pbp.left=0.6 ; zmax=0.4 ; d=12 ; z=0 ; prompt~Next pass: 0.4 off, to Z 0.8
+start
+start
+run
+expect done=2 ; pbp.n=2 ; pbp.at=0.8 ; pbp.next=1 ; pbp.last=true ; zmax=0.8
+start
+start
+run
+expect done=1 ; end=done ; zmax=1
+== pass by pass: STOP in the pass: the pass is repeated from the same depth
+ws {"t":"passlimit","steel":20,"alu":20}
+go 40 0
+ws {"t":"setup","id":1,"mode":4,"pitch":0.2,"passes":3,"aux":true,"zr":0,"zl":10,"xo":-20,"xi":-15}
+ws {"t":"pbp","on":true,"take":1}
+start
+start
+run
+expect done=2 ; pbp.at=39 ; pbp.n=1
+start
+start
+cut 1 5
+stop
+expect on=false ; end=stopped ; pbp.n=1 ; pbp.at=39 ; done=2 ; phase=stopped
+start
+start
+run
+expect done=2 ; pbp.n=2 ; pbp.at=38 ; dmin=38
+== pass by pass: measured between the passes corrects the frame, the next pass goes on from it
+ws {"t":"passlimit","steel":20,"alu":20}
+go 40 0
+ws {"t":"setup","id":1,"mode":4,"pitch":0.2,"passes":3,"aux":true,"zr":0,"zl":10,"xo":-20,"xi":-15}
+ws {"t":"pbp","on":true,"take":1}
+start
+start
+run
+expect done=2 ; pbp.at=39
+key 38.8C
+expect done=2 ; xi=30 ; xo=40 ; pbp.at=38.8 ; pbp.next=37.8 ; prompt~Next pass: Ø 1 off, to Ø 37.8
+start
+start
+run
+expect done=2 ; pbp.at=37.8 ; dmin=37.8
+key 34C
+expect prompt~More than 2 mm off ; pbp.at=37.8
+== pass by pass: PASS BY PASS off between passes, the rest goes with ordinary passes to the size
+ws {"t":"passlimit","steel":20,"alu":20}
+go 40 0
+ws {"t":"setup","id":1,"mode":4,"pitch":0.2,"passes":2,"aux":true,"zr":0,"zl":10,"xo":-20,"xi":-15}
+ws {"t":"pbp","on":true,"take":5}
+start
+start
+run
+expect done=2 ; pbp.at=35
+ws {"t":"pbp","on":false}
+expect pbp=null ; done=0 ; passes=2
+start
+start
+run
+expect end=done ; done=1 ; dmin=30 ; dmax<41.1 ; prompt~Measure
+== pass by pass: a take bigger than what is left goes to the size, and a typed size starts over
+ws {"t":"passlimit","steel":20,"alu":20}
+go 40 0
+ws {"t":"setup","id":1,"mode":4,"pitch":0.2,"passes":3,"aux":true,"zr":0,"zl":10,"xo":-20,"xi":-15}
+ws {"t":"pbp","on":true,"take":8}
+start
+start
+run
+expect done=2 ; pbp.at=32 ; pbp.next=30 ; pbp.last=true
+ws {"t":"setup","id":2,"xi":-14}
+expect done=0 ; pbp.n=0 ; pbp.at=40
+== pass by pass: a rest of 0.004 would be left a rest that is not worth a pass
+ws {"t":"passlimit","steel":20,"alu":20}
+go 40 0
+ws {"t":"setup","id":1,"mode":4,"pitch":0.2,"passes":3,"aux":true,"zr":0,"zl":10,"xo":-20,"xi":-19.9}
+ws {"t":"pbp","on":true,"take":0.196}
+expect pbp.last=true ; pbp.next=39.8
+== pass by pass: Thread, the depth of every pass is suggested, the tool is in the same groove each time
+go 10 -2
+ws {"t":"setup","mode":7,"pitch":1,"passes":4,"starts":1,"zr":-2,"zl":3,"xo":-3,"xi":-2.4}
+ws {"t":"pbp","on":true}
+expect pbp.take=0 ; pbp.n=0 ; pbp.at=6 ; pbp.left=1.2 ; pbp.suggest=0.3619 ; pbp.next=5.6381 ; pbp.last=false
+start
+start
+cut 1 1
+mark
+expect d=5.64+-0.02 ; phase=cutting ; state=CUTTING 1 ; prompt=Pass 1
+run
+expect on=false ; end=pass ; done=2 ; pbp.n=1 ; pbp.at=5.6381 ; phase=next ; state=NEXT PASS? ; prompt~Next pass: Ø 0.33 deeper (suggested), to Ø 5.3 ; d=6 ; z=-2
+redstop
+wait 2500
+reset
+wait 700
+start
+start
+cut 1 1
+expect zoff<0.012 ; d=5.3048+-0.02
+run
+expect done=2 ; pbp.n=2 ; pbp.at=5.3048 ; pbp.suggest=0.2924
+ws {"t":"pbp","take":0.1}
+expect pbp.next=5.2048 ; prompt~Ø 0.1 deeper, to Ø 5.2 ; pbp.suggest=0.2924
+start
+start
+cut 1 1
+expect zoff<0.012 ; d=5.2+-0.02
+run
+expect done=2 ; pbp.n=3 ; pbp.at=5.2048 ; pbp.next=5.0123
+start
+start
+run
+expect done=2 ; pbp.n=4 ; pbp.at=5.0123 ; pbp.last=true ; prompt~Last pass
+start
+start
+run
+expect end=done ; done=1 ; dmin=4.8+-0.011 ; prompt~Try it
+== pass by pass: Thread, the groove stays the same after STOP and a stopped spindle
+go 10 -2
+ws {"t":"setup","mode":7,"pitch":1,"passes":4,"starts":1,"zr":-2,"zl":3,"xo":-3,"xi":-2.4}
+ws {"t":"pbp","on":true}
+start
+start
+cut 1 1
+mark
+stop
+expect on=false ; end=stopped ; pbp.n=0 ; pbp.at=6
+redstop
+wait 2500
+reset
+wait 700
+start
+start
+cut 1 1
+expect zoff<0.012 ; d=5.64+-0.02
+run
+expect pbp.n=1
+start
+start
+cut 1 1
+expect zoff<0.012 ; d=5.3048+-0.02
+run
+expect pbp.n=2 ; phase=next
