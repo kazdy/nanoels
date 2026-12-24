@@ -59,8 +59,8 @@ static void dump(const std::string& path) {
   fprintf(j, "{\"page\":%d,\"mem\":{\"field\":%d,\"pickTab\":%d,\"pickLeft\":%d,\"more\":%d,\"dro\":%d,\"light\":%d,\"progPage\":%d,\"msgAt\":%u,\"runAt\":%u,\"runMs\":%u,\"m0\":%d,\"lim\":%d,\"again\":%d,\"back\":%d,\"skip\":%d,\"want\":%d,\"axis\":%d,\"neg\":%d,\"tab\":%d},",
           (int) ui.page(), m.field, m.pickTab, m.pickLeft, m.more, m.dro, m.light, m.progPage, m.msgAt, m.runAt, m.runMs, m.m0, m.lim, m.again, m.back, m.skip, m.want, m.axis, m.neg, m.tab);
   const KwManView& mn = s.man;
-  fprintf(j, "\"man\":{\"on\":%d,\"sel\":\"%c\",\"fzDu\":%ld,\"fxDu\":%ld,\"pitchDu\":%ld,\"left\":%d,\"inside\":%d,\"pick\":%d,\"hasSx\":%d,\"hasSz\":%d,\"sxDu\":%ld,\"szDu\":%ld,\"dir\":%d,\"run\":%d,\"hasTogo\":%d,\"togoDu\":%ld,\"carLock\":%d},",
-          mn.on, mn.sel ? mn.sel : 'z', mn.fzDu, mn.fxDu, mn.pitchDu, mn.left, mn.inside, mn.pick, mn.hasSx, mn.hasSz, mn.sxDu, mn.szDu, mn.dir, mn.run, mn.hasTogo, mn.togoDu, mn.carLock);
+  fprintf(j, "\"man\":{\"on\":%d,\"sel\":\"%c\",\"fzDu\":%ld,\"fxDu\":%ld,\"pitchDu\":%ld,\"left\":%d,\"inside\":%d,\"pick\":%d,\"hasSx\":%d,\"hasSz\":%d,\"sxDu\":%ld,\"szDu\":%ld,\"dir\":%d,\"run\":%d,\"hasTogo\":%d,\"togoDu\":%ld,\"carLock\":%d,\"same\":%d},",
+          mn.on, mn.sel ? mn.sel : 'z', mn.fzDu, mn.fxDu, mn.pitchDu, mn.left, mn.inside, mn.pick, mn.hasSx, mn.hasSz, mn.sxDu, mn.szDu, mn.dir, mn.run, mn.hasTogo, mn.togoDu, mn.carLock, mn.same);
   ax("x", s.x); ax("z", s.z);
   fprintf(j, "\"mode\":%d,\"on\":%d,\"sync\":%d,\"measure\":%d,\"duprDu\":%ld,\"starts\":%d,\"stepDu\":%ld,\"rpm\":%d,\"spinManual\":%d,\"spinWait\":%d,\"override\":%d,\"hold\":%d,\"coneEndDu\":%ld,\"coneE5\":%ld,\"progCount\":%d,\"progIndex\":%d,\"progPage\":%d,\"angleDeg\":%.4f,\"turns\":%.4f,",
           s.mode, s.on, s.sync, s.measure, s.duprDu, s.starts, s.stepDu, s.rpm, s.spinManual, s.spinWait, s.override, s.hold, s.coneEndDu, s.coneE5, s.progCount, s.progIndex, s.progPage, s.angleDeg, s.turns);
@@ -420,6 +420,13 @@ static void manual() {
   s.measure = 1; shot("m5-thread-inch"); s.measure = 0; s.sharp = false; shot("m5-thread-full-profile"); s.sharp = true;
   s.man.pick = 36; s.man.pitchDu = kwPicks[36].du; shot("m5-thread-unc"); s.man.pick = 17; s.man.pitchDu = 15000;
   s.man.hasSx = true; s.man.sxDu = 85000; shot("m5-thread-stop"); s.man.hasSx = false;
+  // zapamietana nitka: START mowi "same thread", pod lista jest NEW THREAD
+  expect(tap(150, 446) == 0 && ui.page() == KwUi::MAN_LIST, "nothing remembered: no NEW THREAD, the whole tile opens the list"); home();
+  s.man.same = true; shot("m5-thread-same"); expect(tap(150, 446) == KW_MAN_NEW && ui.page() == KwUi::MAIN, "NEW THREAD"); expect(tap(150, 384) == 0 && ui.page() == KwUi::MAN_LIST, "the list above it"); home();
+  s.man.inside = s.man.left = true; shot("m5-thread-same-in-left"); s.man.pick = 43; s.man.pitchDu = kwPicks[43].du; shot("m5-thread-same-pipe"); s.man.pick = 36; s.man.pitchDu = kwPicks[36].du; shot("m5-thread-same-unc");
+  s.man.pick = -1; s.man.pitchDu = 23091; shot("m5-thread-same-typed"); s.measure = 1; shot("m5-thread-same-inch"); s.measure = 0;
+  s.man.inside = s.man.left = false; s.man.pick = 17; s.man.pitchDu = 15000; s.spinWait = 1; s.rpm = 0; shot("m5-thread-same-spindle-off"); s.spinWait = 0; s.rpm = 820;
+  inc("man-new-thread", [] { s.man.same = false; }); s.man.same = false;
   // nie mozna: wrzeciono, Carriage Lock, alarm
   man('z'); s.spinWait = 1; s.rpm = 0; shot("m7-spindle-off"); expect(tap(500, 230) == 0 && tap(500, 120) == 0, "spindle off: no START"); s.spinWait = 0; s.rpm = 820;
   s.man.carLock = true; shot("m7-carriage-lock"); expect(tap(500, 230) == 0 && tap(500, 120) == KW_MAN_XIN, "Carriage Lock: Z does not start, X does");
@@ -440,7 +447,7 @@ static void manual() {
   s.man.hasTogo = true; s.man.togoDu = 216900; shot("ma-run-z-togo"); inc("man-togo", [] { s.man.togoDu = 216400; s.z.posDu = 21734; });
   s.rpm = 0; shot("ma-run-z-togo-no-rpm"); s.rpm = 820;
   s.man.sel = 'x'; s.mode = 1; s.man.hasTogo = true; s.man.togoDu = 123000; shot("ma-run-x-togo"); s.man.hasTogo = false; shot("ma-run-x");
-  s.man.sel = 't'; s.mode = 0; shot("ma-run-thread"); s.man.hasTogo = true; s.man.togoDu = 310000; shot("ma-run-thread-togo"); s.man.hasTogo = false;
+  s.man.sel = 't'; s.mode = 0; shot("ma-run-thread"); s.man.hasTogo = true; s.man.togoDu = 310000; shot("ma-run-thread-togo"); s.man.same = true; s.sync = 900; shot("ma-run-thread-waits"); s.sync = 0; s.man.same = s.man.hasTogo = false;
   expect(tap(50, 400) == 0 && ui.page() == KwUi::MAIN, "the thread choices are off while it runs");
   s.man.sel = 'z'; s.mode = 0; s.note = true; say("At the stop. Clear it or go back", KW_P_WARN); shot("ma-run-note"); s.note = false; say("");
   tap(700, 40); expect(ui.page() == KwUi::MAIN, "MENU is dead while it runs"); s.on = false; s.man.run = false; ui.render(s);
@@ -448,7 +455,7 @@ static void manual() {
   man('z'); tap(300, 230); expect(ui.page() == KwUi::MAN_AXIS, "axis page open"); s.on = true; s.man.run = true; ui.render(s); expect(ui.page() == KwUi::MAIN, "a page goes back to the main one when something runs"); s.on = false; s.man.run = false; ui.render(s);
   tap(300, 230); s.man.on = false; ui.render(s); expect(ui.page() == KwUi::MAIN, "AUTO: the old screens are back at once"); shot("mb-auto-again"); s.man.on = true;
   tap(90, 40); expect(ui.page() == KwUi::MAIN || ui.page() == KwUi::MODES, "no mode list in MANUAL, the old one in AUTO");
-  man('z'); ui.render(s); s.nowMs += 1000; ui.render(s); expect(tap(90, 40) == 0 && ui.page() == KwUi::MAIN, "no mode list in MANUAL"); ui.setLight(true); shot("mc-light-idle"); s.on = true; s.man.run = true; s.man.hasTogo = true; s.man.togoDu = 216900; shot("mc-light-run"); ui.setLight(false);
+  man('z'); ui.render(s); s.nowMs += 1000; ui.render(s); expect(tap(90, 40) == 0 && ui.page() == KwUi::MAIN, "no mode list in MANUAL"); ui.setLight(true); shot("mc-light-idle"); s.man.sel = 't'; s.man.same = true; shot("mc-light-thread-same"); s.man.sel = 'z'; s.man.same = false; s.on = true; s.man.run = true; s.man.hasTogo = true; s.man.togoDu = 216900; shot("mc-light-run"); ui.setLight(false);
   s.on = false; s.man.run = false; s.man.hasTogo = false;
 }
 

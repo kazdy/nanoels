@@ -722,8 +722,9 @@ static int manWhy(const KwUiState& s, bool isX) { return s.alarm ? 1 : s.spinWai
 static const char* manWhyText(int w) { return w == 1 ? "nothing can move now" : w == 2 ? "press RESET first" : w == 3 ? "Carriage Lock is on" : ""; }
 static bool manTab(const KwUiState& s) { return s.man.pick >= KW_PICK_FEEDS && s.man.pick < KW_PICK_COUNT && kwPicks[s.man.pick].du == s.man.pitchDu; }
 static long manFeed(const KwUiState& s) { return s.man.sel == 'x' ? s.man.fxDu : s.man.fzDu; }
+static bool manSame(const KwUiState& s) { return s.man.sel == 't' && s.man.same && !s.man.run; }     // jest co zapomniec: przycisk NEW THREAD
 // inny uklad ekranu MANUAL (dol: posuw albo gwint, prawa strona: START albo STOP) = rysuj wszystko od nowa
-static uint32_t manLayout(const KwUiState& s) { return 4000000u + (s.man.sel == 't' ? 1 : 0) + (s.man.run ? 2 : 0) + (manWhy(s, true) ? 4 : 0) + (manWhy(s, false) ? 8 : 0) + (s.alarm ? 16 : 0); }
+static uint32_t manLayout(const KwUiState& s) { return 4000000u + (s.man.sel == 't' ? 1 : 0) + (s.man.run ? 2 : 0) + (manWhy(s, true) ? 4 : 0) + (manWhy(s, false) ? 8 : 0) + (s.alarm ? 16 : 0) + (manSame(s) ? 32 : 0); }
 // gdzie stoi klamra suwaka (0..478 px od jego lewego brzegu): skala kwadratowa, 0,01 do granicy osi
 static int manKnob(long fv, int hi) {
   double n = fv / 100.0, p = n > 1 ? sqrt((n - 1) / (hi - 1)) : 0;
@@ -2172,7 +2173,12 @@ void KwUi::drawMan(const KwUiState& s) {
     if (run) continue;
     if (thr && !isX) {
       if (why) dead(sl + 3, 384, y, 408, 96, KW_F_M, "START THREAD", manWhyText(why));
-      else { snprintf(a, sizeof(a), "%s %s, %s", nm, m.inside ? "inside" : "outside", m.left ? "left" : "right"); button(sl + 3, 384, y, 408, 96, P->go, P->on, KW_F_M, "START THREAD", a, KW_MAN_THREAD); }
+      else {
+        const char* nw = m.same ? "same thread" : "new thread";
+        snprintf(a, sizeof(a), "%s %s, %s, %s", nm, m.inside ? "inside" : "outside", m.left ? "left" : "right", nw);
+        if (kwTextW(KW_F_S, a) > 388) snprintf(a, sizeof(a), "%s", nw);
+        button(sl + 3, 384, y, 408, 96, P->go, P->on, KW_F_M, "START THREAD", a, KW_MAN_THREAD);
+      }
     } else if (why) dead(sl + 3, 384, y, 408, 96, KW_F_M, isX ? "START X" : "START Z", manWhyText(why));
     else {
       goBtn(sl + 3, 384, y, 200, 96, isX ? "IN" : "CHUCK", isX ? KW_MAN_XIN : KW_MAN_ZCHUCK, isX ? 0 : 2);
@@ -2186,7 +2192,8 @@ void KwUi::drawMan(const KwUiState& s) {
     uint16_t bg = pressable(22, P->stop);
     snprintf(d, sizeof(d), "S%u", bg);
     if (dirty(22, fnv(d))) { box(384, 72, 408, 204, bg); put(392, 118, 392, 68, KW_F_XL, P->on, bg, 1, "STOP"); cache_[23] = 0; }
-    if (m.hasTogo) {
+    if (thr && s.sync) snprintf(a, sizeof(a), "waits for the same thread");
+    else if (m.hasTogo) {
       kwFmtLen(b, sizeof(b), m.togoDu, s.measure, 2);
       double mm = m.togoDu / 10000.0 / (xsel ? 2 : 1), v = labs(s.rpm) * (thr ? m.pitchDu : manFeed(s)) / 10000.0;
       long t = v > 0 ? lround(mm / v * 60) : -1;
@@ -2211,7 +2218,11 @@ void KwUi::drawMan(const KwUiState& s) {
   if (thr) {
     // gwint: skok i lista, zewnatrz / wewnatrz, prawy / lewy
     if (tab) snprintf(a, sizeof(a), "pitch %s, tap for the list", pt); else snprintf(a, sizeof(a), "tap for the list");
-    if (run) dead(30, 8, 356, 300, 116, KW_F_L, nm, a); else button(30, 8, 356, 300, 116, P->touch, P->txt, KW_F_L, nm, a, U_MAN_LIST);
+    if (manSame(s)) {                    // ELS pamieta nitke: pod lista przycisk, ktory ja zapomina
+      if (tab) snprintf(a, sizeof(a), "%s, pitch %s", nm, pt); else snprintf(a, sizeof(a), "%s", nm);
+      button(30, 8, 356, 300, 56, P->touch, P->txt, KW_F_M, a, "", U_MAN_LIST);
+      button(35, 8, 420, 300, 52, P->touch, P->txt, KW_F_M, "NEW THREAD", "", KW_MAN_NEW);
+    } else if (run) dead(30, 8, 356, 300, 116, KW_F_L, nm, a); else button(30, 8, 356, 300, 116, P->touch, P->txt, KW_F_L, nm, a, U_MAN_LIST);
     for (int i = 0; i < 4; i++) {
       const int tx = i == 0 ? 316 : i == 1 ? 440 : i == 2 ? 568 : 680, tw = i == 0 ? 120 : i == 2 ? 108 : 112;
       const int code = i == 0 ? KW_MAN_OUTSIDE : i == 1 ? KW_MAN_INSIDE : i == 2 ? KW_MAN_RIGHT : KW_MAN_LEFT;

@@ -9147,7 +9147,7 @@ void modeGearbox(Axis* a) {
     return;
   }
   a->speedMax = LONG_MAX;
-  stepToContinuous(a, posFromSpindle(a, spindlePosAvg, true));
+  stepToContinuous(a, kwGearPos(a)); // KW fork: gwint w MANUAL jedzie po zapamietanej nitce
 }
 
 long getJoystickLathePitchAbs() {
@@ -9751,12 +9751,10 @@ void processSpindleCounter() {
   if (delta == 0) {
     return;
   }
-  if (count >= PCNT_CLEAR || count <= -PCNT_CLEAR) {
-    pcnt_unit_clear_count(unit);
-    spindleCount = 0;
-  } else {
-    spindleCount = count;
-  }
+  // KW fork: licznik sam przechodzi z +-PCNT_LIM na 0. Kasowanie go tutaj gubilo impulsy, ktore przyszly miedzy odczytem a kasowaniem.
+  if (delta > PCNT_LIM / 2) delta -= PCNT_LIM;
+  else if (delta < -PCNT_LIM / 2) delta += PCNT_LIM;
+  spindleCount = count;
 
   unsigned long microsNow = micros();
   if (spindleEncTimeIndex >= RPM_BULK) {
@@ -9781,7 +9779,7 @@ void processSpindleCounter() {
   }
   spindleEncTime = microsNow;
 
-  if (spindlePosSync != 0) {
+  if (!kwSpinMoved(delta) && spindlePosSync != 0) { // KW fork: gwint w MANUAL sam czeka na swoj kat
     spindlePosSync += delta;
     if (spindlePosSync % ENCODER_STEPS_INT == 0) {
       spindlePosSync = 0;

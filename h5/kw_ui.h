@@ -55,6 +55,7 @@ enum KwAdapterCode {
   KW_MAN_STOP_ZNEG = 398,   // wpisana liczba ze znakiem minus: ogranicznik Z po stronie konika
   KW_PICK = 400,         // 400 + n: szybki wybor kwPicks[n]; 500 + n: ten sam gwint, lewy
   KW_MAN_SET = 1200,     // MANUAL: 1200 + n = posuw wybranej osi n setnych mm na obrot (suwak, FINE / NORMAL / ROUGH); n 1..60
+  KW_MAN_NEW = 1261,     // MANUAL, THREAD: NEW THREAD, zapomnij nitke; nastepny START THREAD zaczyna nowa
 };
 
 enum KwPromptKind { KW_P_INFO = 0, KW_P_ASK = 1, KW_P_WARN = 2, KW_P_ALARM = 3, KW_P_PI = 4 };
@@ -110,6 +111,7 @@ struct KwManView {
   bool hasTogo;         // jedzie do ogranicznika: ile jeszcze (X: srednica)
   long togoDu;
   bool carLock;         // Carriage Lock: Z i gwint nie ruszaja
+  bool same;            // ELS pamieta nitke: START THREAD wejdzie w te sama
 };
 
 struct KwUiState {

@@ -12,7 +12,7 @@ export const B = {
   MODE_ELLIPSE: 104, MODE_GCODE: 105, MODE_Y: 106, MODE_JOYSTICK: 108, MODE_XGEAR: 109, MODE_SLOT: 110,
 };
 const MODE_LOCK = Symbol('MODE lever');
-const manCode = (c) => c === 297 || c === 299 || c === 300 || c === 309 || c === 399 || (c >= 353 && c <= 369) || c === 398 || (c > 1200 && c <= 1260);
+const manCode = (c) => c === 297 || c === 299 || c === 300 || c === 309 || c === 399 || (c >= 353 && c <= 369) || c === 398 || (c > 1200 && c <= 1261);
 const manClamp = (k, v) => Math.min(k === 'x' ? 0.3 : 0.5, Math.max(0.01, r4(v)));
 const CL_START = 'Carriage Lock is on: release it', CL_HOLD = 'Release Carriage Lock, then START';
 export const MODE_BY_CODE = { 97: 0, 109: 1, 103: 2, 100: 3, 98: 4, 99: 5, 101: 6, 102: 7, 104: 8, 105: 9, 106: 10, 108: 11, 110: 12 };
@@ -55,7 +55,7 @@ export class H5Sim {
     this.tap = new Tap(); this.tapSet = { fwd: 2, back: 0.5, rpm: 60 }; this.tapLen = null; this.tapAsk = false; this.g84 = false; this.spinScale = 1; this.spun = 0;   // spinScale 0: the tap is stuck
     this.lastStatus = '';
     // MANUAL (the MODE lever closed): feed Z, feed X, thread and one stop per axis (kwMan in the firmware). Stops are kept as the place in the machine (shown + org)
-    this.mn = { sel: 'z', fz: 0.1, fx: 0.05, pitch: 1.5, left: false, inside: false, pick: -1, dir: 1, stop: { x: null, z: null }, side: { x: 0, z: 0 }, seen: -1, mirror: 0.1 }; this.mnRun = null;
+    this.mn = { sel: 'z', fz: 0.1, fx: 0.05, pitch: 1.5, left: false, inside: false, pick: -1, dir: 1, stop: { x: null, z: null }, side: { x: 0, z: 0 }, seen: -1, mirror: 0.1, hx: null }; this.mnRun = null;   // hx: the remembered thread, angle (spun) and place in the machine (z + org) of its first START
     if (!opts.manual) this.timer = setInterval(() => { const t = performance.now(), dt = Math.min(100, t - this.clockAt); this.clockAt = t; this.step(dt); }, 20);
   }
 
@@ -108,7 +108,7 @@ export class H5Sim {
   }
   setPower(on) {                                 // the ELS dies / comes back; BYPASS keeps turning
     this.power = on;
-    if (!on) { if (this.spAuto) this.handRun = false; this.stopAll(); this.guide = null; this.num = null; this.kbd = 'els'; } else { this.zero = { x: false, z: false }; this.limitsOk = this.lim.every((l) => l === null); }
+    if (!on) { if (this.spAuto) this.handRun = false; this.stopAll(); this.guide = null; this.num = null; this.kbd = 'els'; } else { this.mn.hx = null; this.zero = { x: false, z: false }; this.limitsOk = this.lim.every((l) => l === null); }
     this.lastStatus = '';
   }
   setSpindleJog(v) { this.spJog = this.permit() && !this.spRun && !this.taken ? Math.sign(v) : 0; }   // own spring-return switch: 1 F, -1 R, 0
@@ -136,7 +136,7 @@ export class H5Sim {
   setEstop(on) { if (on) { this.estopDown = true; this.pilz = this.perm = this.handRun = false; this.spJog = 0; this.blocked(); } else { this.estopDown = false; this.pilz = true; } this.lastStatus = ''; }
   releaseEstop() { this.estopDown = false; }     // let go of the button: the Pilz still waits for RESET
   setAlarm(on) { this.alarmed = on; if (on) this.blocked(); }
-  blocked() { this.spLock = false; if (this.locked) this.finishRun('estop'); this.zero = { x: false, z: false }; this.limitsOk = this.lim.every((l) => l === null); this.held = null; }
+  blocked() { this.spLock = false; if (this.locked) this.finishRun('estop'); this.mn.hx = null; this.zero = { x: false, z: false }; this.limitsOk = this.lim.every((l) => l === null); this.held = null; }
 
   // ---------------------------------------------------------------- protocol
   send(text) { try { return this.sendIt(text); } catch (e) { if (e !== MODE_LOCK) throw e; let id; try { id = JSON.parse(text).id; } catch { /* no id */ } this.emit({ t: 'err', id, msg: this.modeWord() }); } }
@@ -209,7 +209,7 @@ export class H5Sim {
       case 'limitok': this.hush(); this.limitsOk = true; return ok();
       case 'setup': return this.setupCmd(j, ok, err);
       case 'kbd': if (j.capture && this.on) return err(busy); this.kbd = j.capture ? 'pi' : 'els'; this.kbdAt = this.clock; return ok();
-      case 'ui': this.ui = j.screen === 'classic' ? 'classic' : 'kw'; return ok();
+      case 'ui': if ((j.screen === 'classic') !== (this.ui === 'classic')) this.mn.hx = null; this.ui = j.screen === 'classic' ? 'classic' : 'kw'; return ok();
       default: return err('unknown command');
     }
   }
@@ -340,7 +340,7 @@ export class H5Sim {
       case B.DIAMETER: this.measured(); break;
       case B.MEASURE: this.measure = this.measure ? 0 : 1; break;
       case B.MULTISTART: this.starts = this.starts >= 8 ? 1 : this.starts + 1; break;
-      case B.X_ENA: case B.Z_ENA: { const a = code === B.X_ENA ? 'x' : 'z'; this.ena[a] = !this.ena[a]; this.zero[a] = false; if (this.lim.some((l) => l !== null)) this.limitsOk = false; break; }
+      case B.X_ENA: case B.Z_ENA: { const a = code === B.X_ENA ? 'x' : 'z'; this.ena[a] = !this.ena[a]; this.zero[a] = false; if (a === 'z') this.mn.hx = null; if (this.lim.some((l) => l !== null)) this.limitsOk = false; break; }
       default: break;
     }
   }
@@ -521,7 +521,7 @@ export class H5Sim {
     if (code >= 310 && code < 340) return void this.fieldAction(Math.floor(code / 10) - 31, code % 10);
     if (code !== 380 && code !== 340 && code !== 346) this.setup = 0;
     if (code === 340) this.sideKey();
-    else if (code === 342) this.jobNew();
+    else if (code === 342) { this.jobNew(); this.mn.hx = null; }
     else if (code === 343) this.onePass(0);
     else if (code === 344) this.onePass(0.05);
     else if (code === 345) { this.sharp = !this.sharp; if (this.mode === 7 && this.pick >= 12) this.applyThread(this.pick); }
@@ -824,7 +824,7 @@ export class H5Sim {
   feedTick(dt) {
     const mr = this.mnRun;
     if (this.spinOff() && !(mr && mr.thread)) { this.finishRun('stopped'); this.say('Feed ended: the spindle stopped'); return; }
-    const k = mr ? mr.k : this.mode === 1 ? 'x' : 'z', d = this.rpm / 60 * dt * this.pitch, i = k === 'x' ? (d < 0 ? 2 : -1) : d > 0 ? 0 : 1;
+    const k = mr ? mr.k : this.mode === 1 ? 'x' : 'z', d = mr && mr.thread ? this.manThreadStep(mr) : this.rpm / 60 * dt * this.pitch, i = k === 'x' ? (d < 0 ? 2 : -1) : d > 0 ? 0 : 1;
     if (!d) return;
     const [a, b] = this.stops[k], cur = this[k];
     let to = this.limStep(k, cur, cur + d);
@@ -880,13 +880,38 @@ export class H5Sim {
     this.pitch = ax === 't' ? (m.left ? -m.pitch : m.pitch) : D * S * this.manF(ax);
     if (!onStop) m.side[k] = 0;
     this.begin(); this.mnRun = { k, bound, thread: ax === 't' };
+    if (ax === 't') this.manThreadOn(this.mnRun);
     if (bound) this.stops[k][bound.dir > 0 ? 0 : 1] = bound.at;          // the firmware shows the stop of the run as the old stop of that axis
   }
-  manInside(v) { if (this.on) return; this.mn.inside = v; }
+  // The thread is remembered from its first START: the next one, from any Z, waits for the angle of the same groove (at most one turn). wait: turns past it, 0..1
+  manThreadOn(r) {
+    const m = this.mn, at = this.z + this.org.z;
+    r.spun = this.spun; r.z = this.z; r.wait = null;
+    if (!m.hx || m.hx.pitch !== this.pitch) { m.hx = { spun: this.spun, z: at, pitch: this.pitch }; return; }
+    const p = this.spun - m.hx.spun - (at - m.hx.z) / this.pitch;
+    r.wait = p - Math.floor(p);
+    if (r.wait * 2400 < 1) this.manThreadGo(r, r.wait);
+  }
+  manThreadGo(r, turns) { r.wait = null; r.z = this.z + turns * this.pitch; }
+  // how far Z goes now. r.z = where the thread wants Z; the joystick moves it by whole turns
+  manThreadStep(r) {
+    const d = this.spun - r.spun; r.spun = this.spun;
+    if (r.wait !== null) { r.wait += d; if (r.wait >= 1) this.manThreadGo(r, r.wait - 1); else if (r.wait * 2400 < 1) this.manThreadGo(r, r.wait); else return 0; return r.z - this.z; }
+    if (this.held) { r.z += d * this.pitch; r.jog = true; return d * this.pitch; }
+    if (r.jog) { r.jog = false; r.z += Math.round((this.z - r.z) / this.pitch) * this.pitch; }
+    r.z += d * this.pitch;
+    return r.z - this.z;
+  }
+  manSetThread(pitch, left, inside, pick) {         // another thread = a new one; the same choice again changes nothing
+    const m = this.mn;
+    if (Math.abs(pitch - m.pitch) > 1e-9 || left !== m.left || inside !== m.inside || pick !== m.pick) m.hx = null;
+    Object.assign(m, { pitch, left, inside, pick });
+  }
+  manInside(v) { if (this.on) return; this.manSetThread(this.mn.pitch, this.mn.left, v, this.mn.pick); }
   manPick(i, left) {
     const p = PICKS[i], m = this.mn; if (!p || this.on) return;
     if (!p.dia) { const sel = m.sel === 'x' ? 'x' : 'z'; if (m.sel === 't') this.manChoose('z'); m[sel === 'x' ? 'fx' : 'fz'] = manClamp(sel, p.pitch); }
-    else { if (p.pitch < 0.25 || p.pitch > 6) return void this.say('Pitch: 0.25 to 6 mm'); m.pitch = p.pitch; m.left = left; m.pick = i; this.manChoose('t'); }
+    else { if (p.pitch < 0.25 || p.pitch > 6) return void this.say('Pitch: 0.25 to 6 mm'); this.manSetThread(p.pitch, left, m.inside, i); this.manChoose('t'); }
     this.manPush();
   }
   manFeedKey(code) {
@@ -894,7 +919,7 @@ export class H5Sim {
     if (code === 363) {
       if (!this.num) return;
       const du = Math.round(this.takeNum().value * 10000);
-      if (t) { if (this.on) return; if (du < 2500 || du > 60000) return void this.say('Pitch: 0.25 to 6 mm'); m.pitch = du / 10000; m.pick = -1; }
+      if (t) { if (this.on) return; if (du < 2500 || du > 60000) return void this.say('Pitch: 0.25 to 6 mm'); this.manSetThread(du / 10000, m.left, m.inside, -1); }
       else { const f = manClamp(m.sel, du / 10000); if (Math.abs(f * 10000 - du) > 0.5) return void this.say(m.sel === 'x' ? 'Feed X: 0.01 to 0.3 mm per turn' : 'Feed Z: 0.01 to 0.5 mm per turn'); m[m.sel === 'x' ? 'fx' : 'fz'] = f; }
     } else {
       if (t) return;
@@ -935,15 +960,16 @@ export class H5Sim {
       case 366: return this.manStopSet('x', false); case 367: return this.manStopSet('z', false);
       case 368: return this.manStopSet('x', true); case 369: return this.manStopSet('z', true, false); case 398: return this.manStopSet('z', true, true);
       case 297: case 299: if (!this.on) m.stop[c === 297 ? 'x' : 'z'] = null; return;
-      case 300: case 309: if (this.on) return; m.left = c === 309; if (m.sel === 't') this.manPush(); return;
+      case 300: case 309: if (this.on) return; this.manSetThread(m.pitch, c === 309, m.inside, m.pick); if (m.sel === 't') this.manPush(); return;
       case 399: return this.manInside(false);
       case 353: return this.manInside(true);
+      case 1261: if (!this.on) m.hx = null; return;
       default: if (c > 1200 && c <= 1260) this.manSetFeed(c - 1200); return;
     }
   }
   manView() {
     const m = this.mn, r = this.mnRun, sx = this.manShown('x');
-    return { sel: m.sel, fz: m.fz, fx: m.fx, pitch: m.pitch, pick: m.pick, left: m.left, in: m.inside, sx: sx === null ? null : r4(-2 * sx), sz: this.manShown('z'), dir: m.dir,
+    return { sel: m.sel, fz: m.fz, fx: m.fx, pitch: m.pitch, pick: m.pick, left: m.left, in: m.inside, sx: sx === null ? null : r4(-2 * sx), sz: this.manShown('z'), dir: m.dir, same: !!m.hx,
       togo: this.on && r && r.bound ? r2(Math.abs(r.bound.at - this[r.k]) * (r.k === 'x' ? 2 : 1)) : null };
   }
   mark() { if (this.trace) this.trace.push([this.x, this.z]); }
@@ -1120,7 +1146,7 @@ export class H5Sim {
     const ax = (a) => ({ pos: r4(this[a]), act: true, ena: this.ena[a], stopA: this.stops[a][0], stopB: this.stops[a][1], scale: null });
     const p = this.prompt(), alarm = this.alarm(), names = this.names(), hold = this.holdState(), prg = this.mode === 9 && this.wanted && this.scan && this.scan.spindle;
     const st = {
-      t: 'st', on: this.locked, sync: 0, mode: this.mode, modeName: MODE_NAMES[this.mode], measure: this.measure,
+      t: 'st', on: this.locked, sync: this.on && this.mnRun && this.mnRun.wait ? Math.max(1, Math.floor(this.mnRun.wait * 2400)) : 0, mode: this.mode, modeName: MODE_NAMES[this.mode], measure: this.measure,
       pitch: this.pitch, starts: this.starts, step: 1, rpm: Math.round(Math.abs(this.rpm)),
       angle: r2(this.angle), turns: r2(this.turns), x: ax('x'), z: ax('z'), y: null,
       setup: this.setup, lastSetup: LAST_SETUP[this.mode] || 0, passes: this.passes, pick: this.pick, op: this.op, aux: this.aux, cone: Math.round(this.cone * 1e5) / 1e5, ...(this.thick !== null ? { thick: r4(this.thick) } : {}),

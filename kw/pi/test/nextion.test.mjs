@@ -20,7 +20,7 @@ function load(name) {
   bool(s, ['on', 'aux', 'numActive', 'piConnected', 'kbdToPi', 'spinManual', 'note', 'ratioSet', 'pickLeft', 'sharp', 'limitsOk', 'zeroXOk', 'zeroZOk', 'taperSteps', 'cutoff', 'edgeTail', 'progNeedsSpindle', 'needReset', 'tapHold', 'tapLeft', 'tapAsk']);
   for (const a of [s.x, s.z]) bool(a, ['active', 'enabled', 'hasStopA', 'hasStopB', 'hasGuide']);
   bool(s.mem, ['pickLeft', 'more', 'dro', 'light', 'again', 'back', 'skip', 'neg']);
-  bool(s.man, ['on', 'left', 'inside', 'hasSx', 'hasSz', 'run', 'hasTogo', 'carLock']);
+  bool(s.man, ['on', 'left', 'inside', 'hasSx', 'hasSz', 'run', 'hasTogo', 'carLock', 'same']);
   return s;
 }
 // a screen that remembers what the firmware's screen remembered when it drew this state
