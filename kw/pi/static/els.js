@@ -100,7 +100,9 @@ export class Els {
   stopSet(axis, side, pos, here = false) { return this.cmd(pos === null || pos === undefined ? { t: 'stopset', axis, side } : { t: 'stopset', axis, side, pos, ...(here ? { here: true } : {}) }); }   // here: the tool stands there, the place stays after a new zero; typed: the number stays
   code(n) { return this.cmd({ t: 'act', code: n, press: true }); }   // buttons of the KW screens (342 new part, 343 one more pass, ...)
   pos(axis, pos) { return this.cmd({ t: 'pos', axis, pos }); }   // this place has this position; X: radius with sign
-  setup(o) { return this.cmd({ t: 'setup', ...o }); }   // whole cycle: mode, pitch, starts, passes, aux, pick, zr, zl, xo, xi
+  setup(o) { return this.cmd({ t: 'setup', ...(this.material ? { material: this.material() } : {}), ...o }); }   // whole cycle: mode, pitch, starts, passes, aux, pick, zr, zl, xo, xi; the material (steel | alu) goes with it for the depth guard, still = Ø that is still on a cone
+  deepOk() { return this.cmd({ t: 'deepok' }); }                                       // after "too deep": the passes (CUTOFF: the peck) that the ELS asked for
+  passLimit(o) { return this.cmd({ t: 'passlimit', ...o }); }                          // { steel, alu }: most Ø per pass, 0.2 to 20
   limit(which, o = { here: true }) { return this.cmd({ t: 'limit', which, ...o }); }   // chuck | tail | xout: { here:true } | { pos } | { clear:true }
   limitOk() { return this.cmd({ t: 'limitok' }); }                                    // after switching on: the limits are still right
   czero() { return this.cmd({ t: 'czero' }); }

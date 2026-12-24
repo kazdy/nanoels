@@ -66,5 +66,10 @@ assert.equal(T.rootDia(T.PICKS[17]), 8.1597);
   }
   for (const c of got) assert.ok(!/null|undefined|NaN/.test(c), c);
 }
+// Face counts in mm: the big button says so (the owner: "1.45 each" had no unit), Turn says Ø
+assert.ok(cmds('11-face-deep').some((c) => c.includes('"3 PASSES"')) && cmds('11-face-deep').some((c) => c.includes('"1.45 mm each, then START"')), 'Face: 3 PASSES, 1.45 mm each');
+assert.ok(cmds('04-turn-ready-deep').some((c) => c.includes('"Ø 3.2 each, then START"')), 'Turn: Ø 3.2 each');
+// the cone that is there already: Ø 2 is still on, so the first passes are not too deep (04-turn-ready-still draws the ready screen)
+assert.ok(!cmds('04-turn-ready-still').some((c) => /PASSES"|too much/.test(c)), 'still: no depth question');
 assert.equal(kwTextW(1, 'START Ø'), 102);
 console.log(`nextion OK: ${n} screens and ${changes} changes identical in firmware and mockup, ${rows.length} feeds and threads`);

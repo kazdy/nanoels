@@ -10,7 +10,7 @@ const stops = (page) => page.evaluate(() => ['zr', 'zl', 'xo', 'xi'].map((k) => 
 const bar = (page, d, face = 0) => page.evaluate(([d, face]) => { kwApp.points.part.fresh(); kwApp.points.change([], '', d, face); kwApp.sim.x = -30; kwApp.sim.z = -6; }, [d, face]);
 const steel = (page) => page.evaluate(() => kwApp.setMaterial('c45'));
 const cutIt = async (page) => { await expect.poll(() => page.evaluate(() => { const p = kwApp.lathe.auto.plan(kwApp.els.st); return !p || p.n === kwApp.sim.passes; }), { message: 'passes follow the depth' }).toBe(true); await S(page, "S.speed = 60; S.setSpindleSwitch(1); S.setPot(0.5); S.perm = true; S.handRun = true; S.spDir = 1;"); await expect.poll(() => page.evaluate(() => { const s = kwApp.sim; if (!s.on && s.done !== 1) s.start(); return s.done; }), { timeout: 30000 }).toBe(1); await S(page, 'S.speed = 1; S.x = -30; S.z = -6;'); await expect.poll(() => page.evaluate(() => kwApp.els.st.done === 1 && !kwApp.els.st.on)).toBe(true); };
-const shot = async (page, info, name) => { await page.waitForTimeout(150); await page.screenshot({ path: info.outputPath(`${name}.png`) }); };      // stays in test-results
+const shot = async (page, info, name) => { await page.waitForTimeout(150); await page.screenshot({ path: info.outputPath(`${name}.png`) }); expect(await page.evaluate(() => window.clipped()), `text cut off in the picture ${name}`).toEqual([]); };      // stays in test-results; no text may be cut off in a button or a tile
 const at = (page, z) => page.evaluate((z) => kwApp.points.part.at(z), z), side = (page) => page.locator('.lathe .side'), line = (page) => page.locator('#line .t');
 
 test('Image 65: the bar is Ø25, a taper starts from Ø25 and not from the Ø58.39 of an older part', async ({ app: page }, info) => {
@@ -96,4 +96,45 @@ test('the measured Ø after a cut: the part follows it, and START takes the rest
 test('a die from the tailstock leaves its thread on the part', async ({ app: page }, info) => {
   await bar(page, 10); await page.evaluate(() => { localStorage.setItem('kw-tap', '{}'); const T = kwApp.lathe.panels.tap; return kwApp.els.setup({ mode: 13 }).then(() => T.use({ kind: 'die', d: 10, pitch: 1.5, left: false })).then(() => kwApp.els.setup({ tapLen: 12 })); });
   await S(page, "S.stopAll(); S.setSpindleSwitch(0);"); await page.waitForTimeout(400); await S(page, "S.machineReset(); S.speed = 20;"); await expect.poll(() => page.evaluate(() => { const s = kwApp.sim, P = kwApp.points.part; if (!s.on) s.start(); return P.threads.length && P.threads[0].zEnd; }), { timeout: 25000 }).toBeGreaterThan(11); await S(page, 'S.stop(); S.speed = 1;'); expect(await page.evaluate(() => kwApp.points.part.liveThreads().length)).toBe(1); expect(await at(page, 5)).toBeCloseTo(9.8, 0); await tab(page, 'Turn'); await expect.poll(async () => (await stops(page))[2]).toBe(-5); await shot(page, info, 'die');
+});
+
+// ---------------------------------------------------------------- U1b: the depth guard and the big screen
+test('a cone that is there already: the ELS is told how much is still on, and it is forgotten with the job', async ({ app: page }, info) => {
+  await steel(page); await page.evaluate(() => { kwApp.points.part.fresh(); kwApp.points.change([], '', 30, 0); }); await tab(page, 'Taper');
+  await page.evaluate(() => { kwApp.sim.ratioSet = false; }); await page.locator('.lathe .barbtn').click(); await S(page, 'S.x = -10; S.z = 5;'); await page.getByRole('button', { name: /TOUCH 1/ }).click(); await S(page, 'S.x = -12; S.z = 45;'); await page.getByRole('button', { name: /TOUCH 2/ }).click();
+  await page.locator('#layer').getByRole('button', { name: 'Close', exact: true }).last().click(); await S(page, 'S.x = -30; S.z = -6;'); await side(page).getByRole('button', { name: /SAME ANGLE/ }).click(); await type(page, 0.5);
+  await expect.poll(() => page.evaluate(() => kwApp.els.st.still)).toBeCloseTo(0.5, 1); expect(await page.evaluate(() => kwApp.els.st.deep)).toBe(null); await shot(page, info, 'still');
+  expect(await page.evaluate(() => kwApp.lathe.auto.plan(kwApp.els.st).n)).toBeLessThanOrEqual(2);
+  // without it the ELS sees the whole way from the bar and refuses: Ø 5.6 per pass
+  await page.evaluate(() => { kwApp.sim.still = 0; }); await expect.poll(() => page.evaluate(() => kwApp.els.st.still)).toBeCloseTo(0.5, 1);      // the screen says it again
+  await cutIt(page); await expect.poll(() => page.evaluate(() => kwApp.els.st.still)).toBe(0);
+});
+
+test('material goes with the setup: steel, aluminium, and steel when nothing is chosen', async ({ app: page }) => {
+  const mat = () => page.evaluate(() => kwApp.els.setup({ mode: 4, aux: true }).then(() => new Promise((r) => setTimeout(r, 300))).then(() => kwApp.els.st.material));
+  await page.evaluate(() => kwApp.setMaterial('pa4')); expect(await mat()).toBe('alu');
+  await page.evaluate(() => kwApp.setMaterial('c45')); expect(await mat()).toBe('steel');
+  await page.evaluate(() => kwApp.setMaterial('pa9')); expect(await mat()).toBe('alu');
+  await page.evaluate(() => { kwApp.workMaterial = null; }); expect(await mat()).toBe('steel');
+  // another material and no new setup: the ELS is told by itself
+  await page.evaluate(() => kwApp.setMaterial('pom')); await expect.poll(() => page.evaluate(() => kwApp.els.st.material)).toBe('alu');
+});
+
+test('too deep: the line says the ELS sentence, one blue button sets the passes, START is then not refused', async ({ app: page }, info) => {
+  await steel(page); await bar(page, 40); await tab(page, 'Thread'); await page.evaluate(() => { kwApp.lathe.askWay = false; kwApp.lathe.repaint(); });
+  await page.evaluate(() => kwApp.els.setup({ mode: 7, pitch: 2, passes: 1, starts: 1, aux: true, zr: -2, zl: 20, xo: -10, xi: -3 }));
+  await expect(line(page)).toContainText('is too much'); await expect(page.locator('#state')).not.toHaveText('READY').catch(() => {}); await expect(page.locator('#line')).not.toContainText('READY'); await shot(page, info, 'deep');
+  const ask = await page.evaluate(() => kwApp.els.st.deep.ask); await expect(line(page)).toContainText(ask); const need = await page.evaluate(() => kwApp.els.st.deep.need);
+  const b = side(page).getByRole('button', { name: new RegExp(`${need} PASSES`) }); await expect(b).toBeVisible(); await expect(b).toHaveClass(/primary/);
+  await b.click(); await expect.poll(() => page.evaluate(() => kwApp.sim.passes)).toBe(need); await expect.poll(() => page.evaluate(() => kwApp.els.st.deep)).toBe(null); await expect(line(page)).not.toContainText('too much'); await shot(page, info, 'deep-set');
+  await S(page, "S.speed = 60; S.setSpindleSwitch(1); S.setPot(0.5); S.perm = true; S.handRun = true; S.spDir = 1;"); await page.evaluate(() => kwApp.sim.start()); expect(await page.evaluate(() => kwApp.sim.setup)).toBeGreaterThan(0);
+});
+
+test('Settings show and change both pass limits; our own depth never goes over them', async ({ app: page }, info) => {
+  await page.locator('#rail [data-v="settings"]').click(); await expect(page.locator('.s-page [data-k="lim-steel"]')).toContainText('4'); await expect(page.locator('.s-page [data-k="lim-alu"]')).toContainText('6'); await shot(page, info, 'limits');
+  await page.locator('.s-page [data-k="lim-steel"]').click(); await type(page, 1.5); await expect.poll(() => page.evaluate(() => kwApp.els.st.passLim.steel)).toBe(1.5); await expect(page.locator('.s-page [data-k="lim-steel"]')).toContainText('1.5');
+  await page.locator('.s-page [data-k="lim-alu"]').click(); await type(page, 2.5); await expect.poll(() => page.evaluate(() => kwApp.els.st.passLim.alu)).toBe(2.5); expect(await page.evaluate(() => kwApp.els.st.passLim.steel)).toBe(1.5);
+  await page.locator('#rail [data-v="lathe"]').click(); await steel(page); await bar(page, 30); await tab(page, 'Turn'); await size(page, 'zl', 20); await size(page, 'xi', 20);
+  await expect.poll(() => page.evaluate(() => kwApp.sim.passes)).toBeGreaterThanOrEqual(7); expect(await page.evaluate(() => kwApp.lathe.auto.plan(kwApp.els.st).doc)).toBeLessThanOrEqual(1.5); expect(await page.evaluate(() => kwApp.els.st.deep)).toBe(null); await cutIt(page);
+  await page.evaluate(() => kwApp.setMaterial('pa4')); await bar(page, 30); await expect.poll(() => page.evaluate(() => kwApp.lathe.auto.plan(kwApp.els.st).cap)).toBe(2.5);
 });

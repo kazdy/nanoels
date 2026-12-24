@@ -71,7 +71,7 @@ static void dump(const std::string& path) {
           s.done, s.takeDu, s.note, s.ratioSet, s.pickLeft, s.sharp, s.finishDu, s.maxRpm, s.nowMs, s.progPm, s.end, s.hasLim[0], s.hasLim[1], s.hasLim[2], s.limDu[0], s.limDu[1], s.limDu[2],
           s.limitsOk, s.zeroXOk, s.zeroZOk, s.taperSteps, s.cutoff, s.bladeDu, s.peckDu, s.partLenDu, s.edgeTail, s.progNeedsSpindle, s.progRpm, s.needReset);
   fprintf(j, "\"tapFwd\":%d,\"tapBack\":%d,\"tapRpm\":%d,\"tapLenDu\":%ld,\"tapTurns\":%d,\"tapAt\":%d,\"tapPhase\":%d,\"tapHold\":%d,\"tapLeft\":%d,\"tapAsk\":%d,", s.tapFwd, s.tapBack, s.tapRpm, s.tapLenDu, s.tapTurns, s.tapAt, s.tapPhase, s.tapHold, s.tapLeft, s.tapAsk);
-  fprintf(j, "\"passLimDu\":[%ld,%ld],\"alu\":%d,", s.passLimDu[0], s.passLimDu[1], s.alu);
+  fprintf(j, "\"passLimDu\":[%ld,%ld],\"alu\":%d,\"stillDu\":%ld,", s.passLimDu[0], s.passLimDu[1], s.alu, s.stillDu);
   fprintf(j, "\"progs\":[");
   for (int i = 0; i < 8; i++) fprintf(j, "%s%s", i ? "," : "", q(s.progs[i]).c_str());
   fprintf(j, "],\"numText\":%s,\"numTarget\":%s,\"prompt\":%s,\"gcodeName\":%s,\"gcodeCmd\":%s,\"ip\":%s,\"fw\":%s,\"alarm\":%s}\n",
@@ -133,6 +133,7 @@ static void turning() {
   xs(30.6, 24); s.passes = 6; toolAt(32, -3); s.spinWait = 1; say("Spindle off: press RESET", KW_P_WARN); shot("04-turn-ready-off");
   s.spinWait = 0; s.rpm = 820; say("Ready"); shot("04-turn-ready"); expect(tap(MX, MY) == 30, "START"); expect(tap(350, MY) == KW_FIELD_CLEAR, "CLEAR sizes");
   s.passes = 2; shot("04-turn-ready-deep"); expect(tap(MX, MY) == KW_DEEP_OK, "too deep: the big button sets the passes"); s.alu = true; shot("04-turn-ready-deep-alu"); s.alu = false;
+  s.passes = 2; s.stillDu = 20000; say("Ready"); shot("04-turn-ready-still"); expect(tap(MX, MY) == 30, "only Ø 2 is still on: no depth question"); s.stillDu = 0;
   s.passes = 3; shot("04-turn-ready-deepish"); s.passes = 1; xs(60, 32.6); shot("04-turn-image-67"); xs(30.6, 24); s.passes = 6; s.measure = 1; shot("04-turn-ready-inch"); s.measure = 0;
   s.finishDu = 0; shot("04-turn-ready-nofinish"); s.finishDu = 1000;
   s.setupIndex = 3; say("To Ø30.60 Z-1.00", KW_P_ASK); shot("05-turn-approach"); expect(tap(350, MY) == 27, "CANCEL the approach"); s.setupIndex = 0;

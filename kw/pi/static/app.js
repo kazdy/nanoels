@@ -11,6 +11,7 @@ import { generate, DEFAULT_MACHINE } from './gen.js';
 import { icon } from './icons.js';
 import { watchKeys } from './keyjoy.js';
 import { describe, short, num } from './views/lathe/model.js';
+import { deepKind } from './views/lathe/depth.js';
 import { programInLimits } from './views/lathe/zeros.js';
 import { parseGcode } from './stock.js';
 import * as assist from './views/assist.js';
@@ -215,6 +216,7 @@ app.saveTools = async (list) => { app.tools = list; await api.saveTools({ tools:
 app.saveMachine = async (m) => { app.machine = m; await api.saveMachine(m); };
 app.material = (id) => app.materials.find((m) => m.id === id) || null;
 app.tool = (id) => app.tools.find((t) => t.id === id) || null;
+app.els.material = () => deepKind(app.material(app.workMaterial));      // goes with every setup: the depth guard of the ELS has a limit for steel and one for aluminium
 app.setMaterial = (id) => { app.workMaterial = id; ls.set('kw-material', id); };
 
 app.setProgram = (p, { open = true } = {}) => {

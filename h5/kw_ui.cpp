@@ -590,6 +590,7 @@ struct Job {
   int ro[4], n, of, step;
   bool has[4], all, pm;
   long v[4], depth, len;     // glebokosc na strone, dlugosc jednego przejscia; 0,1 um
+  double sc;                 // 1; mniej, gdy Pi mowi, ile metalu zostalo (stillDu): depth to wtedy to, a passLeft() liczy od tego miejsca
 };
 static Job job(const KwUiState& s) {
   Job j;
@@ -607,12 +608,14 @@ static Job job(const KwUiState& s) {
   long dx = labs(j.v[2] - j.v[3]), dz = labs(j.v[1] - j.v[0]);
   j.depth = j.all ? (s.mode == 5 ? dz : dx) : 0;
   j.len = j.all ? (s.mode == 5 || s.mode == 6 ? dx : dz) : 0;
+  j.sc = 1;
+  if (j.all && (s.mode == 3 || s.mode == 4) && s.stillDu > 0 && s.stillDu < 2 * j.depth) { j.sc = s.stillDu / 2.0 / j.depth; j.depth = s.stillDu / 2; }
   return j;
 }
 static int passCount(const KwUiState& s) { if (s.mode == 6 && s.cutoff) return 1; int n = s.passes * (s.mode == 7 && s.starts > 1 ? s.starts : 1); return n > 0 ? n : 1; }
 static bool finishing(const KwUiState& s, const Job& j) { return (s.mode == 3 || s.mode == 4 || s.mode == 5) && s.passes > 1 && s.finishDu > 0 && j.depth > 2 * s.finishDu; }
 // ile glebokosci zostaje po przejsciu, jak kwPassLeft() w adapterze
-static double passLeft(const KwUiState& s, const Job& j, int pass) {
+static double passLeft0(const KwUiState& s, const Job& j, int pass) {
   int n = passCount(s);
   if (s.mode == 7 && s.starts > 1) { pass = idiv(pass + s.starts - 1, s.starts); n = s.passes; }      // wszystkie zwoje na te sama glebokosc
   if (pass <= 0) return 1;
@@ -621,9 +624,10 @@ static double passLeft(const KwUiState& s, const Job& j, int pass) {
   if (finishing(s, j)) return 1 - pass / (double) (n - 1) * (1 - s.finishDu / (double) j.depth);
   return 1 - pass / (double) n;
 }
+static double passLeft(const KwUiState& s, const Job& j, int pass) { return j.sc * passLeft0(s, j, pass); }
 // TAPER ze schodkami: tyle przejsc zgrubnych wzdluz osi, potem jedno po stozku i (gdy jest naddatek) jedno na gotowo: kwRoughPasses()
 static int stepCount(const KwUiState& s, const Job& j) {
-  if (s.mode != 3 || !s.taperSteps || s.done == 2) return 0;
+  if (s.mode != 3 || !s.taperSteps || s.done == 2 || j.sc < 1) return 0;
   int n = s.passes - (finishing(s, j) ? 2 : 1);
   return n < 0 ? 0 : n;
 }
@@ -1585,7 +1589,7 @@ void KwUi::drawAction(const KwUiState& s) {
       else if (dp.peckDu > 0) { kwDia(a, sizeof(a), dp.peckDu, s.measure); snprintf(ml, sizeof(ml), "PECK EVERY %s", a); snprintf(ms, sizeof(ms), "then START"); mc = P->act; code = KW_DEEP_OK; }
       else {
         kwDia(b, sizeof(b), deepEach(s, (double) j.depth, dp.need, dp.face), s.measure);
-        snprintf(ml, sizeof(ml), "%d PASSES", dp.need); snprintf(ms, sizeof(ms), "%s%s each, then START", dp.face ? "" : "Ø ", b); mc = P->act; code = KW_DEEP_OK;
+        snprintf(ml, sizeof(ml), "%d PASSES", dp.need); snprintf(ms, sizeof(ms), "%s%s%s each, then START", dp.face ? "" : "Ø ", b, dp.face ? (s.measure ? " in" : " mm") : ""); mc = P->act; code = KW_DEEP_OK;
       }
       lay = SIDE; sl = "LIMIT"; ss = "change"; sideCode = U_SETTINGS;
     } else {

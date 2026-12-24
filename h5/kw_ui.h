@@ -188,6 +188,7 @@ struct KwUiState {
   bool tapHold, tapLeft, tapAsk;     // tapAsk: START zacznie wyjazd
   long passLimDu[2];    // bezpiecznik: najwiecej Ø na jedno przejscie, stal i aluminium (Face: polowa, w mm); 0 = brak
   bool alu;             // robota z Pi mowi: aluminium
+  long stillDu;         // TAPER / TURN: ile Ø jeszcze zostalo do zdjecia (stozek juz prawie jest); 0 = nie wiadomo, liczy sie caly wymiar
 };
 
 // Bezpiecznik glebokosci: najglebsze przejscie cyklu jest glebsze niz granica maszyny. eachDu: Ø (Face: mm), 0,1 um.

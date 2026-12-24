@@ -35,11 +35,20 @@ export function mount(el, app) {
   const card = (t, ...k) => h('div.s-card', {}, h('h3', {}, t), ...k.filter(Boolean));
 
   function open(k) { tab = k; clearInterval(poll); for (const b of nav.children) b.classList.toggle('on', b.dataset.k === k); clear(body); ({ lathe, hold, conn, screen, ai, limits })[k](); }
+  // The depth guard of the ELS: START refuses a pass deeper than this and asks for more passes. It lives in the ELS (the panel asks the same), so it shows only with a link
+  function depthCard() {
+    const L = app.els.st && app.els.st.passLim, field = (key, label) => h('button.p-field', { 'data-k': `lim-${key}`, onclick: async () => {
+      const v = await numpad({ title: `Most Ø per pass, ${label}`, unit: 'mm', value: fmt(L[key]), hint: 'START refuses a deeper pass and asks for more passes. Face: half of it, in mm', chips: [2, 3, 4, 5, 6], check: (q) => (q >= 0.2 && q <= 20 ? null : 'Ø 0.2 to Ø 20') });
+      if (v === null) return; try { await app.els.passLimit({ [key]: v }); toast(`Pass limit in ${label}: Ø ${fmt(v)}`, 'ok'); await new Promise((r) => setTimeout(r, 400)); if (tab === 'lathe') open('lathe'); } catch (e) { toast(e.message, 'err'); }
+    } }, h('span', {}, `most Ø per pass, ${label}`), h('b', {}, fmt(L[key]), h('small', {}, ' mm')));
+    return card('How deep one pass may go', L ? h('div.s-grid', {}, field('steel', 'steel'), field('alu', 'aluminium')) : h('div.p-help', {}, 'The limit is kept in the lathe control: connect to it to see and change it.'), L ? h('div.p-help', {}, 'The ELS refuses START with a deeper pass and says how many passes would do. The same two numbers are in its own menu.') : null);
+  }
   function lathe() {
     const m = app.machine; m.liveTool.height = m.liveTool.height || 'fixed'; m.toolChange = m.toolChange || { clearD: 80, z: 60 }; m.spindle.torqueNm = m.spindle.torqueNm || Math.round(m.spindle.powerKw * 95500 / m.spindle.maxRpm) / 10;
     body.append(card('Spindle', h('div.s-grid', {}, num(m.spindle, 'maxRpm', 'highest speed', 'rpm', { int: true }), num(m.spindle, 'minRpm', 'lowest speed', 'rpm', { int: true }), num(m.spindle, 'powerKw', 'power', 'kW'), num(m.spindle, 'torqueNm', 'torque at the chuck', 'Nm', { hint: 'a servo has the same torque at every speed: it limits big diameters' }), num(m.chuck, 'maxRpm', 'chuck limit', 'rpm', { int: true, hint: m.chuck.name }))),
       card('Carriage', h('div.s-grid', {}, num(m.axes.x, 'maxFeedMmMin', 'fastest X', 'mm/min', { int: true }), num(m.axes.z, 'maxFeedMmMin', 'fastest Z', 'mm/min', { int: true }), num(m, 'swingMm', 'swing over the bed, Ø', 'mm'))),
       card('Where the tool goes for a tool change', h('div.s-grid', {}, num(m.toolChange, 'clearD', 'X: bar Ø plus', 'mm', { chips: [40, 60, 80, 100] }), num(m.toolChange, 'z', 'Z: in front of the face', 'mm', { chips: [30, 60, 100] }))),
+      depthCard(),
       card('Live tool', h('div.s-grid', {}, sw('live tool is fitted', '', m.liveTool.present, async () => { m.liveTool.present = !m.liveTool.present; await save(); open('lathe'); }), num(m.liveTool, 'maxRpm', 'its highest speed', 'rpm', { int: true }), sw('the spindle servo turns to an angle', m.cAxis.mode === 'axis' ? '' : 'the program stops and you turn the chuck', m.cAxis.mode === 'axis', async () => { m.cAxis.mode = m.cAxis.mode === 'axis' ? 'manual' : 'axis'; await save(); open('lathe'); }), sw('height slide under it', m.liveTool.height === 'slide' ? 'holes, keyways and slots off the centre line' : 'fixed: the tip stands on the centre line', m.liveTool.height === 'slide', async () => { m.liveTool.height = m.liveTool.height === 'slide' ? 'fixed' : 'slide'; await save(); open('lathe'); }), m.liveTool.height === 'slide' ? num(m.liveTool, 'heightMax', 'it goes up and down', 'mm', { dflt: 20, hint: 'from the centre line, each way' }) : null)));
   }
   function hold() {

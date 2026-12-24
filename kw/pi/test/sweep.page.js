@@ -8,18 +8,19 @@ const tiles = () => { const T = []; return { T, add(cv, l1, l2, bad, n) { if (!(
   sheets() { const out = []; for (let i = 0; i < T.length; i += 16) { const c = document.createElement('canvas'); c.width = 480 * 4; c.height = 318 * 4; const g = c.getContext('2d'); g.fillStyle = '#000'; g.fillRect(0, 0, c.width, c.height); T.slice(i, i + 16).forEach((t, j) => g.drawImage(t, j % 4 * 480, Math.floor(j / 4) * 318)); out.push(c.toDataURL('image/png')); } return out; } }; };
 // an amber warning in a .lsay must stay inside the box of the .lsay (and the box inside its column)
 const overflow = () => { for (const b of document.querySelectorAll('.lathe .lsay')) { const w = [...b.querySelectorAll('i.warn')].find((e) => !e.hidden && e.offsetParent); if (!w) continue; const r = b.getBoundingClientRect(), q = w.getBoundingClientRect(); if (b.scrollHeight > b.clientHeight + 1 || q.bottom > r.bottom + 1 || q.right > r.right + 1) return w.innerText.replace(/\s+/g, ' ').slice(0, 80); } return ''; };
-const TABS = { turn: [0, 25, 60, 30], bore: [0, 25, 20, 40], face: [-2, 1, 60, 10], groove: [null, null, 60, 40], cutoff: [null, null, 60, 0], thread: [-5, 25, 30, 26.2], taper: [0, 25, 60, 30], threadIn: [-5, 25, 26.2, 30], threadLeft: [25, -5, 30, 26.2], taperIn: [0, 25, 30, 45] };
+// text cut off in a button or tile: clipped() of clip.js (loaded into every page by e2e/app.mjs)
+const TABS = { turn: [0, 25, 60, 30], bore: [0, 25, 20, 40], face: [-2, 1, 60, 10], groove: [null, null, 60, 40], cutoff: [null, null, 60, 0], thread: [-5, 25, 30, 26.2], taper: [0, 25, 60, 30], threadIn: [-5, 25, 26.2, 30], threadLeft: [25, -5, 30, 26.2], taperIn: [0, 25, 30, 45], taperAsk: [0, 25, 60, 30] };
 const PLACES = { front: [61.3, -6], over: [60.88, 2], inside: [29.6, 10.3], far: [140, -50] };
 const dia = (v) => (v === null ? null : 2 * Math.abs(v)), KEYS = ['zr', 'zl', 'xo', 'xi'], at = (st) => Object.fromEntries(KEYS.map((k) => [k, M.stopOf(st, k)]));
 window.sweep = async (tab, cfg = {}) => {
   const PL = app.points; PL.name = ''; PL.part.fresh(); PL.change([], '', cfg.d || 0, cfg.face ?? null); const f0 = PL.faceZ(), tag = cfg.face !== undefined || cfg.d ? `bar ${cfg.d ? 'Ø' + cfg.d : 'auto'} from ${cfg.face ?? 'none'}` : '';
   const rows = [], TL = tiles(); let n = 0, k = 0;
-  const base = tab.replace(/In$|Left$/, ''); await L.openTab(base); await wait(300); if (base === 'thread') { await app.els.setup({ mode: 7, pitch: tab === 'threadLeft' ? -3 : 3, aux: tab !== 'threadIn' }).catch(() => {}); L.askWay = false; L.repaint(); }
-  if (base === 'taper') await app.els.setup({ mode: 3, cone: 0.6, aux: tab === 'taper' }).catch(() => {});
+  const base = tab.replace(/In$|Left$|Ask$/, ''); await L.openTab(base); await wait(300); if (base === 'thread') { await app.els.setup({ mode: 7, pitch: tab === 'threadLeft' ? -3 : 3, aux: tab !== 'threadIn' }).catch(() => {}); L.askWay = false; L.repaint(); }
+  if (base === 'taper') await app.els.setup({ mode: 3, cone: 0.6, aux: tab !== 'taperIn' }).catch(() => {});
   const T = TABS[tab], use = [0, 1, 2, 3].filter((i) => T[i] !== null), lens = tab === 'cutoff' ? [null, 20] : [undefined];
   for (const [pn, [d, z]] of Object.entries(PLACES)) for (let m = 0; m < 1 << use.length; m++) for (const len of lens) {
     if (k++ % OPT.every !== OPT.off) continue;
-    sim.guide = null; L.go = null; for (const k of KEYS) sim.setStop(k, null); sim.thick = null; sim.jobNew(); sim.setup = 0; sim.len = len ?? null;
+    sim.guide = null; L.go = null; for (const k of KEYS) sim.setStop(k, null); sim.thick = null; sim.jobNew(); sim.setup = 0; sim.len = len ?? null; if (tab === 'taperAsk') sim.ratioSet = false;      // Which taper? is asked: the blue button picks it
     sim.x = -d / 2; sim.z = z; const r = M.roles(L.st), given = use.filter((_, i) => m >> i & 1), name = `${pn} [${given.map((i) => M.names(L.st)[i]).join(', ') || 'nothing'}${len ? ', length' : ''}]`;
     for (const i of given) sim.setStop(r[i], i < 2 ? T[i] : -T[i] / 2);
     await settle(); const st = L.st, s = L.view.s, step = M.jobStep(st), have = at(st), bad = [];
@@ -54,6 +55,7 @@ window.sweep = async (tab, cfg = {}) => {
     if (cfg.face !== undefined && Math.abs((s.bar?.z0 ?? 0) - f0) > 1e-9) bad.push(`bar.z0 ${s.bar?.z0} is not the start of the bar ${f0}`); else if ((s.bar?.z0 ?? 0) > f0 + 1e-9) bad.push(`bar.z0 ${s.bar?.z0} is behind the start of the bar ${f0}`);
     if (!barTxt.includes(`from Z ${M.short(f0)}`) || !barTxt.includes(cfg.d ? `Ø${M.short(cfg.d)}` : 'Ø auto')) bad.push(`BAR button says "${barTxt}", the bar starts at ${f0}`);
     { const o = overflow(); if (o) bad.push(`warning overflows its box: ${o}`); }
+    for (const c of clipped()) bad.push(`text cut off: ${c}`);
     // picture
     const b = document.querySelector('.lathe .side .lmain'), bt = b ? b.innerText.replace(/\s+/g, ' ') : ''; TL.add(L.view.cv, name, `${step ? `${step.n}/${step.of} ${M.stepWords(st, step)}` : 'ready'}  | ${bt}`, bad, n); n++;
     if (b && !b.disabled && /HERE/.test(bt)) { const mine = L.auto.typed(L.st); b.click(); await settle(); const now = at(L.st), may = step.k === 'start' ? [r[0], r[2]] : [step.k]; for (const k of KEYS) if (have[k] !== null && (mine.has(k) || !L.auto.from(L.st).has(k)) && (now[k] === null || Math.abs(now[k] - have[k]) > 1e-3)) { const nm = M.names(st)[r.indexOf(k)], said = document.body.innerText.includes(`${nm} `) && /is cleared/.test(document.body.innerText); if (!said || now[k] !== null && !L.auto.from(L.st).has(k)) bad.push(now[k] === null ? `button "${bt.replace(/ HERE.*/, ' HERE')}" wipes ${nm} without a word` : `button "${bt.replace(/ HERE.*/, ' HERE')}" overwrites ${nm}`); } document.querySelectorAll('.toast').forEach((e) => e.remove()); }
@@ -109,6 +111,7 @@ window.sweepPoints = async (where) => {
       const barTxt = document.querySelector(where === 'dro' ? '.dro .barbtn' : '.lathe .barbtn')?.innerText.replace(/\s+/g, ' ') || ''; if (!barTxt.includes(`from Z ${M.short(P.faceZ())}`)) bad.push(`BAR button says "${barTxt}"`);
       if (where === 'dro' && v.s.model) { const m = v.s.model, f0 = P.faceZ(), R = Math.max(P.bar, P.shape.max) / 2; if (m.rAt(f0 - 0.3) > 0 || Math.abs(m.rAt(f0 + 0.3) - R) > 0.01 || Math.abs(m.rAt(f0 + 30) - R) > 0.01) bad.push(`the drawn bar is not Ø${2 * R} from Z ${f0}`); }
       { const o = overflow(); if (o) bad.push(`warning overflows its box: ${o}`); }
+      for (const c of clipped()) bad.push(`text cut off: ${c}`);
       TL.add(v.cv, name, '', bad, n); n++; rows.push({ tab: `points-${where}`, name, bad }); }
   }
   P.change([], '', 0, null); return { rows, sheets: TL.sheets() };
@@ -123,6 +126,7 @@ window.sweepChamfer = async () => {
     for (const F of [s.final, s.finalIn]) for (let i = 1; i < (F || []).length; i++) if (Math.abs(F[i].r - F[i - 1].r) > 1e-6 && F[i].z - F[i - 1].z > 1.5) bad.push(`a slope that nobody asked for ${JSON.stringify(F)}`);
     const barTxt = document.querySelector('.lathe .barbtn')?.innerText.replace(/\s+/g, ' ') || ''; if (!barTxt.includes(`from Z ${M.short(f0)}`)) bad.push(`BAR button says "${barTxt}"`);
     { const o = overflow(); if (o) bad.push(`warning overflows its box: ${o}`); }
+    for (const c of clipped()) bad.push(`text cut off: ${c}`);
     TL.add(L.view.cv, name, '', bad, n); n++; rows.push({ tab: 'chamfer', name, bad });
   }
   return { rows, sheets: TL.sheets() };
@@ -155,4 +159,29 @@ window.sweepZero = async () => {
   // ZEROS & LIMITS: touch the face
   await put(-30, 12); L.zeros(true); await wait(400); const z0 = [...document.querySelectorAll('[data-z="z"] button')].pop(); if (!z0) bad.push('no Z = 0 HERE in ZEROS & LIMITS'); else { z0.click(); await wait(400); const ch = document.querySelector('.dialog.ask .choice.primary'); if (ch) { ch.click(); await wait(300); } eq(P.face, 0, 'ZEROS & LIMITS: the bar starts at the touched face'); eq(P.pts[0].z, 20, 'ZEROS & LIMITS: points went with the zero'); }
   L.zeros(false); P.change([], '', 0, null); return { bad };
+};
+
+// every dialog that a button of the lathe opens, and every place of the app: no text is cut off
+window.sweepDialogs = async () => {
+  const P = await import('./views/lathe/pickers.js'), U = await import('./ui.js'), rows = [], PL = app.points; app.go('lathe'); await wait(300);
+  const OPEN = { feed: P.pickFeed, thread: P.pickThread, taper: P.pickTaper, passes: P.pickPasses, depth: P.pickDepth, finish: P.pickFinish, rough: P.pickRough, material: P.pickMaterial, tool: P.pickTool, tail: P.pickTail, bar: () => PL.barSheet(), zeros: () => L.zeros(true), size: () => L.typeSize('xi'), 'start over': () => L.startOver && L.startOver() };
+  const JOBS = { turn: { mode: 4, aux: true, zr: 0, zl: 25, xo: -15, xi: -12 }, taper: { mode: 3, aux: true, cone: 0.1, zr: 0, zl: 25, xo: -15, xi: -12 }, thread: { mode: 7, pitch: 2, aux: true, zr: -2, zl: 20, xo: -10, xi: -8.5 }, face: { mode: 5, aux: true, zr: -2, zl: 0, xo: -15, xi: 0 }, cutoff: { mode: 6, cutoff: true, aux: true, len: 20 } };
+  for (const [tab, job] of Object.entries(JOBS)) {
+    PL.name = ''; PL.part.fresh(); PL.change([], '', 30, 0); await L.openTab(tab); await wait(200); await app.els.setup(job).catch(() => {}); sim.x = -30; sim.z = -6; L.askWay = false; await settle();
+    for (const [name, open] of Object.entries(OPEN)) {
+      U.closeDialogs(); try { Promise.resolve(open(L, tab)).catch(() => {}); } catch (e) { /* not for this tab */ } await wait(120); const bad = clipped().map((c) => `text cut off: ${c}`), shown = document.querySelectorAll('#layer .dialog, #layer .sheet').length + (L.zerosOpen ? 1 : 0); rows.push({ tab: `dialog ${name}`, name: `${name} on ${tab}`, bad, shown }); U.closeDialogs(); if (L.zerosOpen) L.zeros(false); await wait(30);
+    }
+  }
+  return { rows, sheets: [] };
+};
+window.sweepPages = async () => {
+  const rows = [], U = await import('./ui.js');
+  for (const v of ['dro', 'lathe', 'part', 'library', 'tools', 'settings']) {
+    U.closeDialogs(); app.go(v); await wait(500);
+    const sub = { part: ['[data-k]'], library: ['[data-k]'], tools: ['[data-k]'], settings: ['.s-nav [data-k]'] }[v] || [];
+    const views = [''].concat(sub.length ? [...document.querySelectorAll(`#main ${sub[0]}`)].filter((b) => b.offsetParent && b.closest('nav, .s-nav, .p-nav, .tabs, [class*="nav"], [class*="tab"]')).map((_, i) => i) : []);
+    for (const i of views) { if (i !== '') { const bs = [...document.querySelectorAll(`#main ${sub[0]}`)].filter((b) => b.offsetParent && b.closest('nav, .s-nav, .p-nav, .tabs, [class*="nav"], [class*="tab"]')); bs[i]?.click(); await wait(350); }
+      rows.push({ tab: `page ${v}`, name: `${v} ${i === '' ? '' : i}`, bad: clipped().map((c) => `text cut off: ${c}`) }); }
+  }
+  app.go('lathe'); await wait(200); return { rows, sheets: [] };
 };

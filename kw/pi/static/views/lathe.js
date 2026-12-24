@@ -137,7 +137,7 @@ export function mount(el, app) {
     if (ok && o && gone !== null) { const f = (q, w) => (q[0] === 'x' ? short(dia(w)) : short(w)); undoToast(`${nameOf(st, o)} ${f(o, gone)} is cleared: ${nameOf(st, k)} is now ${f(k, v)}`, async () => { await L.set(k, was); await L.set(o, gone); }); }
   };
   L.setFeed = (v) => app.els.setup({ ...(L.st.mode === MODE.THREAD ? { mode: MODE.TURN } : {}), pitch: v * (L.st.pitch < 0 ? -1 : 1), aux: outside(L.st), ...(passMode(L.st.mode) ? { passes: L.st.passes } : {}) }).catch(L.err);
-  L.setPasses = (n) => app.els.setup({ passes: Math.max(1, Math.round(n)), aux: outside(L.st), pick: L.st.pick, starts: L.st.starts || 1 }).catch(L.err);
+  L.setPasses = (n) => { const p = L.auto.plan(L.st); return app.els.setup({ passes: Math.max(1, Math.round(n)), aux: outside(L.st), pick: L.st.pick, starts: L.st.starts || 1, ...(p && p.still ? { still: p.still } : {}) }).catch(L.err); };      // a taper that is there already: how much Ø is still on goes with it
   L.setHere = async (step) => { const st = L.st, r = roles(st); if (step.k === 'start') { await L.set(r[0], st.z.pos, true); await L.set(r[2], st.x.pos, true); } else await L.set(step.k, step.k[0] === 'x' ? st.x.pos : st.z.pos, true); };
   L.clearSizes = async () => {
     const st = L.st, old = KEYS.map((k) => stopOf(st, k)), thick = st.thick; for (const k of KEYS) if (stopOf(st, k) !== null) await L.set(k, null);

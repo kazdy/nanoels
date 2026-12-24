@@ -135,6 +135,7 @@ export function describe(st, connected = true, x = {}) {
   const lim = st.lim && st.lim.ok === false && (st.lim.chuck != null || st.lim.tail != null || st.lim.xout != null);
   const step = jobStep(st);
   if (step) return D('SET UP', 'idle', `START does nothing yet. ${stepWords(st, step)}`);
+  if (st.deep && st.done !== 1) return D('SET UP', 'idle', st.deep.ask, 'warn');      // the ELS would refuse START: a pass deeper than the machine allows. It says how many passes (or which peck) would do
   if (st.done === 2) return D('READY', 'ready', !(st.take > 0) ? 'START cuts one more pass at the same size' : st.mode === MODE.THREAD ? `START cuts one more pass, ${short(st.take / 2)} mm deeper` : `${short(st.take)} mm still to take off the Ø. START does it in one pass`);
   if (st.done === 1 || (st.done === undefined && st.end === 'done')) return D('DONE', 'done', st.mode === MODE.THREAD ? 'Done. Try the nut and leave the part in the chuck' : st.cutoff ? 'Done. The part is off' : 'Done. Measure it before you take it out');
   if (lim) return D('SET UP', 'idle', 'Is the chuck limit still right? Open ZEROS & LIMITS', 'warn');

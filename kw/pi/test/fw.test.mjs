@@ -147,6 +147,7 @@ function compare(f, st, path, loose, cmd) {
   for (const k of ['chuck', 'tail', 'xout', 'ok']) if (typeof a.lim[k] === 'boolean' ? a.lim[k] !== st.lim[k] : !near(a.lim[k], st.lim[k], 0.0111)) dif(`lim.${k}`, a.lim[k], st.lim[k]);
   if ((a.material ?? null) !== (st.material ?? null)) dif('material', a.material, st.material);
   for (const k of ['steel', 'alu']) if (!near(a.passLim?.[k], st.passLim?.[k], 0.00011)) dif(`passLim.${k}`, a.passLim?.[k], st.passLim?.[k]);
+  if (!near(a.still ?? 0, st.still ?? 0, 0.00011)) dif('still', a.still, st.still);
   if (!!a.deep !== !!st.deep) dif('deep', a.deep, st.deep);
   else if (a.deep) { for (const k of ['once', 'face', 'need', 'ask']) if (a.deep[k] !== st.deep[k]) dif(`deep.${k}`, a.deep[k], st.deep[k]); for (const k of ['each', 'limit', 'peck']) if (!near(a.deep[k], st.deep[k], 0.00011)) dif(`deep.${k}`, a.deep[k], st.deep[k]); }
   for (const k of ['x', 'z']) if (a.zero[k] !== st.zero[k]) dif(`zero.${k}`, a.zero[k], st.zero[k]);

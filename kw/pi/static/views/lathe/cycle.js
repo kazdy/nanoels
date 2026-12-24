@@ -78,7 +78,7 @@ export function cyclePanel(L) {
   // instead of the START picture when there is nothing to take off
   const endSize = (st) => { if (st.mode === MODE.CUT && st.z.pos <= L.bar().z0) { const p = place(st); return main(p ? `GO TO Z ${short(p.z)}` : 'GO TO Z', p ? 'the shoulder' : 'type where the groove is', () => (p ? L.goTo({ z: p.z, one: true }) : L.askGo('z')), '.two'); } const r = roles(st), i = st.mode === MODE.FACE ? 1 : 3, v = stopOf(st, r[i]); return main(`CHANGE ${names(st)[i].toUpperCase()}`, i === 3 ? `Ø${short(dia(v))}` : `Z ${short(v)}`, () => L.typeSize(r[i])); };
   return {
-    key: (st) => JSON.stringify([st.mode, st.pitch, st.starts, st.passes, st.aux, st.pick, st.cone, st.thick, st.setup, st.done, st.take, st.end, st.finish, st.sharp, st.left, st.ratioSet, st.rough, st.maxRpm, st.lim && st.lim.ok, st.x.stopA, st.x.stopB, st.z.stopA, st.z.stopB, st.sp && st.sp.wait, Math.round((st.rpm || 0) / 25), app.active, app.workMaterial, L.noMetal(st), L.auto.level, L.bar().z0, L.bar().d, st.mode === MODE.TAPER && L.bar().part && !!L.bar().part.taper(!outside(st)), place(st), hint(L, st), (L.auto.plan(st) || {}).doc]),
+    key: (st) => JSON.stringify([st.mode, st.pitch, st.starts, st.passes, st.aux, st.pick, st.cone, st.thick, st.setup, st.done, st.take, st.end, st.finish, st.sharp, st.left, st.ratioSet, st.rough, st.maxRpm, st.lim && st.lim.ok, st.x.stopA, st.x.stopB, st.z.stopA, st.z.stopB, st.sp && st.sp.wait, st.deep && [st.deep.need, st.deep.peck, st.deep.once, st.deep.limit, st.deep.ask], Math.round((st.rpm || 0) / 25), app.active, app.workMaterial, L.noMetal(st), L.auto.level, L.bar().z0, L.bar().d, st.mode === MODE.TAPER && L.bar().part && !!L.bar().part.taper(!outside(st)), place(st), hint(L, st), (L.auto.plan(st) || {}).doc]),
     paint(side, st) {
       const step = jobStep(st), T = tiles(st), t = h('div.ltiles', {}, T, T.length > 4 ? toolTiles(L, st)[0] : st.mode === MODE.THREAD ? [toolTiles(L, st)[0], L.panels.tap.wayTile('tap')] : goShoulder(st) ? [toolTiles(L, st)[0], goShoulder(st)] : toolTiles(L, st)), no = L.noMetal(st), w = no || (!step || step.role !== undefined ? hint(L, st) : '');
       if (!step && st.done > 0) { side.append(h('div.ltiles', {}, T.slice(0, 2))); done(side, st); return; }
@@ -88,10 +88,17 @@ export function cyclePanel(L) {
       const say = h('div.lsay', {}, h('b.time', {}, ti && !no ? minutes(ti) : ''), stopped && !no ? h('i.warn', {}, 'Stopped. All passes begin again') : w ? h('i.warn', {}, w) : null);
       if (st.mode === MODE.CUT) liveWarn(L, say, (s) => (!no && s.z.pos <= L.bar().z0 ? 'The blade is in front of the face: drive it to the groove' : ''));
       side.append(say,
-        h('div.lact', {}, th ? h('button.ltype', { onclick: () => app.els.setup(threadSetup(th, { aux: outside(st), left: !!st.left, sharp: !!st.sharp })).catch(L.err) }, h('span', {}, 'then cut'), th.label) : h('button.ltype', { onclick: () => L.clearSizes() }, 'CLEAR', h('span', {}, 'sizes')), no ? endSize(st) : startCap(st)));
+        h('div.lact', {}, th ? h('button.ltype', { onclick: () => app.els.setup(threadSetup(th, { aux: outside(st), left: !!st.left, sharp: !!st.sharp })).catch(L.err) }, h('span', {}, 'then cut'), th.label) : h('button.ltype', { onclick: () => L.clearSizes() }, 'CLEAR', h('span', {}, 'sizes')), no ? endSize(st) : deepButton(st) || startCap(st)));
     },
     scene: (st) => L.cycleScene(st),
   };
+  // START would be refused: the pass is deeper than the machine allows (limits are in Settings). One blue button sets what the ELS offers
+  function deepButton(st) {
+    const d = st.deep; if (!d || st.done === 1) return null;
+    if (d.once) return cap('white', 'TOO DEEP', 'take less: measure again');
+    const u = d.face ? ' mm' : '', o = d.face ? '' : 'Ø ';
+    return d.peck > 0 ? main(`PECK EVERY ${short(d.peck, 2)}`, 'then START', () => app.els.deepOk().catch(L.err), '.two') : main(`${d.need} PASSES`, `up to ${o}${short(d.limit, 2)}${u} each`, () => app.els.deepOk().catch(L.err), '.two');
+  }
   function done(side, st) {
     const thr = st.mode === MODE.THREAD, size = st.mode === MODE.TURN || st.mode === MODE.CUT, two = st.done === 2, once = h('button.big', { onclick: () => app.els.code(343).catch(L.err) }, 'ONE MORE PASS'), fresh = h('button.big', { onclick: () => app.els.code(342).then(() => { if (app.points) app.points.fresh(true); }).catch(L.err) }, 'NEW PART');
     side.append(h('div.lsay.done', {}, h('b', {}, two ? (thr ? (st.take > 0 ? `${short(st.take / 2)} mm deeper` : 'Once more, the same size') : st.take > 0 ? `${short(st.take)} mm still to take off` : 'Once more, the same size') : thr ? 'Try the nut. Too tight?' : size ? 'Done. Measure it.' : 'Done.'), h('i', {}, two ? 'START cuts one pass' : thr ? 'Leave the part in the chuck, the ELS keeps the thread' : size ? `it should be Ø${num(dia(stopOf(st, roles(st)[3])))}` : '')));
