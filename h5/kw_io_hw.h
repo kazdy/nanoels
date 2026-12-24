@@ -117,7 +117,7 @@ static void kwIoTask(void*) {
     kwSpinRun.program(kwProgOn(), kwProgCmd(), tap ? kwTap.speed() : getApproxRpm(), kwIo.state().autoMode);
     kwSpinRun.update(kwIo.state().spin);
     int run = kwSpinRun.runDir(), jog = kwSpinRun.jogDir();
-    KwIoCmd c = {run ? run : jog, run ? want : 30.0f, KW_MAX_RPM, getApproxRpm(), true, kwSpinStopped && ACTIVE_Y, kwZBusy()};
+    KwIoCmd c = {run ? run : jog, run ? want : 30.0f, KW_MAX_RPM, getApproxRpm(), kwAxesOn(), kwSpinStopped && ACTIVE_Y, kwZBusy()};
     uint8_t o = kwIo.outputs(c, millis());
     uint16_t v = kwIo.dac(c);
     if (o != out || n % 40 == 0) kwMcpW(2, MCP_OLATA, out = o);

@@ -89,3 +89,7 @@ void kwSpindleM(int op);                               // M3/M4/M5
 void kwGcodeWords(const String& command);              // S, G96/G97/G50
 bool kwMotionHold();                                   // gcodeWaitEpsilon(): czekaj na wrzeciono, gdy program go potrzebuje
 bool kwFeedRefresh();                                  // G00_01(): posuw zmieniony pokretlem albo obrotami w trakcie ruchu
+bool kwScaleStart(Axis* a);                            // taskAttachInterrupts(): linial osi; true = zajal licznik jej pokretla
+void kwScaleTick();                                    // loop(): odczyt linialow, pozycja puszczonej osi, roznica w ruchu
+bool kwAxisTake(Axis* a, const bool* held = NULL);     // taskMoveZ/X: serwo osi z linialem trzyma; false = nie ruszac
+bool kwAxesOn();                                       // plytka: AX_EN

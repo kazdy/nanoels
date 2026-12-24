@@ -50,7 +50,8 @@ Klient przełącza się na v2 wiadomością `{"t":"hello","v":2,"client":"kw-pi"
 
 - Pozycje w **mm** (liczby zmiennoprzecinkowe), w układzie wyświetlanym (z zerami operatora). `x.pos` to **promień** ze znakiem, jak w NanoELS (średnica = 2·|x.pos|).
 - `stopA` / `stopB`: ograniczniki (`leftStop` / `rightStop` w firmware: Z lewy / prawy, X górny / dolny), `null` gdy nie ustawione.
-- `scale`: pozycja z liniału, `null` dopóki firmware nie czyta liniałów.
+- `scale`: miejsce suportu z liniału, w tym samym układzie co `pos`; `null` gdy ta oś nie ma liniału. Oś z liniałem ma też `free`: `true` = silnik puszczony (albo serwo jeszcze się załącza), `pos` idzie za liniałem, H5 nie wysyła impulsów.
+- `sc`: ustawienia liniałów, tylko gdy jest choć jeden: `{"x":200,"z":200,"xrev":false,"zrev":false,"sep":false,"limit":0.5,"wait":200}` (zliczenia na mm, odwrócony kierunek, X i Z puszczane osobno, dopuszczalna różnica liniał/silnik w mm ruchu osi, czekanie po załączeniu serwa w ms). Czy oś ma liniał, mówi jej `scale`.
 - `promptKind`: 0 informacja, 1 pytanie (czeka na START), 2 ostrzeżenie, 3 alarm, 4 wpisywanie na Pi. `ctx`: przyciski kontekstowe (0 skok, 1 przejścia, 2 wejścia gwintu, 3 kierunek, 4 wybór programu, 5 brak).
 - `num.text`: wpisana liczba tak, jak ją widać (`0.15`). `pick`: ostatnio wybrany gwint albo −1. `op`: numer przejścia.
 - `kbd`: `els` albo `pi` (komu idą cyfry z klawiatury 4×4).
@@ -72,6 +73,7 @@ Klient przełącza się na v2 wiadomością `{"t":"hello","v":2,"client":"kw-pi"
 | `{"t":"act","code":90,"press":true}` | akcja `B_*` (jak przycisk) | jak przycisk na maszynie, ale **bez `B_ON`** (start tylko na maszynie; H5 odpowiada błędem) |
 | `{"t":"stop"}` | STOP (`B_OFF`) | zawsze |
 | `{"t":"num","value":1.234}` / `{"t":"num","raw":3}` | wpisanie liczby do numpada H5 (jak cyfry z klawiatury): `value` jako długość w bieżących jednostkach, `raw` jako same cyfry (np. liczba przejść) | gdy tryb wyłączony |
+| `{"t":"scales","x":200,"z":200,"xrev":false,"zrev":false,"sep":false,"limit":0.5,"wait":200}` | liniały: zliczenia na mm (10 do 5000, `0` = brak liniału), reszta jak w `sc`; pola pominięte zostają bez zmian | gdy tryb wyłączony |
 | `{"t":"ui","screen":"kw"}` / `"classic"` | wygląd ekranu Nextion (też `GET /kw?ui=kw`) | zawsze |
 | `{"t":"prog","id":3,"name":"tuleja","gcode":"..."}` | zapis małego programu w H5 (LittleFS) jedną wiadomością | tylko gdy `idle` |
 | `{"t":"prog","part":"begin","name":"tuleja","size":12345}` → `{"part":"data","gcode":"..."}` ×N → `{"part":"end"}` | duży program w częściach (Pi wysyła po 1024 znaki, `size` w bajtach UTF-8), zapis do pliku tymczasowego i zamiana na końcu; przerwane, gdy maszyna ruszy | tylko gdy `idle` |

@@ -134,11 +134,19 @@ static void kwLimClear(int i) {
   setupIndex = 0;
   kwLimSave(i);
 }
+#include "kw_scale.h"
 static void kwManNew();                                  // MANUAL: zapomnij nitke
-void kwPositionLost() {                                  // stary ekran: reset() zeruje kroki maszyny; E-STOP: osie byly bez napedu
+static void kwPosUnsure(int i) {                         // os mogla sie przesunac. Z linialem ELS wie, dokad
+  if (kwScale[i].on) return;
+  kwZeroOk[i] = false;
+  if (i ? kwLimHas(0) || kwLimHas(1) : kwLimHas(2)) kwLimitsOk = false;
+}
+static void kwPowerLost() { kwPosUnsure(0); kwPosUnsure(1); kwManNew(); }      // E-STOP, alarm: osie byly bez napedu
+void kwPositionLost() {                                  // stary ekran: reset() zeruje kroki maszyny
   kwZeroOk[0] = kwZeroOk[1] = false;
   kwManNew();
   if (kwLimHas(0) || kwLimHas(1) || kwLimHas(2)) kwLimitsOk = false;
+  kwScale[0].fresh = kwScale[1].fresh = true;
 }
 static String kwLenText(long du) { return printDeciMicrons((du + 500) / 1000 * 1000, 1) + (measure == MEASURE_METRIC ? " mm" : " in"); }
 // "end Z is 3.2 mm behind the chuck limit"; pusty = miesci sie
@@ -726,6 +734,7 @@ bool kwConeCycle() { return kwActive && mode == MODE_CONE; }   // TAPER z naszeg
 bool kwStartRefused() {
   if (isOn || kwPaused) return false;
   if (kwModeDenied(mode)) return true;       // dzwignia MODE nie pasuje do trybu: nic nie rusza
+  if (kwScaleRefused()) return true;
   if (kwClBlocks()) { kwSay(KW_CL_START); return true; }
   if ((isPassMode() || (kwActive && isGearboxMode())) && kwSpinOff()) { if (kwActive) { kwSay(kwSpinHint()); kwNoteSpin = true; } return true; }
   if (kwActive && isPassMode() && kwIoOk && kwSpinRun.runDir() < 0) { kwSay("Cycles cut with F, not R"); return true; }
@@ -902,6 +911,7 @@ void kwSetup() {
   kwPassLimDu[1] = pref.getLong(KW_PREF_DEEP_A, 60000);
   kwEdgeTail = pref.getBool(KW_PREF_EDGE, false);
   kwManLoad(pref);
+  kwScaleLoad(pref);
   pref.end();
   kwUi.begin(&kwSink, true);
   kwUi.setXDiameter(xDia);
@@ -998,11 +1008,11 @@ void kwKeypadTick() {
     if (i >= 0 && kwLimHas(i) && a->pos == kwLimAt[i] - kwFrame(a)) { setIsOnFromTask(false); kwFlush(); String t = String("At the ") + kwLimName(i); kwSay(t.c_str()); }
   }
   static bool blocked = false;
-  if (kwIoBlocked() && !blocked) kwPositionLost();       // naped osi bez zasilania: mogly sie przesunac
+  if (kwIoBlocked() && !blocked) kwPowerLost();          // naped osi bez zasilania: mogly sie przesunac
   blocked = kwIoBlocked();
   static unsigned long hitAt = 0;
   static int hit = 0;
-  if (kwLimHit) { if (kwActive && (kwLimHit != hit || millis() - hitAt > 2000)) { hit = kwLimHit; String t = kwLimHit == 4 ? String(KW_CL_START) : String("At the ") + kwLimName(kwLimHit - 1); kwSay(t.c_str()); hitAt = millis(); } kwLimHit = 0; }
+  if (kwLimHit) { if (kwActive && (kwLimHit != hit || millis() - hitAt > 2000)) { hit = kwLimHit; String t = kwLimHit == 4 ? String(KW_CL_START) : kwLimHit > 4 ? String(kwLimHit == 5 ? "The X motor is off" : "The Z motor is off") : String("At the ") + kwLimName(kwLimHit - 1); kwSay(t.c_str()); hitAt = millis(); } kwLimHit = 0; }
   kwIoKeys();
   if (kwPaused && mode != MODE_GCODE) kwPaused = false;
   kwModeSync();
@@ -1237,6 +1247,7 @@ struct KwManState {
 static KwManState kwMan;
 static bool kwManRunning() { return kwMan.run && isOn; }
 static bool kwManThreadRun() { return kwMan.run && kwMan.thread; }
+static bool kwManThreadKept() { return kwMan.hx && kwMan.sel == 't'; }      // Z trzyma, dopoki jest nitka do powtorzenia
 static void kwManNew() { kwMan.hx = false; }
 // inny gwint = nowa nitka; ten sam wybrany jeszcze raz niczego nie zmienia
 static void kwManSetThread(long pitch, bool left, bool inside, int pick) {
@@ -1421,6 +1432,8 @@ static bool kwManStart(char ax, int d) {
   int D = ax == 't' ? S * (kwMan.left ? -1 : 1) : d;
   int i = ax == 'x' ? 0 : 1;
   Axis* a = i ? &z : &x;
+  if (kwScaleOn(a) && a->disabled) { kwSay(i ? "The Z motor is off" : "The X motor is off"); return true; }
+  if (!kwAxisTake(a)) { beep(); return true; }
   long at = kwMan.at[i] - kwFrame(a);
   bool onStop = kwMan.has[i] && at == a->pos;
   if (onStop && kwMan.side[i] == D) { kwSay("At the stop. Clear it or go back"); return true; }
@@ -1886,6 +1899,21 @@ static void kwPassLimNumber(int i) {
   kwNumClose();
   kwPassLimSet(i, du);
 }
+// SCALES: impulsy na mm X i Z, granica roznicy, czas serwa; przelaczniki
+static void kwScaleNumber(int i) {
+  if (kwLocked() || !inNumpad) { beep(); return; }
+  float v = kwNumValue();
+  long du = numpadToDeciMicrons();
+  kwNumClose();
+  const char* no = i < 2 ? (v > 0 ? kwScaleSet(i, -1, v, -1) : "Scale: 10 to 5000 counts per mm") : i == 2 ? kwScaleSetAll(-1, du, -1) : kwScaleSetAll(-1, -1, (int) v);
+  if (no) kwSay(no);
+}
+static void kwScaleKey(int c) {
+  if (kwLocked()) { beep(); return; }
+  int i = (c - KW_SC_ON) & 1;
+  const char* no = c == KW_SC_SEP ? kwScaleSetAll(!kwScaleSep, -1, -1) : c >= KW_SC_REV ? kwScaleSet(i, -1, -1, !kwScale[i].rev) : kwScaleSet(i, !kwScale[i].on, -1, -1);
+  if (no) kwSay(no);
+}
 // Wpisana liczba CUTOFF: ostrze, dlugosc czesci, wiercenie co ile
 static void kwCutNumber(int code) {
   if (kwLocked() || !inNumpad) { beep(); return; }
@@ -2099,7 +2127,7 @@ static bool kwKeyTaken(int c) {
   if (kwPaused && !isOn && ((c >= B_0 && c <= B_9) || c == B_BACKSPACE || c == B_X || c == B_Z || c == B_DIAMETER)) return c == B_DIAMETER ? (kwMeasured(), true) : false;   // zera w pauzie M0
   if (kwLocked()) { beep(); return true; }
   if (c == B_Z_ENA) kwManNew();
-  if (c == B_X_ENA || c == B_Z_ENA) { kwZeroOk[c == B_X_ENA ? 0 : 1] = false; kwLimitsOk = kwLimitsOk && !kwLimHas(0) && !kwLimHas(1) && !kwLimHas(2); }   // silnik puszczony: os mozna przesunac reka
+  if (c == B_X_ENA || c == B_Z_ENA) { int i = c == B_Z_ENA; if (!kwScale[i].on) { kwZeroOk[i] = false; kwLimitsOk = kwLimitsOk && !kwLimHas(0) && !kwLimHas(1) && !kwLimHas(2); } }   // silnik puszczony: os mozna przesunac reka
   if (c == B_DIAMETER) { kwMeasured(); return true; }
   int i = c == B_STOPR ? 0 : c == B_STOPL ? 1 : c == B_STOPD ? 2 : c == B_STOPU ? 3 : -1;
   if (i >= 0) {
@@ -2116,7 +2144,7 @@ bool kwReadAction(int* code, bool* press) {
   KwAction a;
   while (xQueueReceive(kwActionQ, &a, 0) == pdTRUE) {
     if (a.code >= KW_TAP && !a.press) continue;
-    if (a.press && a.code != KW_THEME) kwHush();
+    if (a.press && a.code != KW_THEME) { kwHush(); kwScaleErr[0] = 0; }
     switch (a.code) {
       case KW_NUM_CANCEL: kwNumClose(); continue;
       case KW_UI_CLASSIC: kwSetActive(false); continue;
@@ -2153,6 +2181,8 @@ bool kwReadAction(int* code, bool* press) {
         continue;
       case KW_DEEP_OK: kwDeepOk(); continue;
       case KW_PLIM: case KW_PLIM + 1: kwPassLimNumber(a.code - KW_PLIM); continue;
+      case KW_SC: case KW_SC + 1: case KW_SC + 2: case KW_SC + 3: kwScaleNumber(a.code - KW_SC); continue;
+      case KW_SC_ON: case KW_SC_ON + 1: case KW_SC_REV: case KW_SC_REV + 1: case KW_SC_SEP: kwScaleKey(a.code); continue;
       case KW_FINISH:
         if (kwLocked()) { beep(); continue; }
         kwFinishDu = kwFinishDu == 0 ? 500 : kwFinishDu == 500 ? 1000 : kwFinishDu == 1000 ? 2000 : 0;
@@ -2235,6 +2265,7 @@ bool kwNumOn() {
   else if (f >= KW_FD_TAPF && f <= KW_FD_TAPL) kwTapNumber(KW_FIELD_SET + f);
   else if (f >= KW_BLADE - KW_FIELD_SET && f <= KW_PECK - KW_FIELD_SET) kwCutNumber(KW_FIELD_SET + f);
   else if (f >= KW_PLIM - KW_FIELD_SET && f <= KW_PLIM + 1 - KW_FIELD_SET) kwPassLimNumber(f + KW_FIELD_SET - KW_PLIM);
+  else if (f >= KW_SC - KW_FIELD_SET && f <= KW_SC + 3 - KW_FIELD_SET) kwScaleNumber(f + KW_FIELD_SET - KW_SC);
   else if (f >= KW_TAPER_HALF - KW_FIELD_SET && f <= KW_TAPER_RATIO - KW_FIELD_SET) kwTaperApply(KW_FIELD_SET + f);
   else if (f > 0 && f <= KW_FD_THICK) kwFieldApply(f, true);
   else if (kwManCode(KW_FIELD_SET + f)) kwManAction(KW_FIELD_SET + f);      // MANUAL: do tego, co wybrano (posuw, skok, ogranicznik)
@@ -2272,6 +2303,7 @@ void kwAxisMarked(Axis* a, long pos) { int i = kwAxisIndex(a); if (i >= 0) kwGui
 
 void kwGuideIdle(Axis* a) {
   int i = kwAxisIndex(a);
+  if (kwJogStopped && !buttonLeftPressed && !buttonRightPressed && !buttonUpPressed && !buttonDownPressed && getJoystickManualDirection(&x) == 0 && getJoystickManualDirection(&z) == 0) kwJogStopped = false;
   if (i >= 0 && getJoystickManualDirection(a) == 0) kwGuideStop[i] = 0;   // miedzy impulsami joysticka cel dalej trzyma
 }
 
@@ -2444,6 +2476,7 @@ static String kwBuildPrompt(long numpadResult, bool spindleStopped, int pitchDir
   const char* spinText = mode == MODE_GCODE || mode == MODE_TAP ? kwProgBlock() : kwSpinOff() ? kwSpinHint() : NULL;
   if (kwNoteSpin && !spinText) kwNote[0] = 0;
   if (kwNote[0] && millis() - kwNoteAt < 5000) { r = kwNoteSpin ? spinText : kwNote; *kind = KW_P_WARN; }
+  else if (kwScaleErr[0]) { r = kwScaleErr; *kind = KW_P_WARN; }
   if (r == "" && millis() - wifiStatusMillis < 7000) r = wifiStatus;
   if (kwKbdToPi) { *kind = KW_P_PI; if (r == "") r = "Typing on the Pi screen"; }
   return r;
@@ -2460,6 +2493,9 @@ static void kwAxisView(Axis* a, int gi, KwAxisView* v) {
   v->stopBDu = v->hasStopB ? stepsToDu(a, a->rightStop + a->originPos) : 0;
   v->hasGuide = gi >= 0 && kwGuideOn[gi];
   v->guideDu = v->hasGuide ? stepsToDu(a, kwGuideSteps[gi] + a->originPos) : 0;
+  v->scale = kwScaleOn(a);
+  v->scaleDu = v->scale ? kwScaleDu(a) : 0;
+  v->free = v->scale && a->kwFree;
 }
 
 static void kwManView(KwManView* v) {
@@ -2502,12 +2538,13 @@ static void kwJsonStr(String* o, const char* key, const String& v) {
 }
 
 static void kwJsonAxis(String* o, const char* key, const KwAxisView& v) {
-  char b[220];
-  char sa[24] = "null", sb[24] = "null";
+  char b[260];
+  char sa[24] = "null", sb[24] = "null", sc[48] = "null";
   if (v.hasStopA) snprintf(sa, sizeof(sa), "%.4f", v.stopADu / 10000.0);
   if (v.hasStopB) snprintf(sb, sizeof(sb), "%.4f", v.stopBDu / 10000.0);
-  snprintf(b, sizeof(b), "\"%s\":{\"pos\":%.4f,\"act\":%s,\"ena\":%s,\"stopA\":%s,\"stopB\":%s,\"scale\":null},", key,
-           v.posDu / 10000.0, v.active ? "true" : "false", v.enabled ? "true" : "false", sa, sb);
+  if (v.scale) snprintf(sc, sizeof(sc), "%.4f,\"free\":%s", v.scaleDu / 10000.0, v.free ? "true" : "false");
+  snprintf(b, sizeof(b), "\"%s\":{\"pos\":%.4f,\"act\":%s,\"ena\":%s,\"stopA\":%s,\"stopB\":%s,\"scale\":%s},", key,
+           v.posDu / 10000.0, v.active ? "true" : "false", v.enabled ? "true" : "false", sa, sb, sc);
   *o += b;
 }
 
@@ -2579,6 +2616,8 @@ void kwUiTick() {
   for (int i = 0; i < 3; i++) { s.hasLim[i] = kwLimHas(i); s.limDu[i] = s.hasLim[i] ? kwLimDu(i) : 0; }
   s.limitsOk = kwLimitsOk; s.zeroXOk = kwZeroOk[0]; s.zeroZOk = kwZeroOk[1];
   s.passLimDu[0] = kwPassLimDu[0]; s.passLimDu[1] = kwPassLimDu[1]; s.alu = kwAlu;
+  for (int i = 0; i < 2; i++) { s.scMm[i] = lround(kwScale[i].perMm * 100); s.scRev[i] = kwScale[i].rev; }
+  s.scSep = kwScaleSep; s.scLimDu = kwScaleLimDu; s.scWait = kwScaleWait;
   s.taperSteps = kwSteps; s.cutoff = kwCutoff && mode == MODE_CUT; s.bladeDu = kwBladeDu; s.peckDu = kwPeckDu; s.partLenDu = kwCutLenDu; s.edgeTail = kwEdgeTail;
   s.progNeedsSpindle = mode == MODE_GCODE && kwProgWanted[0] && kwScan.spindle; s.progRpm = s.progNeedsSpindle ? kwScan.rpm : 0;
   kwManView(&s.man);
@@ -2682,6 +2721,11 @@ void kwUiTick() {
   snprintf(b, sizeof(b), "\"c\":%.2f,\"hold\":%d,\"paused\":%s,\"idle\":%s,", kwCAngle(), s.hold, kwPaused || s.hold == 2 ? "true" : "false",
            kwIdle() ? "true" : "false");
   o += b;
+  if (s.x.scale || s.z.scale) {
+    snprintf(b, sizeof(b), "\"sc\":{\"x\":%.2f,\"z\":%.2f,\"xrev\":%s,\"zrev\":%s,\"sep\":%s,\"limit\":%.2f,\"wait\":%d},", s.scMm[0] / 100.0, s.scMm[1] / 100.0,
+             s.scRev[0] ? "true" : "false", s.scRev[1] ? "true" : "false", s.scSep ? "true" : "false", s.scLimDu / 10000.0, s.scWait);
+    o += b;
+  }
   if (kwCarLock()) o += "\"cl\":true,";
   if (kwMdOn()) {
     snprintf(b, sizeof(b), "\"md\":\"%s\",\"mdNow\":%s%s%s,", kwIoGet().manual ? "manual" : "auto", kwMdNow ? "\"" : "", kwMdNow == 1 ? "manual" : kwMdNow == 2 ? "auto" : "null", kwMdNow ? "\"" : "");
@@ -2747,6 +2791,9 @@ struct KwJson {
   float sLen = -1, sBlade = -1, sPeck = -1;
   double sMode = 0, sPitch = 0, sStarts = 1, sPasses = 0, sPick = -1, sStop[4] = {0, 0, 0, 0};
   bool sAux = true;
+  // scales: linialy; -1 = bez zmian
+  double scPer[2] = {-1, -1}, scLim = -1, scWait = -1;
+  int8_t scRev[2] = {-1, -1}, scSep = -1;
 };
 
 static void kwSkipWs(const char*& p, const char* e) { while (p < e && (*p == ' ' || *p == '\n' || *p == '\r' || *p == '\t')) p++; }
@@ -2805,6 +2852,9 @@ static bool kwParseJson(const char* p, const char* e, KwJson* j) {
       if (key == "press") j->press = v;
       else if (key == "here") j->here = v;
       else if (key == "clear") j->clear = v;
+      else if (key == "xrev") j->scRev[0] = v;
+      else if (key == "zrev") j->scRev[1] = v;
+      else if (key == "sep") j->scSep = v;
       else if (key == "cutoff") { j->sCut = v; j->hasSetup |= 4096; }
       else if (key == "aux") { j->sAux = v; j->hasSetup |= 16; }
       else if (key == "capture") { j->capture = v; j->hasCapture = true; }
@@ -2842,6 +2892,10 @@ static bool kwParseJson(const char* p, const char* e, KwJson* j) {
       else if (key == "pick") { j->sPick = v; j->hasSetup |= 512; }
       else if (key == "steel") j->sLimS = v;
       else if (key == "alu") j->sLimA = v;
+      else if (key == "x") j->scPer[0] = v;
+      else if (key == "z") j->scPer[1] = v;
+      else if (key == "limit") j->scLim = v;
+      else if (key == "wait") j->scWait = v;
     }
     kwSkipWs(p, e);
     if (p < e && *p == ',') { p++; continue; }
@@ -3098,6 +3152,13 @@ bool kwHandleWsText(uint8_t num, uint8_t* payload, size_t length) {
       if (j.sLimA >= 0) kwPassLimSet(1, lround(j.sLimA * 10000));
       kwReply(num, j.id, NULL);
     }
+  } else if (j.t == "scales") {              // x, z: impulsow na mm, 0 = nie ma linialu
+    const char* no = NULL;
+    if (kwLocked()) no = "mode is on";
+    for (int k = 0; k < 2 && !no; k++) if (j.scPer[k] >= 0 && j.scPer[k] != 0 && (j.scPer[k] < 10 || j.scPer[k] > 5000)) no = "scales: x and z 10 to 5000 counts per mm, 0 = no scale";
+    if (!no) no = kwScaleSetAll(j.scSep, j.scLim < 0 ? -1 : lround(j.scLim * 10000), j.scWait < 0 ? -1 : lround(j.scWait));
+    for (int k = 0; k < 2 && !no; k++) if (j.scPer[k] >= 0 || j.scRev[k] >= 0) no = kwScaleSet(k, j.scPer[k] < 0 ? -1 : j.scPer[k] > 0, j.scPer[k], j.scRev[k]);
+    kwReply(num, j.id, no);
   } else if (j.t == "deepok") {
     kwPushAction(KW_DEEP_OK, true);
     kwReply(num, j.id, NULL);
