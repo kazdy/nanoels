@@ -41,7 +41,7 @@ sc = cycleScene(mk(3, false, { zr: 0, zl: 30, xo: -17.5 }, [-6, 2]), { }); sc.ba
 // ---------------------------------------------------------------- the bar: where it starts and how thick it is (task 1c)
 import { geometry, NOBAR } from '../static/views/lathe/scene.js';
 import { PartModel } from '../static/part-model.js';
-import { pointList } from '../static/views/lathe/pointlist.js';
+import { pointList } from '../static/editor/points.js';
 // a cylinder of Ø d from the start of the bar to z, cut by a finished Turn
 const turnTo = (part, z, d) => { const f = part.faceZ(); part.begin({ mode: 4, out: true, xs: Math.max(part.max(), d) / 2, xe: d / 2, zs: f - 2, ze: z, D: 1, w: 2, left: true, face: f, z0: f - 2, z1: z, taper: 0 }); part.missed(1, () => 0); part.end(); };
 const Bar = (z0, d = 0, given = true, turned = []) => { const part = new PartModel().setBar({ ...(d ? { d } : {}), ...(given ? { face: z0 } : { start: z0 }) }); for (const t of turned) turnTo(part, t.z, t.d); return { z0, given, d, at: (z) => part.at(z), part }; };

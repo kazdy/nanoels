@@ -73,7 +73,7 @@ export function startOver(app) {
 
 // ---------------------------------------------------------------- what a tab does, shown while nothing is set in it
 export const HELP = {
-  points: 'Remembers places on the part. Drive to a corner and add the point. Tap a point later and the readouts lead you back to it.',
+  points: 'Remembers places on the part. Drive to a corner and add the point. Tap a point later: change it, or GO THERE and the readouts lead you back to it.',
   turn: 'Makes the bar thinner. Drive to the start corner and press the blue button, then the end, then type the Ø. START cuts it in passes.',
   bore: 'Makes a hole bigger. Drive to the mouth of the hole and press the blue button, then the end, then type the Ø. START cuts it in passes.',
   face: 'Makes the end of the bar flat. Drive to the edge in front of it and press the blue button, then say how far to the centre and how much comes off.',

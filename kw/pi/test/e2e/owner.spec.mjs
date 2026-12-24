@@ -132,17 +132,17 @@ test('Part: every cut and every step has its own delete button, UNDO brings it b
   await page.locator('#line').getByRole('button', { name: 'UNDO' }).click(); await expect(page.locator('.p-opw')).toHaveCount(2); expect(await n()).toBe('face,contour');
 });
 
-test('Points: a finger takes a whole line along; a cylinder changes its Ø, a slope keeps its angle, UNDO brings it back', async ({ app: page }, info) => {
+test('Points: a finger takes a whole line along; a cylinder changes its Ø, a slope keeps its angle, the lines beside it keep their direction, UNDO brings it back', async ({ app: page }, info) => {
   await quiet(page); await page.getByRole('button', { name: 'Points', exact: true }).click(); const set = [[18.5, 32.3], [9.5, 11.6], [0, 0], [9.542, 20.136]];
   await page.evaluate((s) => { kwApp.points.change(s.map(([d, z], i) => ({ name: `P${i + 1}`, d, z })), '', 25, null); kwApp.sim.x = -30; kwApp.sim.z = -20; }, set);
   const at = (z, d) => page.evaluate(([z, d]) => { const V = kwApp.lathe.view, r = V.cv.getBoundingClientRect(); return { x: r.left + V.X(z), y: r.top + V.Y(d / 2), k: V.k }; }, [z, d]), pts = () => page.evaluate(() => kwApp.points.pts.map((p) => [p.d, p.z]));
   await expect.poll(() => page.evaluate(() => kwApp.lathe.view.s.marks && kwApp.lathe.view.s.marks.length)).toBe(4); await page.waitForTimeout(200);
   const pull = async (z, d, dd, dz, shot) => { const a = await at(z, d), b = await at(z + dz, d + dd); await page.mouse.move(a.x, a.y); await page.mouse.down(); await page.mouse.move((a.x + b.x) / 2, (a.y + b.y) / 2, { steps: 4 }); await page.mouse.move(b.x, b.y, { steps: 4 }); if (shot) { await page.waitForTimeout(150); await info.attach(shot, { body: await page.screenshot(), contentType: 'image/png' }); } await page.mouse.up(); await page.waitForTimeout(150); };
   await pull(17.5, 9.52, 4, 0, 'line');                                                  // between P4 and P2, beside the points
-  let p = await pts(); expect(p[1][0]).toBe(p[3][0]); expect(Math.abs(p[1][0] - 13.5)).toBeLessThanOrEqual(0.5); expect(p[1][1]).toBe(11.6); expect(p[3][1]).toBe(20.136); expect(p[0]).toEqual(set[0]); expect(p[2]).toEqual(set[2]);
+  let p = await pts(); expect(p[1][0]).toBe(p[3][0]); expect(Math.abs(p[1][0] - 13.5)).toBeLessThanOrEqual(0.5); expect(p[0]).toEqual(set[0]); expect(p[2]).toEqual(set[2]); const dir = (a, b) => (b[0] - a[0]) / (b[1] - a[1]); expect(dir(p[2], p[1])).toBeCloseTo(dir(set[2], set[1]), 2); expect(dir(p[3], p[0])).toBeCloseTo(dir(set[3], set[0]), 2);      // the slopes on both sides get shorter or longer, their angle stays
   await page.locator('.lathe .side').getByRole('button', { name: 'UNDO' }).click(); expect(await pts()).toEqual(set);
   await page.waitForTimeout(150); await pull(29.2, 16.2, 3, 0); p = await pts();                 // the slope P4 to P1, not on its button in the middle
-  expect(p[0][0] - set[0][0]).toBeCloseTo(p[3][0] - set[3][0], 3); expect(p[0][1] - set[0][1]).toBeCloseTo(p[3][1] - set[3][1], 3); expect(p[0][0]).toBeGreaterThan(20);
+  expect(dir(p[3], p[0])).toBeCloseTo(dir(set[3], set[0]), 2); expect(p[0][0]).toBeGreaterThan(20); expect(p[3][0]).toBeCloseTo(p[1][0], 1); expect(p[3][1]).toBeLessThan(19);      // the slope keeps its angle, the cylinder in front of it its Ø
 });
 
 test('Part and Tools: blocks change their order by pulling them, a short tap still chooses', async ({ app: page }, info) => {
@@ -190,7 +190,8 @@ for (const where of ['points', 'dro']) test(`the sizes of a lit section are on t
   await chip('sec-len'); await type(25); expect(await pts()).toEqual([[14, 0], [14, 25], [22, 37], [22, 45]]);           // longer: all behind it moves along
   await chip('sec-d0'); await type(16); expect(await pts()).toEqual([[16, 0], [16, 25], [22, 37], [22, 45]]);
   await page.evaluate(() => kwApp.points.light(1)); await panel.locator('[data-size="angle"]').click(); await type(45); expect(await pts()).toEqual([[16, 0], [16, 25], [22, 28], [22, 36]]);
-  await panel.locator('[data-size="d1"]').click(); await type(24); expect(await pts()).toEqual([[16, 0], [16, 25], [24, 28], [22, 36]]); await expect(panel).toContainText('Slope');
+  await panel.locator('[data-size="d1"]').click(); await type(24); expect(await pts()).toEqual([[16, 0], [16, 25], [24, 29], [24, 37]]);      // the angle was typed: it stays, the length follows; the cylinder behind stays a cylinder
+  await expect(panel).toContainText('Slope');
 });
 
 for (const where of ['points', 'dro']) test(`how far the bar stands out shows only when the chuck limit is set, in ${where}`, async ({ app: page }, info) => {

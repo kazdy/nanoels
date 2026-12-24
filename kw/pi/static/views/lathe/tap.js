@@ -7,7 +7,7 @@ import { MODE, num, short, stopOf, KEYS, pickOf, tapLine } from './model.js';
 import { tile, main, cap } from './cycle.js';
 import { chuckOf } from './scene.js';
 import { toolIcon } from '../../tooldraw.js';
-import { PartView } from '../../draw.js';
+import { editor } from '../../editor/editor.js';
 import { pickThreadTool } from '../threadpick.js';
 import { TAP_RPM, isTapDie, tapTool, tapRpm, labelOf, drillFor, barFor, turnsFor } from '../../tapdie.js';
 
@@ -105,7 +105,7 @@ export function tapPanel(L) {
 
 export function wayPanel(L) {
   // the same bar twice: once with the thread tool beside it, once with the tap in front of it
-  const card = (to, title, sub, scenes) => { const box = h('div.waypics', {}); requestAnimationFrame(() => { for (const s of scenes) { const cv = h('canvas'), w = h('div', {}, cv); box.append(w); requestAnimationFrame(() => new PartView(cv, {}).set({ scales: false, zeroMark: false, dims: [], chuck: null, ...s })); } }); return h('button.waycard', { 'data-way': to, onclick: () => L.way(to) }, box, h('b', {}, title), h('span', {}, sub)); };
+  const card = (to, title, sub, scenes) => { const box = h('div.waypics', {}); requestAnimationFrame(() => { for (const s of scenes) { const w = h('div'); box.append(w); requestAnimationFrame(() => editor(w, { look: true, still: true }).set({ scales: false, zeroMark: false, dims: [], chuck: null, ...s })); } }); return h('button.waycard', { 'data-way': to, onclick: () => L.way(to) }, box, h('b', {}, title), h('span', {}, sub)); };
   const thr = (o) => ({ z0: 0, z1: 13, d: 10, root: 8.1, pitch: 1.5, inside: false, depth: 1, ...o });
   return {
     key: (st) => `way${st.mode}${app(L).theme}`,

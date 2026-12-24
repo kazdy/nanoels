@@ -7,7 +7,7 @@ import { seatOf } from '../../toollib.js';
 import { pickInsert } from '../toolwizard.js';
 import { short, halfAngle, outside, stopOf, roles, dia, prepDia } from './model.js';
 import { LEVELS } from './depth.js';
-import { taperText } from './pointlist.js';
+import { taperText } from '../../editor/points.js';
 
 export const threadSetup = (p, { left = false, aux = true, sharp = false } = {}) => ({ mode: MODE.THREAD, pitch: left ? -p.pitch : p.pitch, starts: 1, passes: threadPasses(p), aux, pick: p.i, xo: -(aux ? p.dia : tipDia(p, sharp)) / 2, xi: -(aux ? rootDia(p, sharp) : boreDia(p)) / 2 });
 // before the thread: the bar turned to size, or the hole bored; the thread is remembered

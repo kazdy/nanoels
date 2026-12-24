@@ -3,7 +3,6 @@
 // Panels live in lathe/*.js; each one is { key(st), paint(side), scene(st), onDim(id), live(st) }.
 import { h, clear, numpad, toast, undoToast } from '../ui.js';
 import { B } from '../els.js';
-import { PartView } from '../draw.js';
 import { MAX_DIA, METRIC, checkSize } from '../threads.js';
 import { undercutFor } from '../cutting.js';
 import { autoSizes } from './lathe/auto.js';
@@ -12,7 +11,8 @@ import { MODE, TABS, TAB_MODE, tabOf, passMode, MODE_WORD, num, short, dia, stop
 import { geometry, jobKey, cycleScene, plainScene, toolFor, NOBAR } from './lathe/scene.js';
 import { cyclePanel, runPanel, feedPanel } from './lathe/cycle.js';
 import { chamferPanel } from './lathe/chamfer.js';
-import { pointsPanel } from './lathe/points.js';
+import { pointsPanel, pointsEditor } from './lathe/points.js';
+import { pointList } from '../editor/points.js';
 import { programPanel } from './lathe/program.js';
 import { stepsPanel } from './lathe/steps.js';
 import { cutoffPanel } from './lathe/cutoff.js';
@@ -22,7 +22,7 @@ import { pauseCard, alarmCard } from './lathe/cards.js';
 import { prepSetup } from './lathe/pickers.js';
 import { overButton, barButton, helpFor } from './lathe/startover.js';
 
-const ARRIVE = 0.0051, OVER_W = 128;                               // room of the START OVER button at the bottom left of the drawing
+const ARRIVE = 0.0051;
 
 export function mount(el, app) {
   const L = { app, el, st: null, tab: 'points', chamfer: false, shown: false, mode: { x: 'abs', z: 'abs' }, inc: { x: 0, z: 0 }, go: null, from: {}, runs: null, waits: new Set() };
@@ -41,13 +41,13 @@ export function mount(el, app) {
   const zb = zerosButton(L), dro = h('div.ldro', {}, ax.x.root, ax.z.root, zb);
   const tabs = h('div.ltabs', {}, TABS.map(([k, l]) => h('button', { 'data-t': k, onclick: () => openTab(k) }, l)));
   const strip = h('div.lstrip', {}, h('b', {}, ''), h('div.segs'));
-  const cv = h('canvas'), tools2 = h('div.stagebtns'), stage = h('div.stage', {}, cv, tools2), side = h('div.side');
+  const tools2 = h('div.stagebtns'), stage = h('div.stage', {}, tools2), side = h('div.side');
   const again = overButton(app), barb = barButton(app), help = h('div.lhelp'), col = h('div.lcolumn', {}, stage, help, barb.el, again.el), body = h('div.lbody', {}, col, side), over = h('div.lover');
   const root = h('div.lathe', {}, dro, tabs, strip, body, over);
   el.append(root);
-  L.view = new PartView(cv, { onDim: (id) => (id === 'steps' ? null : L.panel && L.panel.onDim ? L.panel.onDim(id) : L.typeSize(id)),
-    onMark: (i, to, how) => L.panel && L.panel.onMark && L.panel.onMark(i, to, how), onTap: (q) => L.panel && L.panel.onTap && L.panel.onTap(q), onLine: (q, how, by) => !!(L.panel && L.panel.onLine) && L.panel.onLine(q, how, by) });
-  L.stageBtns = tools2; L.view.corner = OVER_W;
+  // the drawing of this screen. In Points it edits the shape; in the other tabs one cut is set and its sizes go to the panel of that cut
+  pointList(app); const ed = L.ed = pointsEditor(L, stage); L.view = ed.view;
+  L.stageBtns = tools2;
 
   L.toggleInc = toggleInc; L.first = first;
   function toggleInc(k) { if (!L.st) return; L.mode[k] = L.mode[k] === 'abs' ? 'inc' : 'abs'; if (L.mode[k] === 'inc') L.inc[k] = L.st[k].pos; numbers(); }

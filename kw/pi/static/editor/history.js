@@ -1,6 +1,6 @@
 // UNDO and REDO, one way for every place where a shape is changed (Points, DRO, Part; later the common editor). It keeps whole states: get() gives the
 // present one, set(state) puts one back. keep() is called BEFORE a change, or note() AFTER it when the change was made in place.
-import { h } from './ui.js';
+import { h } from '../ui.js';
 
 export function history(get, set, max = 100) {
   const past = [], future = []; let now = null;
