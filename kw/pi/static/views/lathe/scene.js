@@ -1,7 +1,7 @@
 // From the ELS status to the picture: bar, what will be cut, passes, sizes with their names, and the material that is still there.
 import { stairPasses } from '../../threads.js';
 import { originZ } from '../../tooldraw.js';
-import { MODE, passMode, stopOf, roles, names, farName, jobStep, dia, num, outside, depthOf, leftAfter, finishOf, taperInfo } from './model.js';
+import { MODE, passMode, stopOf, roles, names, jobStep, dia, num, outside, depthOf, leftAfter, finishOf, taperInfo } from './model.js';
 
 // what is known about the bar: z0 = where the metal starts, given = typed, taken by HERE or faced (otherwise a guess), at(z) = its Ø at z (0 = not known), part = part-model.js
 export const NOBAR = { z0: 0, given: false, d: 0, at: () => 0, part: null };
@@ -14,7 +14,7 @@ export function onPart(s, part, bore = 0) {
 // geometry of the present cycle, null when it is not complete
 export function geometry(st, tool, B = NOBAR) {
   const part = B.part && B.part.known ? B.part : null;
-  const r = roles(st), v = r.map((k) => stopOf(st, k)), m = st.mode, out = outside(st); if (v[2] === null || v[3] === null || (m !== MODE.CUT && (v[0] === null || v[1] === null))) return null;
+  const r = roles(st), v = r.map((k) => stopOf(st, k)), m = st.mode, out = outside(st); if (v[2] === null || v[3] === null || (m !== MODE.CUT && (v[0] === null || v[1] === null)) || (m === MODE.TAPER && st.ratioSet === false)) return null;      // a taper without an angle is nothing: no 1 : 1 by itself
   const xs = Math.abs(v[2]), xe = Math.abs(v[3]), zc = st.cutoff && st.len != null ? st.len + (st.edge === 'tail' ? 0 : st.blade || 2) : st.z.pos, zs = m === MODE.CUT ? zc : v[0], ze = m === MODE.CUT ? zc : v[1], ti = m === MODE.TAPER ? taperInfo(st) : null;
   const wall = part ? Math.max(part.max() / 2, xe + 0.5) : Math.max(xe * 1.35, xe + 6), big = out ? Math.max(xs, xe, part ? part.max(-Infinity, Math.max(zs, ze) + 5) / 2 : 0) : wall, face = m === MODE.FACE ? (B.given ? B.z0 : Math.min(B.z0, zs)) : B.z0;
   return { mode: m, out, xs, xe, zs, ze, D: depthOf(st) || 0, w: st.cutoff ? st.blade || 2 : tool && tool.width ? Number(tool.width) : 2, left: !st.cutoff || st.edge !== 'tail', R: m === MODE.THREAD && !out ? (part ? wall : Math.max(xs, xe) * 1.35 + 3) : big, bore: out ? 0 : m === MODE.THREAD ? Math.min(xs, xe) : xs,
@@ -83,13 +83,8 @@ export function cycleScene(st, { tool, tail, typed = '', only = null, bar: B = N
     const far = (o) => Math.max(room.z1 * 0.8, (o ?? -4) + 3);    // the empty end lies further to the chuck than the other one
     const near = (o) => Math.min(-4, (o ?? Infinity) - 3);
     D.push(asked(set(1, { type: 'z', z: v[1] ?? (lh ? near(v[0]) : far(v[0])) }), 1), asked(set(0, { type: 'z', z: v[0] ?? (lh ? far(v[1]) : near(v[1])) }), 0));
-  } else {
-    D.push(asked(set(2, { type: 'dia', z: un, r: xs ?? xt }), 2));
-    if (m === MODE.TAPER) {
-      D.push(asked(set(3, { type: 'dia', z: Math.max(f0 + 0.5, zSt), r: xe ?? R * 0.6 }), 3));
-      const a = step && step.k === 'thick', val = ti.d; D.push({ id: 'thick', type: 'dia', label: farName(st) + (a ? '?' : ''), z: v[1] === null ? mid : Math.min(ti.z ?? zEnd, zEnd), r: val ? val / 2 : R * 0.85, value: a && typed ? typed : val === undefined ? null : num(val), state: lock ? 'read' : a ? 'ask' : val === undefined ? 'empty' : 'set' });
-    } else D.push(asked(set(3, { type: 'dia', z: mid, r: xe ?? R * (out ? 0.75 : 0.7) }), 3));
-    D.push(asked(set(1, { type: 'z', z: zEnd }), 1), asked(set(0, { type: 'z', z: v[0] ?? f0 }), 0));
+  } else if (m !== MODE.TAPER) {      // the sizes of a taper are made by editor/taper.js
+    D.push(asked(set(2, { type: 'dia', z: un, r: xs ?? xt }), 2), asked(set(3, { type: 'dia', z: mid, r: xe ?? R * (out ? 0.75 : 0.7) }), 3), asked(set(1, { type: 'z', z: zEnd }), 1), asked(set(0, { type: 'z', z: v[0] ?? f0 }), 0));
   }
   if (st.guide) s.guide = st.guide.axis === 'x' ? { x: st.guide.target } : { z: st.guide.target };
   s.tool = { x: st.x.pos, z: originZ(toolFor(st, tool), zt), at: zt, shape: toolFor(st, tool) };      // Z of a blade is its chuck-side edge

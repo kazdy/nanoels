@@ -96,8 +96,12 @@ export class PartView {
     for (const d of dims) { for (const z of [d.z, d.z0, d.z1]) if (Number.isFinite(z) && d.state !== 'ask') zs.push(z); if (Number.isFinite(d.r) && d.state !== 'ask') rs.push(d.r); }
     for (const t of s.threads || []) zs.push(t.z0, t.z1);
     zs.push(bar.z0 ?? 0);
-    const room = s.room || {}; if (room.r) rs.push(room.r);
-    let work = Math.max(6, ...zs, room.z1 ?? 0), right = Math.min(0, ...zs, room.z0 ?? 0), R = Math.max(4, ...rs);
+    // The part decides the picture: the room kept for a tool (or for the bar) may add a margin, never more. A tool that stands far away does not shrink the part
+    // to a strip, it is an arrow at the edge with its distance (drawToolAt)
+    const room = s.room || {}, solid = !!((s.final && s.final.length) || (s.finalIn && s.finalIn.length) || (s.marks && s.marks.length) || s.model), cz1 = Math.max(6, ...zs), cz0 = Math.min(0, ...zs), cR = Math.max(4, ...rs), span = cz1 - cz0, wide = solid ? Math.max(10, 0.35 * span) : Infinity;
+    this.core = { z0: cz0, z1: cz1, r: cR };
+    if (room.r) rs.push(solid ? Math.min(room.r, cR + Math.max(6, 0.35 * cR)) : room.r);
+    let work = Math.max(6, ...zs, Math.min(room.z1 ?? 0, cz1 + wide)), right = Math.min(0, ...zs, Math.max(room.z0 ?? 0, cz0 - wide)), R = Math.max(4, ...rs);
     const dia = dims.some((d) => d.type === 'dia' || d.type === 'angle'), bot = dims.some((d) => d.type === 'z' || d.type === 'len');
     this.topBand = dia ? TAG.h + 12 : s.title ? 40 : 14; this.botBand = (s.scales === false ? 6 : SCALE_B) + (bot ? TAG.h + 26 : 6) + (s.pad || 0);
     this.right = s.scales === false ? 8 : SCALE_R;
@@ -397,14 +401,16 @@ export class PartView {
     const W = this.w - this.right, H = this.h - (this.s.scales === false ? 0 : SCALE_B), r = Math.abs(t.x), x = this.X(t.z), xz = this.X(t.at ?? t.z), y = this.Y(r), P = this.P, tool = t.shape || t.tool || { kind: 'turn' };
     c.save(); c.beginPath(); c.rect(0, 0, W, H); c.clip();
     c.strokeStyle = P.ask; c.globalAlpha = 0.4; c.lineWidth = 1; c.setLineDash([5, 5]); c.beginPath(); c.moveTo(xz, this.oy); c.lineTo(xz, H); c.moveTo(x, y); c.lineTo(W, y); c.stroke(); c.setLineDash([]); c.globalAlpha = 1;
+    this.toolAway = 0;
     if (x > -10 && x < W + 12 && y < H + 4) {
       const opt = { minInsert: this.s.scale ? 22 : 38, maxInsert: this.s.scale ? 0 : 84, live: t.live, ang: t.ang }, veil = this.s.front && (this.s.marks || []).some((m) => { const mx = this.X(m.z), my = this.Y(m.r); return mx > x - 24 && mx < x + 110 && my > y - 20; });
       if (veil) { const q = this.veil || (this.veil = document.createElement('canvas')); q.width = this.cv.width; q.height = this.cv.height; const g = q.getContext('2d'); g.setTransform(this.dpr, 0, 0, this.dpr, 0, 0); drawTool(g, tool, this.k, x, y, opt); c.globalAlpha = 0.65; c.drawImage(q, 0, 0, this.w, this.h); c.globalAlpha = 1; }
       else drawTool(c, tool, this.k, x, y, opt);
       if (t.feed) this.feedArrow(c, x, y, t, tool);
     } else {                                                    // outside the picture: say where it is
-      const ax = Math.max(24, Math.min(W - 24, x)), ay = Math.max(this.oy + 24, Math.min(H - 24 - (this.s.pad || 0), y)), a = Math.atan2(y - ay, x - ax);
-      c.fillStyle = '#FFDB73'; c.translate(ax, ay); c.rotate(a); c.beginPath(); c.moveTo(16, 0); c.lineTo(-10, -13); c.lineTo(-10, 13); c.closePath(); c.fill();
+      const ax = Math.max(24, Math.min(W - 24, x)), ay = Math.max(this.oy + 24, Math.min(H - 24 - (this.s.pad || 0), y)), a = Math.atan2(y - ay, x - ax), K = this.core, away = K ? Math.hypot(Math.max(0, K.z0 - t.z, t.z - K.z1), Math.max(0, r - K.r)) : 0; this.toolAway = away;
+      c.fillStyle = '#FFDB73'; c.save(); c.translate(ax, ay); c.rotate(a); c.beginPath(); c.moveTo(16, 0); c.lineTo(-10, -13); c.lineTo(-10, 13); c.closePath(); c.fill(); c.restore();
+      if (away > 0.5) { const q = `${away >= 10 ? Math.round(away) : Math.round(away * 10) / 10} mm`; c.font = `600 22px ${FONT}`; const w = c.measureText(q).width + 14, bx = Math.max(4, Math.min(W - w - 4, ax - w / 2 - Math.cos(a) * 44)), by = Math.max(this.oy + 2, Math.min(H - 30 - (this.s.pad || 0), ay - 15 - Math.sin(a) * 36)); c.beginPath(); c.roundRect(bx, by, w, 28, 7); c.fillStyle = P.bg; c.fill(); c.strokeStyle = '#FFDB73'; c.lineWidth = 1.5; c.stroke(); c.fillStyle = '#FFDB73'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(q, bx + w / 2, by + 15); }
     }
     c.restore(); this.nearLimit(c, t);
     if (this.lensOn) { const q = this.lensOn, lx = q.ox - t.z * q.k, ly = q.oy + r * q.k; if (Math.hypot(lx - q.cx, ly - q.cy) < q.rad * 1.5) { c.save(); c.beginPath(); c.arc(q.cx, q.cy, q.rad - 1, 0, 7); c.clip(); drawTool(c, tool, Math.min(q.k, 12), lx, ly, {}); c.restore(); } }

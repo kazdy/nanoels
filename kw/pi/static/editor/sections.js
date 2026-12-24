@@ -68,7 +68,7 @@ export function edgeCuts(e, P) {
 
 // s = a section, a stretch or an edge as { z0: z, z1: z, d0: d, d1: d }
 export async function cut(app, key, s) {
-  const L = app.lathe, P = app.points, f0 = P.faceZ(), bar = P.part.at(s.z1 ?? 1e6) || P.shape.max, front = s.z0 <= f0 + 0.01, tab = key.replace(/In$/, ''); if (app.go('lathe') === false) return; await L.openTab(tab); const E = app.els;
+  const L = app.lathe, P = app.points, f0 = P.faceZ(), bar = P.part.at(s.z1 ?? 1e6) || P.shape.max, front = s.z0 <= f0 + 0.01, tab = key.replace(/In$/, ''); const from = app.current; if (app.go('lathe') === false) return; await L.openTab(tab); L.backTo = from === 'dro' ? 'dro' : null; const E = app.els;
   if (key === 'turn') await E.setup({ mode: MODE.TURN, aux: true, zr: f0 - 2, zl: s.z1, xo: -bar / 2, xi: -s.d0 / 2 });
   else if (key === 'bore') await E.setup({ mode: MODE.TURN, aux: false, zr: f0 - 2, ...(s.z1 === null ? {} : { zl: s.z1 }), xi: -s.d0 / 2 });
   else if (key === 'taper') { const cone = (s.d1 - s.d0) / (s.z1 - s.z0), air = front && s.d0 - cone > 0 ? 1 : 0; await E.setup({ mode: MODE.TAPER, aux: true, cone, zr: s.z0 - air, zl: s.z1, xo: -bar / 2, xi: -(s.d0 - cone * air) / 2 }); }

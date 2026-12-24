@@ -5,7 +5,7 @@
 //     look    only a picture, nothing can be changed; still: not even zoomed (a picture on a button)
 //     big     big X and Z stand above it (DRO): cross at the tool, distance axes, no sizes until something is chosen
 //     who     'els' = the ELS cuts it (CUT THIS SHAPE), 'hand' = the operator drives
-//     one()   the one cut that is set now { onDim(id) }: a tap on a size goes to it, the shape is not touched. null = the shape is edited
+//     one()   the one cut that is set now { onDim(id), number(id) }: a tap on a size goes to it, a pull on it changes it (number = what pullNumber wants), the shape is not touched. null = the shape is edited
 //     go(i)   the point becomes the target of the readouts. Nothing moves by itself
 //     may()   false while the machine runs; locked(): true = pulling is off, tapping works; line(): false = the line of the part is hidden; names(): beside the points
 //     head(b), foot(model), hint     what the screen adds above and below the list; more(id) = sizes that are not of the shape ('stick')
@@ -99,7 +99,7 @@ export function editor(place, S = {}) {
     if (id.startsWith('lx-')) { P.dropLine(+id.slice(3)); return; } if (id.startsWith('ln-') && !(P.sel && P.sel.edge && P.sel.edge.ln === +id.slice(3))) P.choose({ edge: { ln: +id.slice(3) } });
     const s = litOf(P); if (id === 'sec-d0' && s && s.kind === 'bar') { P.barSheet(); return; } askSize(ed, id).catch(err);
   };
-  gestures(view, { size, number: (id) => (one() || !may() || id.startsWith('lx-') ? null : pullSize(ed, id)), grab, tap, twice() { if (P.sel || before) { P.choose(before); before = null; } if (S.whole) S.whole(); } });
+  gestures(view, { size, number: (id) => (one() ? (one().number ? one().number(id) : null) : !may() || id.startsWith('lx-') ? null : pullSize(ed, id)), grab, tap, twice() { if (P.sel || before) { P.choose(before); before = null; } if (S.whole) S.whole(); } });
 
   // ---------------------------------------------------------------- for the screen
   ed.key = () => JSON.stringify([panelModel(ed), P.name]);

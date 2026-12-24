@@ -11,6 +11,12 @@ export function overButton(app) {
   return { el: b, paint(st) { const no = !st ? 'no link' : running(st) ? 'after STOP' : ''; if (why.textContent !== no) why.textContent = no; b.disabled = !!no; } };
 }
 
+// BACK TO DRO: a cut that was opened from the DRO (a section, an edge) brings the operator back to it with one tap; L.backTo says where from
+export function backButton(app) {
+  const b = h('button.backbtn', { 'data-k': 'back', onclick: () => { const L = app.lathe, to = L && L.backTo; if (L) L.backTo = null; if (to) app.go(to); } }, icon('dro'), h('b', {}, 'BACK TO DRO'));
+  return { el: b, paint(st) { const on = !!(app.lathe && app.lathe.backTo) && !!st; if (b.hidden === on) b.hidden = !on; } };
+}
+
 // BAR: stacked above START OVER, says where the bar starts and how thick it is; a tap opens the sheet that sets both
 export function barButton(app) {
   const lab = h('span', {}, 'BAR'), d = h('b'), z = h('i'), b = h('button.barbtn', { 'data-k': 'bar', onclick: () => app.points && app.points.barSheet() }, lab, d, z); let hooked = false, last = null;
@@ -81,7 +87,7 @@ export const HELP = {
   cutoff: 'Cuts the finished part off the bar. Touch the bar and press the blue button, then type how long the part is. START drives the blade there.',
   thread: 'Cuts a thread with the thread tool, in many light passes. Turn the bar to size first. Then pick the thread and set its start and its end.',
   tap: 'Cuts a thread with a tap or a die in the tailstock. The chuck turns forward and a little back by itself, you follow with the tailstock.',
-  taper: 'Cuts a cone. Pick the taper, drive to where it starts and press the blue button, then say its small and its big end.',
+  taper: 'Cuts a cone. Give three of the four numbers: small end, big end, length, angle. The fourth is worked out. Tap calc to choose which.',
   chamfer: 'Takes the sharp edge off, at 45°. Touch the Ø next to the edge and press the blue button, then tap how big.',
   feed: 'Moves the tool evenly while the bar turns. Choose the feed and the direction. START goes until STOP or until a limit.',
   program: 'Cuts a whole part by itself. Make it in Part or take a ready one from Library and send it to the lathe, then START.',
