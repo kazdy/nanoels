@@ -132,7 +132,10 @@ Joystick is optional, and disabled by default in `h5.ino`. A 1-, 2-, or 3-axis p
 
 ## Scale terminals
 
-Scale terminals aren't used in the code yet.
+KW fork: the X scale is read on `XSCALE` (GPIO 39 and 40) and the Z scale on `ZSCALE` (GPIO 9 and 12), with the pulse counters of the X and Z handwheels, so an axis has either a handwheel or a scale. **These inputs go straight to the ESP32: 3.3 V only.** A scale with 5 V TTL or RS422 output needs a receiver powered from 3.3 V in between (KW-IO has an AM26LV32). Set them in MENU, scales: installed, counts per mm, direction. Without a scale nothing changes. See [kw_scale.h](kw_scale.h).
+
+- With the motor released or the half nut open the position comes from the scale. The motor takes over from there without a move.
+- `X and Z servo off: separately` needs its own enable wire for each servo (X_ENA, Z_ENA). KW-IO v4 has one common AX_EN, so the default is `together`.
 
 ## Mounting options
 

@@ -49,6 +49,34 @@ struct Machine {
 };
 static Machine m;
 
+// The slides: what the hand and the motor do to them, and the glass scales on them (Z on GPIO 9/12, X on 39/40). In motor steps, the
+// place in the machine. The motor carries a slide only while its servo has torque; the half nut (Z) can be open; lash: the nut is
+// so much looser than the screw. The crank moves a slide only when the servo is off or the half nut is open.
+struct Slide {
+  Axis* a; int gpio; double mot = 0, carr = 0, off = 0, lash = 0, crank = 0, counts = 0, perMm = 200; int falls = 0; bool open = false, slip = false, rev = false, cable = true, blocked = false; uint64_t onAt = 0, looseAt = 0;
+  double k() const { return a->motorSteps * 10000.0 / a->screwPitch; }              // steps per mm
+  bool torque() const { return m.pilz && !m.estop && !m.alarm && hostBoard.outputs() >> KW3A_AXEN & 1 && (!kwScaleSep || hostPins[a->ena]); }
+  bool installed() const { return kwScale[a == &z].on; }
+  void place() { mot = carr = kwPlace(a); off = 0; counts = 0; falls = hostFalls[a->step]; }
+  void step(double dt) {
+    int n = hostFalls[a->step] - falls; falls += n; bool t = torque();
+    if (!t) looseAt = kwNowUs; else onAt = kwNowUs;
+    if (n && installed()) {
+      if (!t && kwNowUs - onAt > 20000) fail("%c: a step while the servo is off", a->name);      // an alarm needs a moment to be read
+      else if (t && kwNowUs - looseAt < (uint64_t) (kwScaleWait * 1000 * 0.9)) fail("%c: a step %d ms after the servo came on", a->name, (int) ((kwNowUs - looseAt) / 1000));
+    }
+    if (t && !slip) mot += n * (hostPins[a->dir] ^ a->invertStepper ? 1 : -1);
+    double was = carr; blocked = crank && t && !open;
+    if (crank && (!t || open || lash > 0)) carr += crank * dt;
+    if (!t) off = std::max(carr - mot, std::min(carr - mot + lash, off));           // the free screw turns with the slide
+    if (!open) carr = std::max(mot + off - lash, std::min(mot + off, carr));
+    double c = (carr - was) / k() * perMm * (rev ? -1 : 1) + counts; int i = (int) c; counts = c - i;
+    if (i && cable) for (HostPcnt* p : hostPcnt) if (p->gpio == gpio) p->add(p->chans == 2 ? i : i / 2);
+  }
+  void nut(bool o) { if (open && !o) off = carr - mot; open = o; }
+};
+static Slide slide[2] = {{&x, 39}, {&z, 9}};
+
 // the Nextion: understands only its own baud rate, answers sendme (up to the rate "best"), comes up at 115200
 struct Display {
   int baud = 115200, best = 921600, draws = 0; bool deaf = false, junk = false;
@@ -88,7 +116,7 @@ static std::string pathText() {
 static uint64_t lastStart = 0, lastNum = 0; static bool pinging = true, wasOn = false; static uint64_t holdSince = 0;
 static int nMoves = 0, lastX = 0, lastZ = 0;
 static void watch() {                         // rules that hold in every scenario
-  int gx = x.posGlobal, gz = z.posGlobal;
+  int gx = hostFalls[x.step], gz = hostFalls[z.step];                              // pulses, not the position: a slide moved by hand sends none
   bool moved = gx != lastX || gz != lastZ; lastX = gx; lastZ = gz; if (moved) nMoves++;
   if (kwUiActive()) {
     if (moved && !isOn && !x.movingManually && !z.movingManually && kwNowUs - lastNum > 60000000) fail("an axis moves without START and without the joystick (X %.3f Z %.3f)", toolD(), toolZ());
@@ -104,11 +132,11 @@ static void step(double ms) {
   for (uint64_t end = kwNowUs + (uint64_t) (ms * 1000); kwNowUs < end;) {
     kwNowUs += dt; m.at += dt;
     if (m.at % 5000 < (uint64_t) dt) m.panel();
-    m.spin(dt / 1e6);
+    m.spin(dt / 1e6); for (Slide& q : slide) q.step(dt / 1e6);
     if (pinging && m.at % 1000000 < (uint64_t) dt) { std::string t = "{\"t\":\"ping\"}"; kwHandleWsText(0, (uint8_t*) t.data(), t.size()); }
     loop();
     if (m.at % 200 < (uint64_t) dt) hostRunTasks();
-    if (x.posGlobal != lastX || z.posGlobal != lastZ) rawStep();
+    if (hostFalls[x.step] != lastX || hostFalls[z.step] != lastZ) rawStep();
     watch();
   }
 }
@@ -140,12 +168,14 @@ static std::string jget(const std::string& key) {      // "gc.prog" from the sta
   if (s.size() > 1 && s[0] == '"') { std::string u; for (size_t i = 1; i + 1 < s.size(); i++) { if (s[i] == '\\') i++; u += s[i]; } return u; }
   return s;
 }
-static double markZ = 0, markT = 0, markM = 0;       // "mark": where the tool and the spindle were; zturn = how far the tool is off the thread since then
+static double markZ = 0, markT = 0, markM = 0, markC = 0;       // "mark": where the tool and the spindle were; zturn = how far the tool is off the thread since then
 static double machZ() { return (double) (z.pos + kwFrame(&z)) * z.screwPitch / z.motorSteps / 10000; }      // the place in the machine: a new zero does not move it
 static std::string num(double v) { char b[32]; snprintf(b, sizeof(b), "%.4f", v == 0 ? 0.0 : v); return b; }
 static std::string get(const std::string& k) {
   auto dia = [&](const char* q) { std::string v = jget(q); return v == "null" ? v : num(-2 * atof(v.c_str())); };
   auto plain = [&](const char* q) { std::string v = jget(q); return v == "null" ? v : num(atof(v.c_str())); };
+  if (k == "cd") return num(-2 * (slide[0].carr - kwFrame(&x) + x.originPos) / slide[0].k());      // where the slides really are, as the screen should show it
+  if (k == "cz") return num((slide[1].carr - kwFrame(&z) + z.originPos) / slide[1].k());
   if (k == "d") return num(toolD()); if (k == "z") return num(toolZ());   // where the tool is now; the status may be 100 ms old
   if (k == "xo") return dia("x.stopB"); if (k == "xi") return dia("x.stopA");
   if (k == "zr") return plain("z.stopB"); if (k == "zl") return plain("z.stopA");
@@ -156,6 +186,7 @@ static std::string get(const std::string& k) {
   if (k == "path") return pathText();
   if (k == "zturn") return num(toolZ() - markZ - atof(jget("pitch").c_str()) * (m.total - markT));
   if (k == "zphase" || k == "zoff") { double p = atof(jget("pitch").c_str()), v = std::remainder(machZ() - markM - p * (m.total - markT), std::fabs(p)); return num(k == "zoff" ? std::fabs(v) : v); }
+  if (k == "coff") return num(std::fabs(std::remainder(slide[1].carr / slide[1].k() - markC - atof(jget("pitch").c_str()) * (m.total - markT), atof(jget("pitch").c_str()))));   // zoff of the carriage itself
   if (k == "err") { for (size_t i = wsOut.size(); i-- > 0;) if (wsOut[i].find("\"t\":\"err\"") != std::string::npos) { std::string keep = status; status = wsOut[i]; std::string r = jget("msg"); status = keep; return r; } return "null"; }
   if (k == "nxbaud") return std::to_string(disp.baud); if (k == "espbaud") return std::to_string(Serial1.baud); if (k == "draws") { int n = disp.draws; disp.draws = 0; return std::to_string(n); }
   return jget(k);
@@ -189,7 +220,7 @@ static void command(const std::string& line) {
   else if (c == "hold") { m.cstop = true; step(v); m.cstop = false; step(60); }          // STOP held for ms
   else if (c == "estop") m.estop = v != 0; else if (c == "alarm") m.alarm = v != 0; else if (c == "lock") press(m.lock); else if (c == "carriage") { m.carriage = v != 0; step(60); }
   else if (c == "mode") { m.manual = a == "manual"; step(100); }          // the MODE lever: closed = MANUAL
-  else if (c == "mark") { markZ = toolZ(); markM = machZ(); markT = m.total; quiet = true; }
+  else if (c == "mark") { markZ = toolZ(); markM = machZ(); markC = slide[1].carr / slide[1].k(); markT = m.total; quiet = true; }
   else if (c == "dir") m.dir = a == "F" ? 1 : a == "R" ? -1 : 0; else if (c == "auto") m.automatic = v != 0, m.perm = false; else if (c == "pot") m.pot = v;
   else if (c == "key") for (char k : a) { m.key = k == '.' ? 'D' : k; if (k == '#') lastNum = 0; step(40); m.key = 0; step(40); }
   else if (c == "nx") { std::istringstream l(a); int code; while (l >> code) { if (code == KW_TAP_OUT || (code >= KW_MAN_XIN && code <= KW_MAN_THREAD)) lastStart = kwNowUs; kwPushAction(code, true); step(60); } }   // BACK OUT ends a PAUSE
@@ -202,8 +233,19 @@ static void command(const std::string& line) {
   else if (c == "go") {                                   // the tool is moved by hand to Ø d, Z z
     double d = v, zz = atof(a.c_str() + a.find(' ')); step(60);
     int nx = (int) std::lround(-d / 2 * 10000 * x.motorSteps / x.screwPitch) - x.originPos - x.pos, nz = (int) std::lround(zz * 10000 * z.motorSteps / z.screwPitch) - z.originPos - z.pos;
-    x.pos += nx; x.motorPos += nx; x.posGlobal += nx; z.pos += nz; z.motorPos += nz; z.posGlobal += nz; lastX = x.posGlobal; lastZ = z.posGlobal; x.pendingPos = z.pendingPos = 0;
+    x.pos += nx; x.motorPos += nx; x.posGlobal += nx; z.pos += nz; z.motorPos += nz; z.posGlobal += nz; x.pendingPos = z.pendingPos = 0; for (Slide& q : slide) q.place(); kwScale[0].fresh = kwScale[1].fresh = true;
   }
+  else if (c == "crank") {                                // the hand turns the handle of a slide, 5 mm/s
+    Slide& q = slide[a[0] == 'z']; double d = atof(a.c_str() + 1) * (a[0] == 'z' ? 1 : -0.5); int f = q.falls; bool idle = !q.a->pendingPos && !isOn;
+    q.crank = (d < 0 ? -5 : 5) * q.k(); double left = std::fabs(d) / 5 * 1000; step(left); bool no = q.blocked; q.crank = 0; step(60);
+    if (no && q.lash == 0) fail("the crank of %c is blocked: the servo holds it", a[0]);
+    if (idle && q.falls != f) fail("the motor of %c worked against the hand", a[0]);
+  }
+  else if (c == "reload") { Preferences p; p.begin("h5"); for (KwScale& s : kwScale) s = KwScale(); kwScaleSep = false; kwScaleLimDu = kwScaleWait = 0; kwScaleLoad(p); }      // the settings as after switching on
+  else if (c == "nut") slide[1].nut(a == "open");
+  else if (c == "slip") { slide[a[0] == 'z'].slip = atof(a.c_str() + 1) != 0; }           // the motor turns, the slide does not
+  else if (c == "lash") { for (Slide& q : slide) q.lash = v * q.k(); }
+  else if (c == "glass") { std::istringstream l(a); std::string w; double n; l >> w >> n; Slide& q = slide[w == "z"]; q.rev = n < 0; q.perMm = std::fabs(n); q.cable = n != 0; }   // what the scale on the machine gives: counts per mm, - = the other way, 0 = cable off
   else if (c == "zero") { double d = v, zz = atof(a.c_str() + a.find(' ')); x.originPos = (int) std::lround(-d / 2 * 10000 * x.motorSteps / x.screwPitch) - x.pos; z.originPos = (int) std::lround(zz * 10000 * z.motorSteps / z.screwPitch) - z.pos; kwOriginSet(0); kwOriginSet(1); }
   else if (c == "joy") { std::istringstream l(a); std::string w; double ms = 100; l >> w >> ms; m.joyX = w == "in" ? 1 : w == "out" ? -1 : 0; m.joyZ = w == "left" ? 1 : w == "right" ? -1 : 0; step(ms); if (l >> w) return; m.joyX = m.joyZ = 0; step(150); }   // "joy in 500 keep": stays deflected
   else if (c == "joy0") m.joyX = m.joyZ = 0;

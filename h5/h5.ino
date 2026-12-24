@@ -3833,6 +3833,7 @@ struct Axis {
   long pulsePos;
   long pulsePosAvg;
   PulseCounter pulseCounter;
+  volatile bool kwFree; // KW fork: os z linialem puszczona, pozycja idzie za suportem, krokow nie wolno
 };
 
 void initAxis(Axis* a, char name, bool active, bool rotational, float motorSteps, float screwPitch, float pulsePerRevolution, long speedStart, long speedManualMove,
@@ -7440,6 +7441,7 @@ void taskMoveZ(void *param) {
       taskYIELD();
       continue;
     }
+    if (!kwAxisTake(&z, pulseDelta ? NULL : left ? &buttonLeftPressed : &buttonRightPressed)) { taskYIELD(); continue; } // KW fork: os z linialem najpierw lapie serwo
     int sign = pulseDelta == 0 ? (left ? 1 : -1) : (pulseDelta > 0 ? 1 : -1);
     bool stepperOn = true;
     stepperEnable(&z, true);
@@ -7515,6 +7517,7 @@ void taskMoveX(void *param) {
       taskYIELD();
       continue;
     }
+    if (!kwAxisTake(&x, pulseDelta ? NULL : up ? &buttonUpPressed : &buttonDownPressed)) { taskYIELD(); continue; } // KW fork
     x.movingManually = true;
     x.speedMax = getStepMaxSpeed(&x);
     stepperEnable(&x, true);
@@ -8129,9 +8132,9 @@ void startPulseCounter(PulseCounter pulseCounter, int gpioA, int gpioB) {
 void taskAttachInterrupts(void *param) {
   startPulseCounter(PULSE_COUNTER_SPINDLE, ENC_A, ENC_B);
   if (!kwIoPresent()) { // KW fork: na KW-IO to linie CS
-    startPulseCounter(PULSE_COUNTER_Z, Z_PULSE_A, Z_PULSE_B);
-    startPulseCounter(PULSE_COUNTER_X, X_PULSE_A, X_PULSE_B);
-  }
+    if (!kwScaleStart(&z)) startPulseCounter(PULSE_COUNTER_Z, Z_PULSE_A, Z_PULSE_B); // linial zajmuje licznik pokretla
+    if (!kwScaleStart(&x)) startPulseCounter(PULSE_COUNTER_X, X_PULSE_A, X_PULSE_B);
+  } else { kwScaleStart(&z); kwScaleStart(&x); }
   startPulseCounter(PULSE_COUNTER_Y, Y_PULSE_A, Y_PULSE_B);
   pulseCountersReady = true;
   vTaskDelete(NULL);
@@ -8196,7 +8199,7 @@ void applyStarts() {
 // Keep code in this method to absolute minimum to achieve high stepper speeds.
 void IRAM_ATTR onAsyncTimer() {
   Axis* a = getAsyncAxis();
-  if (!isOn || a->movingManually || (mode != MODE_ASYNC && mode != MODE_Y)) {
+  if (!isOn || a->movingManually || a->kwFree || (mode != MODE_ASYNC && mode != MODE_Y)) {
     return;
   } else if (dupr > 0 && a->pos < a->leftStop) {
     if (a->pos <= a->motorPos) {
@@ -9103,6 +9106,7 @@ void moveAxis(Axis* a) {
     return;
   }
 
+  if (a->kwFree) return; // KW fork: serwo puszczone albo jeszcze nie trzyma
   unsigned long nowUs = micros();
   float delayUs = 1000000.0 / a->speed;
   if (nowUs - a->stepStartUs < delayUs - 5) {
@@ -9974,6 +9978,7 @@ void loop() {
   }
   applySettings();
   processSpindleCounter();
+  kwScaleTick(); // KW fork: linialy X i Z
   discountFullSpindleTurns();
   if (mode == MODE_JOYSTICK && spindlePosSync != 0 && !joystickLatheFeedCommandActive()) {
     cancelJoystickLatheSync();

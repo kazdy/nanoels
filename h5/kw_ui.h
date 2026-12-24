@@ -56,6 +56,10 @@ enum KwAdapterCode {
   KW_PICK = 400,         // 400 + n: szybki wybor kwPicks[n]; 500 + n: ten sam gwint, lewy
   KW_MAN_SET = 1200,     // MANUAL: 1200 + n = posuw wybranej osi n setnych mm na obrot (suwak, FINE / NORMAL / ROUGH); n 1..60
   KW_MAN_NEW = 1261,     // MANUAL, THREAD: NEW THREAD, zapomnij nitke; nastepny START THREAD zaczyna nowa
+  KW_SC = 1265,          // linialy, wpisana liczba: impulsy na mm X, Z, granica roznicy, czas serwa (ms)
+  KW_SC_ON = 1269,       // linial X zamontowany albo nie; +1 Z
+  KW_SC_REV = 1271,      // liczy w druga strone X; +1 Z
+  KW_SC_SEP = 1273,      // X_EN i Z_EN: osobno albo razem (AX_EN)
   KW_DEEP_OK = 1264,     // START odmowil: przejscie za gleboke; jedno dotkniecie ustawia tyle przejsc, ile trzeba (CUTOFF: peck)
   KW_PLIM = 1262,        // wpisana liczba: granica glebokosci przejscia (Ø) w stali; +1 w aluminium
 };
@@ -71,6 +75,7 @@ enum KwField { KW_FD_NONE = 0, KW_FD_ZR = 1, KW_FD_ZL = 2, KW_FD_XOUT = 3, KW_FD
                KW_FD_MEAS = 11 /* strona Measured Ø */, KW_FD_ZIS = 12 /* strona Z is */,
                KW_FD_BLADE = 71, KW_FD_PARTLEN = 72, KW_FD_PECK = 73 /* CUTOFF: kod - KW_FIELD_SET */,
                KW_FD_PLIM = 74 /* granica przejscia w stali, 75 w aluminium: kod KW_PLIM + (pole - 74) */,
+               KW_FD_SC = 76 /* linialy, 76..79: kod KW_SC + (pole - 76) */,
                KW_FD_TAPF = -19, KW_FD_TAPB = -18, KW_FD_TAPR = -17, KW_FD_TAPL = -16 /* TAP: kod - KW_FIELD_SET */ };
 
 // Szybki wybor posuwow i gwintow. du: 0,1 um / obrot; diaDu: srednica gwintu (0 = posuw).
@@ -98,6 +103,8 @@ struct KwAxisView {
   long stopADu, stopBDu;   // ograniczniki w ukladzie wyswietlanym
   bool hasGuide;
   long guideDu;     // cel prowadzenia w ukladzie wyswietlanym
+  bool scale, free; // jest linial; serwo puszczone: korba jest wolna, pozycja idzie z linialu
+  long scaleDu;     // miejsce z linialu w ukladzie wyswietlanym
 };
 
 // MANUAL (dzwignia MODE zwarta): ekran FEED Z / FEED X / THREAD, jeden ogranicznik na os
@@ -189,6 +196,10 @@ struct KwUiState {
   long passLimDu[2];    // bezpiecznik: najwiecej Ø na jedno przejscie, stal i aluminium (Face: polowa, w mm); 0 = brak
   bool alu;             // robota z Pi mowi: aluminium
   long stillDu;         // TAPER / TURN: ile Ø jeszcze zostalo do zdjecia (stozek juz prawie jest); 0 = nie wiadomo, liczy sie caly wymiar
+  int scMm[2];          // linialy X i Z: impulsow na mm, setne
+  bool scRev[2], scSep; // liczy w druga strone; osobne X_EN i Z_EN
+  long scLimDu;         // najwieksza roznica linialu i silnika w ruchu
+  int scWait;           // ms od wlaczenia serwa do pierwszego kroku
 };
 
 // Bezpiecznik glebokosci: najglebsze przejscie cyklu jest glebsze niz granica maszyny. eachDu: Ø (Face: mm), 0,1 um.
@@ -227,7 +238,7 @@ struct KwUiMem {
 
 class KwUi {
  public:
-  enum Page { MAIN = 0, MODES, NUM, AXIS_X, AXIS_Z, SETTINGS, PICK, FIELD, TAPER, PROGS, LIMITS, MAN_AXIS, MAN_LIST, MAN_NUM };
+  enum Page { MAIN = 0, MODES, NUM, AXIS_X, AXIS_Z, SETTINGS, PICK, FIELD, TAPER, PROGS, LIMITS, SCALES, MAN_AXIS, MAN_LIST, MAN_NUM };
 
   void begin(KwUiSink* sink, bool rounded);
   void render(const KwUiState& s);                  // rysuje tylko to, co sie zmienilo
@@ -306,6 +317,7 @@ class KwUi {
   void drawPick(const KwUiState& s);
   void drawProgs(const KwUiState& s);
   void drawSettings(const KwUiState& s);
+  void drawScales(const KwUiState& s);
   void drawAxisPage(const KwUiState& s, bool isX);
   void entry(const KwUiState& s, const char* title, const char* label, const char* v, int st, int back);
   void drawTaper(const KwUiState& s);

@@ -9,6 +9,9 @@
 # Nextion: nx CODE...        Pi: ws {json}  prog NAME text with \n  pi 0|1 (connection)  ping 0|1
 # Tool:   go Ø Z (moved by hand)  zero Ø Z (this place is called)      Time: wait MS  run [S] (until it stops or holds)
 #         spin K (the encoder counts K of the turning: 0 = stuck)  phase in|back|out|hold (TAP: until it is there)
+#         crank x ØMM | z MM (the hand turns the handle, 5 mm/s; the servo has to be off or the half nut open)  nut open|closed
+#         slip x|z 1|0 (the motor turns, the slide stands)  cd, cz: where the slides really are, coff: zoff of the carriage itself
+#         reload (the scale settings are read from the flash again)  lash MM (loose screw)  glass x|z COUNTS (what the scale gives per mm, - = the other way, 0 = cable off): only in "fw:"
 #         cut PASS POS (until the tool is there: Z, in FACE and GROOVE the Ø)  zabove Z (program)  still MS  moves MS
 # expect KEY=VALUE ; KEY~part of the text ; KEY!~part ; KEY>n ; KEY<n     (=n+-tolerance)
 #         nxrestart 1|0 (heard or not)  nxbest BAUD  nxdeaf 1|0  nxslow: the display, only in "fw:" scenarios
@@ -3048,3 +3051,400 @@ cut 1 5
 expect d=30.2+-0.03
 stop
 expect still=1
+# ------------------------------------------------------------------ scales on X and Z (2a): the crank and an open half nut
+== scales: not there = as always, the ELS knows nothing about the hand
+expect x.scale=null ; z.scale=null ; sc=null
+estop 1
+crank z 10
+crank x -4
+expect z=5 ; d=60 ; cz=15 ; cd=56 ; zero.x=false ; zero.z=false
+estop 0
+reset
+reset
+nut open
+crank z 5
+expect z=5 ; cz=20
+joy left 500
+expect cz=20 ; z>6 ; alarm=null
+== scales: settings from the Pi, wrong ones are refused
+ws {"t":"scales","id":1,"x":5}
+expect err~10 to 5000 ; x.scale=null
+ws {"t":"scales","id":1,"x":200,"limit":9}
+expect err~0.2 to 5 mm ; x.scale=null
+ws {"t":"scales","id":1,"wait":2500}
+expect err~0 to 2000 ms
+ws {"t":"scales","id":1,"x":200}
+expect err=null ; x.scale=-30 ; x.free=false ; z.scale=null ; sc.sep=false ; sc.limit=0.5 ; sc.wait=200
+ws {"t":"scales","z":1000,"zrev":false,"sep":true,"limit":0.8,"wait":300}
+expect err=null ; z.scale=5 ; sc.z=1000 ; sc.x=200 ; sc.sep=true ; sc.limit=0.8 ; sc.wait=300
+ws {"t":"scales","x":0}
+expect x.scale=null ; z.scale=5
+nx 1270
+expect z.scale=null ; sc=null
+nx 1269 1270 1273
+expect x.scale=-30 ; z.scale=5 ; sc.x=200 ; sc.z=1000 ; sc.sep=false
+key 0.3
+nx 1267
+expect sc.limit=0.3
+key 100
+nx 1265
+key 250
+nx 1268
+expect sc.x=100 ; sc.wait=250 ; num.active=false
+key 7
+nx 1266
+expect sc.z=1000 ; prompt~10 to 5000
+ws {"t":"scales","z":200}
+mode manual
+nx 356
+ws {"t":"scales","id":1,"x":200}
+expect on=true ; err=mode is on ; sc.x=100
+== scales: hand crank with the servos off (E-STOP), then the servos take over without a step
+ws {"t":"scales","x":200,"z":200}
+ws {"t":"limit","which":"chuck","pos":60}
+estop 1
+expect x.free=true ; z.free=true
+crank z 10
+crank x -4
+expect z=15 ; cz=15 ; d=56 ; cd=56 ; z.scale=15 ; x.scale=-28 ; lim.chuck=60
+expect zero.x=true ; zero.z=true ; lim.ok=true
+crank z -3.21
+expect z=11.79 ; cz=11.79
+estop 0
+still 300
+reset
+still 500
+reset
+still 500
+expect x.free=false ; z.free=false ; z=11.79 ; d=56 ; cz=11.79 ; cd=56
+joy left 500
+expect z>12 ; z.free=false
+joy out 500
+expect d>57
+== scales: a servo alarm in a cut, the slides pushed by hand, the cycle starts again from the true place
+ws {"t":"scales","x":200,"z":200,"wait":100}
+go 40 1
+ws {"t":"setup","mode":4,"pitch":0.2,"passes":2,"zr":0,"zl":20,"xo":-20,"xi":-19}
+start
+start
+cut 1 5
+alarm 1
+expect on=false ; end=estop ; x.free=true ; z.free=true
+crank z -10
+crank x 8
+wait 200
+alarm 0
+estop 1
+estop 0
+reset
+reset
+wait 800
+start
+expect setup=3 ; prompt~Ø40 ; zero.x=true
+start
+run
+expect end=done ; dmin=38 ; zmax=20 ; cd=40 ; cz=0
+== scales: open half nut, the position comes from the scale, the nut closes and the motor goes on without a jump
+ws {"t":"scales","x":200,"z":200}
+nut open
+crank z 12.5
+wait 400
+expect z=17.5 ; cz=17.5 ; z.free=false
+crank z 0.05
+expect z=17.55 ; cz=17.55
+crank z -20
+expect z=-2.45 ; cz=-2.45
+nut closed
+still 600
+joy left 1000
+expect z>0 ; z.scale>0
+wait 400
+expect z.free=false ; alarm=null ; prompt!~off its scale
+== scales: open half nut before a cycle, the approach starts from the true place
+ws {"t":"scales","x":200,"z":200}
+ws {"t":"passlimit","steel":20,"alu":20}
+go 40 1
+ws {"t":"setup","mode":4,"pitch":0.2,"passes":1,"zr":0,"zl":20,"xo":-20,"xi":-18}
+nut open
+crank z 30
+nut closed
+start
+start
+run
+expect end=done ; dmin=36 ; zmax=31 ; cz=0 ; z=0 ; cd=40
+== scales: MANUAL, X and Z released separately, X is free while Z feeds
+ws {"t":"scales","x":200,"z":200,"sep":true,"wait":100}
+mode manual
+wait 800
+expect x.free=true ; z.free=true ; on=false
+crank x -6
+crank z 4
+expect d=54 ; z=9 ; cd=54 ; cz=9
+nx 356
+wait 1000
+expect on=true ; z.free=false ; x.free=true ; z>9.3
+crank x 2
+expect d=56 ; cd=56 ; on=true
+stop
+expect on=false ; z.free=false
+wait 800
+expect z.free=true
+crank z -5
+expect cd=56 ; d=56
+nx 354
+wait 1000
+expect on=true ; x.free=false ; z.free=true ; d<55.9
+crank z 3
+expect on=true
+stop
+mode auto
+wait 500
+expect x.free=false ; z.free=false
+still 500
+== scales: MANUAL, one common servo signal: both hold, like today
+ws {"t":"scales","x":200,"z":200}
+mode manual
+wait 1500
+expect x.free=false ; z.free=false
+nx 356
+wait 1000
+expect on=true ; x.free=false
+stop
+wait 1500
+expect z.free=false
+== scales: MANUAL THREAD holds Z between two STARTs, the same groove; X is free
+ws {"t":"scales","x":200,"z":200,"sep":true,"wait":100}
+mode manual
+go 40 5
+ws {"t":"setup","mode":0,"pitch":0.1}
+nx 363
+key 1.5
+nx 353
+nx 358
+wait 2000
+expect on=true ; man.same=true ; x.free=true
+mark
+stop
+wait 1500
+expect z.free=false ; x.free=true
+crank x 6
+joy right 1500
+crank x -6.4
+nx 358
+wait 2500
+expect on=true ; zoff<0.012 ; man.same=true
+stop
+nx 1261
+wait 900
+expect z.free=true
+== scales: joystick on a released axis, the servo comes on first
+ws {"t":"scales","x":200,"z":200,"sep":true,"wait":300}
+mode manual
+wait 800
+crank x -10
+expect d=50 ; x.free=true
+joy in 1500
+expect d<49 ; x.free=false
+wait 900
+expect x.free=true
+joy in 100
+wait 900
+still 300
+expect x.free=true
+== scales: START at once after MANUAL: no step before the servo holds
+ws {"t":"scales","x":200,"z":200,"sep":true,"wait":1200}
+ws {"t":"setup","mode":4,"pitch":0.2,"passes":1,"zr":0,"zl":10,"xo":-30,"xi":-29}
+mode manual
+wait 800
+crank z 3
+crank x 2
+mode auto
+start
+start
+expect on=true ; x.free=true ; z=8 ; d=62
+run
+expect end=done ; dmin=58 ; z=0 ; d=60 ; cd=60 ; cz=0
+== scales: motor off by key: free, no START, no joystick, the zero stays
+ws {"t":"scales","x":200,"z":200,"sep":true}
+ws {"t":"setup","mode":4,"pitch":0.2,"passes":1,"zr":0,"zl":20,"xo":-30,"xi":-29}
+nx 67
+expect x.ena=false ; x.free=true ; zero.x=true ; lim.ok=true
+crank x -7
+expect d=53 ; cd=53
+start
+expect on=false ; setup=0 ; prompt=The X motor is off
+joy in 300
+expect d=53 ; prompt=The X motor is off
+nx 67
+wait 400
+expect x.ena=true ; x.free=false ; d=53
+joy in 500
+expect d<53
+== scales: motor off by key with one common servo signal: both have to be off before the servos let go
+ws {"t":"scales","x":200,"z":200}
+nx 67
+expect x.free=true
+nx 81
+wait 200
+crank x -7
+crank z 7
+expect d=53 ; z=12 ; cd=53 ; cz=12
+nx 67 81
+still 500
+expect d=53 ; z=12 ; x.free=false
+== scales: the half nut opens while Z feeds: stop and say it, then the place is right
+ws {"t":"scales","x":200,"z":200}
+ws {"t":"limit","which":"chuck","pos":80}
+mode manual
+nx 356
+wait 500
+nut open
+wait 1500
+expect on=false ; end=error ; prompt~off its scale ; prompt~Half nut open ; prompt~Z stopped ; lim.ok=false
+wait 6000
+expect prompt~Z stopped
+wait 100
+expect cz<9 ; z.free=false
+nut closed
+nx 356
+wait 500
+expect on=true ; prompt!~stopped
+stop
+== scales: the half nut is open and the joystick is held: the screw stops, the place stays right
+ws {"t":"scales","z":200}
+nut open
+joy left 1500 keep
+still 300
+expect prompt~Z stopped ; prompt~0.5 mm ; cz=5
+joy0
+wait 600
+expect z=5 ; cz=5 ; z.scale=5
+nut closed
+joy left 800
+expect z>6 ; prompt!~stopped
+== scales: X slips in a cut: the cycle stops
+ws {"t":"scales","x":200,"z":200}
+go 40 1
+ws {"t":"setup","mode":4,"pitch":0.2,"passes":2,"zr":0,"zl":20,"xo":-20,"xi":-19}
+start
+start
+cut 1 5
+slip x 1
+run
+expect on=false ; end=error ; prompt~X stopped ; prompt~Ø 1 ; done=0
+wait 400
+still 500
+slip x 0
+wait 400
+expect cd=38.2 ; d=38.2
+start
+expect setup=3 ; prompt~Ø40
+== scales: a program stops when the carriage does not follow
+ws {"t":"scales","x":200,"z":200}
+prog slip G21\nG90\nG94\nG0 X40 Z2\nG1 Z20 F60\nG1 X44\n
+ws {"t":"select","name":"slip"}
+start
+start
+zabove 8
+slip z 1
+run
+expect on=false ; end=error ; prompt~Z stopped
+slip z 0
+wait 6000
+expect cz<9 ; prompt~Z stopped
+== STOP in a jog, then the joystick works again
+joy out 300 keep
+stop
+joy0
+wait 200
+go 60 5
+joy out 300
+expect d>60.5
+== fw: scales: settings are there after switching off
+ws {"t":"scales","x":123.5,"z":1000,"zrev":true,"sep":true,"limit":0.8,"wait":350}
+reload
+ws {"t":"scales","x":123.5}
+expect sc.x=123.5+-0.001 ; sc.z=1000 ; sc.xrev=false ; sc.zrev=true ; sc.sep=true ; sc.limit=0.8+-0.001 ; sc.wait=350
+== fw: scales: the counters overflow (31000), both ways and in both directions
+glass z 1000
+glass x -200
+ws {"t":"scales","x":200,"xrev":true,"z":1000}
+estop 1
+crank z 137
+crank x -58
+expect z=142+-0.002 ; cz=142+-0.002 ; d=2 ; cd=2
+crank z -300
+crank x 200
+expect z=-158+-0.002 ; cz=-158+-0.002 ; d=202
+estop 0
+reset
+reset
+wait 500
+joy left 20000
+expect z>-90 ; prompt!~stopped ; end=
+wait 400
+joy right 12000
+crank x 0
+expect prompt!~stopped
+== fw: scales: a loose screw (0.15 mm) moves nothing by itself, not in a cycle and not at rest
+lash 0.15
+ws {"t":"scales","x":200,"z":200}
+go 40 1
+ws {"t":"setup","mode":4,"pitch":0.2,"passes":3,"zr":0,"zl":20,"xo":-20,"xi":-18}
+start
+start
+run
+expect end=done ; dmin=36 ; zmax=20 ; z=0 ; d=40 ; cz=0+-0.16 ; cd=40+-0.31
+still 1000
+crank z 0.1
+crank z -0.1
+crank x 0.2
+still 1000
+expect z=0 ; d=40
+joy left 300
+still 500
+joy right 300
+still 1000
+== fw: scales: a loose screw does not move the groove of a MANUAL thread
+lash 0.15
+ws {"t":"scales","x":200,"z":200,"sep":true}
+mode manual
+nx 363
+key 1.5
+nx 353
+nx 358
+wait 2000
+mark
+stop
+joy right 1500
+wait 1000
+joy left 400
+joy right 700
+wait 1500
+nx 358
+wait 2500
+expect on=true ; zoff<0.012 ; coff<0.012 ; prompt!~stopped
+stop
+joy right 1500
+joy left 400
+wait 1000
+nx 358
+wait 2500
+expect on=true ; zoff<0.012 ; coff<0.012 ; prompt!~stopped
+== fw: scales: wrong direction, wrong measure or a cable that is off: the first long move stops
+glass z -200
+ws {"t":"scales","z":200}
+joy left 1000
+expect prompt~Z stopped ; z<5.5
+glass z 0
+wait 600
+joy left 1000 keep
+still 300
+expect prompt~Z stopped
+joy0
+glass z 100
+wait 600
+joy left 1000 keep
+still 300
+expect prompt~Z stopped
+joy0

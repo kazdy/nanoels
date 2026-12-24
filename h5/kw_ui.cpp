@@ -21,6 +21,7 @@ enum {
   U_MAIN = 1001, U_MODES, U_SETTINGS, U_AXIS_X, U_AXIS_Z, U_PICK, U_TAB_METRIC, U_TAB_INCH, U_PICK_HAND, U_DRO, U_TAPER, U_PROGS,
   U_PROG_PREV, U_PROG_NEXT, U_MORE, U_BORE, U_CHAMFER, U_CHAMFER45, U_SKIP, U_ZERO_Z, U_LIMITS, U_LIM_AGAIN, U_LIM_STEP /* + krok 0..4 */,
   U_MAN_AX = 1030 /* + 0 X, + 1 Z */, U_MAN_TAB = 1032 /* + 0..3 */, U_MAN_LIST = 1036, U_MAN_TYPE, U_MAN_PITCH, U_MAN_DIA, U_MAN_STOPAT, U_MAN_NEG, U_MAN_SLIDE,   // MANUAL
+  U_SCALES = 1050,
   U_FIELD = 1100,   // U_FIELD + KwField
 };
 
@@ -128,6 +129,10 @@ const char* kwFieldName(const KwUiState& s, int f) {
   if (f == KW_FD_PECK) return "peck every";
   if (f == KW_FD_PLIM) return "pass limit, steel";
   if (f == KW_FD_PLIM + 1) return "pass limit, aluminium";
+  if (f == KW_FD_SC) return "X scale, counts per mm";
+  if (f == KW_FD_SC + 1) return "Z scale, counts per mm";
+  if (f == KW_FD_SC + 2) return "stop when off by";
+  if (f == KW_FD_SC + 3) return "servo wait, ms";
   if (f == KW_FD_FEED) return s.mode == 7 || s.mode == 13 ? "pitch" : "feed";
   if (f == KW_FD_TAPF) return "turns forward";
   if (f == KW_FD_TAPB) return "turns back";
@@ -216,6 +221,7 @@ bool KwUi::askZero(const KwUiState& s) const {
 }
 
 int KwUi::field(const KwUiState& s) const {
+  if (page_ == FIELD && m_.field >= KW_FD_SC) return KW_SC + m_.field - KW_FD_SC - KW_FIELD_SET;
   if (page_ == FIELD && m_.field >= KW_FD_PLIM) return KW_PLIM + m_.field - KW_FD_PLIM - KW_FIELD_SET;
   if (page_ == FIELD) return m_.field == KW_FD_MEAS ? KW_MEASURED - KW_FIELD_SET : m_.field == KW_FD_ZIS ? KW_ZIS - KW_FIELD_SET : m_.field;
   if (page_ == TAPER) return KW_TAPER_HALF - KW_FIELD_SET;   // # = pol kata
@@ -530,13 +536,14 @@ KwTouch KwUi::touch(int x, int y, bool press) {
     pressedHit_ = h;
     switch (h.code) {
       case K_ON: pressedCode_ = K_ON; return r;
-      case U_MAIN: go(page_ == FIELD && m_.field >= KW_FD_PLIM ? SETTINGS : m_.back && page_ == FIELD ? LIMITS : MAIN); m_.back = false; return r;
+      case U_MAIN: go(page_ == FIELD && m_.field >= KW_FD_SC ? SCALES : page_ == FIELD && m_.field >= KW_FD_PLIM ? SETTINGS : m_.back && page_ == FIELD ? LIMITS : MAIN); m_.back = false; return r;
       case U_MODES: m_.more = false; go(MODES); return r;
       case U_MORE: m_.more = !m_.more; full_ = true; return r;
       case U_PROGS: go(PROGS); return r;
       case U_PROG_PREV: if (m_.progPage > 0) m_.progPage--; full_ = true; return r;
       case U_PROG_NEXT: m_.progPage++; full_ = true; return r;
       case U_SETTINGS: go(SETTINGS); return r;
+      case U_SCALES: go(SCALES); return r;
       case U_AXIS_X: go(AXIS_X); return r;
       case U_AXIS_Z: go(AXIS_Z); return r;
       case U_PICK: if (m_.pickTab == 0) m_.pickTab = 1; go(PICK); return r;
@@ -569,9 +576,10 @@ KwTouch KwUi::touch(int x, int y, bool press) {
     }
     if (h.code >= K_MODE_GEARS && h.code <= K_MODE_SLOT) { wantBore_ = wantChamfer_ = false; go(MAIN); }
     if (h.code == KW_CUTOFF || h.code == KW_TAP) { wantBore_ = wantChamfer_ = false; go(MAIN); }
-    if (h.code >= U_FIELD + KW_FD_TAPF && h.code <= U_FIELD + KW_FD_PLIM + 1) { m_.back = page_ == LIMITS; m_.field = h.code - U_FIELD; page_ = MAIN; go(FIELD); return r; }
-    if (h.code == KW_NUM_CANCEL || h.code == KW_ZIS || h.code == KW_MEASURED) go(page_ == FIELD && m_.field >= KW_FD_PLIM ? SETTINGS : m_.back && h.code != KW_ZIS ? LIMITS : MAIN);
+    if (h.code >= U_FIELD + KW_FD_TAPF && h.code <= U_FIELD + KW_FD_SC + 3) { m_.back = page_ == LIMITS; m_.field = h.code - U_FIELD; page_ = MAIN; go(FIELD); return r; }
+    if (h.code == KW_NUM_CANCEL || h.code == KW_ZIS || h.code == KW_MEASURED) go(page_ == FIELD && m_.field >= KW_FD_SC ? SCALES : page_ == FIELD && m_.field >= KW_FD_PLIM ? SETTINGS : m_.back && h.code != KW_ZIS ? LIMITS : MAIN);
     if (h.code == KW_PLIM || h.code == KW_PLIM + 1) go(SETTINGS);
+    if (h.code >= KW_SC && h.code <= KW_SC + 3) go(SCALES);
     if ((h.code >= KW_PICK && h.code < KW_PICK + 200) || (h.code >= KW_FIELD_SET && h.code < KW_SIDE) || (h.code >= KW_TAPER_HALF && h.code <= KW_TAPER_RATIO) || (h.code >= KW_BLADE && h.code <= KW_PECK) || (h.code >= KW_TAP_FWD && h.code <= KW_TAP_LEN) || (h.code >= KW_TAPER && h.code < KW_TAPER + KW_TAPER_COUNT) || (h.code >= KW_PROG && h.code < U_MAIN)) go(MAIN);
     if (page_ == MAN_AXIS && (h.code == K_Z || h.code == KW_MAN_HERE_X || h.code == KW_MAN_HERE_Z || h.code == KW_MAN_CLEAR_X || h.code == KW_MAN_CLEAR_Z)) go(MAIN);
     if (page_ == MAN_NUM && (h.code == KW_MAN_FEED || (h.code >= KW_MAN_STOP_X && h.code <= KW_MAN_STOP_Z) || h.code == KW_MAN_STOP_ZNEG)) go(MAIN);
@@ -870,6 +878,7 @@ void KwUi::render(const KwUiState& s) {
     case TAPER: drawTaper(s); break;
     case PROGS: drawProgs(s); break;
     case LIMITS: drawLimits(s); break;
+    case SCALES: drawScales(s); break;
     case MAN_AXIS: drawManAxis(s); break;
     case MAN_LIST: drawManList(s); break;
     case MAN_NUM: drawManNum(s); break;
@@ -1902,9 +1911,10 @@ void KwUi::drawSettings(const KwUiState& s) {
   cell(56, M, LY + ls, w, lh, "thread insert", s.sharp ? "sharp 60° tip" : "full profile", KW_F_M, ST_LIVE, KW_INSERT);
   if (s.finishDu > 0) { kwDia(b, sizeof(b), 2 * s.finishDu, s.measure); kwDia(c, sizeof(c), s.finishDu, s.measure); snprintf(v, sizeof(v), "Ø %s, Face %s %s", b, c, s.measure ? "in" : "mm"); } else snprintf(v, sizeof(v), "same as the others");
   cell(58, x2, LY + ls, w, lh, "last pass", v, KW_F_M, ST_LIVE, KW_FINISH);
-  cell(60, M, LY + 2 * ls, w, lh, "network", s.ip && s.ip[0] ? s.ip : "no network", KW_F_M, ST_LIVE, 0);
+  snprintf(v, sizeof(v), "network, firmware %s", s.fw ? s.fw : "");
+  cell(60, M, LY + 2 * ls, w, lh, v, s.ip && s.ip[0] ? s.ip : "no network", KW_F_M, ST_LIVE, 0);
   cell(62, x2, LY + 2 * ls, w, lh, "big screen", s.piConnected ? "connected" : "not connected", KW_F_M, ST_LIVE, 0);
-  cell(64, M, LY + 3 * ls, w, lh, "firmware", s.fw ? s.fw : "", KW_F_M, ST_LIVE, 0);
+  cell(64, M, LY + 3 * ls, w, lh, "scales", s.x.scale && s.z.scale ? "X and Z" : s.x.scale ? "X" : s.z.scale ? "Z" : "none", KW_F_M, ST_LIVE, U_SCALES);
   bool any = s.hasLim[0] || s.hasLim[1] || s.hasLim[2];
   cell(66, x2, LY + 3 * ls, w, lh, "zeros and limits", !any ? "no chuck limit" : s.limitsOk ? "set" : "still right?", KW_F_M, ST_LIVE, U_LIMITS);
   for (int i = 0; i < 2; i++) {      // bezpiecznik glebokosci: najwiecej Ø na jedno przejscie; Face: polowa, w mm
@@ -1912,6 +1922,32 @@ void KwUi::drawSettings(const KwUiState& s) {
     snprintf(v, sizeof(v), "Ø %s, Face %s %s", b, c, s.measure ? "in" : "mm");
     cell(68 + 2 * i, i ? x2 : M, LY + 4 * ls, w, lh, i ? "pass limit, aluminium" : "pass limit, steel", v, KW_F_M, ST_LIVE, U_FIELD + KW_FD_PLIM + i);
   }
+}
+
+// linialy: jest / nie ma, impulsy na mm, kierunek, a na dole oba pomiary obok siebie, zeby od razu widziec zly kierunek i miare
+void KwUi::drawScales(const KwUiState& s) {
+  header("Scales", 600, U_SETTINGS);
+  char v[48], b[24], c[24], lab[48];
+  const int w = 256, x2 = 272, x3 = 536;
+  for (int i = 0; i < 2; i++) {
+    const KwAxisView& a = i ? s.z : s.x;
+    const int y = LY + i * LS;
+    cell(52 + 6 * i, M, y, w, LH, i ? "Z scale" : "X scale", a.scale ? "yes" : "no", KW_F_M, ST_LIVE, KW_SC_ON + i);
+    turnText(v, sizeof(v), s.scMm[i]);
+    cell(54 + 6 * i, x2, y, w, LH, "counts per mm", v, KW_F_M, ST_LIVE, U_FIELD + KW_FD_SC + i);
+    cell(56 + 6 * i, x3, y, w, LH, "direction", s.scRev[i] ? "reversed" : "normal", KW_F_M, ST_LIVE, KW_SC_REV + i);
+    v[0] = 0;
+    if (a.scale) { num(b, sizeof(b), i ? a.scaleDu : 2 * labs(a.scaleDu), s.measure); snprintf(v, sizeof(v), i ? "%s" : "Ø %s", b); }
+    num(c, sizeof(c), i ? a.posDu : 2 * labs(a.posDu), s.measure);
+    if (a.scale) snprintf(lab, sizeof(lab), i ? "Z by the scale (screen %s)" : "X by the scale (screen Ø %s)", c); else snprintf(lab, sizeof(lab), i ? "Z by the scale" : "X by the scale");
+    cell(70 + 2 * i, i ? M + 396 : M, LY + 3 * LS, 388, LH, lab, v, KW_F_M, ST_LIVE, 0);
+  }
+  cell(64, M, LY + 2 * LS, w, LH, "X and Z servo off", s.scSep ? "separately" : "together", KW_F_M, ST_LIVE, KW_SC_SEP);
+  kwDia(b, sizeof(b), s.scLimDu, s.measure); kwDia(c, sizeof(c), 2 * s.scLimDu, s.measure);
+  snprintf(v, sizeof(v), "Z %s, Ø %s %s", b, c, s.measure ? "in" : "mm");
+  cell(66, x2, LY + 2 * LS, w, LH, "stop when off by", v, KW_F_M, ST_LIVE, U_FIELD + KW_FD_SC + 2);
+  snprintf(v, sizeof(v), "%d ms", s.scWait);
+  cell(68, x3, LY + 2 * LS, w, LH, "servo wait", v, KW_F_M, ST_LIVE, U_FIELD + KW_FD_SC + 3);
 }
 
 void KwUi::drawAxisPage(const KwUiState& s, bool isX) {
@@ -1976,6 +2012,9 @@ void KwUi::drawField(const KwUiState& s) {
     else if (f == KW_FD_MEAS) { dia(v, sizeof(v), s.x.posDu, s.measure); snprintf(sub, sizeof(sub), "%s", canMeasure(s) ? "" : "now the screen says"); }
     else if (f == KW_FD_ZIS) { num(v, sizeof(v), s.z.posDu, s.measure); snprintf(sub, sizeof(sub), "now the screen says"); }
     else if (f == KW_FD_PASSES) { snprintf(v, sizeof(v), "%d", s.passes); snprintf(sub, sizeof(sub), "now"); }
+    else if (f == KW_FD_SC || f == KW_FD_SC + 1) { turnText(v, sizeof(v), s.scMm[f - KW_FD_SC]); snprintf(sub, sizeof(sub), "now, counts per mm"); }
+    else if (f == KW_FD_SC + 2) { kwDia(v, sizeof(v), s.scLimDu, s.measure); snprintf(sub, sizeof(sub), "now, in Z"); }
+    else if (f == KW_FD_SC + 3) { snprintf(v, sizeof(v), "%d", s.scWait); snprintf(sub, sizeof(sub), "now, ms"); }
     else if (f >= KW_FD_PLIM) { kwDia(v, sizeof(v), s.passLimDu[f - KW_FD_PLIM], s.measure); snprintf(sub, sizeof(sub), "now, Ø per pass"); }
     else if (f >= KW_FD_BLADE) {
       long d = f == KW_FD_BLADE ? s.bladeDu : f == KW_FD_PARTLEN ? s.partLenDu : s.peckDu;
@@ -1986,7 +2025,7 @@ void KwUi::drawField(const KwUiState& s) {
     if (f == KW_FD_MEAS && canMeasure(s)) { v[0] = 0; snprintf(sub, sizeof(sub), "Ø on the caliper"); }
     entry(s, t, sub, v, ST_ASK, 0);
     const char* w = f == KW_FD_MEAS ? (canMeasure(s) ? "the end Ø stays, X is corrected" : "sets X here") : f == KW_FD_ZIS ? "sets Z here" : f == KW_FD_PECK && !on ? "0 = cut in one go" : f == KW_FD_TAPL && !on ? "0 = until BACK OUT" : f == KW_FD_TAPB && !on ? "0 = never back" : "or # on the keypad";
-    if (on) button(67, EX, y1, EW, LH, P->act, P->on, KW_F_L, "SET", w, f == KW_FD_MEAS ? (int) KW_MEASURED : f == KW_FD_ZIS ? (int) KW_ZIS : f >= KW_FD_PLIM ? KW_PLIM + f - KW_FD_PLIM : KW_FIELD_SET + f);
+    if (on) button(67, EX, y1, EW, LH, P->act, P->on, KW_F_L, "SET", w, f == KW_FD_MEAS ? (int) KW_MEASURED : f == KW_FD_ZIS ? (int) KW_ZIS : f >= KW_FD_SC ? KW_SC + f - KW_FD_SC : f >= KW_FD_PLIM ? KW_PLIM + f - KW_FD_PLIM : KW_FIELD_SET + f);
     else button(67, EX, y1, EW, LH, P->bg, P->unset, KW_F_M, "TYPE A NUMBER", f == KW_FD_PECK || f == KW_FD_TAPL || f == KW_FD_TAPB ? w : "here or on the keypad", 0);
     if (f == KW_FD_PARTLEN && s.bladeDu > 0) {
       num(pos, sizeof(pos), s.z.posDu - (s.edgeTail ? 0 : s.bladeDu), s.measure); snprintf(lab, sizeof(lab), "%s from the face", pos);
@@ -1994,7 +2033,10 @@ void KwUi::drawField(const KwUiState& s) {
     }
     if (f == KW_FD_TAPL) { text(70, EX, y2, EW, 26, KW_F_S, P->lab, P->bg, 0, "At this depth the spindle backs out by"); text(71, EX, y2 + 28, EW, 26, KW_F_S, P->lab, P->bg, 0, "itself, 2 turns past the start."); }
     if (f == KW_FD_TAPR) { text(70, EX, y2, EW, 26, KW_F_S, P->lab, P->bg, 0, "10 to 200. About 60 for M8 in steel."); text(71, EX, y2 + 28, EW, 26, KW_F_S, P->lab, P->bg, 0, "SPEED makes it 50 to 150 % while it runs."); }
-    if (f >= KW_FD_PLIM) { text(70, EX, y2, EW, 26, KW_F_S, P->lab, P->bg, 0, "The most that comes off the Ø in one pass."); text(71, EX, y2 + 28, EW, 26, KW_F_S, P->lab, P->bg, 0, "Face: half of it, in mm. START refuses more."); }
+    if (f == KW_FD_SC || f == KW_FD_SC + 1) { text(70, EX, y2, EW, 26, KW_F_S, P->lab, P->bg, 0, "A scale that reads 0.005 mm gives 200,"); text(71, EX, y2 + 28, EW, 26, KW_F_S, P->lab, P->bg, 0, "0.001 mm gives 1000."); }
+    if (f == KW_FD_SC + 2) { text(70, EX, y2, EW, 26, KW_F_S, P->lab, P->bg, 0, "Motor and scale differ more: the ELS stops."); text(71, EX, y2 + 28, EW, 26, KW_F_S, P->lab, P->bg, 0, "On the Ø it is twice as much."); }
+    if (f == KW_FD_SC + 3) { text(70, EX, y2, EW, 26, KW_F_S, P->lab, P->bg, 0, "From servo on to the first step."); text(71, EX, y2 + 28, EW, 26, KW_F_S, P->lab, P->bg, 0, "0 to 2000."); }
+    if (f == KW_FD_PLIM || f == KW_FD_PLIM + 1) { text(70, EX, y2, EW, 26, KW_F_S, P->lab, P->bg, 0, "The most that comes off the Ø in one pass."); text(71, EX, y2 + 28, EW, 26, KW_F_S, P->lab, P->bg, 0, "Face: half of it, in mm. START refuses more."); }
     if (f == KW_FD_PECK) { text(70, EX, y2, EW, 26, KW_F_S, P->lab, P->bg, 0, "In this deep, 0.3 mm back to break the chip,"); text(71, EX, y2 + 28, EW, 26, KW_F_S, P->lab, P->bg, 0, "then deeper. Good for soft steel."); }
     if (f == KW_FD_PASSES && (s.mode == 3 || s.mode == 4 || s.mode == 5)) {
       passText(s, j, lab, sizeof(lab));
@@ -2251,13 +2293,13 @@ void KwUi::drawMan(const KwUiState& s) {
     text(sl + 1, 84, y, 284, 68, KW_F_XL, on ? P->txt : P->lab, bg, 2, a);
     if (!ax.active) snprintf(a, sizeof(a), "no axis");
     else if (!ax.enabled) snprintf(a, sizeof(a), "motor off");
-    else if (has) { num(b, sizeof(b), isX ? m.sxDu : m.szDu, s.measure); snprintf(a, sizeof(a), isX ? "stops at Ø%s" : "stops at Z %s", b); }
+    else if (has) { num(b, sizeof(b), isX ? m.sxDu : m.szDu, s.measure); snprintf(a, sizeof(a), ax.free ? (isX ? "stops at Ø%s, X is free" : "stops at Z %s, Z is free") : isX ? "stops at Ø%s" : "stops at Z %s", b); }
     else if (thr && isX && tab) {         // wymiary gwintu jak w cyklu THREAD: pret i do jakiej Ø, otwor i do jakiej Ø
       const KwPick& p = kwPicks[m.pick];
       kwFmtLen(b, sizeof(b), m.inside ? kwThreadBoreDu(p) : kwThreadPrepDu(p, true), s.measure, 2);
       kwFmtLen(e, sizeof(e), m.inside ? kwThreadTipDu(p, s.sharp) : kwThreadRootDu(p, s.sharp), s.measure, 2);
       snprintf(a, sizeof(a), m.inside ? "bore %s, cut to %s" : "bar %s, cut to %s", b, e);
-    } else snprintf(a, sizeof(a), "tap: zero, stop");
+    } else snprintf(a, sizeof(a), ax.free ? (isX ? "X is free" : "Z is free") : "tap: zero, stop");
     text(sl + 2, 84, y + 68, 284, 26, KW_F_S, has && on ? P->ask : !on ? P->warn : P->lab, bg, 2, a);
     if (run) continue;
     if (thr && !isX) {

@@ -35,6 +35,7 @@ async function play(sc) {
   const get = (k) => {
     const st = status, tr = s.trace.length ? s.trace.concat([[s.x, s.z]]) : [[s.x, s.z]];
     switch (k) {
+      case 'cd': return -2 * (s.x + s.sl.x.dev); case 'cz': return s.z + s.sl.z.dev;
       case 'd': return -2 * s.x; case 'z': return s.z; case 'xo': return dia(st.x.stopB); case 'xi': return dia(st.x.stopA); case 'zr': return st.z.stopB; case 'zl': return st.z.stopA;
       case 'dmin': return Math.min(...tr.map((p) => -2 * p[0])); case 'dmax': return Math.max(...tr.map((p) => -2 * p[0])); case 'zmin': return Math.min(...tr.map((p) => p[1])); case 'zmax': return Math.max(...tr.map((p) => p[1]));
       case 'zturn': return (s.z - mz) - st.pitch * (s.spun - mt);
@@ -81,9 +82,17 @@ async function play(sc) {
       case 'nx': for (const k of a.split(' ')) tap(() => s.screenAction(+k), 60); break;
       case 'ws': await ws(a); break;
       case 'prog': { const m = a.match(/^(\S+) (.*)$/); await ws(JSON.stringify({ t: 'prog', id: 7, name: m[1], gcode: m[2].replace(/\\n/g, '\n') })); break; }
-      case 'go': step(60); { const [d, z] = a.split(' ').map(Number); s.x = -d / 2; s.z = z; loose = false; } break;
+      case 'go': step(60); { const [d, z] = a.split(' ').map(Number); s.x = -d / 2; s.z = z; for (const k of ['x', 'z']) { s.sl[k].dev = 0; s.scaleFresh(k); } loose = false; } break;
       case 'zero': { const [d, z] = a.split(' ').map(Number); zero(d, z); break; }
       case 'joy': { const [w, ms, keep] = a.split(' '); s.panel(JOY[w], true); step(+ms || 100); loose = true; if (keep) return true; s.panel(JOY[w], false); step(150); break; }
+      case 'crank': {                                              // 5 mm/s, like in fw_test.cpp
+        const ax = a[0], d = parseFloat(a.slice(1)) * (ax === 'x' ? -0.5 : 1); let ok = true;
+        for (let left = Math.abs(d); left > 1e-9; left -= 0.025) { ok = s.hand(ax, Math.sign(d) * Math.min(0.025, left)) && ok; step(5); }
+        if (!ok) fail(`the crank of ${ax} is blocked: the servo holds it`);
+        step(60); break;
+      }
+      case 'nut': s.setNut(a === 'open'); break;
+      case 'slip': s.slips[a[0]] = !!parseFloat(a.slice(1)); break;
       case 'joy0': if (s.held) s.panel(s.held, false); break;
       case 'wait': step(v); break;
       case 'still': { const x = s.x, z = s.z; step(v); if (Math.abs(x - s.x) + Math.abs(z - s.z) > 1e-6) fail(`moves (Ø ${-2 * s.x} Z ${s.z}) but should stand`); return true; }
@@ -141,7 +150,9 @@ function compare(f, st, path, loose, cmd) {
   for (const k of ['take', 'finish', 'maxRpm', 'thick', 'blade', 'peck', 'len']) if (!near(a[k], st[k], k === 'maxRpm' ? 1 : 0.0111)) dif(k, a[k], st[k]);
   const running = a.on && st.on && !a.hold && !st.hold;            // the clocks of the two are not in step while something moves
   if (!running && a.promptKind !== st.promptKind) dif('promptKind', a.promptKind, st.promptKind);
-  if (!loose && !['stopped', 'estop'].includes(a.end)) for (const [n, x, y] of [['x.pos', a.x.pos, st.x.pos], ['z.pos', a.z.pos, st.z.pos]]) if (!a.on && !near(x, y)) dif(n, x, y);
+  if (!loose && !['stopped', 'estop', ...(a.sc ? ['error'] : [])].includes(a.end)) for (const [n, x, y] of [['x.pos', a.x.pos, st.x.pos], ['z.pos', a.z.pos, st.z.pos]]) if (!a.on && !near(x, y)) dif(n, x, y);
+  for (const ax of ['x', 'z']) { if ((a[ax].scale === null) !== (st[ax].scale === null) || (a[ax].scale !== null && !loose && !a.on && !['stopped', 'estop', 'error'].includes(a.end) && !near(a[ax].scale, st[ax].scale))) dif(`${ax}.scale`, a[ax].scale, st[ax].scale); if ((a[ax].free ?? null) !== (st[ax].free ?? null)) dif(`${ax}.free`, a[ax].free, st[ax].free); }
+  if (!!a.sc !== !!st.sc) dif('sc', a.sc, st.sc); else if (a.sc) for (const k of Object.keys(a.sc)) if (typeof a.sc[k] === 'number' ? !near(a.sc[k], st.sc[k], 0.0051) : a.sc[k] !== st.sc[k]) dif(`sc.${k}`, a.sc[k], st.sc[k]);
   for (const [ax, k] of [['x', 'stopA'], ['x', 'stopB'], ['z', 'stopA'], ['z', 'stopB']]) if (!near(a[ax][k], st[ax][k], loose ? 60 : 0.0111)) dif(`${ax}.${k}`, a[ax][k], st[ax][k]);
   for (const k of ['active', 'text', 'raw']) if (a.num[k] !== st.num[k]) dif(`num.${k}`, a.num[k], st.num[k]);
   for (const k of ['chuck', 'tail', 'xout', 'ok']) if (typeof a.lim[k] === 'boolean' ? a.lim[k] !== st.lim[k] : !near(a.lim[k], st.lim[k], 0.0111)) dif(`lim.${k}`, a.lim[k], st.lim[k]);

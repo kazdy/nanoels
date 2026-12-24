@@ -39,6 +39,7 @@ static void reset(int mode) {
   s.finishDu = 1000; s.sharp = true; s.piConnected = true; s.ip = "192.168.1.50"; s.fw = "kw-20261222"; s.numText = ""; s.numTarget = "";
   s.limitsOk = s.zeroXOk = s.zeroZOk = true;
   s.passLimDu[0] = 40000; s.passLimDu[1] = 60000;
+  s.scMm[0] = s.scMm[1] = 20000; s.scLimDu = 5000; s.scWait = 200;
   s.tapFwd = 200; s.tapBack = 50; s.tapRpm = 60; s.tapLenDu = -1; if (mode == 13) s.duprDu = 0;
   toolAt(30.6, -1);
   say("");
@@ -53,8 +54,8 @@ static std::string q(const char* t) {
 static void dump(const std::string& path) {
   FILE* j = fopen((path + ".json").c_str(), "w");
   auto ax = [&](const char* k, const KwAxisView& a) {
-    fprintf(j, "\"%s\":{\"active\":%d,\"enabled\":%d,\"posDu\":%ld,\"hasStopA\":%d,\"hasStopB\":%d,\"stopADu\":%ld,\"stopBDu\":%ld,\"hasGuide\":%d,\"guideDu\":%ld},",
-            k, a.active, a.enabled, a.posDu, a.hasStopA, a.hasStopB, a.stopADu, a.stopBDu, a.hasGuide, a.guideDu);
+    fprintf(j, "\"%s\":{\"active\":%d,\"enabled\":%d,\"posDu\":%ld,\"hasStopA\":%d,\"hasStopB\":%d,\"stopADu\":%ld,\"stopBDu\":%ld,\"hasGuide\":%d,\"guideDu\":%ld,\"scale\":%d,\"free\":%d,\"scaleDu\":%ld},",
+            k, a.active, a.enabled, a.posDu, a.hasStopA, a.hasStopB, a.stopADu, a.stopBDu, a.hasGuide, a.guideDu, a.scale, a.free, a.scaleDu);
   };
   const KwUiMem& m = ui.mem();
   fprintf(j, "{\"page\":%d,\"mem\":{\"field\":%d,\"pickTab\":%d,\"pickLeft\":%d,\"more\":%d,\"dro\":%d,\"light\":%d,\"progPage\":%d,\"msgAt\":%u,\"runAt\":%u,\"runMs\":%u,\"m0\":%d,\"lim\":%d,\"again\":%d,\"back\":%d,\"skip\":%d,\"want\":%d,\"axis\":%d,\"neg\":%d,\"tab\":%d},",
@@ -72,6 +73,7 @@ static void dump(const std::string& path) {
           s.limitsOk, s.zeroXOk, s.zeroZOk, s.taperSteps, s.cutoff, s.bladeDu, s.peckDu, s.partLenDu, s.edgeTail, s.progNeedsSpindle, s.progRpm, s.needReset);
   fprintf(j, "\"tapFwd\":%d,\"tapBack\":%d,\"tapRpm\":%d,\"tapLenDu\":%ld,\"tapTurns\":%d,\"tapAt\":%d,\"tapPhase\":%d,\"tapHold\":%d,\"tapLeft\":%d,\"tapAsk\":%d,", s.tapFwd, s.tapBack, s.tapRpm, s.tapLenDu, s.tapTurns, s.tapAt, s.tapPhase, s.tapHold, s.tapLeft, s.tapAsk);
   fprintf(j, "\"passLimDu\":[%ld,%ld],\"alu\":%d,\"stillDu\":%ld,", s.passLimDu[0], s.passLimDu[1], s.alu, s.stillDu);
+  fprintf(j, "\"scMm\":[%d,%d],\"scRev\":[%d,%d],\"scSep\":%d,\"scLimDu\":%ld,\"scWait\":%d,", s.scMm[0], s.scMm[1], s.scRev[0], s.scRev[1], s.scSep, s.scLimDu, s.scWait);
   fprintf(j, "\"progs\":[");
   for (int i = 0; i < 8; i++) fprintf(j, "%s%s", i ? "," : "", q(s.progs[i]).c_str());
   fprintf(j, "],\"numText\":%s,\"numTarget\":%s,\"prompt\":%s,\"gcodeName\":%s,\"gcodeCmd\":%s,\"ip\":%s,\"fw\":%s,\"alarm\":%s}\n",
@@ -349,6 +351,15 @@ static void rest() {
   reset(4); tap(750, 40); shot("50-menu"); expect(tap(200, 130) == 77 && tap(200, 230) == KW_INSERT && tap(600, 230) == KW_FINISH, "menu: units, insert, last pass");
   expect(tap(200, 440) == 0 && ui.page() == KwUi::FIELD, "menu: pass limit, steel"); shot("70-field-limit"); type("5"); shot("70-field-limit-typed"); expect(tap(600, 230) == KW_PLIM && ui.page() == KwUi::SETTINGS, "pass limit set, back in the menu"); type(""); s.passLimDu[0] = 50000; shot("50-menu-limit-5"); s.passLimDu[0] = 40000;
   expect(tap(600, 440) == 0 && ui.page() == KwUi::FIELD && ui.field(s) + KW_FIELD_SET == KW_PLIM + 1, "menu: pass limit, aluminium"); shot("70-field-limit-alu"); expect(tap(700, 40) == 0 && ui.page() == KwUi::SETTINGS, "BACK to the menu");
+  expect(tap(200, 350) == 0 && ui.page() == KwUi::SCALES, "menu: scales"); toolAt(40, 12.34); shot("54-scales-none");
+  expect(tap(100, 130) == KW_SC_ON && tap(100, 230) == KW_SC_ON + 1 && tap(650, 130) == KW_SC_REV && tap(650, 230) == KW_SC_REV + 1 && tap(100, 330) == KW_SC_SEP, "scales: yes / no, direction, servo off");
+  s.x.scale = s.z.scale = true; s.x.scaleDu = -199950; s.z.scaleDu = 123400; s.scMm[1] = 100000; s.scRev[1] = s.scSep = true; shot("54-scales");
+  for (int i = 0; i < 4; i++) {
+    static const int at[4][2] = {{400, 130}, {400, 230}, {400, 330}, {650, 330}};
+    expect(tap(at[i][0], at[i][1]) == 0 && ui.page() == KwUi::FIELD && ui.field(s) + KW_FIELD_SET == KW_SC + i, "scales: a number"); shot(i == 0 ? "54-scales-x" : i == 1 ? "54-scales-z" : i == 2 ? "54-scales-limit" : "54-scales-wait");
+    type("200"); if (!i) shot("54-scales-typed"); else ui.render(s); expect(tap(600, 230) == KW_SC + i && ui.page() == KwUi::SCALES, "scales: set, back to the scales"); type("");
+  }
+  expect(tap(400, 130) == 0 && tap(700, 40) == 0 && ui.page() == KwUi::SCALES && tap(700, 40) == 0 && ui.page() == KwUi::SETTINGS, "scales: BACK, BACK"); shot("50-menu-scales"); s.x.scale = s.z.scale = false;
   s.finishDu = 0; s.sharp = false; s.measure = 1; s.ip = ""; s.piConnected = false; shot("50-menu-other"); s.measure = 0; expect(tap(600, 130) == KW_THEME && ui.light(), "light screen"); home();
   s.finishDu = 1000; xs(30.6, 24); zs(-1, 48); s.passes = 6; s.rpm = 820; say("Ready"); shot("51-light-ready"); s.on = true; s.op = 3; toolAt(27.3, 19.58); say("Pass 3 of 6"); shot("51-light-running"); s.on = false; ui.setLight(false);
   tap(90, 40); shot("52-modes"); tap(650, 420); shot("52-modes-more"); tap(700, 40); home(); s.mode = 2; tap(90, 40); tap(650, 420); shot("52-modes-more-async"); home(); shot("53-async");
@@ -375,6 +386,7 @@ static void man(char sel) {
   s.rpm = 820; toolAt(30.6, 2);
 }
 static void manual() {
+  man('z'); s.x.scale = s.z.scale = s.x.free = s.z.free = true; shot("m1-free"); s.man.hasSx = true; s.man.sxDu = 250000; s.z.free = false; shot("m1-free-stop");
   man('z'); shot("m1-idle-z"); expect(s.man.sel == 'z' && ui.page() == KwUi::MAIN, "MANUAL main page");
   expect(tap(500, 230) == KW_MAN_ZCHUCK && tap(700, 230) == KW_MAN_ZTAIL && tap(500, 120) == KW_MAN_XIN && tap(700, 120) == KW_MAN_XOUT, "START in both directions of both axes");
   expect(tap(100, 320) == KW_MAN_SEL_Z && tap(400, 320) == KW_MAN_SEL_X && tap(650, 320) == KW_MAN_SEL_T, "FEED Z, FEED X, THREAD");
