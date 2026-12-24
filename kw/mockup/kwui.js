@@ -33,7 +33,7 @@ export const kwModeName = (m) => MODE_NAMES[m] ?? '?';
 const kwModeHint = (m) => MODE_HINTS[m] ?? '';
 
 // >>> from h5/kw_ui.cpp by port.py, do not edit by hand
-const KW_F_S = 0, KW_F_M = 1, KW_F_L = 2, KW_F_XL = 3, KW_F_XXL = 4, KW_TAP = 290, KW_TAP_FWD = 291, KW_TAP_BACK = 292, KW_TAP_RPM = 293, KW_TAP_LEN = 294, KW_TAP_OUT = 295, KW_TAP_HAND = 296, KW_NUM_CANCEL = 301, KW_UI_CLASSIC = 302, KW_XDIA_TOGGLE = 303, KW_GUIDE_CLEAR = 304, KW_MAN_CLEAR_X = 297, KW_MAN_CLEAR_Z = 299, KW_MAN_RIGHT = 300, KW_MAN_LEFT = 309, KW_MAN_OUTSIDE = 399, KW_FIELD_SET = 310, KW_FIELD_HERE = 320, KW_FIELD_CLEAR = 330, KW_NEWPART = 342, KW_SPRING = 343, KW_DEEPER = 344, KW_INSERT = 345, KW_MEASURED = 348, KW_FINISH = 349, KW_PREP = 346, KW_ZIS = 347, KW_PROG = 600, KW_SIDE = 340, KW_DOT = 341, KW_TAPER_HALF = 350, KW_TAPER_FULL = 351, KW_TAPER_RATIO = 352, KW_MAN_INSIDE = 353, KW_MAN_XIN = 354, KW_MAN_XOUT = 355, KW_MAN_ZCHUCK = 356, KW_MAN_ZTAIL = 357, KW_MAN_THREAD = 358, KW_MAN_STOP = 359, KW_MAN_SEL_Z = 360, KW_MAN_SEL_X = 361, KW_MAN_SEL_T = 362, KW_MAN_FEED = 363, KW_MAN_PLUS = 364, KW_MAN_MINUS = 365, KW_MAN_HERE_X = 366, KW_MAN_HERE_Z = 367, KW_MAN_STOP_X = 368, KW_MAN_STOP_Z = 369, KW_LIM_CHUCK = 370, KW_LIM_TAIL = 371, KW_LIM_XOUT = 372, KW_LIM_CLEAR = 375, KW_TAPER_STEPS = 378, KW_LIM_OK = 379, KW_CUTOFF = 380, KW_BLADE = 381, KW_PARTLEN = 382, KW_PECK = 383, KW_EDGE = 384, KW_TAPER = 385, KW_THEME = 397, KW_MAN_STOP_ZNEG = 398, KW_PICK = 400, KW_MAN_SET = 1200, KW_P_INFO = 0, KW_P_ASK = 1, KW_P_WARN = 2, KW_P_ALARM = 3, KW_P_PI = 4, KW_CTX_PITCH = 0, KW_CTX_PASSES = 1, KW_CTX_STARTS = 2, KW_CTX_DIRECTION = 3, KW_CTX_PROGRAM = 4, KW_CTX_NONE = 5, KW_FD_NONE = 0, KW_FD_ZR = 1, KW_FD_ZL = 2, KW_FD_XOUT = 3, KW_FD_XIN = 4, KW_FD_PASSES = 5, KW_FD_FEED = 6, KW_FD_START = 7, KW_FD_THREAD = 8, KW_FD_THICK = 9, KW_FD_RATIO = 10, KW_FD_MEAS = 11, KW_FD_ZIS = 12, KW_FD_BLADE = 71, KW_FD_PARTLEN = 72, KW_FD_PECK = 73, KW_FD_TAPF = -19, KW_FD_TAPB = -18, KW_FD_TAPR = -17, KW_FD_TAPL = -16, KW_PICK_FEEDS = 12, KW_PICK_METRIC = 16, KW_PICK_INCH = 16, KW_PICK_COUNT = 44, KW_TAPER_COUNT = 12, K_LEFT = 21, K_RIGHT = 22, K_UP = 23, K_DOWN = 24, K_MINUS = 60, K_PLUS = 95, K_ON = 30, K_OFF = 27, K_STOPL = 65, K_STOPR = 68, K_STOPU = 87, K_STOPD = 83, K_MULTISTART = 84, K_STEP = 64, K_MEASURE = 77, K_REVERSE = 82, K_DIAMETER = 79, K_0 = 48, K_BACKSPACE = 28, K_X = 88, K_Z = 90, K_X_ENA = 67, K_Z_ENA = 81, K_MODE_GEARS = 97, K_MODE_TURN = 98, K_MODE_FACE = 99, K_MODE_CONE = 100, K_MODE_CUT = 101, K_MODE_THREAD = 102, K_MODE_ASYNC = 103, K_MODE_ELLIPSE = 104, K_MODE_GCODE = 105, K_MODE_Y = 106, K_MODE_JOYSTICK = 108, K_MODE_XGEAR = 109, K_MODE_SLOT = 110, U_MAIN = 1001, U_MODES = 1002, U_SETTINGS = 1003, U_AXIS_X = 1004, U_AXIS_Z = 1005, U_PICK = 1006, U_TAB_METRIC = 1007, U_TAB_INCH = 1008, U_PICK_HAND = 1009, U_DRO = 1010, U_TAPER = 1011, U_PROGS = 1012, U_PROG_PREV = 1013, U_PROG_NEXT = 1014, U_MORE = 1015, U_BORE = 1016, U_CHAMFER = 1017, U_CHAMFER45 = 1018, U_SKIP = 1019, U_ZERO_Z = 1020, U_LIMITS = 1021, U_LIM_AGAIN = 1022, U_LIM_STEP = 1023, U_MAN_AX = 1030, U_MAN_TAB = 1032, U_MAN_LIST = 1036, U_MAN_TYPE = 1037, U_MAN_PITCH = 1038, U_MAN_DIA = 1039, U_MAN_STOPAT = 1040, U_MAN_NEG = 1041, U_MAN_SLIDE = 1042, U_FIELD = 1100, MODES = 1, NUM = 2, AXIS_X = 3, AXIS_Z = 4, SETTINGS = 5, PICK = 6, FIELD = 7, TAPER = 8, PROGS = 9, LIMITS = 10, MAN_AXIS = 11, MAN_LIST = 12, MAN_NUM = 13, MAIN = 0, ST_SET = 0, ST_ASK = 1, ST_TYPED = 2, ST_READ = 3, ST_LIVE = 4, ST_CHOSEN = 5, ST_WARN = 6;
+const KW_F_S = 0, KW_F_M = 1, KW_F_L = 2, KW_F_XL = 3, KW_F_XXL = 4, KW_TAP = 290, KW_TAP_FWD = 291, KW_TAP_BACK = 292, KW_TAP_RPM = 293, KW_TAP_LEN = 294, KW_TAP_OUT = 295, KW_TAP_HAND = 296, KW_NUM_CANCEL = 301, KW_UI_CLASSIC = 302, KW_XDIA_TOGGLE = 303, KW_GUIDE_CLEAR = 304, KW_MAN_CLEAR_X = 297, KW_MAN_CLEAR_Z = 299, KW_MAN_RIGHT = 300, KW_MAN_LEFT = 309, KW_MAN_OUTSIDE = 399, KW_FIELD_SET = 310, KW_FIELD_HERE = 320, KW_FIELD_CLEAR = 330, KW_NEWPART = 342, KW_SPRING = 343, KW_DEEPER = 344, KW_INSERT = 345, KW_MEASURED = 348, KW_FINISH = 349, KW_PREP = 346, KW_ZIS = 347, KW_PROG = 600, KW_SIDE = 340, KW_DOT = 341, KW_TAPER_HALF = 350, KW_TAPER_FULL = 351, KW_TAPER_RATIO = 352, KW_MAN_INSIDE = 353, KW_MAN_XIN = 354, KW_MAN_XOUT = 355, KW_MAN_ZCHUCK = 356, KW_MAN_ZTAIL = 357, KW_MAN_THREAD = 358, KW_MAN_STOP = 359, KW_MAN_SEL_Z = 360, KW_MAN_SEL_X = 361, KW_MAN_SEL_T = 362, KW_MAN_FEED = 363, KW_MAN_PLUS = 364, KW_MAN_MINUS = 365, KW_MAN_HERE_X = 366, KW_MAN_HERE_Z = 367, KW_MAN_STOP_X = 368, KW_MAN_STOP_Z = 369, KW_LIM_CHUCK = 370, KW_LIM_TAIL = 371, KW_LIM_XOUT = 372, KW_LIM_CLEAR = 375, KW_TAPER_STEPS = 378, KW_LIM_OK = 379, KW_CUTOFF = 380, KW_BLADE = 381, KW_PARTLEN = 382, KW_PECK = 383, KW_EDGE = 384, KW_TAPER = 385, KW_THEME = 397, KW_MAN_STOP_ZNEG = 398, KW_PICK = 400, KW_MAN_SET = 1200, KW_MAN_NEW = 1261, KW_DEEP_OK = 1264, KW_PLIM = 1262, KW_P_INFO = 0, KW_P_ASK = 1, KW_P_WARN = 2, KW_P_ALARM = 3, KW_P_PI = 4, KW_CTX_PITCH = 0, KW_CTX_PASSES = 1, KW_CTX_STARTS = 2, KW_CTX_DIRECTION = 3, KW_CTX_PROGRAM = 4, KW_CTX_NONE = 5, KW_FD_NONE = 0, KW_FD_ZR = 1, KW_FD_ZL = 2, KW_FD_XOUT = 3, KW_FD_XIN = 4, KW_FD_PASSES = 5, KW_FD_FEED = 6, KW_FD_START = 7, KW_FD_THREAD = 8, KW_FD_THICK = 9, KW_FD_RATIO = 10, KW_FD_MEAS = 11, KW_FD_ZIS = 12, KW_FD_BLADE = 71, KW_FD_PARTLEN = 72, KW_FD_PECK = 73, KW_FD_PLIM = 74, KW_FD_TAPF = -19, KW_FD_TAPB = -18, KW_FD_TAPR = -17, KW_FD_TAPL = -16, KW_PICK_FEEDS = 12, KW_PICK_METRIC = 16, KW_PICK_INCH = 16, KW_PICK_COUNT = 44, KW_TAPER_COUNT = 12, K_LEFT = 21, K_RIGHT = 22, K_UP = 23, K_DOWN = 24, K_MINUS = 60, K_PLUS = 95, K_ON = 30, K_OFF = 27, K_STOPL = 65, K_STOPR = 68, K_STOPU = 87, K_STOPD = 83, K_MULTISTART = 84, K_STEP = 64, K_MEASURE = 77, K_REVERSE = 82, K_DIAMETER = 79, K_0 = 48, K_BACKSPACE = 28, K_X = 88, K_Z = 90, K_X_ENA = 67, K_Z_ENA = 81, K_MODE_GEARS = 97, K_MODE_TURN = 98, K_MODE_FACE = 99, K_MODE_CONE = 100, K_MODE_CUT = 101, K_MODE_THREAD = 102, K_MODE_ASYNC = 103, K_MODE_ELLIPSE = 104, K_MODE_GCODE = 105, K_MODE_Y = 106, K_MODE_JOYSTICK = 108, K_MODE_XGEAR = 109, K_MODE_SLOT = 110, U_MAIN = 1001, U_MODES = 1002, U_SETTINGS = 1003, U_AXIS_X = 1004, U_AXIS_Z = 1005, U_PICK = 1006, U_TAB_METRIC = 1007, U_TAB_INCH = 1008, U_PICK_HAND = 1009, U_DRO = 1010, U_TAPER = 1011, U_PROGS = 1012, U_PROG_PREV = 1013, U_PROG_NEXT = 1014, U_MORE = 1015, U_BORE = 1016, U_CHAMFER = 1017, U_CHAMFER45 = 1018, U_SKIP = 1019, U_ZERO_Z = 1020, U_LIMITS = 1021, U_LIM_AGAIN = 1022, U_LIM_STEP = 1023, U_MAN_AX = 1030, U_MAN_TAB = 1032, U_MAN_LIST = 1036, U_MAN_TYPE = 1037, U_MAN_PITCH = 1038, U_MAN_DIA = 1039, U_MAN_STOPAT = 1040, U_MAN_NEG = 1041, U_MAN_SLIDE = 1042, U_FIELD = 1100, MODES = 1, NUM = 2, AXIS_X = 3, AXIS_Z = 4, SETTINGS = 5, PICK = 6, FIELD = 7, TAPER = 8, PROGS = 9, LIMITS = 10, MAN_AXIS = 11, MAN_LIST = 12, MAN_NUM = 13, MAIN = 0, ST_SET = 0, ST_ASK = 1, ST_TYPED = 2, ST_READ = 3, ST_LIVE = 4, ST_CHOSEN = 5, ST_WARN = 6;
 const C = (rgb) => ((((rgb >> 16) & 0xF8) << 8) | (((rgb >> 8) & 0xFC) << 3) | ((rgb & 0xFF) >> 3));
 const DARK = { bg: C(0x080C10), well: C(0x101418), touch: C(0x293442), press: C(0x4A5D73), line: C(0x4A5563), txt: C(0xF7FBFF), lab: C(0xADB6C6), unset: C(0x8B949E), act: C(0x1065E7), ask: C(0x52AEFF), askbg: C(0x103052), go: C(0x18793A), warn: C(0xF7AE18), onwarn: C(0x080C10), stop: C(0xCE2829), on: C(0xFFFFFF), steel: [C(0x7FB2E5), C(0x6A98C5), C(0x5680A8), C(0x41668A), C(0x2C4C6B)], cut: C(0xBDD5EC), cutLine: C(0x5680A8), chuck: C(0x42515A), hold: C(0x63717B), tool: C(0xFFD35C), danger: C(0xE5534B) };
 const LIGHT = { bg: C(0xDEE3E7), well: C(0xF7FBFF), touch: C(0xFFFFFF), press: C(0xB5C3D6), line: C(0x8C96A5), txt: C(0x080C10), lab: C(0x42515A), unset: C(0x63717B), act: C(0x1059CE), ask: C(0x1059CE), askbg: C(0xCEE3FF), go: C(0x18713A), warn: C(0xF7AE18), onwarn: C(0x080C10), stop: C(0xBD2429), on: C(0xFFFFFF), steel: [C(0x7FB2E5), C(0x6A98C5), C(0x5680A8), C(0x41668A), C(0x2C4C6B)], cut: C(0xBDD5EC), cutLine: C(0x5680A8), chuck: C(0x63717B), hold: C(0x8C96A5), tool: C(0xD89A00), danger: C(0xCE2829) };
@@ -81,6 +81,8 @@ function kwFieldName(s, f) {
   if (f === KW_FD_BLADE) return 'blade width';
   if (f === KW_FD_PARTLEN) return 'part length';
   if (f === KW_FD_PECK) return 'peck every';
+  if (f === KW_FD_PLIM) return 'pass limit, steel';
+  if (f === KW_FD_PLIM + 1) return 'pass limit, aluminium';
   if (f === KW_FD_FEED) return s.mode === 7 || s.mode === 13 ? 'pitch' : 'feed';
   if (f === KW_FD_TAPF) return 'turns forward';
   if (f === KW_FD_TAPB) return 'turns back';
@@ -186,6 +188,43 @@ function stepCount(s, j) {
   let n = s.passes - (finishing(s, j) ? 2 : 1);
   return n < 0 ? 0 : n;
 }
+const kwDia = (du, measure) => { let b = kwFmtLen(du, measure, 2); if (b.includes('.')) { b = b.replace(/0+$/, ''); if (b.endsWith('.')) b = b.slice(0, -1); } return b; };
+function deepEach(s, depth, k, face) {
+  let e;
+  if (s.mode === 7) e = k > 1 ? depth * (1 - pow(1 - 1.0 / k, 1.25)) : depth;
+  else if (s.mode !== 6 && k > 1 && s.finishDu > 0 && depth > 2.0 * s.finishDu) e = (depth - s.finishDu) / (k - 1);
+  else e = depth / k;
+  return lround(face ? e : 2 * e);
+}
+const cap999 = (v) => (v > 999 ? 999 : v);
+function deepPasses(s, j) {
+  if (s.mode === 6 && s.cutoff) return s.peckDu > 0 ? cap999(idiv(j.depth + s.peckDu - 1, s.peckDu)) : 1;
+  return s.passes > 0 ? s.passes : 1;
+}
+function kwPassGuard(s) {
+  if (s.mode < 3 || s.mode > 7) return null;
+  const j = job(s), base = s.passLimDu[s.alu ? 1 : 0];
+  if (!j.all || j.depth <= 0 || base <= 0) return null;
+  const co = s.mode === 6 && s.cutoff, d = { eachDu: 0, limDu: 0, need: 0, peckDu: 0, face: s.mode === 5, once: false };
+  d.limDu = d.face ? idiv(base, 2) : base;
+  if (s.done === 2) {
+    if (s.mode === 7 || d.face || s.takeDu <= 0) return null;
+    d.once = true; d.eachDu = s.takeDu;
+    return d.eachDu > d.limDu ? d : null;
+  }
+  const n = deepPasses(s, j);
+  if ((co && s.peckDu <= 0) || (s.mode === 6 && !co && n <= 1)) return null;
+  d.eachDu = deepEach(s, j.depth, n, d.face);
+  if (d.eachDu <= d.limDu) return null;
+  if (co) { d.peckDu = idiv(d.limDu, 2); return d; }
+  d.need = 999;
+  for (let k = n + 1; k <= 999; k++) if (deepEach(s, j.depth, k, d.face) <= d.limDu) { d.need = k; break; }
+  return d;
+}
+function kwDeepText(s, d) {
+  const a = kwDia(d.eachDu, s.measure), k = d.once ? 1 : deepPasses(s, job(s));
+  return F('%s%s%s %s is too much', d.face ? '' : 'Ø ', a, d.face ? (s.measure ? ' in' : ' mm') : '', k === 1 ? 'in one pass' : 'per pass');
+}
 function leadDu(s) { return labs(s.duprDu) * (s.mode === 7 && s.starts > 1 ? s.starts : 1); }
 function cutTime(s, j, op, togo) {
   let v = leadDu(s) * labs(s.rpm) / 60;
@@ -257,7 +296,8 @@ function manWhy(s, isX) { return s.alarm ? 1 : s.spinWait !== 0 ? 2 : !isX && s.
 function manWhyText(w) { return w === 1 ? 'nothing can move now' : w === 2 ? 'press RESET first' : w === 3 ? 'Carriage Lock is on' : ''; }
 function manTab(s) { return s.man.pick >= KW_PICK_FEEDS && s.man.pick < KW_PICK_COUNT && kwPicks[s.man.pick].du === s.man.pitchDu; }
 function manFeed(s) { return s.man.sel === 'x' ? s.man.fxDu : s.man.fzDu; }
-function manLayout(s) { return 4000000 + (s.man.sel === 't' ? 1 : 0) + (s.man.run ? 2 : 0) + (manWhy(s, true) ? 4 : 0) + (manWhy(s, false) ? 8 : 0) + (s.alarm ? 16 : 0); }
+function manSame(s) { return s.man.sel === 't' && s.man.same && !s.man.run; }
+function manLayout(s) { return 4000000 + (s.man.sel === 't' ? 1 : 0) + (s.man.run ? 2 : 0) + (manWhy(s, true) ? 4 : 0) + (manWhy(s, false) ? 8 : 0) + (s.alarm ? 16 : 0) + (manSame(s) ? 32 : 0); }
 function manKnob(fv, hi) {
   let n = fv / 100.0, p = n > 1 ? sqrt((n - 1) / (hi - 1)) : 0;
   if (p > 1) p = 1;
@@ -266,11 +306,12 @@ function manKnob(fv, hi) {
 }
 function passText(s, j, w = 0) {
   if (!j.all || s.mode === 7) return String(s.passes);
+  const k = s.mode === 5 ? 1 : 2;      // na srednicy; Face w mm
   if (finishing(s, j)) {
-    const a = kwFmtLen(idiv(j.depth - s.finishDu, s.passes - 1), s.measure, 2), f = kwFmtLen(s.finishDu, s.measure, 2);
+    const a = kwFmtLen(k * idiv(j.depth - s.finishDu, s.passes - 1), s.measure, 2), f = kwFmtLen(k * s.finishDu, s.measure, 2);
     return w && kwTextW(KW_F_M, a) * 2 + 95 > w ? `${s.passes - 1}×${a}+${f}` : `${s.passes - 1} × ${a} + ${f}`;
   }
-  return `${s.passes} × ${kwFmtLen(idiv(j.depth, s.passes > 0 ? s.passes : 1), s.measure, 2)}`;
+  return `${s.passes} × ${kwFmtLen(k * idiv(j.depth, s.passes > 0 ? s.passes : 1), s.measure, 2)}`;
 }
 function passDepth(s, j) { return finishing(s, j) ? idiv(j.depth - s.finishDu, s.passes - 1) : idiv(j.depth, s.passes > 0 ? s.passes : 1); }
 const threadText = (s, label) => (s.starts > 1 && label ? `${label} x${s.starts}` : label);
@@ -281,6 +322,7 @@ class Core {
 }
 
   field(s) {                                               // where a typed number goes on # (0 = nowhere, ask)
+    if (this.page_ === FIELD && this.m_.field >= KW_FD_PLIM) return KW_PLIM + this.m_.field - KW_FD_PLIM - KW_FIELD_SET;
     if (this.page_ === FIELD) return this.m_.field === KW_FD_MEAS ? KW_MEASURED - KW_FIELD_SET : this.m_.field === KW_FD_ZIS ? KW_ZIS - KW_FIELD_SET : this.m_.field;
     if (this.page_ === TAPER) return KW_TAPER_HALF - KW_FIELD_SET;
     if (s.man.on && (this.page_ === MAIN || this.page_ >= MAN_AXIS)) {      // MANUAL: # takes the number to what is chosen
@@ -819,7 +861,7 @@ class Core {
   if (s.mode === 4) {            // strona jest w nazwie trybu: TURN albo BORE
     let q = s.pick >= KW_PICK_FEEDS && s.pick < KW_PICK_COUNT ? kwPicks[s.pick] : 0;
     this.cell(24, 8, this.cy_, q ? 92 : 128, CH, 'feed', p, KW_F_L, ST_LIVE, feed);
-    this.cell(26, q ? 108 : 144, this.cy_, q ? 172 : 264, CH, 'passes', v, KW_F_L, ST_LIVE, pass);
+    this.cell(26, q ? 108 : 144, this.cy_, q ? 172 : 264, CH, 'passes, Ø each', v, KW_F_L, ST_LIVE, pass);
     if (q) this.cell(28, 288, this.cy_, 120, CH, s.pickLeft ? 'then left' : 'then cut', q.label, KW_F_M, ST_LIVE, lock ? 0 : KW_PICK + s.pick + (s.pickLeft ? 100 : 0));
     return;
   }
@@ -831,7 +873,7 @@ class Core {
     return;
   }
   this.cell(24, 8, this.cy_, 92, CH, 'feed', p, KW_F_L, ST_LIVE, feed);
-  this.cell(26, 108, this.cy_, 172, CH, 'passes', v, KW_F_L, ST_LIVE, pass);
+  this.cell(26, 108, this.cy_, 172, CH, s.mode === 5 ? 'passes, mm each' : 'passes, Ø each', v, KW_F_L, ST_LIVE, pass);
   if (s.mode === 5) this.cell(28, 288, this.cy_, 120, CH, 'direction', s.duprDu >= 0 ? 'to centre' : 'outward', KW_F_M, ST_LIVE, lock ? 0 : K_REVERSE);
   else this.cell(28, 288, this.cy_, 120, CH, 'side', insideNow(s) ? 'inside' : 'outside', KW_F_M, ST_LIVE, side);
 }
@@ -960,6 +1002,8 @@ class Core {
   let prompt = s.prompt ? s.prompt : '';
   let step = s.kbdToPi || s.alarm || s.on ? 0 : j.step;
   let over = overLimit(s);
+  let dp;
+  let deep = !s.on && !typed && !s.alarm && !s.kbdToPi && (dp = kwPassGuard(s));
   let fg = P.txt, mc = P.act, mf = P.on;
   let code = 0, sideCode = 0, n = 0, of = 0;
   let sl = '', ss = '';
@@ -1158,6 +1202,18 @@ class Core {
       fg = P.warn;
       ml = F('STILL RIGHT'); ms = F('then START works'); mc = P.act; code = KW_LIM_OK;
       lay = SIDE; sl = 'SET'; ss = 'again'; sideCode = U_LIM_AGAIN;
+    } else if (deep && !miss && !none && !man && !off && !check) {      // przejscie glebsze niz granica maszyny: START odmowi, jedno dotkniecie to naprawia
+      big = kwDeepText(s, dp);
+      fg = P.warn;
+      a = kwDia(dp.face ? dp.limDu : s.passLimDu[s.alu ? 1 : 0], s.measure);
+      small = F('limit %s%s %s', dp.face ? '' : 'Ø ', a, dp.face ? (s.measure ? 'in' : 'mm') : s.alu ? 'aluminium' : 'steel');
+      if (dp.once) { mc = P.bg; mf = P.unset; ml = F('TOO DEEP'); ms = F('take less: measure again'); code = 0; }
+      else if (dp.peckDu > 0) { a = kwDia(dp.peckDu, s.measure); ml = F('PECK EVERY %s', a); ms = F('then START'); mc = P.act; code = KW_DEEP_OK; }
+      else {
+        b = kwDia(deepEach(s, j.depth, dp.need, dp.face), s.measure);
+        ml = F('%d PASSES', dp.need); ms = F('%s%s each, then START', dp.face ? '' : 'Ø ', b); mc = P.act; code = KW_DEEP_OK;
+      }
+      lay = SIDE; sl = 'LIMIT'; ss = 'change'; sideCode = U_SETTINGS;
     } else {
       if (man) { mc = P.bg; mf = P.unset; ms = F('set SPINDLE to ELS'); }
       else if (miss || off) { mc = P.bg; mf = P.unset; ms = F('%s', miss ? 'set all sizes first' : 'press RESET first'); if (miss) code = 0; }
@@ -1182,7 +1238,7 @@ class Core {
       else if (off && begins(prompt, 'Spindle off')) small = F('the spindle is off');
       else if (pm && j.all) {
         let each = passDepth(s, j), deep = s.mode === 5 || (s.mode === 4 && !s.aux) ? 10000 : 15000;
-        a = kwFmtLen(each, s.measure, 2);
+        a = kwFmtLen(s.mode === 5 ? each : 2 * each, s.measure, 2);      // na srednicy; Face w mm
         if (s.done === 2) {
           if (s.takeDu > 0) { b = num(s.takeDu, s.measure); small = F('%s to take off the Ø', b); } else small = F('same size again');
           if (plain) big = F('One pass left');
@@ -1192,8 +1248,9 @@ class Core {
           if (plain) { big = about(cutTime(s, j, 1, j.len)); if (!big[0]) big = F('Ready'); }
         }
         else {
-          if (s.mode === 7) { a = kwFmtLen(lround(j.depth * (1 - passLeft(s, j, 1))), s.measure, 2); small = F('%d passes, first %s deep', s.passes, a); if (s.starts > 1) small = F('%d passes x %d starts', s.passes, s.starts); }
-          else small = F('%d %s, %s %s deep', s.passes, s.passes === 1 ? 'pass' : 'passes', a, s.measure ? 'inch' : 'mm');
+          if (s.mode === 7) { a = kwFmtLen(2 * lround(j.depth * (1 - passLeft(s, j, 1))), s.measure, 2); small = F('%d passes, first Ø %s', s.passes, a); if (s.starts > 1) small = F('%d passes x %d starts', s.passes, s.starts); }
+          else if (s.mode === 5) small = F('%d %s, %s %s each', s.passes, s.passes === 1 ? 'pass' : 'passes', a, s.measure ? 'inch' : 'mm');
+          else small = F('%d %s, Ø %s each', s.passes, s.passes === 1 ? 'pass' : 'passes', a);
           let shortRun = s.mode === 7 && s.duprDu > 0 && j.v[0] <= 0 && j.v[0] > -2 * leadDu(s);
           let cone = coneOf(s, j);
           let early = s.mode === 3 && cone.early;
@@ -1431,18 +1488,23 @@ class Core {
 
   drawSettings(s) {
   this.header('Menu', 600, 0);
-  let v = '', b = '';
-  let w = 388, x2 = M + 396;
-  this.cell(52, M, LY, w, LH, 'units', s.measure === 0 ? 'mm' : 'inch', KW_F_M, ST_LIVE, K_MEASURE);
-  this.cell(54, x2, LY, w, LH, 'screen', this.m_.light ? 'light' : 'dark', KW_F_M, ST_LIVE, KW_THEME);
-  this.cell(56, M, LY + LS, w, LH, 'thread insert', s.sharp ? 'sharp 60° tip' : 'full profile', KW_F_M, ST_LIVE, KW_INSERT);
-  if (s.finishDu > 0) { b = kwFmtLen(s.finishDu, s.measure, 2); v = F('%s %s', b, s.measure ? 'inch' : 'mm deep'); } else v = F('same as the others');
-  this.cell(58, x2, LY + LS, w, LH, 'last pass', v, KW_F_M, ST_LIVE, KW_FINISH);
-  this.cell(60, M, LY + 2 * LS, w, LH, 'network', s.ip && s.ip[0] ? s.ip : 'no network', KW_F_M, ST_LIVE, 0);
-  this.cell(62, x2, LY + 2 * LS, w, LH, 'big screen', s.piConnected ? 'connected' : 'not connected', KW_F_M, ST_LIVE, 0);
-  this.cell(64, M, LY + 3 * LS, w, LH, 'firmware', s.fw ? s.fw : '', KW_F_M, ST_LIVE, 0);
+  let v = '', b = '', c = '';
+  let w = 388, x2 = M + 396, ls = 78, lh = 76;      // pieciu wierszom brakowalo miejsca przy LS 98
+  this.cell(52, M, LY, w, lh, 'units', s.measure === 0 ? 'mm' : 'inch', KW_F_M, ST_LIVE, K_MEASURE);
+  this.cell(54, x2, LY, w, lh, 'screen', this.m_.light ? 'light' : 'dark', KW_F_M, ST_LIVE, KW_THEME);
+  this.cell(56, M, LY + ls, w, lh, 'thread insert', s.sharp ? 'sharp 60° tip' : 'full profile', KW_F_M, ST_LIVE, KW_INSERT);
+  if (s.finishDu > 0) { b = kwDia(2 * s.finishDu, s.measure); c = kwDia(s.finishDu, s.measure); v = F('Ø %s, Face %s %s', b, c, s.measure ? 'in' : 'mm'); } else v = F('same as the others');
+  this.cell(58, x2, LY + ls, w, lh, 'last pass', v, KW_F_M, ST_LIVE, KW_FINISH);
+  this.cell(60, M, LY + 2 * ls, w, lh, 'network', s.ip && s.ip[0] ? s.ip : 'no network', KW_F_M, ST_LIVE, 0);
+  this.cell(62, x2, LY + 2 * ls, w, lh, 'big screen', s.piConnected ? 'connected' : 'not connected', KW_F_M, ST_LIVE, 0);
+  this.cell(64, M, LY + 3 * ls, w, lh, 'firmware', s.fw ? s.fw : '', KW_F_M, ST_LIVE, 0);
   let any = s.hasLim[0] || s.hasLim[1] || s.hasLim[2];
-  this.cell(66, x2, LY + 3 * LS, w, LH, 'zeros and limits', !any ? 'no chuck limit' : s.limitsOk ? 'set' : 'still right?', KW_F_M, ST_LIVE, U_LIMITS);
+  this.cell(66, x2, LY + 3 * ls, w, lh, 'zeros and limits', !any ? 'no chuck limit' : s.limitsOk ? 'set' : 'still right?', KW_F_M, ST_LIVE, U_LIMITS);
+  for (let i = 0; i < 2; i++) {      // bezpiecznik glebokosci: najwiecej Ø na jedno przejscie; Face: polowa, w mm
+    b = kwDia(s.passLimDu[i], s.measure); c = kwDia(s.passLimDu[i] / 2, s.measure);
+    v = F('Ø %s, Face %s %s', b, c, s.measure ? 'in' : 'mm');
+    this.cell(68 + 2 * i, i ? x2 : M, LY + 4 * ls, w, lh, i ? 'pass limit, aluminium' : 'pass limit, steel', v, KW_F_M, ST_LIVE, U_FIELD + KW_FD_PLIM + i);
+  }
 }
 
   drawAxisPage(s, isX) {
@@ -1504,6 +1566,7 @@ class Core {
     else if (f === KW_FD_MEAS) { v = dia(s.x.posDu, s.measure); sub = F('%s', canMeasure(s) ? '' : 'now the screen says'); }
     else if (f === KW_FD_ZIS) { v = num(s.z.posDu, s.measure); sub = F('now the screen says'); }
     else if (f === KW_FD_PASSES) { v = F('%d', s.passes); sub = F('now'); }
+    else if (f >= KW_FD_PLIM) { v = kwDia(s.passLimDu[f - KW_FD_PLIM], s.measure); sub = F('now, Ø per pass'); }
     else if (f >= KW_FD_BLADE) {
       let d = f === KW_FD_BLADE ? s.bladeDu : f === KW_FD_PARTLEN ? s.partLenDu : s.peckDu;
       if (d > 0) v = num(d, s.measure);
@@ -1513,7 +1576,7 @@ class Core {
     if (f === KW_FD_MEAS && canMeasure(s)) { v = ''; sub = F('Ø on the caliper'); }
     this.entry(s, t, sub, v, ST_ASK, 0);
     let w = f === KW_FD_MEAS ? (canMeasure(s) ? 'the end Ø stays, X is corrected' : 'sets X here') : f === KW_FD_ZIS ? 'sets Z here' : f === KW_FD_PECK && !on ? '0 = cut in one go' : f === KW_FD_TAPL && !on ? '0 = until BACK OUT' : f === KW_FD_TAPB && !on ? '0 = never back' : 'or # on the keypad';
-    if (on) this.button(67, EX, y1, EW, LH, P.act, P.on, KW_F_L, 'SET', w, f === KW_FD_MEAS ? KW_MEASURED : f === KW_FD_ZIS ? KW_ZIS : KW_FIELD_SET + f);
+    if (on) this.button(67, EX, y1, EW, LH, P.act, P.on, KW_F_L, 'SET', w, f === KW_FD_MEAS ? KW_MEASURED : f === KW_FD_ZIS ? KW_ZIS : f >= KW_FD_PLIM ? KW_PLIM + f - KW_FD_PLIM : KW_FIELD_SET + f);
     else this.button(67, EX, y1, EW, LH, P.bg, P.unset, KW_F_M, 'TYPE A NUMBER', f === KW_FD_PECK || f === KW_FD_TAPL || f === KW_FD_TAPB ? w : 'here or on the keypad', 0);
     if (f === KW_FD_PARTLEN && s.bladeDu > 0) {
       pos = num(s.z.posDu - (s.edgeTail ? 0 : s.bladeDu), s.measure); lab = F('%s from the face', pos);
@@ -1521,6 +1584,7 @@ class Core {
     }
     if (f === KW_FD_TAPL) { this.text(70, EX, y2, EW, 26, KW_F_S, P.lab, P.bg, 0, 'At this depth the spindle backs out by'); this.text(71, EX, y2 + 28, EW, 26, KW_F_S, P.lab, P.bg, 0, 'itself, 2 turns past the start.'); }
     if (f === KW_FD_TAPR) { this.text(70, EX, y2, EW, 26, KW_F_S, P.lab, P.bg, 0, '10 to 200. About 60 for M8 in steel.'); this.text(71, EX, y2 + 28, EW, 26, KW_F_S, P.lab, P.bg, 0, 'SPEED makes it 50 to 150 % while it runs.'); }
+    if (f >= KW_FD_PLIM) { this.text(70, EX, y2, EW, 26, KW_F_S, P.lab, P.bg, 0, 'The most that comes off the Ø in one pass.'); this.text(71, EX, y2 + 28, EW, 26, KW_F_S, P.lab, P.bg, 0, 'Face: half of it, in mm. START refuses more.'); }
     if (f === KW_FD_PECK) { this.text(70, EX, y2, EW, 26, KW_F_S, P.lab, P.bg, 0, 'In this deep, 0.3 mm back to break the chip,'); this.text(71, EX, y2 + 28, EW, 26, KW_F_S, P.lab, P.bg, 0, 'then deeper. Good for soft steel.'); }
     if (f === KW_FD_PASSES && (s.mode === 3 || s.mode === 4 || s.mode === 5)) {
       lab = passText(s, j);
@@ -1534,8 +1598,8 @@ class Core {
           this.roughPics(x + 77, y2 + 12, i === 0, bg);
           this.put(x + 4, y2 + 54, 186, 26, KW_F_S, c ? P.bg : P.txt, bg, 1, i ? 'already roughed' : 'from a bar');
         }
-      } else if (!on && j.all) this.cell(70, EX, y2, EW, LH, 'that makes, mm deep', lab, KW_F_L, ST_LIVE, 0);
-      if (s.finishDu > 0) { pos = kwFmtLen(s.finishDu, s.measure, 2); lab = F('%s %s', pos, s.measure ? 'inch' : 'mm deep'); } else lab = F('same as the others');
+      } else if (!on && j.all) this.cell(70, EX, y2, EW, LH, s.mode === 5 ? 'that makes, mm each' : 'that makes, Ø each', lab, KW_F_L, ST_LIVE, 0);
+      if (s.finishDu > 0) { pos = kwDia(s.mode === 5 ? s.finishDu : 2 * s.finishDu, s.measure); lab = F('%s%s%s', s.mode === 5 ? '' : 'Ø ', pos, s.mode === 5 ? (s.measure ? ' inch' : ' mm') : ''); } else lab = F('same as the others');
       this.cell(72, EX, y3, EW, LH, 'last pass, tap to change', lab, KW_F_M, ST_LIVE, KW_FINISH);
     }
     return;
@@ -1775,7 +1839,12 @@ class Core {
     if (run) continue;
     if (thr && !isX) {
       if (why) this.dead(sl + 3, 384, y, 408, 96, KW_F_M, 'START THREAD', manWhyText(why));
-      else { a = F('%s %s, %s', nm, m.inside ? 'inside' : 'outside', m.left ? 'left' : 'right'); this.button(sl + 3, 384, y, 408, 96, P.go, P.on, KW_F_M, 'START THREAD', a, KW_MAN_THREAD); }
+      else {
+        let nw = m.same ? 'same thread' : 'new thread';
+        a = F('%s %s, %s, %s', nm, m.inside ? 'inside' : 'outside', m.left ? 'left' : 'right', nw);
+        if (kwTextW(KW_F_S, a) > 388) a = F('%s', nw);
+        this.button(sl + 3, 384, y, 408, 96, P.go, P.on, KW_F_M, 'START THREAD', a, KW_MAN_THREAD);
+      }
     } else if (why) this.dead(sl + 3, 384, y, 408, 96, KW_F_M, isX ? 'START X' : 'START Z', manWhyText(why));
     else {
       this.goBtn(sl + 3, 384, y, 200, 96, isX ? 'IN' : 'CHUCK', isX ? KW_MAN_XIN : KW_MAN_ZCHUCK, isX ? 0 : 2);
@@ -1789,7 +1858,8 @@ class Core {
     let bg = this.pressable(22, P.stop);
     d = F('S%u', bg);
     if (this.dirty(22, fnv(d))) { this.box(384, 72, 408, 204, bg); this.put(392, 118, 392, 68, KW_F_XL, P.on, bg, 1, 'STOP'); this.cache_[23] = 0; }
-    if (m.hasTogo) {
+    if (thr && s.sync) a = F('waits for the same thread');
+    else if (m.hasTogo) {
       b = kwFmtLen(m.togoDu, s.measure, 2);
       let mm = m.togoDu / 10000.0 / (xsel ? 2 : 1), v = labs(s.rpm) * (thr ? m.pitchDu : manFeed(s)) / 10000.0;
       let t = v > 0 ? lround(mm / v * 60) : -1;
@@ -1814,7 +1884,11 @@ class Core {
   if (thr) {
     // gwint: skok i lista, zewnatrz / wewnatrz, prawy / lewy
     if (tab) a = F('pitch %s, tap for the list', pt); else a = F('tap for the list');
-    if (run) this.dead(30, 8, 356, 300, 116, KW_F_L, nm, a); else this.button(30, 8, 356, 300, 116, P.touch, P.txt, KW_F_L, nm, a, U_MAN_LIST);
+    if (manSame(s)) {                    // ELS pamieta nitke: pod lista przycisk, ktory ja zapomina
+      if (tab) a = F('%s, pitch %s', nm, pt); else a = F('%s', nm);
+      this.button(30, 8, 356, 300, 56, P.touch, P.txt, KW_F_M, a, '', U_MAN_LIST);
+      this.button(35, 8, 420, 300, 52, P.touch, P.txt, KW_F_M, 'NEW THREAD', '', KW_MAN_NEW);
+    } else if (run) this.dead(30, 8, 356, 300, 116, KW_F_L, nm, a); else this.button(30, 8, 356, 300, 116, P.touch, P.txt, KW_F_L, nm, a, U_MAN_LIST);
     for (let i = 0; i < 4; i++) {
       let tx = i === 0 ? 316 : i === 1 ? 440 : i === 2 ? 568 : 680, tw = i === 0 ? 120 : i === 2 ? 108 : 112;
       let code = i === 0 ? KW_MAN_OUTSIDE : i === 1 ? KW_MAN_INSIDE : i === 2 ? KW_MAN_RIGHT : KW_MAN_LEFT;
@@ -1933,7 +2007,7 @@ export class KwUi extends Core {
   // the state is complete here: fields an older simulator does not send get safe values
   render(st) {
     this.hits_ = [];
-    super.render({ man: { on: false, sel: 'z', fzDu: 0, fxDu: 0, pitchDu: 0, left: false, inside: false, pick: -1, hasSx: false, hasSz: false, sxDu: 0, szDu: 0, dir: 1, run: false, hasTogo: false, togoDu: 0, carLock: false }, done: 0, takeDu: 0, note: false, ratioSet: true, pickLeft: false, sharp: true, finishDu: 0, maxRpm: 0, nowMs: 0, progPm: 0, end: 0, hasLim: [false, false, false], limDu: [0, 0, 0], limitsOk: true, zeroXOk: true, zeroZOk: true,
+    super.render({ man: { on: false, sel: 'z', fzDu: 0, fxDu: 0, pitchDu: 0, left: false, inside: false, pick: -1, hasSx: false, hasSz: false, sxDu: 0, szDu: 0, dir: 1, run: false, hasTogo: false, togoDu: 0, carLock: false, same: false }, done: 0, takeDu: 0, note: false, ratioSet: true, pickLeft: false, sharp: true, finishDu: 0, maxRpm: 0, nowMs: 0, progPm: 0, end: 0, hasLim: [false, false, false], limDu: [0, 0, 0], limitsOk: true, zeroXOk: true, zeroZOk: true,
       taperSteps: false, cutoff: false, bladeDu: -1, peckDu: 0, partLenDu: -1, edgeTail: false, progNeedsSpindle: false, progRpm: 0, needReset: false, tapFwd: 200, tapBack: 50, tapRpm: 60, tapLenDu: -1, tapTurns: 0, tapAt: 0, tapPhase: 0, tapHold: false, tapLeft: false, tapAsk: false, ...st,
       ...(st.progAll ? { progPage: this.m_.progPage, progs: Array.from({ length: 8 }, (_, i) => st.progAll[this.m_.progPage * 8 + i] ?? null) } : {}) });
   }
@@ -1955,7 +2029,7 @@ export class KwUi extends Core {
     if (c >= U_LIM_STEP && c < U_LIM_STEP + 5) { m.lim = c - U_LIM_STEP; return r; }
     switch (c) {
       case K_ON: this.pressedCode_ = K_ON; return r;
-      case U_MAIN: go(m.back && this.page_ === FIELD ? LIMITS : MAIN); m.back = false; return r;
+      case U_MAIN: go(this.page_ === FIELD && m.field >= KW_FD_PLIM ? SETTINGS : m.back && this.page_ === FIELD ? LIMITS : MAIN); m.back = false; return r;
       case U_MODES: m.more = false; return go(MODES);
       case U_MORE: return set('more', !m.more);
       case U_PROGS: return go(PROGS);
@@ -1992,8 +2066,9 @@ export class KwUi extends Core {
       default: break;
     }
     if ((c >= K_MODE_GEARS && c <= K_MODE_SLOT) || c === KW_CUTOFF) { this.wantBore_ = this.wantChamfer_ = false; go(MAIN); }
-    if (c > U_FIELD && c <= U_FIELD + KW_FD_PECK) { m.back = this.page_ === LIMITS; m.field = c - U_FIELD; this.page_ = MAIN; return go(FIELD); }
-    if ([KW_NUM_CANCEL, KW_ZIS, KW_MEASURED].includes(c)) go(m.back && c !== KW_ZIS ? LIMITS : MAIN);
+    if (c > U_FIELD && c <= U_FIELD + KW_FD_PLIM + 1) { m.back = this.page_ === LIMITS; m.field = c - U_FIELD; this.page_ = MAIN; return go(FIELD); }
+    if ([KW_NUM_CANCEL, KW_ZIS, KW_MEASURED].includes(c)) go(this.page_ === FIELD && m.field >= KW_FD_PLIM ? SETTINGS : m.back && c !== KW_ZIS ? LIMITS : MAIN);
+    if (c === KW_PLIM || c === KW_PLIM + 1) go(SETTINGS);
     if ((c >= KW_PICK && c < KW_PICK + 200) || (c >= KW_FIELD_SET && c < KW_SIDE) || (c >= KW_TAPER_HALF && c <= KW_TAPER_RATIO) || (c >= KW_BLADE && c <= KW_PECK) || (c >= KW_TAPER && c < KW_TAPER + 12) || (c >= KW_PROG && c < U_MAIN)) go(MAIN);
     if (this.page_ === MAN_AXIS && [K_Z, KW_MAN_HERE_X, KW_MAN_HERE_Z, KW_MAN_CLEAR_X, KW_MAN_CLEAR_Z].includes(c)) go(MAIN);
     if (this.page_ === MAN_NUM && (c === KW_MAN_FEED || (c >= KW_MAN_STOP_X && c <= KW_MAN_STOP_Z) || c === KW_MAN_STOP_ZNEG)) go(MAIN);
@@ -2015,7 +2090,7 @@ export function stateFromStatus(st, { piConnected = true, alarm = null } = {}) {
   const mn = st.man || null;
   return {
     man: mn ? { on: true, sel: mn.sel, fzDu: du(mn.fz), fxDu: du(mn.fx), pitchDu: du(mn.pitch), left: !!mn.left, inside: !!mn.in, pick: mn.pick ?? -1, hasSx: some(mn.sx), hasSz: some(mn.sz), sxDu: du(mn.sx), szDu: du(mn.sz), dir: mn.dir || 1,
-      run: !!st.on, hasTogo: some(mn.togo), togoDu: du(mn.togo), carLock: !!st.cl } : { on: false, sel: 'z', fzDu: 0, fxDu: 0, pitchDu: 0, left: false, inside: false, pick: -1, hasSx: false, hasSz: false, sxDu: 0, szDu: 0, dir: 1, run: false, hasTogo: false, togoDu: 0, carLock: false },
+      run: !!st.on, hasTogo: some(mn.togo), togoDu: du(mn.togo), carLock: !!st.cl, same: !!mn.same } : { on: false, sel: 'z', fzDu: 0, fxDu: 0, pitchDu: 0, left: false, inside: false, pick: -1, hasSx: false, hasSz: false, sxDu: 0, szDu: 0, dir: 1, run: false, hasTogo: false, togoDu: 0, carLock: false, same: false },
     mode: st.mode, on: !!st.on, sync: st.sync || 0, measure: st.measure === 1 ? 1 : 0, duprDu: du(st.pitch), starts: st.starts || 1, stepDu: du(st.step), rpm: st.rpm || 0, spinWait: sp.wait || 0, hold: st.on ? st.hold || 0 : 0,
     override: sp.run && sp.ctl ? sp.ov : 0, spinManual: sp.auto === false, angleDeg: st.angle, turns: st.turns, x: ax(st.x, st.guide, 'x'), z: ax(st.z, st.guide, 'z'), setupIndex: st.setup || 0, lastSetupIndex: st.lastSetup || 0,
     aux: st.aux !== false, passes: st.passes, op: st.op || 0, coneEndDu: some(st.thick) ? du(st.thick) : -1, coneE5: Math.round((st.cone || 0) * 1e5), pick: st.pick ?? -1, ctx: st.ctx,
@@ -2024,6 +2099,7 @@ export function stateFromStatus(st, { piConnected = true, alarm = null } = {}) {
     piConnected, kbdToPi: st.kbd === 'pi', ip: st.ip, fw: st.fw, alarm: al, done: st.done || 0, takeDu: du(st.take), note: !!st.note, ratioSet: st.ratioSet ?? (st.cone || 0) > 0, pickLeft: !!st.left, sharp: st.sharp !== false,
     finishDu: du(st.finish), maxRpm: st.maxRpm || 0, nowMs: Math.floor(performance.now()), progPm: gc ? Math.round((gc.progress || 0) * 1000) : 0, end: Math.max(0, ['', 'done', 'stopped', 'estop', 'error'].indexOf(st.end || '')),
     hasLim: [some(lim.chuck), some(lim.tail), some(lim.xout)], limDu: [du(lim.chuck), du(lim.tail), du(lim.xout)], limitsOk: lim.ok !== false, zeroXOk: st.zero ? !!st.zero.x : true, zeroZOk: st.zero ? !!st.zero.z : true, taperSteps: st.rough === 'steps', cutoff: !!st.cutoff,
+    passLimDu: [du(st.passLim ? st.passLim.steel : 4), du(st.passLim ? st.passLim.alu : 6)], alu: st.material === 'alu',
     bladeDu: some(st.blade) ? du(st.blade) : -1, peckDu: du(st.peck), partLenDu: some(st.len) ? du(st.len) : -1, edgeTail: st.edge === 'tail', progNeedsSpindle: !!prg.spindle, progRpm: prg.rpm || 0, needReset: !!st.reset,
     ...(st.tap ? { tapFwd: Math.round(st.tap.fwd * 100), tapBack: Math.round(st.tap.back * 100), tapRpm: st.tap.rpm, tapLenDu: some(st.tap.len) ? du(st.tap.len) : -1, tapTurns: Math.round((st.tap.turns || 0) * 100), tapAt: Math.round(st.tap.at * 100), tapPhase: Math.max(0, ['', 'in', 'back', 'out'].indexOf(st.tap.go)), tapHold: st.tap.phase === 'hold', tapLeft: !!st.tap.left, tapAsk: st.tap.ask === 'out' } : {}),
   };

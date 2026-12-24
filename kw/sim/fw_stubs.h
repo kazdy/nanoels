@@ -301,18 +301,19 @@ static inline hw_timer_t* timerBegin(int) { return new hw_timer_t; }
 static inline void timerStart(hw_timer_t*) {} static inline void timerStop(hw_timer_t*) {}
 static inline void timerAlarm(hw_timer_t*, uint64_t, bool, uint64_t) {} static inline void timerWrite(hw_timer_t*, uint64_t) {}
 static inline void timerAttachInterrupt(hw_timer_t*, void (*)()) {}
-struct HostPcnt { int count = 0; };
+// like the real counter: it goes to 0 by itself at its limits; a pulse that comes between the reading and the clearing is lost (dir: the last one)
+struct HostPcnt { int count = 0, lo = -32767, hi = 32767, dir = 0; void add(int n) { dir = n < 0 ? -1 : 1; count += n; if (count >= hi) count -= hi; else if (count <= lo) count -= lo; } };
 typedef HostPcnt* pcnt_unit_handle_t; typedef int* pcnt_channel_handle_t;
 struct pcnt_unit_config_t { int low_limit, high_limit; }; struct pcnt_glitch_filter_config_t { uint64_t max_glitch_ns; }; struct pcnt_chan_config_t { int edge_gpio_num, level_gpio_num; };
 enum { PCNT_CHANNEL_EDGE_ACTION_INCREASE, PCNT_CHANNEL_EDGE_ACTION_DECREASE, PCNT_CHANNEL_LEVEL_ACTION_KEEP, PCNT_CHANNEL_LEVEL_ACTION_INVERSE };
 static std::vector<HostPcnt*> hostPcnt;             // [0] = the spindle encoder
-static inline int pcnt_new_unit(pcnt_unit_config_t*, pcnt_unit_handle_t* u) { *u = new HostPcnt; hostPcnt.push_back(*u); return 0; }
+static inline int pcnt_new_unit(pcnt_unit_config_t* c, pcnt_unit_handle_t* u) { *u = new HostPcnt; (*u)->lo = c->low_limit; (*u)->hi = c->high_limit; hostPcnt.push_back(*u); return 0; }
 template <class... A> static inline int pcnt_new_channel(A...) { return 0; }
 template <class... A> static inline int pcnt_unit_set_glitch_filter(A...) { return 0; }
 template <class... A> static inline int pcnt_channel_set_edge_action(A...) { return 0; }
 template <class... A> static inline int pcnt_channel_set_level_action(A...) { return 0; }
 static inline int pcnt_unit_enable(pcnt_unit_handle_t) { return 0; } static inline int pcnt_unit_start(pcnt_unit_handle_t) { return 0; }
-static inline int pcnt_unit_clear_count(pcnt_unit_handle_t u) { u->count = 0; return 0; }
+static inline int pcnt_unit_clear_count(pcnt_unit_handle_t u) { u->count = -u->dir; return 0; }
 static inline int pcnt_unit_get_count(pcnt_unit_handle_t u, int* c) { *c = u->count; return 0; }
 
 // ---------------------------------------------------------------- KW-IO v4 on SPI: 3x MCP23S17, MCP3204, MCP4922

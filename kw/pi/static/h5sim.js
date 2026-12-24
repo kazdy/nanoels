@@ -12,7 +12,7 @@ export const B = {
   MODE_ELLIPSE: 104, MODE_GCODE: 105, MODE_Y: 106, MODE_JOYSTICK: 108, MODE_XGEAR: 109, MODE_SLOT: 110,
 };
 const MODE_LOCK = Symbol('MODE lever');
-const manCode = (c) => c === 297 || c === 299 || c === 300 || c === 309 || c === 399 || (c >= 353 && c <= 369) || c === 398 || (c > 1200 && c <= 1260);
+const manCode = (c) => c === 297 || c === 299 || c === 300 || c === 309 || c === 399 || (c >= 353 && c <= 369) || c === 398 || (c > 1200 && c <= 1261);
 const manClamp = (k, v) => Math.min(k === 'x' ? 0.3 : 0.5, Math.max(0.01, r4(v)));
 const CL_START = 'Carriage Lock is on: release it', CL_HOLD = 'Release Carriage Lock, then START';
 export const MODE_BY_CODE = { 97: 0, 109: 1, 103: 2, 100: 3, 98: 4, 99: 5, 101: 6, 102: 7, 104: 8, 105: 9, 106: 10, 108: 11, 110: 12 };
@@ -41,6 +41,7 @@ export class H5Sim {
     this.pick = -1; this.pickLeft = false; this.sharp = true; this.finish = 0.1; this.cone = 1; this.ratioSet = false; this.rough = true; this.thick = null; this.num = null;
     this.setup = 0; this.passes = 3; this.once = 0; this.take = 0; this.done = 0; this.end = ''; this.errText = ''; this.op = 0; this.aux = true;
     this.cutoff = false; this.blade = 2; this.peck = 0; this.len = null; this.edgeTail = false;
+    this.passLim = [4, 6]; this.alu = false;      // the depth guard: most Ø per pass in steel and in aluminium (Face: half, in mm); aluminium only when the job says so
     this.lim = [null, null, null]; this.limitsOk = true; this.zero = { x: false, z: false };
     this.kbd = 'els'; this.kbdAt = 0; this.ui = 'kw'; this.seq = 0; this.note = null;
     this.jobs = new Map(); this.jobAt = 4; this.lastIn = {};
@@ -55,7 +56,7 @@ export class H5Sim {
     this.tap = new Tap(); this.tapSet = { fwd: 2, back: 0.5, rpm: 60 }; this.tapLen = null; this.tapAsk = false; this.g84 = false; this.spinScale = 1; this.spun = 0;   // spinScale 0: the tap is stuck
     this.lastStatus = '';
     // MANUAL (the MODE lever closed): feed Z, feed X, thread and one stop per axis (kwMan in the firmware). Stops are kept as the place in the machine (shown + org)
-    this.mn = { sel: 'z', fz: 0.1, fx: 0.05, pitch: 1.5, left: false, inside: false, pick: -1, dir: 1, stop: { x: null, z: null }, side: { x: 0, z: 0 }, seen: -1, mirror: 0.1 }; this.mnRun = null;
+    this.mn = { sel: 'z', fz: 0.1, fx: 0.05, pitch: 1.5, left: false, inside: false, pick: -1, dir: 1, stop: { x: null, z: null }, side: { x: 0, z: 0 }, seen: -1, mirror: 0.1, hx: null }; this.mnRun = null;   // hx: the remembered thread, angle (spun) and place in the machine (z + org) of its first START
     if (!opts.manual) this.timer = setInterval(() => { const t = performance.now(), dt = Math.min(100, t - this.clockAt); this.clockAt = t; this.step(dt); }, 20);
   }
 
@@ -108,7 +109,7 @@ export class H5Sim {
   }
   setPower(on) {                                 // the ELS dies / comes back; BYPASS keeps turning
     this.power = on;
-    if (!on) { if (this.spAuto) this.handRun = false; this.stopAll(); this.guide = null; this.num = null; this.kbd = 'els'; } else { this.zero = { x: false, z: false }; this.limitsOk = this.lim.every((l) => l === null); }
+    if (!on) { if (this.spAuto) this.handRun = false; this.stopAll(); this.guide = null; this.num = null; this.kbd = 'els'; } else { this.mn.hx = null; this.zero = { x: false, z: false }; this.limitsOk = this.lim.every((l) => l === null); }
     this.lastStatus = '';
   }
   setSpindleJog(v) { this.spJog = this.permit() && !this.spRun && !this.taken ? Math.sign(v) : 0; }   // own spring-return switch: 1 F, -1 R, 0
@@ -136,7 +137,7 @@ export class H5Sim {
   setEstop(on) { if (on) { this.estopDown = true; this.pilz = this.perm = this.handRun = false; this.spJog = 0; this.blocked(); } else { this.estopDown = false; this.pilz = true; } this.lastStatus = ''; }
   releaseEstop() { this.estopDown = false; }     // let go of the button: the Pilz still waits for RESET
   setAlarm(on) { this.alarmed = on; if (on) this.blocked(); }
-  blocked() { this.spLock = false; if (this.locked) this.finishRun('estop'); this.zero = { x: false, z: false }; this.limitsOk = this.lim.every((l) => l === null); this.held = null; }
+  blocked() { this.spLock = false; if (this.locked) this.finishRun('estop'); this.mn.hx = null; this.zero = { x: false, z: false }; this.limitsOk = this.lim.every((l) => l === null); this.held = null; }
 
   // ---------------------------------------------------------------- protocol
   send(text) { try { return this.sendIt(text); } catch (e) { if (e !== MODE_LOCK) throw e; let id; try { id = JSON.parse(text).id; } catch { /* no id */ } this.emit({ t: 'err', id, msg: this.modeWord() }); } }
@@ -207,9 +208,17 @@ export class H5Sim {
         const e = this.limSet(i, j.here ? this[i === 2 ? 'x' : 'z'] : j.pos); return e ? err(e) : ok();
       }
       case 'limitok': this.hush(); this.limitsOk = true; return ok();
+      case 'passlimit': {
+        const v = (q) => (typeof q === 'number' && q >= 0 ? q : -1), a = v(j.steel), b = v(j.alu);
+        if ((a < 0 && b < 0) || (a >= 0 && (a < 0.2 || a > 20)) || (b >= 0 && (b < 0.2 || b > 20))) return err('passlimit: steel and / or alu, Ø 0.2 to 20');
+        if (this.locked) return err(busy);
+        if (a >= 0) this.passLimSet(0, r4(a)); if (b >= 0) this.passLimSet(1, r4(b));
+        return ok();
+      }
+      case 'deepok': this.deepOk(); return ok();
       case 'setup': return this.setupCmd(j, ok, err);
       case 'kbd': if (j.capture && this.on) return err(busy); this.kbd = j.capture ? 'pi' : 'els'; this.kbdAt = this.clock; return ok();
-      case 'ui': this.ui = j.screen === 'classic' ? 'classic' : 'kw'; return ok();
+      case 'ui': if ((j.screen === 'classic') !== (this.ui === 'classic')) this.mn.hx = null; this.ui = j.screen === 'classic' ? 'classic' : 'kw'; return ok();
       default: return err('unknown command');
     }
   }
@@ -233,6 +242,7 @@ export class H5Sim {
     if (j.tapLen > 0 && j.tapLen > 200 * tp) return err('tapLen: up to 200 turns');
     if (has('starts') && (j.starts < 1 || j.starts > 124)) return err('starts out of range');
     if (has('passes') && (j.passes < 1 || j.passes > 999)) return err('passes out of range');
+    if ('material' in j && j.material && !['steel', 'alu', 'aluminium', 'aluminum'].includes(j.material)) return err('material: steel or alu');
     this.hush(); this.setup = 0; this.guide = null;
     const m = has('mode') ? j.mode : this.mode, sameMode = m === this.mode, aux = typeof j.aux === 'boolean' ? j.aux : null;
     const inside = !TWO_SIDES.includes(m) ? false : m === 6 ? (has('pitch') ? j.pitch < 0 : sameMode && this.inside) : aux !== null ? !aux : sameMode ? !this.aux : m !== 4 && !!this.lastIn[m];
@@ -260,6 +270,7 @@ export class H5Sim {
     if (j.blade > 0) this.blade = j.blade;
     if (j.peck >= 0) this.peck = j.peck;
     if (j.rough === 'steps' || j.rough === 'along') this.rough = j.rough === 'steps';
+    if ('material' in j) this.alu = ['alu', 'aluminium', 'aluminum'].includes(j.material); else if (has('mode')) this.alu = false;      // the Pi says the material with the job; not known = steel
     this.thickFollow();
     return ok();
   }
@@ -340,7 +351,7 @@ export class H5Sim {
       case B.DIAMETER: this.measured(); break;
       case B.MEASURE: this.measure = this.measure ? 0 : 1; break;
       case B.MULTISTART: this.starts = this.starts >= 8 ? 1 : this.starts + 1; break;
-      case B.X_ENA: case B.Z_ENA: { const a = code === B.X_ENA ? 'x' : 'z'; this.ena[a] = !this.ena[a]; this.zero[a] = false; if (this.lim.some((l) => l !== null)) this.limitsOk = false; break; }
+      case B.X_ENA: case B.Z_ENA: { const a = code === B.X_ENA ? 'x' : 'z'; this.ena[a] = !this.ena[a]; this.zero[a] = false; if (a === 'z') this.mn.hx = null; if (this.lim.some((l) => l !== null)) this.limitsOk = false; break; }
       default: break;
     }
   }
@@ -506,6 +517,8 @@ export class H5Sim {
     if (code === 347) { if (!this.on && this.num) { this.setup = 0; this.shiftOrigin('z', this.takeNum().value); } return; }
     if (code === 348) return void this.measured();
     if (code === 379) { this.limitsOk = true; return; }
+    if (code === 1264) return void this.deepOk();
+    if (code === 1262 || code === 1263) { const n = this.takeNum(); if (this.locked || !n) return; this.setup = 0; return void this.passLimSet(code - 1262, n.value); }
     if (code >= 400 && code < 600) return void this.applyPick((code - 400) % 100, code >= 500);
     if (code === 295) return void this.tapOutKey();
     if (this.locked) return;
@@ -521,7 +534,7 @@ export class H5Sim {
     if (code >= 310 && code < 340) return void this.fieldAction(Math.floor(code / 10) - 31, code % 10);
     if (code !== 380 && code !== 340 && code !== 346) this.setup = 0;
     if (code === 340) this.sideKey();
-    else if (code === 342) this.jobNew();
+    else if (code === 342) { this.jobNew(); this.mn.hx = null; }
     else if (code === 343) this.onePass(0);
     else if (code === 344) this.onePass(0.05);
     else if (code === 345) { this.sharp = !this.sharp; if (this.mode === 7 && this.pick >= 12) this.applyThread(this.pick); }
@@ -630,6 +643,52 @@ export class H5Sim {
     return !!t;
   }
 
+
+  // ---------------------------------------------------------------- the depth guard (kwPassGuard in kw_ui.cpp): START refuses a pass deeper than the machine allows
+  // Ø per pass, Face in mm. A plunge of GROOVE or CUTOFF without pecking is no pass depth: the blade width and the feed decide the load there.
+  guard() {
+    const m = this.mode, co = m === 6 && this.cutoff, du = (v) => Math.round(v * 1e4);
+    if (m < 3 || m > 7) return null;
+    const r = this.roles(), v = r.map((k, i) => (this.getStop(k) === null ? null : i >= 2 ? Math.abs(du(this.getStop(k))) : du(this.getStop(k))));
+    if (co && !(this.len > 0 && this.blade > 0)) return null;
+    if (v.some((q, i) => q === null && !(m === 6 && i < 2))) return null;
+    const depth = m === 5 ? Math.abs(v[1] - v[0]) : Math.abs(v[2] - v[3]), base = du(this.passLim[this.alu ? 1 : 0]), face = m === 5;
+    if (depth <= 0 || base <= 0) return null;
+    const lim = face ? Math.trunc(base / 2) : base, fin = du(this.finish);
+    const each = (k) => { const e = m === 7 ? (k > 1 ? depth * (1 - Math.pow(1 - 1 / k, 1.25)) : depth) : m !== 6 && k > 1 && fin > 0 && depth > 2 * fin ? (depth - fin) / (k - 1) : depth / k; return Math.round(face ? e : 2 * e); };
+    const g = { each: 0, limit: lim, need: 0, peck: 0, once: false, face };
+    if (this.done === 2) {
+      if (m === 7 || face || !(du(this.take) > 0)) return null;
+      g.once = true; g.each = du(this.take); return g.each > lim ? g : null;
+    }
+    const pk = du(this.peck), n = co ? (pk > 0 ? Math.min(999, Math.trunc((depth + pk - 1) / pk)) : 1) : this.passes > 0 ? this.passes : 1;
+    if ((co && pk <= 0) || (m === 6 && !co && n <= 1)) return null;
+    g.each = each(n); g.n = n;
+    if (g.each <= lim) return null;
+    if (co) { g.peck = Math.trunc(lim / 2); return g; }
+    g.need = 999;
+    for (let k = n + 1; k <= 999; k++) if (each(k) <= lim) { g.need = k; break; }
+    return g;
+  }
+  dia(du) { return trim(this.measure ? du / 254000 : du / 10000, this.measure ? 3 : 2); }       // kwDia
+  deepText(g) { return `${g.face ? '' : 'Ø '}${this.dia(g.each)}${g.face ? (this.measure ? ' in' : ' mm') : ''} ${g.once || g.n === 1 ? 'in one pass' : 'per pass'} is too much`; }
+  deepAsk(g) { return this.deepText(g) + (g.once ? '' : g.peck > 0 ? `. Peck every ${this.dia(g.peck)} ${this.measure ? 'in' : 'mm'}?` : `. ${g.need} passes?`); }
+  deepView() {
+    const g = !this.locked && this.mode !== 9 ? this.guard() : null;
+    return g ? { each: g.each / 1e4, limit: g.limit / 1e4, need: g.need, peck: g.peck / 1e4, once: g.once, face: g.face, ask: this.deepAsk(g) } : null;
+  }
+  deepRefused() { const g = this.guard(); if (!g) return false; this.say(this.deepAsk(g)); return true; }
+  deepOk() {                                       // one tap after the refusal: as many passes as it takes (CUTOFF: the peck)
+    if (this.locked) return;
+    const g = this.guard(); if (!g || g.once) return;
+    this.setup = 0;
+    if (g.peck > 0) this.peck = g.peck / 1e4; else { this.jobNew(); this.passes = Math.min(999, g.need); }
+  }
+  passLimSet(i, v) {
+    if (!(v >= 0.2 && v <= 20)) return void this.say('Pass limit: Ø 0.2 to Ø 20');
+    this.passLim[i] = v;
+  }
+
   // ---------------------------------------------------------------- START and STOP (buttonOnOffPress)
   spinOff() { return !this.runDir(); }
   spinHint() { return this.spLock ? 'Spindle Lock is on: press it' : this.spinWaiting() === 2 ? 'Set F, then press RESET' : 'Spindle off: press RESET'; }
@@ -651,6 +710,7 @@ export class H5Sim {
       if (this.limitRefused()) return;
       if (this.cutoff && this.len === null) return no('How long is the part? Type it');
       if (this.mode === 3 && !(this.ratioSet && this.cone > 0)) return no('Which taper? Pick one first');
+      if (this.deepRefused()) return;
     }
     if (this.hold) {
       if (this.tapOn() || (this.mode === 9 && this.required())) { if (!this.progBlock()) { this.trip = 0; this.sp.cmdAt = this.clock; this.hold = false; } } else if (this.spinOff() && this.mode !== 9) { /* the screen says what to do */ } else if (pass && this.runDir() < 0) no('Cycles cut with F, not R'); else this.hold = false;
@@ -824,7 +884,7 @@ export class H5Sim {
   feedTick(dt) {
     const mr = this.mnRun;
     if (this.spinOff() && !(mr && mr.thread)) { this.finishRun('stopped'); this.say('Feed ended: the spindle stopped'); return; }
-    const k = mr ? mr.k : this.mode === 1 ? 'x' : 'z', d = this.rpm / 60 * dt * this.pitch, i = k === 'x' ? (d < 0 ? 2 : -1) : d > 0 ? 0 : 1;
+    const k = mr ? mr.k : this.mode === 1 ? 'x' : 'z', d = mr && mr.thread ? this.manThreadStep(mr) : this.rpm / 60 * dt * this.pitch, i = k === 'x' ? (d < 0 ? 2 : -1) : d > 0 ? 0 : 1;
     if (!d) return;
     const [a, b] = this.stops[k], cur = this[k];
     let to = this.limStep(k, cur, cur + d);
@@ -880,13 +940,38 @@ export class H5Sim {
     this.pitch = ax === 't' ? (m.left ? -m.pitch : m.pitch) : D * S * this.manF(ax);
     if (!onStop) m.side[k] = 0;
     this.begin(); this.mnRun = { k, bound, thread: ax === 't' };
+    if (ax === 't') this.manThreadOn(this.mnRun);
     if (bound) this.stops[k][bound.dir > 0 ? 0 : 1] = bound.at;          // the firmware shows the stop of the run as the old stop of that axis
   }
-  manInside(v) { if (this.on) return; this.mn.inside = v; }
+  // The thread is remembered from its first START: the next one, from any Z, waits for the angle of the same groove (at most one turn). wait: turns past it, 0..1
+  manThreadOn(r) {
+    const m = this.mn, at = this.z + this.org.z;
+    r.spun = this.spun; r.z = this.z; r.wait = null;
+    if (!m.hx || m.hx.pitch !== this.pitch) { m.hx = { spun: this.spun, z: at, pitch: this.pitch }; return; }
+    const p = this.spun - m.hx.spun - (at - m.hx.z) / this.pitch;
+    r.wait = p - Math.floor(p);
+    if (r.wait * 2400 < 1) this.manThreadGo(r, r.wait);
+  }
+  manThreadGo(r, turns) { r.wait = null; r.z = this.z + turns * this.pitch; }
+  // how far Z goes now. r.z = where the thread wants Z; the joystick moves it by whole turns
+  manThreadStep(r) {
+    const d = this.spun - r.spun; r.spun = this.spun;
+    if (r.wait !== null) { r.wait += d; if (r.wait >= 1) this.manThreadGo(r, r.wait - 1); else if (r.wait * 2400 < 1) this.manThreadGo(r, r.wait); else return 0; return r.z - this.z; }
+    if (this.held) { r.z += d * this.pitch; r.jog = true; return d * this.pitch; }
+    if (r.jog) { r.jog = false; r.z += Math.round((this.z - r.z) / this.pitch) * this.pitch; }
+    r.z += d * this.pitch;
+    return r.z - this.z;
+  }
+  manSetThread(pitch, left, inside, pick) {         // another thread = a new one; the same choice again changes nothing
+    const m = this.mn;
+    if (Math.abs(pitch - m.pitch) > 1e-9 || left !== m.left || inside !== m.inside || pick !== m.pick) m.hx = null;
+    Object.assign(m, { pitch, left, inside, pick });
+  }
+  manInside(v) { if (this.on) return; this.manSetThread(this.mn.pitch, this.mn.left, v, this.mn.pick); }
   manPick(i, left) {
     const p = PICKS[i], m = this.mn; if (!p || this.on) return;
     if (!p.dia) { const sel = m.sel === 'x' ? 'x' : 'z'; if (m.sel === 't') this.manChoose('z'); m[sel === 'x' ? 'fx' : 'fz'] = manClamp(sel, p.pitch); }
-    else { if (p.pitch < 0.25 || p.pitch > 6) return void this.say('Pitch: 0.25 to 6 mm'); m.pitch = p.pitch; m.left = left; m.pick = i; this.manChoose('t'); }
+    else { if (p.pitch < 0.25 || p.pitch > 6) return void this.say('Pitch: 0.25 to 6 mm'); this.manSetThread(p.pitch, left, m.inside, i); this.manChoose('t'); }
     this.manPush();
   }
   manFeedKey(code) {
@@ -894,7 +979,7 @@ export class H5Sim {
     if (code === 363) {
       if (!this.num) return;
       const du = Math.round(this.takeNum().value * 10000);
-      if (t) { if (this.on) return; if (du < 2500 || du > 60000) return void this.say('Pitch: 0.25 to 6 mm'); m.pitch = du / 10000; m.pick = -1; }
+      if (t) { if (this.on) return; if (du < 2500 || du > 60000) return void this.say('Pitch: 0.25 to 6 mm'); this.manSetThread(du / 10000, m.left, m.inside, -1); }
       else { const f = manClamp(m.sel, du / 10000); if (Math.abs(f * 10000 - du) > 0.5) return void this.say(m.sel === 'x' ? 'Feed X: 0.01 to 0.3 mm per turn' : 'Feed Z: 0.01 to 0.5 mm per turn'); m[m.sel === 'x' ? 'fx' : 'fz'] = f; }
     } else {
       if (t) return;
@@ -935,15 +1020,16 @@ export class H5Sim {
       case 366: return this.manStopSet('x', false); case 367: return this.manStopSet('z', false);
       case 368: return this.manStopSet('x', true); case 369: return this.manStopSet('z', true, false); case 398: return this.manStopSet('z', true, true);
       case 297: case 299: if (!this.on) m.stop[c === 297 ? 'x' : 'z'] = null; return;
-      case 300: case 309: if (this.on) return; m.left = c === 309; if (m.sel === 't') this.manPush(); return;
+      case 300: case 309: if (this.on) return; this.manSetThread(m.pitch, c === 309, m.inside, m.pick); if (m.sel === 't') this.manPush(); return;
       case 399: return this.manInside(false);
       case 353: return this.manInside(true);
+      case 1261: if (!this.on) m.hx = null; return;
       default: if (c > 1200 && c <= 1260) this.manSetFeed(c - 1200); return;
     }
   }
   manView() {
     const m = this.mn, r = this.mnRun, sx = this.manShown('x');
-    return { sel: m.sel, fz: m.fz, fx: m.fx, pitch: m.pitch, pick: m.pick, left: m.left, in: m.inside, sx: sx === null ? null : r4(-2 * sx), sz: this.manShown('z'), dir: m.dir,
+    return { sel: m.sel, fz: m.fz, fx: m.fx, pitch: m.pitch, pick: m.pick, left: m.left, in: m.inside, sx: sx === null ? null : r4(-2 * sx), sz: this.manShown('z'), dir: m.dir, same: !!m.hx,
       togo: this.on && r && r.bound ? r2(Math.abs(r.bound.at - this[r.k]) * (r.k === 'x' ? 2 : 1)) : null };
   }
   mark() { if (this.trace) this.trace.push([this.x, this.z]); }
@@ -1120,7 +1206,7 @@ export class H5Sim {
     const ax = (a) => ({ pos: r4(this[a]), act: true, ena: this.ena[a], stopA: this.stops[a][0], stopB: this.stops[a][1], scale: null });
     const p = this.prompt(), alarm = this.alarm(), names = this.names(), hold = this.holdState(), prg = this.mode === 9 && this.wanted && this.scan && this.scan.spindle;
     const st = {
-      t: 'st', on: this.locked, sync: 0, mode: this.mode, modeName: MODE_NAMES[this.mode], measure: this.measure,
+      t: 'st', on: this.locked, sync: this.on && this.mnRun && this.mnRun.wait ? Math.max(1, Math.floor(this.mnRun.wait * 2400)) : 0, mode: this.mode, modeName: MODE_NAMES[this.mode], measure: this.measure,
       pitch: this.pitch, starts: this.starts, step: 1, rpm: Math.round(Math.abs(this.rpm)),
       angle: r2(this.angle), turns: r2(this.turns), x: ax('x'), z: ax('z'), y: null,
       setup: this.setup, lastSetup: LAST_SETUP[this.mode] || 0, passes: this.passes, pick: this.pick, op: this.op, aux: this.aux, cone: Math.round(this.cone * 1e5) / 1e5, ...(this.thick !== null ? { thick: r4(this.thick) } : {}),
@@ -1130,6 +1216,7 @@ export class H5Sim {
       ...(alarm ? { alarm } : {}), ...(this.carLock ? { cl: true } : {}), ...(this.md ? { md: this.md, mdNow: this.mdNow } : {}), ...(this.manual() ? { man: this.manView() } : {}),
       lim: { chuck: this.limShown(0), tail: this.limShown(1), xout: this.limShown(2), ok: this.limitsOk }, zero: { ...this.zero }, rough: this.rough ? 'steps' : 'along',
       cutoff: this.cutoff && this.mode === 6, blade: this.blade, peck: this.peck, len: this.len, edge: this.edgeTail ? 'tail' : 'chuck',
+      passLim: { steel: this.passLim[0], alu: this.passLim[1] }, material: this.alu ? 'alu' : 'steel', deep: this.deepView(),
       prg: { spindle: !!prg, rpm: prg ? this.scan.rpm : 0 }, reset: !this.permitRelay(), tap: this.tapView(),
       promptKind: alarm ? 3 : p.kind, ctx: 0, prompt: p.text,
       gc: this.mode === 9 ? { index: this.progIndex, count: names.length, progress: this.run && this.locked ? r3(this.run.progress()) : 0, prog: this.wanted, cmd: this.run && this.locked ? this.run.cmd : '' } : null,

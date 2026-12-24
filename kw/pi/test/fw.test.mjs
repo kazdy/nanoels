@@ -29,7 +29,7 @@ async function play(sc) {
   let status = null; s.onMessage((t) => { const m = JSON.parse(t); if (m.t !== 'st') out.push(m); });
   const step = (ms) => { let n = 0; for (let left = ms; left > 0; left -= 5) { s.step(Math.min(5, left)); n++; } status = s.st; return n; };
   const ws = async (t) => { out.length = 0; s.send(t); await null; };
-  let mz = 0, mt = 0;                                   // "mark": where the tool and the spindle were
+  let mz = 0, mt = 0, mm = 0;                                   // "mark": where the tool and the spindle were
   const dia = (v) => (v === null || v === undefined ? null : -2 * v);
   const pathText = () => thin(s.trace.concat([[s.x, s.z]])).map(([x, z]) => `${(-2 * x + 0).toFixed(2)}/${(z + 0).toFixed(2)}`).join(' ');
   const get = (k) => {
@@ -38,6 +38,7 @@ async function play(sc) {
       case 'd': return -2 * s.x; case 'z': return s.z; case 'xo': return dia(st.x.stopB); case 'xi': return dia(st.x.stopA); case 'zr': return st.z.stopB; case 'zl': return st.z.stopA;
       case 'dmin': return Math.min(...tr.map((p) => -2 * p[0])); case 'dmax': return Math.max(...tr.map((p) => -2 * p[0])); case 'zmin': return Math.min(...tr.map((p) => p[1])); case 'zmax': return Math.max(...tr.map((p) => p[1]));
       case 'zturn': return (s.z - mz) - st.pitch * (s.spun - mt);
+      case 'zphase': case 'zoff': { const p = Math.abs(st.pitch), v = (s.z + s.org.z) - mm - st.pitch * (s.spun - mt), r = v - Math.round(v / p) * p; return k === 'zoff' ? Math.abs(r) : r; }
       case 'path': return pathText(); case 'err': { const e = out.filter((m) => m.t === 'err').at(-1); return e ? e.msg : null; }
       default: { const v = k.split('.').reduce((o, q) => (o === null || o === undefined ? null : o[q]), st); return v === undefined ? null : v; }
     }
@@ -71,7 +72,7 @@ async function play(sc) {
       case 'alarm': s.setAlarm(!!v); break;
       case 'carriage': s.setCarriage(!!v); step(60); break;
       case 'mode': s.setMode(a); step(100); break;
-      case 'mark': mz = s.z; mt = s.spun; return true;
+      case 'mark': mz = s.z; mm = s.z + s.org.z; mt = s.spun; return true;
       case 'lock': tap(() => s.setSpindleLock(!s.spLock)); break;
       case 'dir': s.setSpindleSwitch(a === 'F' ? 1 : a === 'R' ? -1 : 0); break;
       case 'auto': s.setSpindleAuto(!!v); break;
@@ -132,7 +133,7 @@ function compare(f, st, path, loose, cmd) {
   if (!!a.man !== !!st.man) dif('man', a.man, st.man);
   else if (a.man) {
     const m = a.man, q = st.man;
-    for (const k of ['sel', 'pick', 'left', 'in', 'dir']) if (m[k] !== q[k]) dif(`man.${k}`, m[k], q[k]);
+    for (const k of ['sel', 'pick', 'left', 'in', 'dir', 'same']) if (m[k] !== q[k]) dif(`man.${k}`, m[k], q[k]);
     for (const k of ['fz', 'fx', 'pitch', 'sx', 'sz']) if (!near(m[k], q[k], 0.0111)) dif(`man.${k}`, m[k], q[k]);
     if (!(a.on && st.on) && (m.togo === null) !== (q.togo === null)) dif('man.togo', m.togo, q.togo);
   }
@@ -144,6 +145,10 @@ function compare(f, st, path, loose, cmd) {
   for (const [ax, k] of [['x', 'stopA'], ['x', 'stopB'], ['z', 'stopA'], ['z', 'stopB']]) if (!near(a[ax][k], st[ax][k], loose ? 60 : 0.0111)) dif(`${ax}.${k}`, a[ax][k], st[ax][k]);
   for (const k of ['active', 'text', 'raw']) if (a.num[k] !== st.num[k]) dif(`num.${k}`, a.num[k], st.num[k]);
   for (const k of ['chuck', 'tail', 'xout', 'ok']) if (typeof a.lim[k] === 'boolean' ? a.lim[k] !== st.lim[k] : !near(a.lim[k], st.lim[k], 0.0111)) dif(`lim.${k}`, a.lim[k], st.lim[k]);
+  if ((a.material ?? null) !== (st.material ?? null)) dif('material', a.material, st.material);
+  for (const k of ['steel', 'alu']) if (!near(a.passLim?.[k], st.passLim?.[k], 0.00011)) dif(`passLim.${k}`, a.passLim?.[k], st.passLim?.[k]);
+  if (!!a.deep !== !!st.deep) dif('deep', a.deep, st.deep);
+  else if (a.deep) { for (const k of ['once', 'face', 'need', 'ask']) if (a.deep[k] !== st.deep[k]) dif(`deep.${k}`, a.deep[k], st.deep[k]); for (const k of ['each', 'limit', 'peck']) if (!near(a.deep[k], st.deep[k], 0.00011)) dif(`deep.${k}`, a.deep[k], st.deep[k]); }
   for (const k of ['x', 'z']) if (a.zero[k] !== st.zero[k]) dif(`zero.${k}`, a.zero[k], st.zero[k]);
   for (const k of ['spindle', 'rpm']) if (a.prg[k] !== st.prg[k]) dif(`prg.${k}`, a.prg[k], st.prg[k]);
   for (const k of ['auto', 'run', 'perm', 'wait']) if (a.sp[k] !== st.sp[k]) dif(`sp.${k}`, a.sp[k], st.sp[k]);

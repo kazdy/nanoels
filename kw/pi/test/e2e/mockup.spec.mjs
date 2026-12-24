@@ -20,7 +20,7 @@ test('mockup: MANUAL on the small screen', async ({ page }, info) => {
   await page.setViewportSize({ width: 1920, height: 1500 }); await page.goto(`http://127.0.0.1:${Number(process.env.KW_PORT) + 1}/mockup/index.html`);
   const app = page.frameLocator('iframe').first(), cv = page.locator('#nx');
   const nx = async (x, y) => { await page.waitForTimeout(160); const b = await cv.boundingBox(); await page.mouse.click(b.x + x * b.width / 800, b.y + y * b.height / 480); };
-  const st = () => page.evaluate(() => { const s = window.kwMock.sim; return { on: s.on, d: 2 * Math.abs(s.x), z: s.z, sel: s.mn.sel, fz: s.mn.fz, fx: s.mn.fx, stopZ: s.mn.stop.z, stopX: s.mn.stop.x, left: s.mn.left, inside: s.mn.inside, pitch: s.mn.pitch, spin: !!s.runDir() }; });
+  const st = () => page.evaluate(() => { const s = window.kwMock.sim; return { on: s.on, d: 2 * Math.abs(s.x), z: s.z, sel: s.mn.sel, fz: s.mn.fz, fx: s.mn.fx, stopZ: s.mn.stop.z, stopX: s.mn.stop.x, left: s.mn.left, inside: s.mn.inside, pitch: s.mn.pitch, same: !!s.mn.hx, spin: !!s.runDir() }; });
   await expect(app.locator('#modebadge')).toHaveText('AUTO', { timeout: 20000 });
   await page.evaluate(() => { window.kwMock.sim.speed = 8; });
   await page.locator('#modesw').click(); await expect(app.locator('#modebadge')).toHaveText('MANUAL');
@@ -47,5 +47,9 @@ test('mockup: MANUAL on the small screen', async ({ page }, info) => {
   await nx(500, 400); await expect.poll(async () => (await st()).inside).toBe(true);
   await info.attach('thread-inside', { body: await cv.screenshot(), contentType: 'image/png' });
   await nx(740, 400); await expect.poll(async () => (await st()).left).toBe(true);
+  // START, STOP: the thread is remembered, NEW THREAD forgets it
+  await nx(600, 230); await expect.poll(async () => (await st()).on).toBe(true); await nx(600, 150); await expect.poll(async () => (await st()).on).toBe(false);
+  expect((await st()).same).toBe(true); await page.waitForTimeout(200); await info.attach('thread-same', { body: await cv.screenshot(), contentType: 'image/png' });
+  await nx(150, 446); await expect.poll(async () => (await st()).same).toBe(false); await page.waitForTimeout(200); await info.attach('thread-new', { body: await cv.screenshot(), contentType: 'image/png' });
   expect(errors).toEqual([]);
 });

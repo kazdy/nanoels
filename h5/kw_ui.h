@@ -55,6 +55,9 @@ enum KwAdapterCode {
   KW_MAN_STOP_ZNEG = 398,   // wpisana liczba ze znakiem minus: ogranicznik Z po stronie konika
   KW_PICK = 400,         // 400 + n: szybki wybor kwPicks[n]; 500 + n: ten sam gwint, lewy
   KW_MAN_SET = 1200,     // MANUAL: 1200 + n = posuw wybranej osi n setnych mm na obrot (suwak, FINE / NORMAL / ROUGH); n 1..60
+  KW_MAN_NEW = 1261,     // MANUAL, THREAD: NEW THREAD, zapomnij nitke; nastepny START THREAD zaczyna nowa
+  KW_DEEP_OK = 1264,     // START odmowil: przejscie za gleboke; jedno dotkniecie ustawia tyle przejsc, ile trzeba (CUTOFF: peck)
+  KW_PLIM = 1262,        // wpisana liczba: granica glebokosci przejscia (Ø) w stali; +1 w aluminium
 };
 
 enum KwPromptKind { KW_P_INFO = 0, KW_P_ASK = 1, KW_P_WARN = 2, KW_P_ALARM = 3, KW_P_PI = 4 };
@@ -67,6 +70,7 @@ enum KwField { KW_FD_NONE = 0, KW_FD_ZR = 1, KW_FD_ZL = 2, KW_FD_XOUT = 3, KW_FD
                KW_FD_START = 7 /* punkt startowy: X i Z naraz */, KW_FD_THREAD = 8 /* wybierz gwint */, KW_FD_THICK = 9 /* TAPER: Ø drugiego konca, z niej wychodzi end Z */, KW_FD_RATIO = 10 /* TAPER: ktory stozek */,
                KW_FD_MEAS = 11 /* strona Measured Ø */, KW_FD_ZIS = 12 /* strona Z is */,
                KW_FD_BLADE = 71, KW_FD_PARTLEN = 72, KW_FD_PECK = 73 /* CUTOFF: kod - KW_FIELD_SET */,
+               KW_FD_PLIM = 74 /* granica przejscia w stali, 75 w aluminium: kod KW_PLIM + (pole - 74) */,
                KW_FD_TAPF = -19, KW_FD_TAPB = -18, KW_FD_TAPR = -17, KW_FD_TAPL = -16 /* TAP: kod - KW_FIELD_SET */ };
 
 // Szybki wybor posuwow i gwintow. du: 0,1 um / obrot; diaDu: srednica gwintu (0 = posuw).
@@ -110,6 +114,7 @@ struct KwManView {
   bool hasTogo;         // jedzie do ogranicznika: ile jeszcze (X: srednica)
   long togoDu;
   bool carLock;         // Carriage Lock: Z i gwint nie ruszaja
+  bool same;            // ELS pamieta nitke: START THREAD wejdzie w te sama
 };
 
 struct KwUiState {
@@ -181,7 +186,16 @@ struct KwUiState {
   int tapTurns, tapAt;  // wszystkie obroty (0 = bez dlugosci) i zrobione, setne
   int tapPhase;         // 0 nic, 1 w glab, 2 w tyl (lamie wior), 3 wyjazd; tapHold: ta faza czeka na START
   bool tapHold, tapLeft, tapAsk;     // tapAsk: START zacznie wyjazd
+  long passLimDu[2];    // bezpiecznik: najwiecej Ø na jedno przejscie, stal i aluminium (Face: polowa, w mm); 0 = brak
+  bool alu;             // robota z Pi mowi: aluminium
 };
+
+// Bezpiecznik glebokosci: najglebsze przejscie cyklu jest glebsze niz granica maszyny. eachDu: Ø (Face: mm), 0,1 um.
+struct KwDeep { long eachDu, limDu; int need; long peckDu; bool face, once; };
+bool kwPassGuard(const KwUiState& s, KwDeep* d);                      // true = START ma odmowic
+void kwDeepText(const KwUiState& s, const KwDeep& d, char* b, int n); // "Ø 27.4 in one pass is too much"
+void kwDeepAsk(const KwUiState& s, const KwDeep& d, char* b, int n);  // to samo i pytanie: "... 8 passes?"
+void kwDia(char* b, int n, long du, int measure);                     // Ø bez zbednych zer: "27.4", "0.45"
 
 struct KwTouch { int code; bool press; };
 

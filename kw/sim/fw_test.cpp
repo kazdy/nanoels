@@ -44,7 +44,7 @@ struct Machine {
     else if (perm) want = pot * 2000 * dir;
     double a = 4000 * dt; rpm += std::max(-a, std::min(a, want - rpm));
     counts += rpm / 60 * ENCODER_STEPS_INT * dt * spinScale; total += rpm / 60 * dt * spinScale;
-    int n = (int) counts; if (n) { counts -= n; if (!hostPcnt.empty()) hostPcnt[0]->count += n; }
+    int n = (int) counts; if (n) { counts -= n; if (!hostPcnt.empty()) hostPcnt[0]->add(n); }
   }
 };
 static Machine m;
@@ -140,7 +140,8 @@ static std::string jget(const std::string& key) {      // "gc.prog" from the sta
   if (s.size() > 1 && s[0] == '"') { std::string u; for (size_t i = 1; i + 1 < s.size(); i++) { if (s[i] == '\\') i++; u += s[i]; } return u; }
   return s;
 }
-static double markZ = 0, markT = 0;       // "mark": where the tool and the spindle were; zturn = how far the tool is off the thread since then
+static double markZ = 0, markT = 0, markM = 0;       // "mark": where the tool and the spindle were; zturn = how far the tool is off the thread since then
+static double machZ() { return (double) (z.pos + kwFrame(&z)) * z.screwPitch / z.motorSteps / 10000; }      // the place in the machine: a new zero does not move it
 static std::string num(double v) { char b[32]; snprintf(b, sizeof(b), "%.4f", v == 0 ? 0.0 : v); return b; }
 static std::string get(const std::string& k) {
   auto dia = [&](const char* q) { std::string v = jget(q); return v == "null" ? v : num(-2 * atof(v.c_str())); };
@@ -154,6 +155,7 @@ static std::string get(const std::string& k) {
   }
   if (k == "path") return pathText();
   if (k == "zturn") return num(toolZ() - markZ - atof(jget("pitch").c_str()) * (m.total - markT));
+  if (k == "zphase" || k == "zoff") { double p = atof(jget("pitch").c_str()), v = std::remainder(machZ() - markM - p * (m.total - markT), std::fabs(p)); return num(k == "zoff" ? std::fabs(v) : v); }
   if (k == "err") { for (size_t i = wsOut.size(); i-- > 0;) if (wsOut[i].find("\"t\":\"err\"") != std::string::npos) { std::string keep = status; status = wsOut[i]; std::string r = jget("msg"); status = keep; return r; } return "null"; }
   if (k == "nxbaud") return std::to_string(disp.baud); if (k == "espbaud") return std::to_string(Serial1.baud); if (k == "draws") { int n = disp.draws; disp.draws = 0; return std::to_string(n); }
   return jget(k);
@@ -187,7 +189,7 @@ static void command(const std::string& line) {
   else if (c == "hold") { m.cstop = true; step(v); m.cstop = false; step(60); }          // STOP held for ms
   else if (c == "estop") m.estop = v != 0; else if (c == "alarm") m.alarm = v != 0; else if (c == "lock") press(m.lock); else if (c == "carriage") { m.carriage = v != 0; step(60); }
   else if (c == "mode") { m.manual = a == "manual"; step(100); }          // the MODE lever: closed = MANUAL
-  else if (c == "mark") { markZ = toolZ(); markT = m.total; quiet = true; }
+  else if (c == "mark") { markZ = toolZ(); markM = machZ(); markT = m.total; quiet = true; }
   else if (c == "dir") m.dir = a == "F" ? 1 : a == "R" ? -1 : 0; else if (c == "auto") m.automatic = v != 0, m.perm = false; else if (c == "pot") m.pot = v;
   else if (c == "key") for (char k : a) { m.key = k == '.' ? 'D' : k; if (k == '#') lastNum = 0; step(40); m.key = 0; step(40); }
   else if (c == "nx") { std::istringstream l(a); int code; while (l >> code) { if (code == KW_TAP_OUT || (code >= KW_MAN_XIN && code <= KW_MAN_THREAD)) lastStart = kwNowUs; kwPushAction(code, true); step(60); } }   // BACK OUT ends a PAUSE
