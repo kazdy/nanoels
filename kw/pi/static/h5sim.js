@@ -41,6 +41,7 @@ export class H5Sim {
     this.pick = -1; this.pickLeft = false; this.sharp = true; this.finish = 0.1; this.cone = 1; this.ratioSet = false; this.rough = true; this.thick = null; this.num = null;
     this.setup = 0; this.passes = 3; this.once = 0; this.take = 0; this.done = 0; this.end = ''; this.errText = ''; this.op = 0; this.aux = true;
     this.cutoff = false; this.blade = 2; this.peck = 0; this.len = null; this.edgeTail = false;
+    this.passLim = [4, 6]; this.alu = false;      // the depth guard: most Ø per pass in steel and in aluminium (Face: half, in mm); aluminium only when the job says so
     this.lim = [null, null, null]; this.limitsOk = true; this.zero = { x: false, z: false };
     this.kbd = 'els'; this.kbdAt = 0; this.ui = 'kw'; this.seq = 0; this.note = null;
     this.jobs = new Map(); this.jobAt = 4; this.lastIn = {};
@@ -207,6 +208,14 @@ export class H5Sim {
         const e = this.limSet(i, j.here ? this[i === 2 ? 'x' : 'z'] : j.pos); return e ? err(e) : ok();
       }
       case 'limitok': this.hush(); this.limitsOk = true; return ok();
+      case 'passlimit': {
+        const v = (q) => (typeof q === 'number' && q >= 0 ? q : -1), a = v(j.steel), b = v(j.alu);
+        if ((a < 0 && b < 0) || (a >= 0 && (a < 0.2 || a > 20)) || (b >= 0 && (b < 0.2 || b > 20))) return err('passlimit: steel and / or alu, Ø 0.2 to 20');
+        if (this.locked) return err(busy);
+        if (a >= 0) this.passLimSet(0, r4(a)); if (b >= 0) this.passLimSet(1, r4(b));
+        return ok();
+      }
+      case 'deepok': this.deepOk(); return ok();
       case 'setup': return this.setupCmd(j, ok, err);
       case 'kbd': if (j.capture && this.on) return err(busy); this.kbd = j.capture ? 'pi' : 'els'; this.kbdAt = this.clock; return ok();
       case 'ui': if ((j.screen === 'classic') !== (this.ui === 'classic')) this.mn.hx = null; this.ui = j.screen === 'classic' ? 'classic' : 'kw'; return ok();
@@ -233,6 +242,7 @@ export class H5Sim {
     if (j.tapLen > 0 && j.tapLen > 200 * tp) return err('tapLen: up to 200 turns');
     if (has('starts') && (j.starts < 1 || j.starts > 124)) return err('starts out of range');
     if (has('passes') && (j.passes < 1 || j.passes > 999)) return err('passes out of range');
+    if ('material' in j && j.material && !['steel', 'alu', 'aluminium', 'aluminum'].includes(j.material)) return err('material: steel or alu');
     this.hush(); this.setup = 0; this.guide = null;
     const m = has('mode') ? j.mode : this.mode, sameMode = m === this.mode, aux = typeof j.aux === 'boolean' ? j.aux : null;
     const inside = !TWO_SIDES.includes(m) ? false : m === 6 ? (has('pitch') ? j.pitch < 0 : sameMode && this.inside) : aux !== null ? !aux : sameMode ? !this.aux : m !== 4 && !!this.lastIn[m];
@@ -260,6 +270,7 @@ export class H5Sim {
     if (j.blade > 0) this.blade = j.blade;
     if (j.peck >= 0) this.peck = j.peck;
     if (j.rough === 'steps' || j.rough === 'along') this.rough = j.rough === 'steps';
+    if ('material' in j) this.alu = ['alu', 'aluminium', 'aluminum'].includes(j.material); else if (has('mode')) this.alu = false;      // the Pi says the material with the job; not known = steel
     this.thickFollow();
     return ok();
   }
@@ -506,6 +517,8 @@ export class H5Sim {
     if (code === 347) { if (!this.on && this.num) { this.setup = 0; this.shiftOrigin('z', this.takeNum().value); } return; }
     if (code === 348) return void this.measured();
     if (code === 379) { this.limitsOk = true; return; }
+    if (code === 1264) return void this.deepOk();
+    if (code === 1262 || code === 1263) { const n = this.takeNum(); if (this.locked || !n) return; this.setup = 0; return void this.passLimSet(code - 1262, n.value); }
     if (code >= 400 && code < 600) return void this.applyPick((code - 400) % 100, code >= 500);
     if (code === 295) return void this.tapOutKey();
     if (this.locked) return;
@@ -630,6 +643,52 @@ export class H5Sim {
     return !!t;
   }
 
+
+  // ---------------------------------------------------------------- the depth guard (kwPassGuard in kw_ui.cpp): START refuses a pass deeper than the machine allows
+  // Ø per pass, Face in mm. A plunge of GROOVE or CUTOFF without pecking is no pass depth: the blade width and the feed decide the load there.
+  guard() {
+    const m = this.mode, co = m === 6 && this.cutoff, du = (v) => Math.round(v * 1e4);
+    if (m < 3 || m > 7) return null;
+    const r = this.roles(), v = r.map((k, i) => (this.getStop(k) === null ? null : i >= 2 ? Math.abs(du(this.getStop(k))) : du(this.getStop(k))));
+    if (co && !(this.len > 0 && this.blade > 0)) return null;
+    if (v.some((q, i) => q === null && !(m === 6 && i < 2))) return null;
+    const depth = m === 5 ? Math.abs(v[1] - v[0]) : Math.abs(v[2] - v[3]), base = du(this.passLim[this.alu ? 1 : 0]), face = m === 5;
+    if (depth <= 0 || base <= 0) return null;
+    const lim = face ? Math.trunc(base / 2) : base, fin = du(this.finish);
+    const each = (k) => { const e = m === 7 ? (k > 1 ? depth * (1 - Math.pow(1 - 1 / k, 1.25)) : depth) : m !== 6 && k > 1 && fin > 0 && depth > 2 * fin ? (depth - fin) / (k - 1) : depth / k; return Math.round(face ? e : 2 * e); };
+    const g = { each: 0, limit: lim, need: 0, peck: 0, once: false, face };
+    if (this.done === 2) {
+      if (m === 7 || face || !(du(this.take) > 0)) return null;
+      g.once = true; g.each = du(this.take); return g.each > lim ? g : null;
+    }
+    const pk = du(this.peck), n = co ? (pk > 0 ? Math.min(999, Math.trunc((depth + pk - 1) / pk)) : 1) : this.passes > 0 ? this.passes : 1;
+    if ((co && pk <= 0) || (m === 6 && !co && n <= 1)) return null;
+    g.each = each(n); g.n = n;
+    if (g.each <= lim) return null;
+    if (co) { g.peck = Math.trunc(lim / 2); return g; }
+    g.need = 999;
+    for (let k = n + 1; k <= 999; k++) if (each(k) <= lim) { g.need = k; break; }
+    return g;
+  }
+  dia(du) { return trim(this.measure ? du / 254000 : du / 10000, this.measure ? 3 : 2); }       // kwDia
+  deepText(g) { return `${g.face ? '' : 'Ø '}${this.dia(g.each)}${g.face ? (this.measure ? ' in' : ' mm') : ''} ${g.once || g.n === 1 ? 'in one pass' : 'per pass'} is too much`; }
+  deepAsk(g) { return this.deepText(g) + (g.once ? '' : g.peck > 0 ? `. Peck every ${this.dia(g.peck)} ${this.measure ? 'in' : 'mm'}?` : `. ${g.need} passes?`); }
+  deepView() {
+    const g = !this.locked && this.mode !== 9 ? this.guard() : null;
+    return g ? { each: g.each / 1e4, limit: g.limit / 1e4, need: g.need, peck: g.peck / 1e4, once: g.once, face: g.face, ask: this.deepAsk(g) } : null;
+  }
+  deepRefused() { const g = this.guard(); if (!g) return false; this.say(this.deepAsk(g)); return true; }
+  deepOk() {                                       // one tap after the refusal: as many passes as it takes (CUTOFF: the peck)
+    if (this.locked) return;
+    const g = this.guard(); if (!g || g.once) return;
+    this.setup = 0;
+    if (g.peck > 0) this.peck = g.peck / 1e4; else { this.jobNew(); this.passes = Math.min(999, g.need); }
+  }
+  passLimSet(i, v) {
+    if (!(v >= 0.2 && v <= 20)) return void this.say('Pass limit: Ø 0.2 to Ø 20');
+    this.passLim[i] = v;
+  }
+
   // ---------------------------------------------------------------- START and STOP (buttonOnOffPress)
   spinOff() { return !this.runDir(); }
   spinHint() { return this.spLock ? 'Spindle Lock is on: press it' : this.spinWaiting() === 2 ? 'Set F, then press RESET' : 'Spindle off: press RESET'; }
@@ -651,6 +710,7 @@ export class H5Sim {
       if (this.limitRefused()) return;
       if (this.cutoff && this.len === null) return no('How long is the part? Type it');
       if (this.mode === 3 && !(this.ratioSet && this.cone > 0)) return no('Which taper? Pick one first');
+      if (this.deepRefused()) return;
     }
     if (this.hold) {
       if (this.tapOn() || (this.mode === 9 && this.required())) { if (!this.progBlock()) { this.trip = 0; this.sp.cmdAt = this.clock; this.hold = false; } } else if (this.spinOff() && this.mode !== 9) { /* the screen says what to do */ } else if (pass && this.runDir() < 0) no('Cycles cut with F, not R'); else this.hold = false;
@@ -1156,6 +1216,7 @@ export class H5Sim {
       ...(alarm ? { alarm } : {}), ...(this.carLock ? { cl: true } : {}), ...(this.md ? { md: this.md, mdNow: this.mdNow } : {}), ...(this.manual() ? { man: this.manView() } : {}),
       lim: { chuck: this.limShown(0), tail: this.limShown(1), xout: this.limShown(2), ok: this.limitsOk }, zero: { ...this.zero }, rough: this.rough ? 'steps' : 'along',
       cutoff: this.cutoff && this.mode === 6, blade: this.blade, peck: this.peck, len: this.len, edge: this.edgeTail ? 'tail' : 'chuck',
+      passLim: { steel: this.passLim[0], alu: this.passLim[1] }, material: this.alu ? 'alu' : 'steel', deep: this.deepView(),
       prg: { spindle: !!prg, rpm: prg ? this.scan.rpm : 0 }, reset: !this.permitRelay(), tap: this.tapView(),
       promptKind: alarm ? 3 : p.kind, ctx: 0, prompt: p.text,
       gc: this.mode === 9 ? { index: this.progIndex, count: names.length, progress: this.run && this.locked ? r3(this.run.progress()) : 0, prog: this.wanted, cmd: this.run && this.locked ? this.run.cmd : '' } : null,

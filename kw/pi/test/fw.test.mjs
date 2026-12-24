@@ -145,6 +145,10 @@ function compare(f, st, path, loose, cmd) {
   for (const [ax, k] of [['x', 'stopA'], ['x', 'stopB'], ['z', 'stopA'], ['z', 'stopB']]) if (!near(a[ax][k], st[ax][k], loose ? 60 : 0.0111)) dif(`${ax}.${k}`, a[ax][k], st[ax][k]);
   for (const k of ['active', 'text', 'raw']) if (a.num[k] !== st.num[k]) dif(`num.${k}`, a.num[k], st.num[k]);
   for (const k of ['chuck', 'tail', 'xout', 'ok']) if (typeof a.lim[k] === 'boolean' ? a.lim[k] !== st.lim[k] : !near(a.lim[k], st.lim[k], 0.0111)) dif(`lim.${k}`, a.lim[k], st.lim[k]);
+  if ((a.material ?? null) !== (st.material ?? null)) dif('material', a.material, st.material);
+  for (const k of ['steel', 'alu']) if (!near(a.passLim?.[k], st.passLim?.[k], 0.00011)) dif(`passLim.${k}`, a.passLim?.[k], st.passLim?.[k]);
+  if (!!a.deep !== !!st.deep) dif('deep', a.deep, st.deep);
+  else if (a.deep) { for (const k of ['once', 'face', 'need', 'ask']) if (a.deep[k] !== st.deep[k]) dif(`deep.${k}`, a.deep[k], st.deep[k]); for (const k of ['each', 'limit', 'peck']) if (!near(a.deep[k], st.deep[k], 0.00011)) dif(`deep.${k}`, a.deep[k], st.deep[k]); }
   for (const k of ['x', 'z']) if (a.zero[k] !== st.zero[k]) dif(`zero.${k}`, a.zero[k], st.zero[k]);
   for (const k of ['spindle', 'rpm']) if (a.prg[k] !== st.prg[k]) dif(`prg.${k}`, a.prg[k], st.prg[k]);
   for (const k of ['auto', 'run', 'perm', 'wait']) if (a.sp[k] !== st.sp[k]) dif(`sp.${k}`, a.sp[k], st.sp[k]);

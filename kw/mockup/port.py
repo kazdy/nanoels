@@ -69,12 +69,51 @@ function fnv(s) { let h = 2166136261; for (const c of enc.encode(s)) h = Math.im
 }''',
     'passText': '''function passText(s, j, w = 0) {
   if (!j.all || s.mode === 7) return String(s.passes);
+  const k = s.mode === 5 ? 1 : 2;      // na srednicy; Face w mm
   if (finishing(s, j)) {
-    const a = kwFmtLen(idiv(j.depth - s.finishDu, s.passes - 1), s.measure, 2), f = kwFmtLen(s.finishDu, s.measure, 2);
+    const a = kwFmtLen(k * idiv(j.depth - s.finishDu, s.passes - 1), s.measure, 2), f = kwFmtLen(k * s.finishDu, s.measure, 2);
     return w && kwTextW(KW_F_M, a) * 2 + 95 > w ? `${s.passes - 1}×${a}+${f}` : `${s.passes - 1} × ${a} + ${f}`;
   }
-  return `${s.passes} × ${kwFmtLen(idiv(j.depth, s.passes > 0 ? s.passes : 1), s.measure, 2)}`;
+  return `${s.passes} × ${kwFmtLen(k * idiv(j.depth, s.passes > 0 ? s.passes : 1), s.measure, 2)}`;
 }''',
+    'kwDia': '''const kwDia = (du, measure) => { let b = kwFmtLen(du, measure, 2); if (b.includes('.')) { b = b.replace(/0+$/, ''); if (b.endsWith('.')) b = b.slice(0, -1); } return b; };''',
+    'cap999': 'const cap999 = (v) => (v > 999 ? 999 : v);',
+    'deepEach': '''function deepEach(s, depth, k, face) {
+  let e;
+  if (s.mode === 7) e = k > 1 ? depth * (1 - pow(1 - 1.0 / k, 1.25)) : depth;
+  else if (s.mode !== 6 && k > 1 && s.finishDu > 0 && depth > 2.0 * s.finishDu) e = (depth - s.finishDu) / (k - 1);
+  else e = depth / k;
+  return lround(face ? e : 2 * e);
+}''',
+    'deepPasses': '''function deepPasses(s, j) {
+  if (s.mode === 6 && s.cutoff) return s.peckDu > 0 ? cap999(idiv(j.depth + s.peckDu - 1, s.peckDu)) : 1;
+  return s.passes > 0 ? s.passes : 1;
+}''',
+    'kwPassGuard': '''function kwPassGuard(s) {
+  if (s.mode < 3 || s.mode > 7) return null;
+  const j = job(s), base = s.passLimDu[s.alu ? 1 : 0];
+  if (!j.all || j.depth <= 0 || base <= 0) return null;
+  const co = s.mode === 6 && s.cutoff, d = { eachDu: 0, limDu: 0, need: 0, peckDu: 0, face: s.mode === 5, once: false };
+  d.limDu = d.face ? idiv(base, 2) : base;
+  if (s.done === 2) {
+    if (s.mode === 7 || d.face || s.takeDu <= 0) return null;
+    d.once = true; d.eachDu = s.takeDu;
+    return d.eachDu > d.limDu ? d : null;
+  }
+  const n = deepPasses(s, j);
+  if ((co && s.peckDu <= 0) || (s.mode === 6 && !co && n <= 1)) return null;
+  d.eachDu = deepEach(s, j.depth, n, d.face);
+  if (d.eachDu <= d.limDu) return null;
+  if (co) { d.peckDu = idiv(d.limDu, 2); return d; }
+  d.need = 999;
+  for (let k = n + 1; k <= 999; k++) if (deepEach(s, j.depth, k, d.face) <= d.limDu) { d.need = k; break; }
+  return d;
+}''',
+    'kwDeepText': '''function kwDeepText(s, d) {
+  const a = kwDia(d.eachDu, s.measure), k = d.once ? 1 : deepPasses(s, job(s));
+  return F('%s%s%s %s is too much', d.face ? '' : 'Ø ', a, d.face ? (s.measure ? ' in' : ' mm') : '', k === 1 ? 'in one pass' : 'per pass');
+}''',
+    'kwDeepAsk': '',
     'kwNextStep': '''export function nextStep(s) {
   if (s.on || !kwPassMode(s.mode) || s.x.hasGuide || s.z.hasGuide) return { f: 0 };
   const ro = cyc(s), has = ro.map((f) => stopOf(s, f).has);
@@ -124,6 +163,7 @@ METH_HAND = {
     this.put(x, y, w, h, font, fg, bg, 2, v, rim ? 3 : 1);
   }''',
     'field': '''field(s) {                                               // where a typed number goes on # (0 = nowhere, ask)
+    if (this.page_ === FIELD && this.m_.field >= KW_FD_PLIM) return KW_PLIM + this.m_.field - KW_FD_PLIM - KW_FIELD_SET;
     if (this.page_ === FIELD) return this.m_.field === KW_FD_MEAS ? KW_MEASURED - KW_FIELD_SET : this.m_.field === KW_FD_ZIS ? KW_ZIS - KW_FIELD_SET : this.m_.field;
     if (this.page_ === TAPER) return KW_TAPER_HALF - KW_FIELD_SET;
     if (s.man.on && (this.page_ === MAIN || this.page_ >= MAN_AXIS)) {      // MANUAL: # takes the number to what is chosen
@@ -161,7 +201,7 @@ def restore(t):
 METHODS = set(re.findall(r'^\w[\w ]*?\*? ?KwUi::(\w+)\(', cpp, re.M)) | {'hit', 'out', 'pressable'}
 MEMBERS = set(re.findall(r'\b(\w+_)\b(?=\s*(?:=|,|;|\[))', hdr[hdr.index('KwUiSink* sink_'):]))
 MEMBERS |= {'full_', 'rounded_', 'pressedHit_', 'cache_', 'hits_', 'hitCount_', 'segPx_', 'm_', 'page_', 'drawnPage_'}
-TYPES = r'(?:static\s+)?(?:const\s+)?(?:unsigned\s+)?(?:long|int|double|bool|float|uint16_t|uint32_t|char|size_t|Job|Stop|Cone|Over|KwPick|KwAxisView|Hit|IcoRect|KwTouch|KwUiState|KwManView)\b'
+TYPES = r'(?:static\s+)?(?:const\s+)?(?:unsigned\s+)?(?:long|int|double|bool|float|uint16_t|uint32_t|char|size_t|Job|Stop|Cone|Over|KwPick|KwAxisView|Hit|IcoRect|KwTouch|KwUiState|KwManView|KwDeep)\b'
 MK = {'e': "{{ l: {0}, sub: {1}, code: {2}, ico: {3}, cur: {4} }}", 'bs': "{{ l: {0}, sub: {1}, code: {2} }}"}
 
 
@@ -209,8 +249,10 @@ def buf(name, drop=1):
 
 def expr(t):
     t = calls(t, 'snprintf', lambda a: '%s = %s' % (a[0], 'F(%s)' % ', '.join(a[2:])))
-    for n in ('kwFmtLen', 'kwFmtPitch', 'num', 'dia', 'turnText', 'fmtTime', 'about', 'taperName', 'taperAngle'):
+    for n in ('kwFmtLen', 'kwDia', 'kwFmtPitch', 'num', 'dia', 'turnText', 'fmtTime', 'about', 'taperName', 'taperAngle'):
         t = calls(t, n, buf(n))
+    t = calls(t, 'kwDeepText', lambda a: '%s = kwDeepText(%s, %s)' % (a[2], a[0], a[1]))
+    t = calls(t, 'kwPassGuard', lambda a: '(dp = kwPassGuard(%s))' % a[0])
     t = calls(t, 'threadText', lambda a: '%s = threadText(%s, %s)' % (a[2], a[0], a[1]))
     t = calls(t, 'passText', lambda a: '%s = passText(%s)' % (a[2], ', '.join(a[:2] + a[4:])))
     for n in ('upper', 'cap', 'short1'):

@@ -38,6 +38,7 @@ static void reset(int mode) {
   s.mode = mode; s.duprDu = mode == 6 ? 400 : 1000; s.starts = 1; s.stepDu = 1000; s.passes = mode == 6 ? 5 : 3; s.pick = -1; s.aux = true; s.coneEndDu = -1; s.coneE5 = 10000;
   s.finishDu = 1000; s.sharp = true; s.piConnected = true; s.ip = "192.168.1.50"; s.fw = "kw-20261222"; s.numText = ""; s.numTarget = "";
   s.limitsOk = s.zeroXOk = s.zeroZOk = true;
+  s.passLimDu[0] = 40000; s.passLimDu[1] = 60000;
   s.tapFwd = 200; s.tapBack = 50; s.tapRpm = 60; s.tapLenDu = -1; if (mode == 13) s.duprDu = 0;
   toolAt(30.6, -1);
   say("");
@@ -70,6 +71,7 @@ static void dump(const std::string& path) {
           s.done, s.takeDu, s.note, s.ratioSet, s.pickLeft, s.sharp, s.finishDu, s.maxRpm, s.nowMs, s.progPm, s.end, s.hasLim[0], s.hasLim[1], s.hasLim[2], s.limDu[0], s.limDu[1], s.limDu[2],
           s.limitsOk, s.zeroXOk, s.zeroZOk, s.taperSteps, s.cutoff, s.bladeDu, s.peckDu, s.partLenDu, s.edgeTail, s.progNeedsSpindle, s.progRpm, s.needReset);
   fprintf(j, "\"tapFwd\":%d,\"tapBack\":%d,\"tapRpm\":%d,\"tapLenDu\":%ld,\"tapTurns\":%d,\"tapAt\":%d,\"tapPhase\":%d,\"tapHold\":%d,\"tapLeft\":%d,\"tapAsk\":%d,", s.tapFwd, s.tapBack, s.tapRpm, s.tapLenDu, s.tapTurns, s.tapAt, s.tapPhase, s.tapHold, s.tapLeft, s.tapAsk);
+  fprintf(j, "\"passLimDu\":[%ld,%ld],\"alu\":%d,", s.passLimDu[0], s.passLimDu[1], s.alu);
   fprintf(j, "\"progs\":[");
   for (int i = 0; i < 8; i++) fprintf(j, "%s%s", i ? "," : "", q(s.progs[i]).c_str());
   fprintf(j, "],\"numText\":%s,\"numTarget\":%s,\"prompt\":%s,\"gcodeName\":%s,\"gcodeCmd\":%s,\"ip\":%s,\"fw\":%s,\"alarm\":%s}\n",
@@ -130,7 +132,8 @@ static void turning() {
   zs(-1, 48); toolAt(24.012, 20); shot("03-turn-3-end"); expect(tap(MX, MY) == KW_FIELD_HERE + KW_FD_XIN, "TURN: end Ø here");
   xs(30.6, 24); s.passes = 6; toolAt(32, -3); s.spinWait = 1; say("Spindle off: press RESET", KW_P_WARN); shot("04-turn-ready-off");
   s.spinWait = 0; s.rpm = 820; say("Ready"); shot("04-turn-ready"); expect(tap(MX, MY) == 30, "START"); expect(tap(350, MY) == KW_FIELD_CLEAR, "CLEAR sizes");
-  s.passes = 2; shot("04-turn-ready-deep"); s.passes = 6; s.measure = 1; shot("04-turn-ready-inch"); s.measure = 0;
+  s.passes = 2; shot("04-turn-ready-deep"); expect(tap(MX, MY) == KW_DEEP_OK, "too deep: the big button sets the passes"); s.alu = true; shot("04-turn-ready-deep-alu"); s.alu = false;
+  s.passes = 3; shot("04-turn-ready-deepish"); s.passes = 1; xs(60, 32.6); shot("04-turn-image-67"); xs(30.6, 24); s.passes = 6; s.measure = 1; shot("04-turn-ready-inch"); s.measure = 0;
   s.finishDu = 0; shot("04-turn-ready-nofinish"); s.finishDu = 1000;
   s.setupIndex = 3; say("To Ø30.60 Z-1.00", KW_P_ASK); shot("05-turn-approach"); expect(tap(350, MY) == 27, "CANCEL the approach"); s.setupIndex = 0;
   s.on = true; s.op = 0; toolAt(32, -2); say("Pass 1 of 6"); shot("06-turn-start");
@@ -147,7 +150,7 @@ static void turning() {
   s.on = false; s.done = 1; toolAt(30.6, -1); say("Done. Measure it"); shot("08-turn-done");
   expect(ui.field(s) + KW_FIELD_SET == KW_MEASURED, "# after a cycle = measured Ø"); expect(tap(100, 240) == KW_SPRING && tap(330, 240) == KW_NEWPART, "ONE MORE PASS, NEW PART");
   type("24.06"); shot("08-turn-done-typed"); expect(tap(MX, MY) == KW_MEASURED, "MEASURED Ø"); type(""); tap(MX, MY); shot("71-field-measured"); home();
-  s.done = 2; s.takeDu = 600; s.passes = 1; xs(24.06, 24); say("One pass: 0.060 off the Ø"); shot("09-turn-one-left"); s.takeDu = 0; shot("09-turn-one-more"); s.done = 0;
+  s.done = 2; s.takeDu = 600; s.passes = 1; xs(24.06, 24); say("One pass: 0.060 off the Ø"); shot("09-turn-one-left"); s.takeDu = 50000; shot("09-turn-one-deep"); expect(tap(MX, MY) == 0, "one pass too deep: no fix to tap"); s.takeDu = 0; shot("09-turn-one-more"); s.done = 0;
   xs(30.6, 24); s.passes = 6; say("Stopped. START begins again"); shot("09-turn-stopped"); s.spinManual = true; say("Ready"); shot("09-turn-manual"); s.spinManual = false;
   s.kbdToPi = true; say("Typing on the big screen", KW_P_PI); shot("09-turn-keypad-pi"); s.kbdToPi = false;
   xs(30.6, 30.1); zs(-1, 200); s.passes = 1; say("Ready"); shot("04-turn-long-thin"); xs(60, 10); zs(12, 20); s.passes = 14; shot("04-turn-middle");
@@ -175,6 +178,7 @@ static void facing() {
   reset(5); toolAt(32, -1.2); shot("11-face-1-corner"); xs(32, -1); zs(-1.2, NO); toolAt(8, -1.2); shot("11-face-2-end"); type("0"); shot("11-face-2-typed"); type("");
   xs(32, 0); toolAt(32, 0); shot("11-face-3-z"); expect(tap(MX, MY) == KW_FIELD_HERE + KW_FD_ZL, "FACE: end Z here");
   zs(-1.2, 0.5); s.passes = 3; s.rpm = 820; say("Ready"); shot("11-face-ready"); s.setupIndex = 3; say("Way clear?", KW_P_ASK); shot("11-face-approach"); s.setupIndex = 0;
+  zs(-2.5, 0.5); s.passes = 1; shot("11-face-deep"); zs(-1.2, 0.5); s.passes = 3;
   s.on = true; s.op = 2; toolAt(14, -0.3); say("Pass 2 of 3"); shot("11-face-running"); inc("face-x-2mm", [] { s.x.posDu += 20000; });
   s.on = false; s.done = 1; say("Done. Measure it"); shot("11-face-done");
 }
@@ -198,7 +202,7 @@ static void threading() {
   expect(tap(300, 230) == KW_PICK + 100 + 33, "left-hand thread"); tap(MX, MY); tap(330, 40); expect(tap(470, 40) == 84 && ui.page() == KwUi::PICK, "thread starts: stays in the picker"); s.starts = 2; shot("61-pick-two-starts"); s.starts = 1; home();
   s.pick = 17; s.duprDu = 15000; s.passes = kwThreadPasses(kwPicks[17]); xs(10, kwThreadRootDu(kwPicks[17], true) / 10000.0); toolAt(11, -4); s.maxRpm = 1333;
   shot("13-thread-2-start"); expect(tap(MX, MY) == KW_FIELD_HERE + KW_FD_ZR, "THREAD: start Z here");
-  zs(-4, NO); shot("13-thread-3-end"); zs(-4, 19); s.rpm = 500; say("Ready"); shot("13-thread-ready"); expect(tap(350, 240) == KW_PREP, "bar first");
+  zs(-4, NO); shot("13-thread-3-end"); zs(-4, 19); s.rpm = 500; say("Ready"); shot("13-thread-ready"); expect(tap(350, 240) == KW_PREP, "bar first"); s.passes = 1; shot("13-thread-deep"); s.passes = kwThreadPasses(kwPicks[17]);
   zs(-1.5, 19); shot("13-thread-short-runin"); zs(-4, 19); s.rpm = 1450; shot("13-thread-too-fast"); s.rpm = 500;
   s.on = true; s.op = 4; s.sync = 1; toolAt(9.4, -4); say("Pass 4 of 12"); shot("13-thread-wait"); s.sync = 0; toolAt(9.4, 9); shot("13-thread-running");
   inc("thread-z-2mm", [] { s.z.posDu += 20000; });
@@ -259,7 +263,7 @@ static void cutoff() {
   s.bladeDu = 20000; toolAt(32, 48); shot("17-cutoff-3-length"); expect(tap(MX, MY) == KW_FIELD_HERE + KW_FD_ZL, "CUTOFF: cut here"); type("46"); shot("17-cutoff-3-typed"); expect(tap(MX, MY) == KW_PARTLEN && ui.field(s) + KW_FIELD_SET == KW_PARTLEN, "CUTOFF: part length"); type("");
   tap(600, 260); shot("70-field-part-length"); home(); s.partLenDu = 460000;
   shot("17-cutoff-4-end"); type("0"); shot("17-cutoff-4-typed"); type(""); xs(30, 0); s.rpm = 400; say("Ready"); shot("17-cutoff-ready");
-  tap(160, 240); shot("70-field-peck"); home(); expect(tap(300, 240) == KW_EDGE, "which edge touched"); s.peckDu = 20000; s.edgeTail = true; xs(30, 12); shot("17-cutoff-ready-tube"); xs(30, 0);
+  tap(160, 240); shot("70-field-peck"); home(); expect(tap(300, 240) == KW_EDGE, "which edge touched"); s.peckDu = 20000; s.edgeTail = true; xs(30, 12); shot("17-cutoff-ready-tube"); s.peckDu = 50000; shot("17-cutoff-deep"); expect(tap(MX, MY) == KW_DEEP_OK, "cutoff: one tap sets the peck"); s.peckDu = 20000; xs(30, 0);
   s.on = true; s.op = 1; toolAt(14, 48); say("Pass 1 of 1"); shot("17-cutoff-running"); s.hold = 2; say("Paused", KW_P_ASK); shot("17-cutoff-paused"); s.spinWait = 1; s.rpm = 0; say("Blade in the cut. RESET, then START", KW_P_ASK); shot("17-cutoff-paused-off"); s.spinWait = 0; s.hold = 0; s.on = false; s.done = 1; say("Done. Measure it"); shot("17-cutoff-done");
   type("7"); s.done = 0; ui.render(s); shot("72-what-number-cutoff"); type(""); ui.render(s);
 }
@@ -270,7 +274,7 @@ static void limits() {
   shot("80-limits-2-face"); expect(tap(MX, MY) == 90, "Z = 0 here"); s.zeroZOk = true; toolAt(36, 52.4); shot("80-limits-3-chuck"); expect(tap(MX, MY) == KW_LIM_CHUCK, "chuck limit here");
   s.hasLim[0] = true; s.limDu[0] = 524000; s.limitsOk = true; shot("80-limits-4-tail"); expect(tap(MX, MY) == KW_LIM_TAIL, "tailstock limit here"); tap(150, 440); shot("80-limits-5-x"); expect(tap(MX, MY) == KW_LIM_XOUT, "X limit here");
   tap(150, 280); shot("80-limits-3-chuck-set"); expect(tap(350, MY) == KW_LIM_CLEAR, "clear the chuck limit"); s.note = true; say("X is not zeroed yet: touch the bar first", KW_P_WARN); shot("80-limits-refused"); s.note = false; say(""); home();
-  s.limitsOk = false; tap(750, 40); shot("50-menu-limits"); tap(600, 420); shot("81-limits-still-right"); expect(tap(MX, MY) == KW_LIM_OK, "STILL RIGHT"); tap(400, MY); shot("81-limits-again"); expect(ui.page() == KwUi::LIMITS, "SET AGAIN stays on the page"); home();
+  s.limitsOk = false; tap(750, 40); shot("50-menu-limits"); tap(600, 360); shot("81-limits-still-right"); expect(tap(MX, MY) == KW_LIM_OK, "STILL RIGHT"); tap(400, MY); shot("81-limits-again"); expect(ui.page() == KwUi::LIMITS, "SET AGAIN stays on the page"); home();
   xs(30.6, 24); zs(-1, 48); s.passes = 6; s.rpm = 820; say("Ready"); shot("82-limits-ask-before-start"); expect(tap(MX, MY) == KW_LIM_OK, "START waits for the answer"); s.limitsOk = true; shot("82-limits-ready");
   s.hasLim[1] = s.hasLim[2] = true; s.limDu[1] = -300000; s.limDu[2] = -800000; zs(-1, 55.6); s.note = true; say("end Z is 3.2 mm behind the chuck limit", KW_P_WARN); shot("82-limits-refused"); s.note = false;
   zs(-1, 48); s.on = true; s.op = 4; toolAt(26, 40); say("Pass 4 of 6"); shot("82-limits-running"); s.on = false;
@@ -342,6 +346,8 @@ static void rest() {
   tap(200, 230); shot("41-axis-z"); tap(600, 230); type("12.5"); shot("41-z-is"); expect(tap(600, 230) == KW_ZIS, "Z IS"); type(""); home(); tap(650, 40);
   s.x.hasGuide = true; s.x.guideDu = -120000; toolAt(26.4, -2); say("Drive to the target", KW_P_PI); shot("42-guide"); expect(kwNextStep(s, &n, &of) == 0, "guided from the Pi: no setup steps");
   reset(4); tap(750, 40); shot("50-menu"); expect(tap(200, 130) == 77 && tap(200, 230) == KW_INSERT && tap(600, 230) == KW_FINISH, "menu: units, insert, last pass");
+  expect(tap(200, 440) == 0 && ui.page() == KwUi::FIELD, "menu: pass limit, steel"); shot("70-field-limit"); type("5"); shot("70-field-limit-typed"); expect(tap(600, 230) == KW_PLIM && ui.page() == KwUi::SETTINGS, "pass limit set, back in the menu"); type(""); s.passLimDu[0] = 50000; shot("50-menu-limit-5"); s.passLimDu[0] = 40000;
+  expect(tap(600, 440) == 0 && ui.page() == KwUi::FIELD && ui.field(s) + KW_FIELD_SET == KW_PLIM + 1, "menu: pass limit, aluminium"); shot("70-field-limit-alu"); expect(tap(700, 40) == 0 && ui.page() == KwUi::SETTINGS, "BACK to the menu");
   s.finishDu = 0; s.sharp = false; s.measure = 1; s.ip = ""; s.piConnected = false; shot("50-menu-other"); s.measure = 0; expect(tap(600, 130) == KW_THEME && ui.light(), "light screen"); home();
   s.finishDu = 1000; xs(30.6, 24); zs(-1, 48); s.passes = 6; s.rpm = 820; say("Ready"); shot("51-light-ready"); s.on = true; s.op = 3; toolAt(27.3, 19.58); say("Pass 3 of 6"); shot("51-light-running"); s.on = false; ui.setLight(false);
   tap(90, 40); shot("52-modes"); tap(650, 420); shot("52-modes-more"); tap(700, 40); home(); s.mode = 2; tap(90, 40); tap(650, 420); shot("52-modes-more-async"); home(); shot("53-async");

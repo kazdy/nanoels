@@ -23,7 +23,11 @@ expect xo=40 ; zr=1 ; zl=null ; xi=null ; prompt~Set the sizes
 key 40#
 expect zl=40
 key 30#
-expect xi=30 ; prompt=Ready ; num.active=false ; pitch=0.1
+expect xi=30 ; prompt=Ready ; num.active=false ; pitch=0.1 ; passes=3
+start
+expect on=false ; setup=0 ; promptKind=2 ; prompt=Ø 4.9 per pass is too much. 4 passes? ; deep.need=4
+nx 1264
+expect passes=4 ; deep=null
 start
 expect on=false ; setup=3 ; prompt~Way clear
 still 300
@@ -51,6 +55,7 @@ expect zr=null ; zl=10 ; xo=44 ; xi=30
 nx 321
 expect zr=3 ; zl=10 ; xo=44 ; xi=30
 == turn: approach goes X out, along Z, X in, never across
+ws {"t":"passlimit","steel":20,"alu":20}
 go 34 20
 ws {"t":"setup","id":1,"mode":4,"pitch":0.2,"passes":1,"aux":true,"zr":0,"zl":10,"xo":36,"xi":30}
 expect err~operator
@@ -167,6 +172,7 @@ expect on=false ; setup=3
 start
 expect on=true ; op=0 ; end=
 == PAUSE holds at once, START goes on in the same pass
+ws {"t":"passlimit","steel":20,"alu":20}
 go 40 0
 ws {"t":"setup","mode":4,"pitch":0.2,"passes":3,"zr":0,"zl":20,"xo":-20,"xi":-15}
 start
@@ -181,6 +187,7 @@ moves 300
 run
 expect end=done ; dmin=30 ; zmax=20
 == PAUSE on the approach and on the way back
+ws {"t":"passlimit","steel":20,"alu":20}
 go 60 30
 ws {"t":"setup","mode":4,"pitch":0.2,"passes":2,"zr":0,"zl":10,"xo":-20,"xi":-15}
 start
@@ -193,6 +200,7 @@ moves 300
 run
 expect end=done
 == red STOP in a cut: RESET alone moves nothing
+ws {"t":"passlimit","steel":20,"alu":20}
 go 40 0
 ws {"t":"setup","mode":4,"pitch":0.2,"passes":3,"zr":0,"zl":20,"xo":-20,"xi":-15}
 start
@@ -236,6 +244,7 @@ go 60 0
 joy in 300
 expect d<59.8 ; d>50
 == joystick in a cycle does nothing
+ws {"t":"passlimit","steel":20,"alu":20}
 go 40 0
 ws {"t":"setup","mode":4,"pitch":0.2,"passes":3,"zr":0,"zl":20,"xo":-20,"xi":-15}
 start
@@ -263,6 +272,7 @@ expect xo=40 ; zr=1 ; mode=4 ; pitch=0.1
 still 200
 joy0
 == retyped size after one more pass: all passes again
+ws {"t":"passlimit","steel":20,"alu":20}
 go 40 0
 ws {"t":"setup","mode":4,"pitch":0.2,"passes":3,"zr":0,"zl":3,"xo":-20,"xi":-15}
 start
@@ -275,6 +285,7 @@ key 25
 nx 314
 expect done=0 ; passes=3 ; xi=25
 == NEW PART after one more pass
+ws {"t":"passlimit","steel":20,"alu":20}
 go 40 0
 ws {"t":"setup","mode":4,"pitch":0.2,"passes":3,"zr":0,"zl":3,"xo":-20,"xi":-15}
 start
@@ -298,6 +309,7 @@ stop
 expect on=false ; passes=3 ; done=0 ; end=stopped
 # ------------------------------------------------------------------ measured Ø
 == measured after turning: X is corrected, the size stays, one pass is left
+ws {"t":"passlimit","steel":20,"alu":20}
 go 40 0
 ws {"t":"setup","mode":4,"pitch":0.2,"passes":3,"zr":0,"zl":3,"xo":-20,"xi":-15}
 start
@@ -507,6 +519,7 @@ key 25
 nx 319
 expect zl=2.5
 == taper without a choice refuses START
+ws {"t":"passlimit","steel":20,"alu":20}
 go 30 0
 ws {"t":"setup","mode":3,"zr":0,"zl":10,"xo":-15,"xi":-10}
 expect ratioSet=false
@@ -709,6 +722,7 @@ joy right 300
 expect z<5.9
 # ------------------------------------------------------------------ spindle, E-STOP, alarm
 == cycles need the spindle, and F
+ws {"t":"passlimit","steel":20,"alu":20}
 go 40 0
 ws {"t":"setup","mode":4,"pitch":0.2,"passes":3,"zr":0,"zl":20,"xo":-20,"xi":-15}
 redstop
@@ -731,6 +745,7 @@ start
 start
 expect on=true
 == direction switched to R in a held cycle: START refuses
+ws {"t":"passlimit","steel":20,"alu":20}
 go 40 0
 ws {"t":"setup","mode":4,"pitch":0.2,"passes":3,"zr":0,"zl":20,"xo":-20,"xi":-15}
 start
@@ -763,6 +778,7 @@ expect on=false ; prompt~Spindle Lock is on
 lock
 expect prompt~press RESET
 == E-STOP in a cut
+ws {"t":"passlimit","steel":20,"alu":20}
 go 40 0
 ws {"t":"setup","mode":4,"pitch":0.2,"passes":3,"zr":0,"zl":20,"xo":-20,"xi":-15}
 start
@@ -1495,6 +1511,7 @@ start
 run 25
 expect end=done ; dmin=34 ; d=40
 == cutoff: own job, drives to the length, pecks, ends outside
+ws {"t":"passlimit","steel":20,"alu":20}
 go 41 1
 nx 101 323
 key 30
@@ -2034,6 +2051,7 @@ mode manual
 mode auto
 expect mode=4 ; zl=20
 == MODE lever: a cycle that runs makes it wait, after the end it follows
+ws {"t":"passlimit","steel":20,"alu":20}
 go 40 1
 ws {"t":"setup","id":1,"mode":4,"pitch":0.2,"passes":3,"aux":true,"zr":1,"zl":30,"xo":-20,"xi":-15}
 start
@@ -2747,3 +2765,234 @@ key 0.09#
 expect man.fx=0.09 ; man.fz=0.15
 key 0.7#
 expect man.fx=0.09 ; prompt~Feed X
+
+
+# ------------------------------------------------------------------ the depth guard: START refuses a pass deeper than the machine allows (steel Ø 4, aluminium Ø 6, Face 2 / 3 mm)
+== guard: Image 67, Ø60 to Ø32.6 in one pass is refused, one tap sets the passes, then it runs
+go 60 2
+ws {"t":"setup","mode":4,"pitch":0.2,"passes":1,"zr":0,"zl":10,"xo":-30,"xi":-16.3}
+expect passLim.steel=4 ; passLim.alu=6 ; material=steel ; deep.each=27.4 ; deep.limit=4 ; deep.need=8 ; deep.face=false
+start
+expect on=false ; setup=0 ; promptKind=2 ; prompt=Ø 27.4 in one pass is too much. 8 passes? ; passes=1
+still 300
+start
+expect setup=0 ; prompt~8 passes?
+nx 1264
+expect passes=8 ; deep=null ; setup=0
+start
+expect setup=3 ; prompt~To Ø60
+start
+run
+expect end=done ; dmin=32.6 ; done=1
+== guard: turn and bore, just under and just over
+go 40 1
+ws {"t":"setup","mode":4,"pitch":0.2,"passes":1,"zr":0,"zl":10,"xo":-20,"xi":-18}
+expect deep=null
+start
+expect setup=3
+stop
+ws {"t":"setup","mode":4,"pitch":0.2,"passes":1,"zr":0,"zl":10,"xo":-20,"xi":-17.95}
+expect deep.each=4.1 ; deep.need=2
+start
+expect setup=0 ; prompt=Ø 4.1 in one pass is too much. 2 passes?
+ws {"t":"setup","mode":4,"pitch":0.2,"passes":2,"zr":0,"zl":10,"xo":-20,"xi":-17.95}
+expect deep=null
+ws {"t":"setup","mode":4,"pitch":0.2,"passes":2,"zr":0,"zl":10,"xo":-20,"xi":-17.5}
+expect deep.each=4.8 ; deep.need=3 ; prompt!~too much
+start
+expect setup=0 ; prompt=Ø 4.8 per pass is too much. 3 passes?
+ws {"t":"setup","mode":4,"pitch":0.2,"passes":3,"zr":0,"zl":10,"xo":-20,"xi":-17.5}
+expect deep=null
+go 30 1
+ws {"t":"setup","mode":4,"aux":false,"pitch":0.2,"passes":1,"zr":0,"zl":10,"xo":-17,"xi":-15}
+expect deep=null
+ws {"t":"setup","mode":4,"aux":false,"pitch":0.2,"passes":1,"zr":0,"zl":10,"xo":-17.05,"xi":-15}
+expect deep.each=4.1 ; deep.need=2
+start
+expect setup=0 ; prompt=Ø 4.1 in one pass is too much. 2 passes?
+== guard: face is in mm, 2 steel and 3 aluminium
+go 40 3
+ws {"t":"setup","mode":5,"pitch":0.2,"passes":1,"zr":0,"zl":2,"xo":-20,"xi":0}
+expect deep=null
+start
+expect setup=3
+stop
+ws {"t":"setup","mode":5,"pitch":0.2,"passes":1,"zr":0,"zl":2.1,"xo":-20,"xi":0}
+expect deep.each=2.1 ; deep.limit=2 ; deep.face=true ; deep.need=2
+start
+expect setup=0 ; prompt=2.1 mm in one pass is too much. 2 passes?
+ws {"t":"setup","mode":5,"pitch":0.2,"passes":1,"zr":0,"zl":3,"xo":-20,"xi":0,"material":"alu"}
+expect deep=null ; material=alu ; deep=null
+ws {"t":"setup","mode":5,"pitch":0.2,"passes":1,"zr":0,"zl":3.1,"xo":-20,"xi":0,"material":"alu"}
+expect deep.limit=3 ; deep.need=2
+start
+expect prompt=3.1 mm in one pass is too much. 2 passes?
+== guard: groove and cutoff plunge to full depth, only pecking is checked
+go 40 1
+ws {"t":"setup","mode":6,"pitch":0.1,"passes":1,"zr":0,"zl":4,"xo":-20,"xi":-10}
+expect deep=null
+start
+expect setup=3
+stop
+ws {"t":"setup","mode":6,"pitch":0.1,"passes":2,"xo":-20,"xi":-10}
+expect deep.each=10 ; deep.need=5
+start
+expect setup=0 ; prompt=Ø 10 per pass is too much. 5 passes?
+nx 1264
+expect passes=5 ; deep=null
+ws {"t":"setup","mode":6,"cutoff":true,"len":20,"blade":2,"peck":0,"xo":-20,"xi":0}
+expect deep=null ; peck=0
+ws {"t":"setup","mode":6,"cutoff":true,"len":20,"blade":2,"peck":2,"xo":-20,"xi":0}
+expect deep=null ; peck=2
+ws {"t":"setup","mode":6,"cutoff":true,"len":20,"blade":2,"peck":2.5,"xo":-20,"xi":0}
+expect deep.each=5 ; deep.peck=2 ; prompt!~too much
+start
+expect prompt=Ø 5 per pass is too much. Peck every 2 mm? ; setup=0
+nx 1264
+expect peck=2 ; deep=null
+== guard: taper, chamfer and thread
+go 40 1
+ws {"t":"setup","mode":3,"cone":0.2,"passes":1,"pitch":0.2,"aux":true,"rough":"along","zr":0,"zl":20,"xo":-20,"xi":-18}
+expect deep=null
+ws {"t":"setup","mode":3,"cone":0.2,"passes":1,"pitch":0.2,"aux":true,"rough":"along","zr":0,"zl":20,"xo":-20,"xi":-17.9}
+expect deep.each=4.2 ; deep.need=2
+start
+expect setup=0 ; prompt=Ø 4.2 in one pass is too much. 2 passes?
+ws {"t":"setup","mode":3,"cone":2,"passes":1,"pitch":0.2,"aux":true,"rough":"along","zr":0,"zl":3,"xo":-20,"xi":-16}
+expect deep.each=8 ; deep.need=3
+start
+expect setup=0 ; prompt=Ø 8 in one pass is too much. 3 passes?
+ws {"t":"setup","mode":7,"pitch":2,"passes":1,"starts":1,"zr":-2,"zl":3,"xo":-10,"xi":-8}
+expect deep=null
+ws {"t":"setup","mode":7,"pitch":2,"passes":1,"starts":1,"zr":-2,"zl":3,"xo":-10,"xi":-7.9}
+expect deep.each=4.2 ; deep.need=2
+start
+expect setup=0 ; prompt=Ø 4.2 in one pass is too much. 2 passes?
+ws {"t":"setup","mode":7,"pitch":2,"passes":2,"starts":1,"zr":-2,"zl":3,"xo":-10,"xi":-7.9}
+expect deep=null
+ws {"t":"setup","mode":7,"pitch":2,"passes":3,"starts":1,"zr":-2,"zl":3,"xo":-10,"xi":-3}
+expect deep.each=5.57 ; deep.need=5
+start
+expect setup=0 ; prompt=Ø 5.57 per pass is too much. 5 passes?
+ws {"t":"setup","mode":7,"pitch":2,"passes":3,"starts":1,"zr":-2,"zl":3,"xo":-10,"xi":-5}
+expect deep=null
+ws {"t":"setup","mode":7,"pitch":2,"passes":3,"starts":1,"zr":-2,"zl":3,"xo":-10,"xi":-4.95}
+expect deep.each=4.02 ; deep.need=4
+start
+expect setup=0 ; prompt=Ø 4.02 per pass is too much. 4 passes?
+== guard: aluminium comes with the job, steel is the answer when it is not known
+go 40 1
+ws {"t":"setup","mode":4,"pitch":0.2,"passes":1,"zr":0,"zl":10,"xo":-20,"xi":-17,"material":"alu"}
+expect material=alu ; deep=null
+start
+expect setup=3
+stop
+ws {"t":"setup","mode":4,"pitch":0.2,"passes":1,"zr":0,"zl":10,"xo":-20,"xi":-16.9,"material":"alu"}
+expect deep.limit=6 ; deep.each=6.2 ; deep.need=2
+start
+expect setup=0 ; prompt=Ø 6.2 in one pass is too much. 2 passes?
+ws {"t":"setup","mode":4,"pitch":0.2,"passes":1,"zr":0,"zl":10,"xo":-20,"xi":-17}
+expect material=steel ; deep.limit=4 ; deep.each=6 ; deep.need=3
+ws {"t":"setup","mode":4,"pitch":0.2,"passes":1,"zr":0,"zl":10,"xo":-20,"xi":-17,"material":"alu"}
+expect material=alu ; deep=null
+ws {"t":"setup","passes":1}
+expect material=alu ; deep=null
+ws {"t":"setup","mode":4,"pitch":0.2,"passes":1,"zr":0,"zl":10,"xo":-20,"xi":-17,"material":null}
+expect material=steel ; deep.need=3
+== guard: a typed number does not get round it, from the keypad, the Nextion and the Pi
+go 40 1
+ws {"t":"setup","mode":4,"pitch":0.2,"passes":3,"zr":0,"zl":10,"xo":-20,"xi":-15}
+key 2
+nx 315
+expect passes=2 ; deep.each=9.8
+start
+expect setup=0 ; prompt=Ø 9.8 per pass is too much. 4 passes?
+key 1
+nx 315
+expect passes=1 ; deep.each=10
+start
+expect setup=0 ; prompt=Ø 10 in one pass is too much. 4 passes?
+key 3
+nx 315
+expect passes=3 ; deep.each=4.9
+start
+expect setup=0 ; prompt=Ø 4.9 per pass is too much. 4 passes?
+key 4
+nx 315
+expect passes=4 ; deep=null
+start
+expect setup=3
+stop
+key 5
+nx 314
+expect xi=5 ; deep.need=10
+start
+expect setup=0 ; prompt~10 passes?
+ws {"t":"setup","passes":10}
+expect deep=null
+== guard: the limit is a setting, in Ø, for steel and for aluminium, from the Nextion and the Pi
+go 40 1
+ws {"t":"setup","mode":4,"pitch":0.2,"passes":1,"zr":0,"zl":10,"xo":-20,"xi":-17}
+expect passLim.steel=4 ; deep.need=3
+key 6
+nx 1262
+expect passLim.steel=6 ; deep=null
+key 7
+nx 1263
+expect passLim.alu=7 ; passLim.steel=6
+key 0.1
+nx 1262
+expect passLim.steel=6 ; prompt~Pass limit
+key 25
+nx 1262
+expect passLim.steel=6 ; prompt~Pass limit
+ws {"t":"passlimit","id":3,"steel":2.5}
+expect passLim.steel=2.5 ; passLim.alu=7 ; deep.need=4
+ws {"t":"passlimit","id":4,"alu":5,"steel":4}
+expect passLim.steel=4 ; passLim.alu=5
+ws {"t":"passlimit","id":5,"steel":0.1}
+expect err~passlimit ; passLim.steel=4
+ws {"t":"passlimit","id":6}
+expect err~passlimit
+== guard: one pass left to the size is checked on what it takes off
+go 41 1
+ws {"t":"passlimit","steel":0.2}
+ws {"t":"setup","mode":4,"pitch":0.2,"passes":3,"zr":0,"zl":3,"xo":-20,"xi":-15}
+ws {"t":"passlimit","steel":20}
+start
+start
+run
+expect done=1
+ws {"t":"passlimit","steel":0.4}
+key 30.5C
+expect done=2 ; take=0.5 ; passes=1 ; deep.once=true ; deep.each=0.5
+start
+expect setup=0 ; prompt=Ø 0.5 in one pass is too much
+nx 1264
+expect done=2 ; passes=1
+ws {"t":"passlimit","steel":4}
+expect deep=null
+start
+expect setup=3
+== guard: nothing is refused while the sizes are not all set, in a program, or in the middle of a run
+go 40 1
+ws {"t":"setup","mode":4,"pitch":0.2,"passes":1,"zr":0,"zl":10,"xo":-20}
+expect deep=null
+ws {"t":"setup","mode":4,"pitch":0.2,"passes":1,"zr":0,"zl":10,"xo":-20,"xi":-16}
+expect deep.each=8
+ws {"t":"setup","mode":4,"pitch":0.2,"passes":4,"zr":0,"zl":10,"xo":-20,"xi":-16}
+expect deep=null
+start
+start
+expect on=true
+ws {"t":"passlimit","id":9,"steel":1}
+expect err~mode is on ; passLim.steel=4
+ws {"t":"setup","id":10,"passes":9}
+expect err~mode is on ; passes=4
+== fw: guard: the aluminium of a Pi that went away is forgotten
+go 40 1
+ws {"t":"setup","mode":4,"pitch":0.2,"passes":1,"zr":0,"zl":10,"xo":-20,"xi":-17,"material":"alu"}
+expect material=alu ; deep=null
+pi 0
+pi 1
+expect material=steel ; deep.need=3
