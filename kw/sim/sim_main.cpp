@@ -369,7 +369,7 @@ static void rest() {
   expect(tap(200, 440) == 0 && ui.page() == KwUi::FIELD, "menu: pass limit, steel"); shot("70-field-limit"); type("5"); shot("70-field-limit-typed"); expect(tap(600, 230) == KW_PLIM && ui.page() == KwUi::SETTINGS, "pass limit set, back in the menu"); type(""); s.passLimDu[0] = 50000; shot("50-menu-limit-5"); s.passLimDu[0] = 40000;
   expect(tap(600, 440) == 0 && ui.page() == KwUi::FIELD && ui.field(s) + KW_FIELD_SET == KW_PLIM + 1, "menu: pass limit, aluminium"); shot("70-field-limit-alu"); expect(tap(700, 40) == 0 && ui.page() == KwUi::SETTINGS, "BACK to the menu");
   expect(tap(200, 350) == 0 && ui.page() == KwUi::SCALES, "menu: scales"); toolAt(40, 12.34); shot("54-scales-none");
-  expect(tap(100, 130) == KW_SC_ON && tap(100, 230) == KW_SC_ON + 1 && tap(650, 130) == KW_SC_REV && tap(650, 230) == KW_SC_REV + 1 && tap(100, 330) == KW_SC_SEP, "scales: yes / no, direction, servo off");
+  expect(tap(100, 130) == KW_SC_ON && tap(100, 230) == KW_SC_ON + 1 && tap(650, 130) == KW_SC_REV && tap(650, 230) == KW_SC_REV + 1 && tap(100, 330) == KW_SC_SEP && tap(650, 430) == KW_SC_NUT, "scales: yes / no, direction, servo off");
   s.x.scale = s.z.scale = true; s.x.scaleDu = -199950; s.z.scaleDu = 123400; s.scMm[1] = 100000; s.scRev[1] = s.scSep = true; shot("54-scales");
   for (int i = 0; i < 4; i++) {
     static const int at[4][2] = {{400, 130}, {400, 230}, {400, 330}, {650, 330}};

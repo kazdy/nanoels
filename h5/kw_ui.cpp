@@ -2088,9 +2088,10 @@ void KwUi::drawScales(const KwUiState& s) {
     v[0] = 0;
     if (a.scale) { num(b, sizeof(b), i ? a.scaleDu : 2 * labs(a.scaleDu), s.measure); snprintf(v, sizeof(v), i ? "%s" : "Ø %s", b); }
     num(c, sizeof(c), i ? a.posDu : 2 * labs(a.posDu), s.measure);
-    if (a.scale) snprintf(lab, sizeof(lab), i ? "Z by the scale (screen %s)" : "X by the scale (screen Ø %s)", c); else snprintf(lab, sizeof(lab), i ? "Z by the scale" : "X by the scale");
-    cell(70 + 2 * i, i ? M + 396 : M, LY + 3 * LS, 388, LH, lab, v, KW_F_M, ST_LIVE, 0);
+    if (a.scale && c[0] && strcmp(b, c)) snprintf(lab, sizeof(lab), i ? "Z scale, screen %s" : "X scale, screen Ø %s", c); else snprintf(lab, sizeof(lab), i ? "Z by the scale" : "X by the scale");
+    cell(70 + 2 * i, i ? x2 : M, LY + 3 * LS, w, LH, lab, v, KW_F_M, ST_LIVE, 0);
   }
+  cell(74, x3, LY + 3 * LS, w, LH, "half nut", s.scNut ? "I use it" : "stays closed", KW_F_M, ST_LIVE, KW_SC_NUT);
   cell(64, M, LY + 2 * LS, w, LH, "X and Z servo off", s.scSep ? "separately" : "together", KW_F_M, ST_LIVE, KW_SC_SEP);
   kwDia(b, sizeof(b), s.scLimDu, s.measure); kwDia(c, sizeof(c), 2 * s.scLimDu, s.measure);
   snprintf(v, sizeof(v), "Z %s, Ø %s %s", b, c, s.measure ? "in" : "mm");
@@ -2397,6 +2398,18 @@ int KwUi::slideAt(int x) const {
   return n < 1 ? 1 : n;
 }
 
+// "half nut" w gwincie: czy nakretke wolno odpiac (skok gwintu dzieli sie przez skok sruby). Poziom tekstu, od najdluzszego; za dlugi: krotszy.
+// 0 "<lead>, the nut may open", 1 "the nut may open", 2 "keep the nut closed: P does not fit the S screw", 3 "keep the nut closed, go back in reverse", 4 "keep the nut closed"
+static int nutLevel(const KwManView& m, int measure, const char* lead, int font, int w) {
+  char sc[24], pt[24], t[96];
+  kwFmtPitch(sc, sizeof(sc), m.screwDu, measure); short1(sc);
+  kwFmtPitch(pt, sizeof(pt), m.pitchDu, measure); short1(pt);
+  if (m.nutFits) { snprintf(t, sizeof(t), "%s, the nut may open", lead); return kwTextW(font, t) > w ? 1 : 0; }
+  snprintf(t, sizeof(t), "keep the nut closed: %s does not fit the %s screw", pt, sc);
+  if (kwTextW(font, t) <= w) return 2;
+  return kwTextW(font, "keep the nut closed, go back in reverse") <= w ? 3 : 4;
+}
+
 void KwUi::drawMan(const KwUiState& s) {
   const KwManView& m = s.man;
   const bool run = m.run, thr = m.sel == 't', xsel = m.sel == 'x', tab = manTab(s);
@@ -2419,7 +2432,7 @@ void KwUi::drawMan(const KwUiState& s) {
     if (msg) snprintf(a, sizeof(a), "%s", prompt);
     else if (run && thr) snprintf(a, sizeof(a), "THREAD %s", nm);
     else if (run) snprintf(a, sizeof(a), "FEEDING %s", xsel ? "X" : "Z");
-    else snprintf(a, sizeof(a), "%s", spOff ? "SPINDLE OFF" : "READY");
+    else snprintf(a, sizeof(a), "%s", spOff ? "SPINDLE OFF" : s.end >= 2 && s.end <= 4 ? "STOPPED" : "READY");      // po zatrzymaniu STOPPED, nie READY, az do nastepnego startu
     snprintf(d, sizeof(d), "%s|%u|%d", a, c, kind);
     uint32_t hs = fnv(d);
     int pg = kind >= 2 && manPages_ > 1 ? (int) (idiv(now_ - m_.msgAt, 3000) % manPages_) : 0;
@@ -2460,8 +2473,11 @@ void KwUi::drawMan(const KwUiState& s) {
     }
     if (on) num(a, sizeof(a), isX ? 2 * labs(ax.posDu) : ax.posDu, s.measure); else snprintf(a, sizeof(a), "-");
     text(sl + 1, 84, y, 284, 68, KW_F_XL, on ? P->txt : P->lab, bg, 2, a);
+    const bool unsure = !isX && m.nut && !ax.scale, stand = !isX && m.nutStand;       // half nut bez linialu: Z moze byc gdzie indziej, granicy i ogranicznika nie ma
     if (!ax.active) snprintf(a, sizeof(a), "no axis");
     else if (!ax.enabled) snprintf(a, sizeof(a), "motor off");
+    else if (unsure) snprintf(a, sizeof(a), "not measured: no limit, no stop");
+    else if (stand) { snprintf(a, sizeof(a), "Z stands: nut open, or the scale is dead"); if (kwTextW(KW_F_S, a) > 280) snprintf(a, sizeof(a), "Z stands: nut open or scale dead"); }
     else if (has) { num(b, sizeof(b), isX ? m.sxDu : m.szDu, s.measure); snprintf(a, sizeof(a), ax.free ? (isX ? "stops at Ø%s, X is free" : "stops at Z %s, Z is free") : isX ? "stops at Ø%s" : "stops at Z %s", b); }
     else if (thr && isX && tab) {         // wymiary gwintu jak w cyklu THREAD: pret i do jakiej Ø, otwor i do jakiej Ø
       const KwPick& p = kwPicks[m.pick];
@@ -2469,7 +2485,7 @@ void KwUi::drawMan(const KwUiState& s) {
       kwFmtLen(e, sizeof(e), m.inside ? kwThreadTipDu(p, s.sharp) : kwThreadRootDu(p, s.sharp), s.measure, 2);
       snprintf(a, sizeof(a), m.inside ? "bore %s, cut to %s" : "bar %s, cut to %s", b, e);
     } else snprintf(a, sizeof(a), ax.free ? (isX ? "X is free" : "Z is free") : "tap: zero, stop");
-    text(sl + 2, 84, y + 68, 284, 26, KW_F_S, has && on ? P->ask : !on ? P->warn : P->lab, bg, 2, a);
+    text(sl + 2, 84, y + 68, 284, 26, KW_F_S, (unsure || stand) && on ? P->warn : has && on ? P->ask : !on ? P->warn : P->lab, bg, 2, a);
     if (run) continue;
     if (thr && !isX) {
       if (why) dead(sl + 3, 384, y, 408, 96, KW_F_M, "START THREAD", manWhyText(why));
@@ -2477,6 +2493,9 @@ void KwUi::drawMan(const KwUiState& s) {
         const char* nw = m.same ? "same thread" : "new thread";
         snprintf(a, sizeof(a), "%s %s, %s, %s", nm, m.inside ? "inside" : "outside", m.left ? "left" : "right", nw);
         if (kwTextW(KW_F_S, a) > 388) snprintf(a, sizeof(a), "%s", nw);
+        if (m.nut) { const int q = nutLevel(m, s.measure, nw, KW_F_S, 388); kwFmtPitch(b, sizeof(b), m.screwDu, s.measure); short1(b); kwFmtPitch(e, sizeof(e), m.pitchDu, s.measure); short1(e);
+          if (q == 0) snprintf(a, sizeof(a), "%s, the nut may open", nw); else if (q == 1) snprintf(a, sizeof(a), "the nut may open"); else if (q == 2) snprintf(a, sizeof(a), "keep the nut closed: %s does not fit the %s screw", e, b);
+          else if (q == 3) snprintf(a, sizeof(a), "keep the nut closed, go back in reverse"); else snprintf(a, sizeof(a), "keep the nut closed"); }
         button(sl + 3, 384, y, 408, 96, P->go, P->on, KW_F_M, "START THREAD", a, KW_MAN_THREAD);
       }
     } else if (why) dead(sl + 3, 384, y, 408, 96, KW_F_M, isX ? "START X" : "START Z", manWhyText(why));
@@ -2499,7 +2518,11 @@ void KwUi::drawMan(const KwUiState& s) {
       long t = v > 0 ? lround(mm / v * 60) : -1;
       fmtTime(e, sizeof(e), t);
       if (t >= 0) snprintf(a, sizeof(a), "%s to go, %s", b, e); else snprintf(a, sizeof(a), "%s to go", b);
-    } else if (thr) snprintf(a, sizeof(a), "%s, until STOP", nm);
+    } else if (thr && m.nut) { const int q = nutLevel(m, s.measure, "until STOP", KW_F_M, 380); kwFmtPitch(b, sizeof(b), m.screwDu, s.measure); short1(b); kwFmtPitch(e, sizeof(e), m.pitchDu, s.measure); short1(e);
+          if (q == 0) snprintf(a, sizeof(a), "%s, the nut may open", "until STOP"); else if (q == 1) snprintf(a, sizeof(a), "the nut may open"); else if (q == 2) snprintf(a, sizeof(a), "keep the nut closed: %s does not fit the %s screw", e, b);
+          else if (q == 3) snprintf(a, sizeof(a), "keep the nut closed, go back in reverse"); else snprintf(a, sizeof(a), "keep the nut closed"); }
+    else if (thr) snprintf(a, sizeof(a), "%s, until STOP", nm);
+    else if (m.nut && !s.z.scale && !xsel) snprintf(a, sizeof(a), "until STOP, Z is not measured");
     else snprintf(a, sizeof(a), "until STOP or the limit");
     text(23, 392, 198, 392, 34, KW_F_M, P->on, bg, 1, a);
   }

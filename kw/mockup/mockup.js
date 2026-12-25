@@ -35,7 +35,7 @@ import { watchKeys, joyKeys } from 'kw/keyjoy.js';
   function nxAct(r) {
     if (!r.code) return;
     if (r.code <= 255 || r.code === KW.NUM_CANCEL || r.code === KW.GUIDE_CLEAR) sim.panel(r.code, r.press);
-    else if ((r.code >= KW.FIELD_SET && r.code < 1000) || (r.code > 1200 && r.code <= 1261) || [297, 299, 300, 309].includes(r.code)) { if (r.press) sim.screenAction(r.code); }
+    else if ((r.code >= KW.FIELD_SET && r.code < 1000) || (r.code > 1200 && r.code <= 1274) || [297, 299, 300, 309].includes(r.code)) { if (r.press) sim.screenAction(r.code); }
     else if (r.code === KW.UI_CLASSIC && r.press) toastNx('Classic h5.tft screen: on the real Nextion only');
   }
   nxCv.addEventListener('pointerdown', (e) => { nxCv.setPointerCapture(e.pointerId); nxAct(ui.touch(...nxXY(e), true)); nxDraw(); });
@@ -92,6 +92,8 @@ import { watchKeys, joyKeys } from 'kw/keyjoy.js';
     keyJoy({ release: true });
     sim = new H5Sim({ speed: +$('#speedSel').value, programs: [] });
     sim.setMode(levers.auto ? 'auto' : 'manual'); sim.setCarriage(levers.carriage);
+    sim.send(JSON.stringify({ t: 'scales', x: 200, z: 200, sep: true }));      // glass scales on both slides: the cranks and the open half nut are known to the ELS
+    nutOpen = false; $('#nutLever').classList.remove('on'); $('#nutLever').setAttribute('aria-checked', 'false'); $('#nutS').textContent = 'closed';
     sim.setSpindleSwitch(0); sim.setPot(0.35);
     sim.fieldFor = () => { const s = nxState(); return s ? ui.field(s) : 0; };   // # on the keypad: into the field the Nextion asks for
     sim.onMessage((text) => {
@@ -165,6 +167,17 @@ import { watchKeys, joyKeys } from 'kw/keyjoy.js';
   knob.addEventListener('wheel', (e) => { e.preventDefault(); sim.setPot(sim.pot - Math.sign(e.deltaY) * 0.03); showKnob(); }, { passive: false });
   knob.addEventListener('keydown', (e) => { const d = { ArrowUp: 0.03, ArrowRight: 0.03, ArrowDown: -0.03, ArrowLeft: -0.03 }[e.key]; if (d) { e.preventDefault(); sim.setPot(sim.pot + d); showKnob(); } });
   function syncPanel() { setAuto(true); setEls(true); showKnob(); setFR(sim.spinSwitch); estopDown = false; $('#estop').classList.remove('down'); locked = false; }
+
+  // ---------------------------------------------------------------- hands: the cranks of X and Z and the half nut lever (the simulator moves a slide only when its servo is off or the nut is open)
+  let nutOpen = false;
+  const crankSay = (ax, ok) => { const el = $(`#crank${ax.toUpperCase()}s`); el.textContent = ok ? 'turning' : `${ax.toUpperCase()} held by the servo`; el.classList.toggle('warn', !ok); };
+  for (const [id, ax, sign] of [['crankXm', 'x', -1], ['crankXp', 'x', 1], ['crankZm', 'z', -1], ['crankZp', 'z', 1]]) {
+    let timer = 0;
+    const stop = () => { clearInterval(timer); timer = 0; $(`#${id}`).classList.remove('held'); const el = $(`#crank${ax.toUpperCase()}s`); if (!el.classList.contains('warn')) el.textContent = 'free'; setTimeout(() => { el.classList.remove('warn'); if (!timer) el.textContent = 'free'; }, 2500); };      // a refusal stays visible a moment
+    $(`#${id}`).addEventListener('pointerdown', (e) => { $(`#${id}`).setPointerCapture(e.pointerId); $(`#${id}`).classList.add('held'); timer = setInterval(() => crankSay(ax, sim.hand(ax, sign * (ax === 'x' ? 0.25 : 0.5))), 100); });      // X: 2.5 mm/s of radius, Z: 5 mm/s
+    for (const ev of ['pointerup', 'pointercancel']) $(`#${id}`).addEventListener(ev, stop);
+  }
+  $('#nutLever').addEventListener('click', () => { nutOpen = !nutOpen; sim.setNut(nutOpen); $('#nutLever').classList.toggle('on', nutOpen); $('#nutLever').setAttribute('aria-checked', String(nutOpen)); $('#nutS').textContent = nutOpen ? 'open' : 'closed'; });
 
   // ---------------------------------------------------------------- ELS power (what is left when the ESP32 dies)
   const elsBtn = $('#elsPower');
