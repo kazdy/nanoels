@@ -168,7 +168,7 @@ window.sweepZero = async () => {
   // twice in a row
   await put(-30); await app.touchOff('z', 0, { scope: 'all' }); await wait(150); sim.z = -5; await wait(200); await app.touchOff('z', 0, { scope: 'all' }); await wait(200); eq(P.face, 35, 'twice: bar start'); eq(P.pts[0].z, 25, 'twice: point'); btn('UNDO')?.click(); await wait(300); eq(P.face, 30, 'twice, one undone');
   // ZEROS & LIMITS: touch the face
-  await put(-30, 12); L.zeros(true); await wait(400); const z0 = [...document.querySelectorAll('[data-z="z"] button')].pop(); if (!z0) bad.push('no Z = 0 HERE in ZEROS & LIMITS'); else { z0.click(); await wait(400); const ch = document.querySelector('.dialog.ask .choice.primary'); if (ch) { ch.click(); await wait(300); } eq(P.face, 0, 'ZEROS & LIMITS: the bar starts at the touched face'); eq(P.pts[0].z, 20, 'ZEROS & LIMITS: points went with the zero'); }
+  await put(-30, 12); L.zeros(true); await wait(400); document.querySelector('.side [data-z="z"]').click(); await wait(100); const z0 = document.querySelector('.side .zs'); if (!z0) bad.push('no SET HERE in ZEROS & LIMITS'); else { z0.click(); await wait(400); const ch = document.querySelector('.dialog.ask .choice.primary'); if (ch) { ch.click(); await wait(300); } eq(P.face, 0, 'ZEROS & LIMITS: the bar starts at the touched face'); eq(P.pts[0].z, 20, 'ZEROS & LIMITS: points went with the zero'); }
   L.zeros(false); P.change([], '', 0, null); return { bad };
 };
 

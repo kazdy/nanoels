@@ -251,7 +251,9 @@ app.setActive = async (o) => {
   return true;
 };
 // other numbers at the same place: while they change nothing that follows the tool may take it for a motion (app.zeroing, dro.js)
-async function newPos(k, v) { app.zeroing = true; try { await app.els.pos(k, v); } finally { app.zeroing = false; before = null; } }
+app.paintTop = (st) => paintTop(st);
+app.zeroGen = { x: 0, z: 0 };      // counts every new zero of an axis: a place that was remembered before is worth nothing after it
+async function newPos(k, v) { app.zeroing = true; app.zeroGen[k]++; try { await app.els.pos(k, v); } finally { app.zeroing = false; before = null; } }
 // Z = 0 pressed on the Nextion, or a Z typed on the keypad: the numbers jump, the tool does not. The part and the points go with it, as with the button here.
 // Known by the limits of the machine: they jump by the same way. Without limits: the tool stood, the new Z is exactly 0 or the number that was just typed, and no stop or target is there.
 let before = null;
@@ -263,21 +265,21 @@ function zeroFromPanel(st) {
   app.points.shiftZero(d); app.lathe && app.lathe.auto.shifted(d);
 }
 // kind 'x': value = the measured Ø; kind 'z': value = Z here (0 = the face). scope 'all' | 'tool' answers the question about Z beforehand.
-app.touchOff = async (kind, value, { scope = null, quiet = false, face = false } = {}) => {
+app.touchOff = async (kind, value, { scope = null, quiet = false, face = false, at = null, tail = '' } = {}) => {      // at = { x, z }: the place that was remembered, the tool may have been driven away since
   const k = kind === 'z' ? 'z' : 'x', st = app.els.st, t = app.tool(app.active.tool); if (!st) return false;
   if (st.on && !st.paused || st.paused && !(st.gc && st.gc.prog)) { toast('Not while the cycle is running', 'warn'); return false; }
-  const was = st[k].pos, now = k === 'x' ? -Math.abs(value) / 2 : Number(value), d = now - was, others = app.tools.some((q) => q !== t && known(q, k)), old = t && t[OFF[k]], oldFrame = frame[k];
+  const was = at ? at[k] : st[k].pos, now = k === 'x' ? -Math.abs(value) / 2 : Number(value), d = now - was, others = app.tools.some((q) => q !== t && known(q, k)), old = t && t[OFF[k]], oldFrame = frame[k];
   // X: the centre line never moves, so a correction belongs to this tool. Z: it may be a new face for all of them, so ask.
   let own = !!t && (k === 'x' || !others), next = oldFrame;
   if (t && k === 'z' && others && oldFrame !== null) { if (!scope) scope = await chooseFace(t, known(t, k), Number(value)); if (!scope) return false; own = scope === 'tool'; }
   if (own) next = !others ? 0 : oldFrame === null ? (known(t, k) ? old : null) : oldFrame + d; else if (t && k === 'z') next = known(t, k) ? old : others ? null : 0;
-  try { await newPos(k, now); } catch (e) { toast(e.message, 'err'); return false; }
-  const Q = app.points, had = k === 'x' && Q ? Q.part.snap() : null, fixed = !!had && Q.part.corrected(st.z.pos, 2 * Math.abs(was), Math.abs(value), !!t && (t.kind === 'bore' || !!t.inside)), rev = fixed ? Q.part.applied : 0; if (fixed) Q.tell();      // the measured Ø is right, the part follows it
+  try { await newPos(k, at ? st[k].pos + d : now); } catch (e) { toast(e.message, 'err'); return false; }
+  const Q = app.points, had = k === 'x' && Q ? Q.part.snap() : null, fixed = !!had && Q.part.corrected(at ? at.z : st.z.pos, 2 * Math.abs(was), Math.abs(value), !!t && (t.kind === 'bore' || !!t.inside)), rev = fixed ? Q.part.applied : 0; if (fixed) Q.tell();      // the measured Ø is right, the part follows it
   frame[k] = next; if (own && next !== null) { t[OFF[k]] = next; app.saveTools(app.tools).catch(() => {}); }
   if (k === 'z' && app.lathe) app.lathe.auto.shifted(d); const moves = k === 'z' && scope !== 'tool' && app.points; const undoP = moves ? app.points.shiftZero(d) : null, undoF = k === 'z' && face && app.points ? app.points.setFace(now) : null;      // a new zero never moves the bar against the tool: the bar, what was turned and the points go with it
   saveActive(); for (const [id] of VIEWS) app.views[id].active?.(app.active);
   const P = app.points, here = k === 'z' && P && !quiet && !face && Math.abs(P.faceZ() - Number(value)) > 1e-6 ? { label: 'THE BAR STARTS HERE', fn: () => P.change(P.pts, '', P.bar, +Number(value).toFixed(3)) } : null;
-  if (!quiet) undoToast(k === 'x' ? `X is Ø${short(2 * Math.abs(now))} here. It was Ø${short(2 * Math.abs(was))}` : `Z is ${short(now)} here. It was ${short(was)}`, async () => {
+  if (!quiet) undoToast((k === 'x' ? `X is Ø${short(2 * Math.abs(now))} here. It was Ø${short(2 * Math.abs(was))}` : `Z is ${short(now)} here. It was ${short(was)}`) + (tail ? `. ${tail}` : ''), async () => {
     const s = app.els.st; try { await newPos(k, s[k].pos - d); } catch (e) { toast(e.message, 'err'); return; }
     if (fixed && Q.part.applied === rev) { Q.part.restore(had); Q.tell(); } if (undoF) undoF(); if (undoP) undoP(); frame[k] = oldFrame; if (own) { if (old === undefined) delete t[OFF[k]]; else t[OFF[k]] = old; app.saveTools(app.tools).catch(() => {}); } saveActive(); toast('Zero is back where it was', 'ok');
   }, 10000, here);

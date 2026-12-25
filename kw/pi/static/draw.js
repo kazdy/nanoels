@@ -19,6 +19,7 @@
 //   path:[{x0,z0,x1,z1,kind:'rapid'|'cut'|'thread',pass}], pass: current one, upto: index of the current segment
 //   finish: mm of the last pass, section:true = always a section view, tint: '#rrggbb' of the material
 //   dims:[{id,type:'dia'|'z'|'len'|'angle',z|z0,z1,r,label,value,state:'set'|'ask'|'empty'|'read',lock}]
+//   ghost:{x,z,shape,from:{x,z}} a see-through tool where to drive, with a blue arrow from the tool (x = radius, z = tip)
 //   guide:{x,z}                  target of "go to", marks:[{z,r,label,on}], rays:[{r}|{z}, label] thin dashed lines
 //   limits:{chuck,tail,xout,ok}  the tool may not go behind chuck (z), beyond tail (z) or outside xout (r): red hatched zones; ok:false = not confirmed
 //   room:{z0,z1,r}               this much must be visible (z0 right, z1 left), zeroMark, scales, title, time, view:'side'|'3d'
@@ -136,7 +137,7 @@ export class PartView {
     if (s.plan) this.drawPlan(c, s.plan);
     if (s.lit) this.drawLit(c, s.lit);
     if (s.guide) this.drawGuide(c, s.guide);
-    this.badge = null; this.badgeBox = null; if (s.tool) this.drawToolAt(c, s.tool);
+    this.badge = null; this.badgeBox = null; if (s.ghost) this.drawGhost(c, s.ghost); if (s.tool) this.drawToolAt(c, s.tool);
     if (s.front && s.final && s.final.length) this.contour(c, s.final);
     if (s.bad) this.drawBad(c, s.bad); if (s.edge) this.drawEdge(c, s.edge);
     this.lines = []; this.drawDims(c, s.dims || []); if (s.helpers) this.drawHelpers(c, s.helpers); if (s.lit) this.drawLitSizes(c); if (s.stick) this.drawStick(c, s.stick);
@@ -419,6 +420,15 @@ export class PartView {
     if (this.s.scales !== false) {                              // where the tool is, on both scales
       c.fillStyle = '#FFDB73'; if (xz > 0 && xz < W) { c.beginPath(); c.moveTo(xz, H + 1); c.lineTo(xz - 7, H + 12); c.lineTo(xz + 7, H + 12); c.closePath(); c.fill(); } if (y < H) { c.beginPath(); c.moveTo(W + 1, y); c.lineTo(W + 12, y - 7); c.lineTo(W + 12, y + 7); c.closePath(); c.fill(); }
     }
+  }
+  // a see-through tool where the operator has to drive, and an arrow to it from the tool that stands now
+  drawGhost(c, g) {
+    const W = this.w - this.right, H = this.h - (this.s.scales === false ? 0 : SCALE_B), P = this.P, x = this.X(g.z), y = this.Y(Math.abs(g.x)), tool = g.shape || { kind: 'turn' };
+    c.save(); c.beginPath(); c.rect(0, 0, W, H); c.clip();
+    if (x > -10 && x < W + 12 && y < H + 4) { c.globalAlpha = 0.42; drawTool(c, tool, this.k, x, y, { minInsert: this.s.scale ? 22 : 38, maxInsert: this.s.scale ? 0 : 84 }); c.globalAlpha = 1; }
+    const f = g.from, fx = f ? this.X(f.z) : x, fy = f ? this.Y(Math.abs(f.x)) : y, L = Math.hypot(x - fx, y - fy);
+    if (f && L > 46) { const ux = (x - fx) / L, uy = (y - fy) / L, a = Math.atan2(uy, ux), sx = fx + ux * 22, sy = fy + uy * 22, ex = x - ux * 14, ey = y - uy * 14; c.strokeStyle = c.fillStyle = P.ask; c.lineWidth = 5; c.lineCap = 'round'; c.setLineDash([]); c.beginPath(); c.moveTo(sx, sy); c.lineTo(ex - ux * 14, ey - uy * 14); c.stroke(); c.beginPath(); c.moveTo(ex, ey); c.lineTo(ex - Math.cos(a - 0.45) * 26, ey - Math.sin(a - 0.45) * 26); c.lineTo(ex - Math.cos(a + 0.45) * 26, ey - Math.sin(a + 0.45) * 26); c.closePath(); c.fill(); c.lineCap = 'butt'; }
+    c.restore();
   }
   feedArrow(c, x, y, t, tool) {
     const [dz, dx] = t.feed, L = Math.hypot(dz, dx); if (L < 1e-9) return;
