@@ -7,7 +7,7 @@ import { seatOf } from '../../toollib.js';
 import { pickInsert } from '../toolwizard.js';
 import { short, halfAngle, outside, stopOf, roles, dia, prepDia } from './model.js';
 import { LEVELS } from './depth.js';
-import { taperText } from './pointlist.js';
+import { taperText } from '../../editor/points.js';
 
 export const threadSetup = (p, { left = false, aux = true, sharp = false } = {}) => ({ mode: MODE.THREAD, pitch: left ? -p.pitch : p.pitch, starts: 1, passes: threadPasses(p), aux, pick: p.i, xo: -(aux ? p.dia : tipDia(p, sharp)) / 2, xi: -(aux ? rootDia(p, sharp) : boreDia(p)) / 2 });
 // before the thread: the bar turned to size, or the hole bored; the thread is remembered
@@ -52,8 +52,9 @@ export function pickRough(L) {
   L.closeRough = sheet({ title: 'What do you start from?', width: 860, body: () => h('div.g2', {}, c('steps', 'From a bar', 'straight steps first, then along the taper'), c('along', 'Already roughed', 'every pass runs along the taper')) });
 }
 
-export function pickTaper(L) {
-  const { app } = L, st = L.st; let out = outside(st); const use = (cone, done) => { done(); app.els.setup({ mode: MODE.TAPER, cone, aux: out }).catch(L.err); }, side = h('div.seg', {}), sides = () => side.replaceChildren(...[[true, 'Outside'], [false, 'Inside']].map(([k, l]) => h('button' + (out === k ? '.on' : ''), { onclick: () => { out = k; sides(); } }, l))); sides();
+// pick(ratio, outside): the screen takes the angle itself (the four numbers of a taper); without it the ELS gets it at once
+export function pickTaper(L, pick = null) {
+  const { app } = L, st = L.st; let out = outside(st); const use = (cone, done) => { done(); if (pick) pick(cone, out); else app.els.setup({ mode: MODE.TAPER, cone, aux: out }).catch(L.err); }, side = h('div.seg', {}), sides = () => side.replaceChildren(...[[true, 'Outside'], [false, 'Inside']].map(([k, l]) => h('button' + (out === k ? '.on' : ''), { onclick: () => { out = k; sides(); } }, l))); sides();
   const type = (title, unit, f, hint, done) => async () => { const v = await numpad({ title, unit, hint, check: (q) => (f(q) > 0 && f(q) <= 12 ? null : 'This angle is not possible') }); if (v > 0) use(f(v), done); };
   sheet({ title: 'Which taper?', width: 980, body: (done) => h('div', {}, h('div.row', { style: { marginBottom: '10px' } }, side, h('div.dim', {}, 'outside on a shaft, inside in a hole')), h('div.ptiles.c4', {}, TAPERS.map((t) => tile(t.label, t.sub, () => use(t.ratio, done), st.ratioSet !== false && Math.abs(t.ratio - st.cone) < 2e-5 ? '.on' : '', `${halfAngle(t.ratio).toFixed(3)}° on the slide`))),
     h('div.g3', { style: { marginTop: '12px' } }, h('button.big', { onclick: type('Half angle', '°', ratioOf.half, 'what a compound slide would be set to', done) }, 'TYPE HALF ANGLE'), h('button.big', { onclick: type('Full angle', '°', ratioOf.full, 'both sides together', done) }, 'TYPE FULL ANGLE'), h('button.big', { onclick: type('1 : N', '', ratioOf.n, 'the Ø changes 1 mm on N mm of length', done) }, 'TYPE 1 : N')),

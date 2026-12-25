@@ -16,7 +16,7 @@ import { programInLimits } from './views/lathe/zeros.js';
 import { parseGcode } from './stock.js';
 import * as assist from './views/assist.js';
 import { withWear } from './rerun.js';
-import { pointList } from './views/lathe/pointlist.js';
+import { pointList } from './editor/points.js';
 import { toggleHelp, closeHelp } from './help.js';
 
 export const VIEWS = [['dro', 'DRO'], ['lathe', 'Lathe'], ['part', 'Part'], ['library', 'Library'], ['tools', 'Tools'], ['settings', 'Settings']];

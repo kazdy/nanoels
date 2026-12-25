@@ -3,26 +3,28 @@
 // Panels live in lathe/*.js; each one is { key(st), paint(side), scene(st), onDim(id), live(st) }.
 import { h, clear, numpad, toast, undoToast } from '../ui.js';
 import { B } from '../els.js';
-import { PartView } from '../draw.js';
 import { MAX_DIA, METRIC, checkSize } from '../threads.js';
 import { undercutFor } from '../cutting.js';
 import { autoSizes } from './lathe/auto.js';
 import { nothingToCut } from './lathe/frompart.js';
 import { MODE, TABS, TAB_MODE, tabOf, passMode, MODE_WORD, num, short, dia, stopOf, KEYS, SIDE, roles, names, nameOf, farName, jobStep, check, taperInfo, outside, cycleMinutes, leftAfter, depthOf } from './lathe/model.js';
+import { planOf } from '../editor/scene.js';
 import { geometry, jobKey, cycleScene, plainScene, toolFor, NOBAR } from './lathe/scene.js';
 import { cyclePanel, runPanel, feedPanel } from './lathe/cycle.js';
 import { chamferPanel } from './lathe/chamfer.js';
-import { pointsPanel } from './lathe/points.js';
+import { pointsPanel, pointsEditor } from './lathe/points.js';
+import { pointList } from '../editor/points.js';
 import { programPanel } from './lathe/program.js';
 import { stepsPanel } from './lathe/steps.js';
 import { cutoffPanel } from './lathe/cutoff.js';
+import { taperPanel } from './lathe/taper.js';
 import { zerosPanel, zerosButton, askLimits } from './lathe/zeros.js';
 import { tapPanel, wayPanel } from './lathe/tap.js';
 import { pauseCard, alarmCard } from './lathe/cards.js';
 import { prepSetup } from './lathe/pickers.js';
-import { overButton, barButton, helpFor } from './lathe/startover.js';
+import { overButton, barButton, backButton, helpFor } from './lathe/startover.js';
 
-const ARRIVE = 0.0051, OVER_W = 128;                               // room of the START OVER button at the bottom left of the drawing
+const ARRIVE = 0.0051;
 
 export function mount(el, app) {
   const L = { app, el, st: null, tab: 'points', chamfer: false, shown: false, mode: { x: 'abs', z: 'abs' }, inc: { x: 0, z: 0 }, go: null, from: {}, runs: null, waits: new Set() };
@@ -41,13 +43,13 @@ export function mount(el, app) {
   const zb = zerosButton(L), dro = h('div.ldro', {}, ax.x.root, ax.z.root, zb);
   const tabs = h('div.ltabs', {}, TABS.map(([k, l]) => h('button', { 'data-t': k, onclick: () => openTab(k) }, l)));
   const strip = h('div.lstrip', {}, h('b', {}, ''), h('div.segs'));
-  const cv = h('canvas'), tools2 = h('div.stagebtns'), stage = h('div.stage', {}, cv, tools2), side = h('div.side');
-  const again = overButton(app), barb = barButton(app), help = h('div.lhelp'), col = h('div.lcolumn', {}, stage, help, barb.el, again.el), body = h('div.lbody', {}, col, side), over = h('div.lover');
+  const tools2 = h('div.stagebtns'), stage = h('div.stage', {}, tools2), side = h('div.side');
+  const again = overButton(app), barb = barButton(app), backb = backButton(app), help = h('div.lhelp'), col = h('div.lcolumn', {}, stage, help, backb.el, barb.el, again.el), body = h('div.lbody', {}, col, side), over = h('div.lover');
   const root = h('div.lathe', {}, dro, tabs, strip, body, over);
   el.append(root);
-  L.view = new PartView(cv, { onDim: (id) => (id === 'steps' ? null : L.panel && L.panel.onDim ? L.panel.onDim(id) : L.typeSize(id)),
-    onMark: (i, to, how) => L.panel && L.panel.onMark && L.panel.onMark(i, to, how), onTap: (q) => L.panel && L.panel.onTap && L.panel.onTap(q), onLine: (q, how, by) => !!(L.panel && L.panel.onLine) && L.panel.onLine(q, how, by) });
-  L.stageBtns = tools2; L.view.corner = OVER_W;
+  // the drawing of this screen. In Points it edits the shape; in the other tabs one cut is set and its sizes go to the panel of that cut
+  pointList(app); const ed = L.ed = pointsEditor(L, stage); L.view = ed.view;
+  L.stageBtns = tools2;
 
   L.toggleInc = toggleInc; L.first = first;
   function toggleInc(k) { if (!L.st) return; L.mode[k] = L.mode[k] === 'abs' ? 'inc' : 'abs'; if (L.mode[k] === 'inc') L.inc[k] = L.st[k].pos; numbers(); }
@@ -94,7 +96,7 @@ export function mount(el, app) {
 
   // ---------------------------------------------------------------- jobs
   async function openTab(t) {
-    const st = L.st; if (!st || st.on || st.paused) return; if (L.steps && t !== L.tab) { if (t !== 'points') L.endSteps(); }
+    const st = L.st; if (!st || st.on || st.paused) return; L.backTo = null; L.grooveAt = null; if (L.steps && t !== L.tab) { if (t !== 'points') L.endSteps(); }
     if (L.zerosOpen) L.zeros(false);
     L.busy = true; app.ui.line.say({ done: true });
     const was = L.tab, cham = L.chamfer; if (t !== was && !L.steps) dropGo(!!st.guide); L.tab = t; L.chamfer = t === 'chamfer'; L.quick = t === 'points' ? L.quick : false; L.repaint();
@@ -168,7 +170,7 @@ export function mount(el, app) {
   L.thread = (p) => app.els.setup(prepSetup(p, outside(L.st))).catch(L.err);
 
   // ---------------------------------------------------------------- what is on the screen now
-  const P = { cycle: cyclePanel(L), run: runPanel(L), feed: feedPanel(L), chamfer: chamferPanel(L), points: pointsPanel(L), program: programPanel(L), steps: stepsPanel(L), cutoff: cutoffPanel(L), zeros: zerosPanel(L), tap: tapPanel(L), way: wayPanel(L) };
+  const P = { cycle: cyclePanel(L), run: runPanel(L), feed: feedPanel(L), chamfer: chamferPanel(L), points: pointsPanel(L), program: programPanel(L), steps: stepsPanel(L), cutoff: cutoffPanel(L), taper: taperPanel(L), zeros: zerosPanel(L), tap: tapPanel(L), way: wayPanel(L) };
   L.panels = P;
   const card = pauseCard(L), alarm = alarmCard(L);
   const running = (st) => st.on || st.paused;
@@ -181,6 +183,7 @@ export function mount(el, app) {
     if (L.tab === 'chamfer') return P.chamfer; if (st.mode === MODE.FEED || st.mode === MODE.XFEED) return P.feed;
     if (L.tab === 'thread' && L.askWay) return P.way; if (st.mode === MODE.TAP) return P.tap;
     if (st.mode === MODE.CUT && st.cutoff) return P.cutoff;
+    if (st.mode === MODE.TAPER) return P.taper;
     return passMode(st.mode) ? P.cycle : P.points;
   }
   let sig = '', overSig = '';
@@ -200,7 +203,7 @@ export function mount(el, app) {
     const os = al ? `a${al}${st.prompt}` : cardOn ? card.key(st, cardOn) : ''; if (os !== overSig) { overSig = os; clear(over); if (al) alarm.paint(over, al); else if (cardOn) card.paint(over, st, cardOn); }
     over.classList.toggle('on', !!os); over.classList.toggle('full', !!al); if (cardOn) card.live(st);
     // tabs, or how far the work is
-    const k = p.key(st), busy = running(st), tip = helpFor(L, st); if (help.textContent !== tip) { help.textContent = tip; col.classList.toggle('helped', !!tip); L.view.resize(); } again.paint(st); barb.paint(st); tabs.style.display = busy || L.zerosOpen ? 'none' : ''; root.classList.toggle('zopen', !!(!busy && L.zerosOpen)); zb.classList.toggle('on', !!L.zerosOpen); zb.classList.toggle('check', askLimits(st)); strip.style.display = busy ? '' : 'none';
+    const k = p.key(st), busy = running(st), tip = helpFor(L, st); if (help.textContent !== tip) { help.textContent = tip; col.classList.toggle('helped', !!tip); L.view.resize(); } again.paint(st); barb.paint(st); backb.paint(busy || L.steps ? null : st); tabs.style.display = busy || L.zerosOpen ? 'none' : ''; root.classList.toggle('zopen', !!(!busy && L.zerosOpen)); zb.classList.toggle('on', !!L.zerosOpen); zb.classList.toggle('check', askLimits(st)); strip.style.display = busy ? '' : 'none';
     body.classList.toggle('ways', p === P.way); root.classList.toggle('busy', busy && !(st.mode === MODE.PROGRAM && st.paused));
     for (const b of tabs.children) { b.classList.toggle('on', b.dataset.t === (L.steps ? 'points' : L.tab)); if (b.dataset.t === 'feed') b.style.display = app.mode === 'auto' ? 'none' : ''; }      // feeding belongs to MANUAL if (busy) progress(st, p);
     if (k !== sig) { sig = k; clear(side); L.lives = []; p.paint(side, st); }
@@ -235,7 +238,7 @@ export function mount(el, app) {
   }
 
   function draw() {
-    if (!L.shown || !L.st || !L.panel) return; const s = L.panel.scene ? L.panel.scene(L.st) : null; if (s) L.view.set(s);
+    if (!L.shown || !L.st || !L.panel) return; const s = L.panel.scene ? L.panel.scene(L.st) : null; if (s) { if (!s.front && !s.plan) s.plan = planOf(app.points); L.view.set(s); }
   }
   L.draw = draw;
   // what is known about the bar, for every drawing: where it starts, how thick it is at a Z
@@ -271,7 +274,7 @@ export function mount(el, app) {
   return {
     status,
     conn(ok) { if (!ok) { L.st = null; numbers(); clear(over); overSig = ''; over.classList.add('on', 'full'); alarm.paint(over, 'NO LINK'); } else { overSig = '?'; } },
-    show(sub) { L.shown = true; if (sub === 'program') { if (L.zerosOpen) L.zeros(false); if (L.steps) L.endSteps(); L.tab = 'program'; if (L.st && L.st.mode !== MODE.PROGRAM) openTab('program'); } else if (sub === 'points') { L.tab = 'points'; } requestAnimationFrame(() => { L.view.resize(); if (L.st) status(L.st); }); },
+    show(sub) { L.shown = true; L.backTo = null; if (sub === 'program') { if (L.zerosOpen) L.zeros(false); if (L.steps) L.endSteps(); L.tab = 'program'; if (L.st && L.st.mode !== MODE.PROGRAM) openTab('program'); } else if (sub === 'points') { L.tab = 'points'; } requestAnimationFrame(() => { L.view.resize(); if (L.st) status(L.st); }); },
     hide() { L.shown = false; },
     started(st) { L.quick = false; const t = tabOf(st, L.chamfer); if (t && !L.steps) L.tab = t; },
     line(st) { const s = L.panel, x = { asked: null }; if (st.num && st.num.active) { const q = jobStep(st); x.asked = q ? nameOf(st, q.k) : null; } if (st.mode === MODE.PROGRAM) Object.assign(x, P.program.line(st)); else if (L.steps && !st.on && !st.alarm && !st.estop) Object.assign(x, P.steps.line(st)); else if (s && s.line && !st.on) Object.assign(x, s.line(st) || {}); if (!x.own && !L.steps) { const no = L.noMetal(st); if (no) x.own = { state: 'SET UP', cls: 'idle', line: no, kind: 'warn' }; } return x; },

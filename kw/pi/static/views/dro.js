@@ -1,24 +1,22 @@
-// DRO: nothing but where the tool is and what the part should look like. Huge X and Z with a near-zero bar, the part from the shared list of
-// points, the real tool, the material going away while the operator drives by hand. A point is a target: the readouts count down to it.
-// Zeros, INC, the count down and the tool offsets are the ones of Lathe (lathe.js: L), the points come from lathe/pointlist.js.
-import { sectionPanel, askSection } from '../editor/sections.js';
-import { undoButtons } from '../history.js';
+// DRO: nothing but where the tool is and what the part should look like. Huge X and Z with a near-zero bar, below them the editor of the part
+// (editor/editor.js) with the real tool and the material going away while the operator drives by hand. A point can be a target: the readouts count
+// down to it. Zeros, INC, the count down and the tool offsets are the ones of Lathe (lathe.js: L).
+import { editor } from '../editor/editor.js';
 import { h, clear, numpad, sheet, toast } from '../ui.js';
 import { icon } from '../icons.js';
-import { PartView } from '../draw.js';
 import { toolIcon, isLive } from '../tooldraw.js';
-import { MODE, num, short, dia } from './lathe/model.js';
+import { num, short, dia } from './lathe/model.js';
 import { pickTool } from './lathe/pickers.js';
 import { alarmCard } from './lathe/cards.js';
 import { askLimits } from './lathe/zeros.js';
 import { overButton, barButton } from './lathe/startover.js';
-import { toLine, nearest, between } from './lathe/free.js';
+import { toLine, nearest } from './lathe/free.js';
 
 const MM = 1280 / 155, SCALES = [['FIT', 0], ['5:1', 5 * MM], ['1:1', MM], ['1:5', MM / 5]], KEY = 'kw-dro2';      // MM: px per mm on the 7" panel
 export function mount(el, app) {
   const P = app.points, O = { stop: true, sound: false, part: true, names: true, lock: false, list: true, scale: 'FIT', ...(() => { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch { return {}; } })() };
   const store = () => { try { localStorage.setItem(KEY, JSON.stringify(O)); } catch { /* sandboxed page: kept until reload */ } };
-  let said = false, shown = false, auto = false, passed = new Set(), dir = { z: 0, r: 0 }, was = null, feed = 0, feedAt = null, M = null, beepAt = 0, sang = false, sig = '', alarmOn = '';
+  let shown = false, auto = false, passed = new Set(), dir = { z: 0, r: 0 }, was = null, feed = 0, feedAt = null, beepAt = 0, sang = false, sig = '', alarmOn = '';
   const L = () => app.lathe, st = () => app.els.st, free = (s) => s && !s.on && !s.paused;
 
   // ---------------------------------------------------------------- readouts
@@ -48,19 +46,15 @@ export function mount(el, app) {
   }
 
   // ---------------------------------------------------------------- workspace
-  const cv = h('canvas'), pic = h('canvas'), toolName = h('span', {}, 'TOOL'), side = h('div.dlist'), over = h('div.lover.full'), B = (ic, label, fn, cls = '') => h('button' + cls, { onclick: fn }, icon(ic), h('span', {}, label));
-  const scaleBar = h('div.dscale', {}, SCALES.map(([l]) => h('button', { 'data-s': l, onclick: () => { O.scale = l; store(); paint(); } }, l))), autoBtn = h('button.dauto', { onclick: () => setAuto(!auto) }, 'AUTO');
+  const pic = h('canvas'), toolName = h('span', {}, 'TOOL'), side = h('div.dlist'), over = h('div.lover.full'), B = (ic, label, fn, cls = '') => h('button' + cls, { onclick: fn }, icon(ic), h('span', {}, label));
+  const scaleBar = h('div.dscale', {}, SCALES.map(([l]) => h('button', { 'data-s': l, onclick: () => { O.scale = l; view.whole(); store(); paint(); } }, l))), autoBtn = h('button.dauto', { onclick: () => setAuto(!auto) }, 'AUTO');
   const step = h('div.dstep', {}, h('button', { 'aria-label': 'Previous point', onclick: () => stepTo(-1) }, icon('prev'), h('span', {}, 'BACK')), autoBtn, h('button', { 'aria-label': 'Next point', onclick: () => stepTo(1) }, icon('next'), h('span', {}, 'NEXT')), h('button.dend', { onclick: () => { setAuto(false); L().cancelGo(); paint(); } }, 'END'));
-  const again = overButton(app), barb = barButton(app), stage = h('div.stage', {}, cv, step, scaleBar, barb.el, again.el), listBtn = B('list', 'POINTS', () => { O.list = !O.list; M = null; store(); paint(); }), moreBtn = B('more', 'MORE', () => more());
+  const again = overButton(app), barb = barButton(app), stage = h('div.stage', {}, step, scaleBar, barb.el, again.el), listBtn = B('list', 'POINTS', () => { O.list = !O.list || ed.measure.on || !!P.sel; if (ed.measure.on) ed.measure.close(); if (P.sel) P.choose(null); store(); paint(); }), moreBtn = B('more', 'MORE', () => more());
   const col = h('div.dcol', {}, h('button.dadd.primary', { onclick: () => P.addHere() }, icon('plus'), h('span', {}, 'POINT'), h('span', {}, 'HERE')), h('button.dtool', { onclick: () => pickTool(L()) }, pic, toolName), listBtn, moreBtn);
   const work = h('div.dwork', {}, stage, side, col), root = h('div.dro', {}, h('div.dtop', {}, ax.x.root, ax.z.root), work, over); el.append(root);
-  const view = new PartView(cv, { onDim: (id) => { if (id === 'stick') { app.go('lathe', 'zeros'); L().zeros(true, 'dro'); return; } if (id.startsWith('sec-')) askSection(app, P.section, id.slice(4)); }, onMark: (i, to, how) => { if (!shown) return; if (M && how === 'tap') { mark(P.pts[P.shown[i]]); return; } P.onMark(i, to, how, { tap: target, drag: !O.lock }); }, onTap: (q) => (O.part && !M ? P.tap(q, view) : false), onLine: (q, how, by) => { if (!O.part || M || !free(st())) return false; if (O.lock) { if (how === 'move' && !said) { said = true; toast('LOCK is on: MORE, then LOCK lets you pull points and lines', 'warn', 5000); } if (how !== 'move') said = false; return how === 'hit' ? !!P.lineAt(q, view.k) : false; } return P.onLine(q, how, by, view.k); } });
-  view.corner = 128; const alarm = alarmCard();
-  function draw(s) {
-    if (!shown || !s) return; const base = L().plainScene(s, { bar: Math.max(P.part.max(), P.shape.max) }), S = P.sceneOf(base, L().point, { sizes: false, names: O.names });
-    if (!O.part) { S.final = null; S.icons = null; }
-    view.set({ ...S, dims: [], cross: true, axes: true, over: O.part && !!(S.final && S.final.length), pad: 84, scale: (SCALES.find((q) => q[0] === O.scale) || SCALES[0])[1] || null });
-  }
+  const ed = editor(stage, { app, big: true, who: 'hand', corner: 128, may: () => !!free(st()), locked: () => O.lock, line: () => O.part, names: () => O.names, go: (i) => target(i), repaint: () => { sig = ''; paint(); }, head: (b) => b('TYPE', P.addTyped), hint: 'Drive to a corner of the part and press POINT HERE, or type its Ø and Z.',
+    more: (id) => { if (id !== 'stick') return false; app.go('lathe', 'zeros'); L().zeros(true, 'dro'); return true; }, whole: () => { O.scale = 'FIT'; store(); paint(); } }), view = ed.view, alarm = alarmCard();
+  function draw(s) { if (shown && s) view.set({ ...ed.scene(L().plainScene(s, { bar: Math.max(P.part.max(), P.shape.max) })), cross: true, axes: true, over: O.part && P.shape.nodes.length > 0, pad: 84, scale: (SCALES.find((q) => q[0] === O.scale) || SCALES[0])[1] || null }); }
 
   // ---------------------------------------------------------------- targets
   function target(i) { setAuto(false); if (free(st())) L().goPoint(i, { free: !O.stop }); paint(); }
@@ -76,41 +70,20 @@ export function mount(el, app) {
     const q = L(); if (!O.sound || !q.go) { sang = false; return; } const v = q.read(q.axis || 'x'); if (!v.has) return; if (v.hit) { if (!sang) beep(700, 1200); sang = true; return; } sang = false; const d = Math.abs(v.v), now = performance.now(); if (d > 3) return; if (now - beepAt > 90 + 230 * d) { beepAt = now; beep(45, 880); }
   }
 
-  // ---------------------------------------------------------------- side: the list, or measuring between two places
-  function paintSide() {
-    clear(side); if (M) { measurePanel(); return; } const lit = P.section >= 0 && sectionPanel(app, P.section, () => P.light(-1)); if (lit) { side.append(lit); return; } if (!O.list) return;
-    side.append(h('div.lhead', {}, undoButtons(P.hist, () => { if (L().point >= 0) L().cancelGo(); }), h('div.sp'), h('button', { onclick: P.addTyped }, 'TYPE')));
-    const list = h('div.lpts.scroll'), sel = L().point; if (!P.pts.length) list.append(h('div.lempty', {}, h('b', {}, 'No points yet.'), h('span', {}, 'Drive to a corner of the part and press POINT HERE, or type its Ø and Z.')));
-    P.pts.forEach((p, i) => list.append(P.row(i, { on: i === sel, go: target, gone: () => L().point >= 0 && L().cancelGo() }))); side.append(list);
-    requestAnimationFrame(() => { const e = list.querySelector('.on'); if (e) list.scrollTop = Math.max(0, e.offsetTop - list.offsetTop - 70); });
-  }
-  const place = () => ({ d: dia(st().x.pos), z: st().z.pos });
-  function mark(p) { if (!p) return; const q = { d: Number(p.d), z: Number(p.z), name: p.name }; if (!M.a || M.b) { M.a = q; M.b = null; } else M.b = q; paint(); }
-  function measurePanel() {
-    const live = h('div.lrows.tight'), R = ['Ø', 'Z', 'length', 'half angle', 'full angle', 'taper'].map((l) => { const b = h('b'); live.append(h('div.lr', {}, h('span', {}, l), b)); return b; }), use = h('button.big', { onclick: useTaper }, 'USE AS TAPER');
-    const now = () => (M.a ? between(M.a, M.b || place()) : null); M.now = now;
-    M.live = () => { const q = now(); use.disabled = !q || !q.n || q.half > 80; if (!q) { R.forEach((b) => { b.textContent = '—'; }); return; } R[0].textContent = num(q.dd); R[1].textContent = num(q.dz); R[2].textContent = num(q.len); R[3].textContent = `${q.half.toFixed(3)}°`; R[4].textContent = `${q.full.toFixed(3)}°`; R[5].textContent = q.n ? `1 : ${short(q.n, 2)}` : 'none'; };
-    side.append(h('div.lhead', {}, h('b.dmt', {}, 'MEASURE'), h('div.sp'), h('button', { onclick: () => { M = null; paint(); } }, 'CLOSE')), h('div.dhint', {}, !M.a ? 'Touch one end with the tool, or tap a point' : M.b ? `${M.a.name || 'Start'} to ${M.b.name || 'here'}` : `From ${M.a.name || 'the start'} to the tool. Drive to the other end, or tap a point`), live, h('div.sp'), h('div.lpair', {}, h('button.big' + (M.a ? '' : '.primary'), { onclick: () => { M.a = place(); M.b = null; paint(); } }, M.a ? 'START AGAIN' : 'START HERE'), use)); M.live();
-  }
-  async function useTaper() {
-    const q = M.now(), a = M.a, b = M.b || place(), out = (b.z - a.z) * (b.d - a.d) >= 0; if (!q || !q.n) return; M = null; if (app.go('lathe') === false) return; await L().openTab('taper'); app.els.setup({ mode: MODE.TAPER, cone: 1 / q.n, aux: out }).then(() => toast(`Taper 1 : ${short(q.n, 2)}, ${q.half.toFixed(3)}° half angle`, 'ok')).catch(L().err);
-  }
-
   // ---------------------------------------------------------------- everything that is not needed all the time
   function more() {
     const sw = (k, ic, label, sub) => { const b = h('button.dmore' + (O[k] ? '.on' : ''), { onclick: () => { O[k] = !O[k]; store(); b.classList.toggle('on', O[k]); if (k === 'sound' && O[k]) beep(80, 880); if (k === 'stop' && L().go) L().cancelGo(); paint(); } }, icon(ic), h('b', {}, label), h('span', {}, sub)); return b; };
     const act = (ic, label, sub, fn, off) => h('button.dmore', { disabled: off ? true : null, onclick: () => { close(); fn(); } }, icon(ic), h('b', {}, label), h('span', {}, sub)); let close = null;
-    sheet({ title: 'More', width: 1060, body: (done) => { close = done; return h('div', {}, h('div.dmores', {}, act('undo', 'UNDO', 'the last change of the points', P.undo, !P.canUndo()), act('measure', 'MEASURE', 'distance, angle, taper', () => { M = { a: null, b: null }; paint(); }), act('zeros', 'ZEROS & LIMITS', 'touch off, chuck limit', () => { app.go('lathe', 'zeros'); L().zeros(true, 'dro'); }), act('library', 'MY SHAPES', P.name || 'save and load', P.shapes)),
-      h('div.label', { style: { margin: '14px 0 6px' } }, 'On or off'), h('div.dmores', {}, sw('stop', 'stopat', 'STOP THERE', 'the joystick stops at the point'), sw('sound', 'sound', 'SOUND', 'beeps near the point'), sw('part', 'part', 'PART', 'line and distance'), sw('names', 'names', 'NAMES', 'beside the points'), sw('lock', 'lock', 'LOCK', 'a touch moves no point')),
-      h('div.row.end', { style: { marginTop: '14px' } }, h('button.big.danger', { disabled: P.pts.length ? null : true, onclick: () => { done(); L().cancelGo(); P.clear(); } }, 'CLEAR ALL POINTS'))); } });
+    sheet({ title: 'More', width: 1060, body: (done) => { close = done; return h('div', {}, h('div.dmores.six', {}, act('undo', 'UNDO', 'the last change of the points', P.undo, !P.canUndo()), act('zeros', 'ZEROS & LIMITS', 'touch off, chuck limit', () => { app.go('lathe', 'zeros'); L().zeros(true, 'dro'); }), ed.acts().map((q) => act(...q))),
+      h('div.label', { style: { margin: '14px 0 6px' } }, 'On or off'), h('div.dmores', {}, sw('stop', 'stopat', 'STOP THERE', 'the joystick stops at the point'), sw('sound', 'sound', 'SOUND', 'beeps near the point'), sw('part', 'part', 'PART', 'line and distance'), sw('names', 'names', 'NAMES', 'beside the points'), sw('lock', 'lock', 'LOCK', 'a touch moves no point'))); } });
   }
 
   // ---------------------------------------------------------------- painting
   function paintAlarm(s) { const t = !app.els.connected ? 'NO LINK' : s && (s.alarm || (s.estop ? 'E-STOP' : '')) || ''; if (t === alarmOn) return; alarmOn = t; clear(over); over.classList.toggle('on', !!t); if (t) alarm.paint(over, t); }
   function paint() {
-    if (!shown || !app.lathe) return; const s = st(), q = L(); numbers(s); again.paint(s); barb.paint(s); paintAlarm(s); const t = app.tool(app.active.tool), k = JSON.stringify([P.section, P.hist.size, P.pts, P.bar, P.face, O, auto, q.point, !!q.go, M && [M.a, M.b], app.active.tool, P.name]); if (M && M.live && k === sig) M.live();
+    if (!shown || !app.lathe) return; const s = st(), q = L(); numbers(s); again.paint(s); barb.paint(s); paintAlarm(s); const t = app.tool(app.active.tool), wide = !O.list && !ed.measure.on && !P.sel && !ed.asking && !ed.adding, k = JSON.stringify([ed.key(), wide, O, auto, q.point, !!q.go, P.pts.length > 0, t, app.theme]); if (ed.live) ed.live();
     if (k !== sig) {
-      sig = k; paintSide(); work.classList.toggle('wide', !O.list && !M && P.section < 0); listBtn.classList.toggle('on', O.list && !M); for (const b of scaleBar.children) b.classList.toggle('on', b.dataset.s === O.scale); autoBtn.classList.toggle('on', auto); step.lastChild.style.display = q.go || auto ? '' : 'none'; step.style.display = P.pts.length ? '' : 'none';
+      sig = k; clear(side); if (!wide) ed.paintIn(side); work.classList.toggle('wide', wide); listBtn.classList.toggle('on', !wide && !ed.measure.on); for (const b of scaleBar.children) b.classList.toggle('on', b.dataset.s === O.scale); autoBtn.classList.toggle('on', auto); step.lastChild.style.display = q.go || auto ? '' : 'none'; step.style.display = P.pts.length ? '' : 'none';
       toolName.textContent = t ? t.id : 'TOOL'; toolIcon(pic, t || { kind: 'turn' }, { pad: 2, live: t && isLive(t) ? t.live || 'radial' : null }); requestAnimationFrame(() => view.resize());
     }
     draw(s);

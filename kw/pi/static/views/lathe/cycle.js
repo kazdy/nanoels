@@ -4,7 +4,7 @@ import { h, numpad, toast } from '../../ui.js';
 import { B } from '../../els.js';
 import { MODE, num, short, dia, stopOf, roles, names, outside, jobStep, stepWords, depthOf, deepest, leftAfter, cycleMinutes, minutes, clock, taperInfo, threadName, pickOf, prepDia, halfAngle, taperName, whyNot } from './model.js';
 import { airAbove, groovePlace } from './frompart.js';
-import { advice, pickFeed, pickThread, pickTaper, sameAngle, pickPasses, pickDepth, pickFinish, pickMaterial, pickTool, pickTail, pickRough, roughPic, threadSetup } from './pickers.js';
+import { advice, pickFeed, pickThread, pickPasses, pickDepth, pickFinish, pickMaterial, pickTool, pickTail, threadSetup } from './pickers.js';
 import { fits } from './scene.js';
 import { toolIcon, isLive } from '../../tooldraw.js';
 
@@ -59,26 +59,26 @@ export function cyclePanel(L) {
       return [tile('thread', known ? threadName(st) : 'choose', known ? `pitch ${short(Math.abs(st.pitch))}, ${st.pitch < 0 ? 'left' : 'right'}` : '', () => pickThread(L), known ? '.word' : '.word.none'), tile('passes', String(st.passes), st.starts > 1 ? `${st.starts} starts` : 'lighter each time', () => pickPasses(L)),
         p ? tile(outside(st) ? 'first: bar Ø' : 'first: hole Ø', short(prepDia(p, outside(st)), 2), outside(st) ? 'turn it now' : 'bore it now', () => { L.thread(p); toast(`Turn the ${outside(st) ? 'bar' : 'hole'} to size first. ${p.label} stays remembered`, 'ok', 5000); }) : h('div.lt.off', {}, h('span', {}, outside(st) ? 'first: bar Ø' : 'first: hole Ø'), h('b', {}, '—')), mat(st)];
     }
-    if (m === MODE.TAPER) return [tile(st.ratioSet === false ? 'taper' : `taper ${taperName(st.cone)}`, st.ratioSet === false ? 'choose' : `${halfAngle(st.cone).toFixed(3)}°`, st.ratioSet === false ? '' : outside(st) ? 'outside' : 'inside', () => pickTaper(L), st.ratioSet === false ? '.word.none' : ''), depth(st), st.rough ? h('button.lt.rough', { 'data-k': 'rough', onclick: () => pickRough(L), html: `${roughPic(st.rough)}<div><b>${st.rough === 'steps' ? 'from a bar' : 'already roughed'}</b></div>` }) : null, last(st), feed(st)].filter(Boolean);
     if (m === MODE.CUT) { const t = app.tool(app.active.tool); return [feed(st), depth(st), tile('blade', `${short(fits(st, t) ? Number(t.width) || 2 : 2)} mm`, fits(st, t) ? 'from the tool' : 'choose the tool', () => pickTool(L)), mat(st)]; }
     return [feed(st), depth(st), last(st), mat(st)];
   }
   function act(st, step, say) {
     const r = roles(st), nm = step.role !== undefined ? names(st)[step.role] : '', type = (fn, l = 'TYPE') => h('button.ltype', { onclick: fn }, l);
     if (step.k === 'thread') return [main('PICK THE THREAD', 'M, UN, G', () => pickThread(L))];
-    if (step.k === 'ratio') { const t = L.bar().part && L.bar().part.taper(!outside(st)); return [t ? h('button.ltype', { onclick: () => pickTaper(L) }, 'PICK', h('span', {}, 'another')) : h('button.ltype', { onclick: () => app.points.barSheet() }, 'TOUCH', h('span', {}, 'a taper')), t ? main('SAME ANGLE', `as the part, 1 : ${short(t.n, 2)}`, () => sameAngle(L), '.two') : main('PICK THE TAPER', 'or type the angle', () => pickTaper(L), '.two')]; }
-    if (step.k === 'thick') { const bar = dia(stopOf(st, r[2]) || 0), t = taperInfo(st); return [type(() => L.typeSize('thick')), main(outside(st) ? 'UP TO THE BAR' : 'DOWN TO THE HOLE', `Ø${short(bar)}, ${num(t.toBar || 0, 2)} long`, () => L.setFar(bar), '.two')]; }
     if (step.k === 'start') { const b = main('SET START HERE', '', () => L.setHere(step), '.two'); L.live((s) => { b.lastChild.textContent = `Ø${num(dia(s.x.pos))}  Z ${num(s.z.pos)}`; }); return [b]; }
     const x = step.k[0] === 'x', b = main(`SET ${nm.toUpperCase()} HERE`, '', () => L.setHere(step)); L.live((s) => { b.lastChild.textContent = x ? `Ø${num(dia(s.x.pos))}` : num(s.z.pos); });
     liveWarn(L, say, (s) => whyNot(s, step.k), (t) => { b.disabled = !!t; });
     return [st.mode === MODE.FACE && step.role === 3 ? h('div.lcol', {}, type(() => L.typeSize(step.k)), type(() => L.set(step.k, 0), 'CENTRE')) : type(() => L.typeSize(step.k)), b];
   }
   // the shoulder where a groove usually goes, while the blade is not there: { z } or null
-  const place = (st) => (st.mode === MODE.CUT && !st.cutoff && !st.done && !L.go && !st.guide && L.bar().part ? groovePlace(L.bar().part, st) : null), goShoulder = (st) => { const p = place(st); return p ? tile('at the shoulder', `GO TO Z ${short(p.z)}`, 'drive Z, it stops there', () => L.goTo({ z: p.z, one: true }), '.word') : null; };
+  // a groove asked for at a point, an edge or a line of the part: the place stays, the blade takes the chuck side of it, like the cutoff. The Z the ELS reads is the
+  // reference edge of the blade: the chuck side edge is a blade width further than the place, the tail side edge is the place itself
+  const grooveAt = (st) => { const q = L.grooveAt; if (!q || st.mode !== MODE.CUT || st.cutoff) return null; const t = app.tool(app.active.tool), w = t && t.width ? Number(t.width) : 2; return { z: Math.round((q.z + (st.edge === 'tail' ? 0 : w)) * 1000) / 1000, at: q.z, sub: `the chuck side of ${q.name}`, what: q.name }; };
+  const place = (st) => (st.mode === MODE.CUT && !st.cutoff && !st.done && !L.go && !st.guide && L.bar().part ? (grooveAt(st) && Math.abs(st.z.pos - grooveAt(st).z) > 0.01 ? grooveAt(st) : grooveAt(st) ? null : groovePlace(L.bar().part, st)) : null), goShoulder = (st) => { const p = place(st); return p ? tile(p.what ? `go to ${p.what}` : 'at the shoulder', p.what ? `Z ${short(p.z)}` : `GO TO Z ${short(p.z)}`, p.what ? 'chuck side' : 'drive Z, it stops there', () => L.goTo({ z: p.z, one: true }), '.word') : null; };
   // instead of the START picture when there is nothing to take off
-  const endSize = (st) => { if (st.mode === MODE.CUT && st.z.pos <= L.bar().z0) { const p = place(st); return main(p ? `GO TO Z ${short(p.z)}` : 'GO TO Z', p ? 'the shoulder' : 'type where the groove is', () => (p ? L.goTo({ z: p.z, one: true }) : L.askGo('z')), '.two'); } const r = roles(st), i = st.mode === MODE.FACE ? 1 : 3, v = stopOf(st, r[i]); return main(`CHANGE ${names(st)[i].toUpperCase()}`, i === 3 ? `Ø${short(dia(v))}` : `Z ${short(v)}`, () => L.typeSize(r[i])); };
+  const endSize = (st) => { if (st.mode === MODE.CUT && st.z.pos <= L.bar().z0) { const p = place(st); return main(p ? `GO TO Z ${short(p.z)}` : 'GO TO Z', p ? (p.sub || 'the shoulder') : 'type where the groove is', () => (p ? L.goTo({ z: p.z, one: true }) : L.askGo('z')), '.two'); } const r = roles(st), i = st.mode === MODE.FACE ? 1 : 3, v = stopOf(st, r[i]); return main(`CHANGE ${names(st)[i].toUpperCase()}`, i === 3 ? `Ø${short(dia(v))}` : `Z ${short(v)}`, () => L.typeSize(r[i])); };
   return {
-    key: (st) => JSON.stringify([st.mode, st.pitch, st.starts, st.passes, st.aux, st.pick, st.cone, st.thick, st.setup, st.done, st.take, st.end, st.finish, st.sharp, st.left, st.ratioSet, st.rough, st.maxRpm, st.lim && st.lim.ok, st.x.stopA, st.x.stopB, st.z.stopA, st.z.stopB, st.sp && st.sp.wait, st.deep && [st.deep.need, st.deep.peck, st.deep.once, st.deep.limit, st.deep.ask], Math.round((st.rpm || 0) / 25), app.active, app.workMaterial, L.noMetal(st), L.auto.level, L.bar().z0, L.bar().d, st.mode === MODE.TAPER && L.bar().part && (L.bar().part.taper(!outside(st)) || {}).n, place(st), hint(L, st), (L.auto.plan(st) || {}).doc]),
+    key: (st) => JSON.stringify([L.grooveAt && L.grooveAt.z, st.edge, st.mode, st.pitch, st.starts, st.passes, st.aux, st.pick, st.cone, st.thick, st.setup, st.done, st.take, st.end, st.finish, st.sharp, st.left, st.ratioSet, st.rough, st.maxRpm, st.lim && st.lim.ok, st.x.stopA, st.x.stopB, st.z.stopA, st.z.stopB, st.sp && st.sp.wait, st.deep && [st.deep.need, st.deep.peck, st.deep.once, st.deep.limit, st.deep.ask], Math.round((st.rpm || 0) / 25), app.active, app.workMaterial, L.noMetal(st), L.auto.level, L.bar().z0, L.bar().d, place(st), hint(L, st), (L.auto.plan(st) || {}).doc]),
     paint(side, st) {
       const step = jobStep(st), T = tiles(st), t = h('div.ltiles', {}, T, T.length > 4 ? toolTiles(L, st)[0] : st.mode === MODE.THREAD ? [toolTiles(L, st)[0], L.panels.tap.wayTile('tap')] : goShoulder(st) ? [toolTiles(L, st)[0], goShoulder(st)] : toolTiles(L, st)), no = L.noMetal(st), w = no || (!step || step.role !== undefined ? hint(L, st) : '');
       if (!step && st.done > 0) { side.append(h('div.ltiles', {}, T.slice(0, 2))); done(side, st); return; }
@@ -91,6 +91,7 @@ export function cyclePanel(L) {
         h('div.lact', {}, th ? h('button.ltype', { onclick: () => app.els.setup(threadSetup(th, { aux: outside(st), left: !!st.left, sharp: !!st.sharp })).catch(L.err) }, h('span', {}, 'then cut'), th.label) : h('button.ltype', { onclick: () => L.clearSizes() }, 'CLEAR', h('span', {}, 'sizes')), no ? endSize(st) : deepButton(st) || startCap(st)));
     },
     scene: (st) => L.cycleScene(st),
+    get done() { return done; }, get deepButton() { return deepButton; },      // the taper tab (taper.js) ends its cycle in the same words
   };
   // START would be refused: the pass is deeper than the machine allows (limits are in Settings). One blue button sets what the ELS offers
   function deepButton(st) {
@@ -133,7 +134,7 @@ export function runPanel(L) {
       else { const f = h('b', {}, num(Math.abs(st.pitch), 2)); side.append(h('div.lfeed', {}, h('button', { 'aria-label': 'less feed', onclick: () => app.els.tap(B.MINUS).catch(L.err) }, '−'), h('div', {}, h('span', {}, 'feed, mm per turn'), f), h('button', { 'aria-label': 'more feed', onclick: () => app.els.tap(B.PLUS).catch(L.err) }, '+'))); }
       side.append(h('div.lact', {}, h('div.lcap', {}, h('div.knob.yellow'), h('div.knob.black'), h('div', {}, h('b', {}, 'PAUSE and STOP'), h('span', {}, 'are on the panel')))));
     },
-    scene: (st) => (st.cutoff ? L.panels.cutoff.scene(st) : L.cycleScene(st)),
+    scene: (st) => (st.cutoff ? L.panels.cutoff.scene(st) : st.mode === MODE.TAPER ? L.panels.taper.scene(st) : L.cycleScene(st)),
   };
 }
 

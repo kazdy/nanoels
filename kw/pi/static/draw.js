@@ -1,8 +1,9 @@
 // Drawing engine of the big screen: the part to scale, as the operator sees it from above. Chuck on the left, axis near the top,
 // only the operator's half of the part, the tool below it. Shaded steel for what stays, hatched section for what will be cut,
-// real threads, pass lines, finish band, scales on the edges and sizes that can be tapped. Used by Lathe and by Part.
+// real threads, pass lines, finish band, scales on the edges and sizes that can be tapped. It only draws: fingers are in editor/gestures.js, which
+// asks tagAt(x, y) and moves the picture with zoomBy() / panBy() / whole().
 //
-//   const v = new PartView(canvas, { onDim(id), onContour(points, dragging, index) });
+//   const v = new PartView(canvas);
 //   v.set(scene)      merges the given fields into the scene and draws on the next frame (null removes a field)
 //   v.resize()        only needed when the canvas was hidden; a ResizeObserver does the rest
 //
@@ -17,14 +18,16 @@
 //                                beside it (a blade is drawn at z = Z - width, because Z is its chuck-side edge)
 //   path:[{x0,z0,x1,z1,kind:'rapid'|'cut'|'thread',pass}], pass: current one, upto: index of the current segment
 //   finish: mm of the last pass, section:true = always a section view, tint: '#rrggbb' of the material
-//   dims:[{id,type:'dia'|'z'|'len'|'angle',z|z0,z1,r,label,value,state:'set'|'ask'|'empty'|'read'}]
-//   guide:{x,z}                  target of "go to", marks:[{z,r,label,on}] (draggable with onMark), rays:[{r}|{z}, label] thin dashed lines
+//   dims:[{id,type:'dia'|'z'|'len'|'angle',z|z0,z1,r,label,value,state:'set'|'ask'|'empty'|'read',lock}]
+//   guide:{x,z}                  target of "go to", marks:[{z,r,label,on}], rays:[{r}|{z}, label] thin dashed lines
 //   limits:{chuck,tail,xout,ok}  the tool may not go behind chuck (z), beyond tail (z) or outside xout (r): red hatched zones; ok:false = not confirmed
 //   room:{z0,z1,r}               this much must be visible (z0 right, z1 left), zeroMark, scales, title, time, view:'side'|'3d'
-//   front:true                   the contour, the points and their names stay above the tool, which turns see-through; icons:[{z,r,kind:'slope'|'step',span}]
+//   front:true                   the contour, the points and their names stay above the tool, which turns see-through
+//   signs:[{z,r,text,span}]      what holds a line of the shape: ═ ⊥ 45°; bad:[[{z,r},{z,r}]] lines that a turning tool cannot reach
+//   helpers:[{id,z|r,label,on}]  helper lines: they cut nothing, a chip with the size and ✕ on each
+//   lit:{z0,z1,d0,d1,kind,read}  the chosen section or stretch with its sizes on it, edge:{z,r,lo} the chosen edge, hot:{pts,label,stop} what a finger holds
 //   scale: px per mm             fixed scale around the tool instead of the whole part; pad: px kept free at the bottom (buttons)
 //   axes:true ticks on the centre line and at Z 0, cross:true points as crosshairs, over:true red where less is left than the line
-//   points:[{d,z,c,r}]           editable contour (drag with a finger), needs onContour
 import { drawTool, toolShape } from './tooldraw.js';
 import { angledHoles } from './angle2d.js';
 
@@ -53,24 +56,19 @@ export function contourAt(P, z, out = Infinity) {
 }
 
 export class PartView {
-  constructor(canvas, { onDim = null, onContour = null, onMark = null, onTap = null, onLine = null } = {}) {
-    this.cv = canvas; this.ctx = canvas.getContext('2d'); this.onDim = onDim; this.onContour = onContour; this.onMark = onMark; this.onTap = onTap; this.onLine = onLine;      // onLine(place, 'hit') = is there a line? then 'move' / 'end' with {dz, dr} from where the finger came down
-      // onMark(index, {z, r}, 'move'|'end'|'tap'), onTap({z, r, px, py})
-    this.s = {}; this.tags = []; this.base = document.createElement('canvas'); this.k = 5; this.ox = 0; this.oy = 60; this.w = 0; this.h = 0; this.sel = null; this.drag = null;
+  constructor(canvas) {
+    this.cv = canvas; this.ctx = canvas.getContext('2d'); this.free = null; this.still = false;      // free = { k, ox, oy } while the operator has zoomed, still = a finger moves something: the picture stands still under it
+    this.s = {}; this.tags = []; this.base = document.createElement('canvas'); this.k = 5; this.ox = 0; this.oy = 60; this.w = 0; this.h = 0;
     this.resize();
     new ResizeObserver(() => this.resize()).observe(canvas);
     if (document.fonts) document.fonts.load(`600 20px ${FONT}`).then(() => this.touch()).catch(() => {});
-    canvas.style.touchAction = onMark || onLine ? 'none' : 'manipulation';      // a finger that pulls a point or a line must not scroll the page
-    canvas.addEventListener('pointerdown', (e) => this.down(e));
-    canvas.addEventListener('pointermove', (e) => this.move(e));
-    for (const t of ['pointerup', 'pointercancel']) canvas.addEventListener(t, () => this.up());
   }
   set(scene) {
     if (scene) Object.assign(this.s, scene);
     if (this.s.view === '3d') this.ensure3d(); else if (this.m3) this.m3box.style.display = 'none';
     this.ask(); return this;
   }
-  clear() { this.s = {}; return this; }
+  clear() { this.s = {}; this.free = null; return this; }
   touch() { this.key = ''; this.ask(); }
   ask() {                                                      // one drawing per frame; the timer helps when the browser holds frames back
     if (this.raf) return; const go = () => { cancelAnimationFrame(this.raf); clearTimeout(this.slow); this.raf = 0; this.draw(); };
@@ -90,16 +88,20 @@ export class PartView {
 
   // ---------------------------------------------------------------- layout: scale and origin
   layout() {
-    if ((this.mark && this.mark.moved || this.line && this.line.moved) && this.k0) return;      // while a finger moves something the picture stands still under it
-    this.k0 = true;
+    if (this.still && this.k0) return; this.k0 = true; this.place(); this.fitK = this.k; if (this.free) Object.assign(this, this.free);
+  }
+  place() {
     const s = this.s, dims = s.dims || [], bar = s.bar || {}, zs = [], rs = [(bar.d || 0) / 2];
-    for (const P of [s.final, s.finalIn]) for (const p of P || []) { zs.push(p.z); rs.push(p.r); }
+    for (const P of [s.final, s.finalIn, s.plan && s.plan.outline]) for (const p of P || []) { zs.push(p.z); rs.push(p.r); }
     for (const d of dims) { for (const z of [d.z, d.z0, d.z1]) if (Number.isFinite(z) && d.state !== 'ask') zs.push(z); if (Number.isFinite(d.r) && d.state !== 'ask') rs.push(d.r); }
     for (const t of s.threads || []) zs.push(t.z0, t.z1);
-    for (const p of s.points || []) { zs.push(Number(p.z)); rs.push(p.d / 2); }
     zs.push(bar.z0 ?? 0);
-    const room = s.room || {}; if (room.r) rs.push(room.r);
-    let work = Math.max(6, ...zs, room.z1 ?? 0), right = Math.min(0, ...zs, room.z0 ?? 0), R = Math.max(4, ...rs);
+    // The part decides the picture: the room kept for a tool (or for the bar) may add a margin, never more. A tool that stands far away does not shrink the part
+    // to a strip, it is an arrow at the edge with its distance (drawToolAt)
+    const room = s.room || {}, solid = !!((s.plan && s.plan.outline && s.plan.outline.length) || (s.final && s.final.length) || (s.finalIn && s.finalIn.length) || (s.marks && s.marks.length) || s.model), cz1 = Math.max(6, ...zs), cz0 = Math.min(0, ...zs), cR = Math.max(4, ...rs), span = cz1 - cz0, wide = solid ? Math.max(10, 0.35 * span) : Infinity;
+    this.core = { z0: cz0, z1: cz1, r: cR };
+    if (room.r) rs.push(solid ? Math.min(room.r, cR + Math.max(6, 0.35 * cR)) : room.r);
+    let work = Math.max(6, ...zs, Math.min(room.z1 ?? 0, cz1 + wide)), right = Math.min(0, ...zs, Math.max(room.z0 ?? 0, cz0 - wide)), R = Math.max(4, ...rs);
     const dia = dims.some((d) => d.type === 'dia' || d.type === 'angle'), bot = dims.some((d) => d.type === 'z' || d.type === 'len');
     this.topBand = dia ? TAG.h + 12 : s.title ? 40 : 14; this.botBand = (s.scales === false ? 6 : SCALE_B) + (bot ? TAG.h + 26 : 6) + (s.pad || 0);
     this.right = s.scales === false ? 8 : SCALE_R;
@@ -124,22 +126,24 @@ export class PartView {
     if (this.w < 10 || this.h < 10) return;
     const s = this.s, P = this.P = drawPalette(), t0 = performance.now();
     if (s.view === '3d' && this.m3 && this.m3.ok) { this.draw3d(); return; }
-    if (s.scale && s.tool && this.near) { const x = this.X(s.tool.z), y = this.Y(Math.abs(s.tool.x)), W = this.w - this.right, H = this.h - this.botBand; if (x < W * 0.16 || x > W * 0.84 || y > H * 0.88 || (y < H * 0.12 && this.oy < 0)) this.key = ''; }
+    if (s.scale && s.tool && this.near && !this.free) { const x = this.X(s.tool.z), y = this.Y(Math.abs(s.tool.x)), W = this.w - this.right, H = this.h - this.botBand; if (x < W * 0.16 || x > W * 0.84 || y > H * 0.88 || (y < H * 0.12 && this.oy < 0)) this.key = ''; }
     const rev = s.model ? sig(s.model) : '', key = STATIC.map((f) => sig(s[f])).join('|') + `|${this.dims4()}|${this.w}x${this.h}@${this.dpr}|${P === PALS.light}|${s.pass ?? ''}|${this.corner || 0}`;
     if (key !== this.key || (rev !== this.rev && t0 - (this.baseAt || 0) > 70)) {
       this.layout(); if (![this.k, this.ox, this.oy].every(Number.isFinite) || this.k <= 0) { console.error('PartView: the scene has a number that is not one', JSON.stringify({ k: this.k, ox: this.ox, bar: s.bar, room: s.room, dims: s.dims, final: s.final, threads: s.threads })); return; }
       this.key = key; this.rev = rev; this.baseAt = t0; this.renderBase();
     } else if (rev !== this.rev) { clearTimeout(this.late); this.late = setTimeout(() => this.ask(), 80); }
     const c = this.ctx; c.setTransform(1, 0, 0, 1, 0, 0); c.drawImage(this.base, 0, 0); c.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    if (s.plan) this.drawPlan(c, s.plan);
     if (s.lit) this.drawLit(c, s.lit);
     if (s.guide) this.drawGuide(c, s.guide);
-    if (s.tool) this.drawToolAt(c, s.tool);
+    this.badge = null; this.badgeBox = null; if (s.tool) this.drawToolAt(c, s.tool);
     if (s.front && s.final && s.final.length) this.contour(c, s.final);
-    if (s.points && this.onContour) this.drawPoints(c, s.points);
-    this.lines = []; this.drawDims(c, s.dims || []); if (s.lit) this.drawLitSizes(c); if (s.stick) this.drawStick(c, s.stick);
-    if (s.icons) this.drawIcons(c, s.icons);
+    if (s.bad) this.drawBad(c, s.bad); if (s.edge) this.drawEdge(c, s.edge);
+    this.lines = []; this.drawDims(c, s.dims || []); if (s.helpers) this.drawHelpers(c, s.helpers); if (s.lit) this.drawLitSizes(c); if (s.stick) this.drawStick(c, s.stick);
+    if (s.signs) this.drawSigns(c, s.signs);
     if (s.hot) this.drawHot(c, s.hot);
-    if (s.marks) this.drawMarks(c, s.marks);
+    if (s.marks) this.drawMarks(c, s.marks); if (s.lit) this.sayAngle(c);
+    if (this.badge) this.drawBadge(c);
     this.drawTitle(c);
     this.ms = performance.now() - t0;
   }
@@ -399,14 +403,16 @@ export class PartView {
     const W = this.w - this.right, H = this.h - (this.s.scales === false ? 0 : SCALE_B), r = Math.abs(t.x), x = this.X(t.z), xz = this.X(t.at ?? t.z), y = this.Y(r), P = this.P, tool = t.shape || t.tool || { kind: 'turn' };
     c.save(); c.beginPath(); c.rect(0, 0, W, H); c.clip();
     c.strokeStyle = P.ask; c.globalAlpha = 0.4; c.lineWidth = 1; c.setLineDash([5, 5]); c.beginPath(); c.moveTo(xz, this.oy); c.lineTo(xz, H); c.moveTo(x, y); c.lineTo(W, y); c.stroke(); c.setLineDash([]); c.globalAlpha = 1;
+    this.toolAway = 0; this.badge = null;
     if (x > -10 && x < W + 12 && y < H + 4) {
       const opt = { minInsert: this.s.scale ? 22 : 38, maxInsert: this.s.scale ? 0 : 84, live: t.live, ang: t.ang }, veil = this.s.front && (this.s.marks || []).some((m) => { const mx = this.X(m.z), my = this.Y(m.r); return mx > x - 24 && mx < x + 110 && my > y - 20; });
       if (veil) { const q = this.veil || (this.veil = document.createElement('canvas')); q.width = this.cv.width; q.height = this.cv.height; const g = q.getContext('2d'); g.setTransform(this.dpr, 0, 0, this.dpr, 0, 0); drawTool(g, tool, this.k, x, y, opt); c.globalAlpha = 0.65; c.drawImage(q, 0, 0, this.w, this.h); c.globalAlpha = 1; }
       else drawTool(c, tool, this.k, x, y, opt);
       if (t.feed) this.feedArrow(c, x, y, t, tool);
     } else {                                                    // outside the picture: say where it is
-      const ax = Math.max(24, Math.min(W - 24, x)), ay = Math.max(this.oy + 24, Math.min(H - 24 - (this.s.pad || 0), y)), a = Math.atan2(y - ay, x - ax);
-      c.fillStyle = '#FFDB73'; c.translate(ax, ay); c.rotate(a); c.beginPath(); c.moveTo(16, 0); c.lineTo(-10, -13); c.lineTo(-10, 13); c.closePath(); c.fill();
+      const ax = Math.max(24, Math.min(W - 24, x)), ay = Math.max(this.oy + 24, Math.min(H - 24 - (this.s.pad || 0), y)), a = Math.atan2(y - ay, x - ax), K = this.core, away = K ? Math.hypot(Math.max(0, K.z0 - t.z, t.z - K.z1), Math.max(0, r - K.r)) : 0; this.toolAway = away;
+      c.fillStyle = '#FFDB73'; c.save(); c.translate(ax, ay); c.rotate(a); c.beginPath(); c.moveTo(16, 0); c.lineTo(-10, -13); c.lineTo(-10, 13); c.closePath(); c.fill(); c.restore();
+      if (away > 0.5) { const q = `${away >= 10 ? Math.round(away) : Math.round(away * 10) / 10} mm`; c.font = `600 22px ${FONT}`; const w = c.measureText(q).width + 14, bx = Math.max(4, Math.min(W - w - 4, ax - w / 2 - Math.cos(a) * 44)), by = Math.max(this.oy + 2, Math.min(H - 30 - (this.s.pad || 0), ay - 15 - Math.sin(a) * 36)); this.badge = { q, w, bx, by }; }
     }
     c.restore(); this.nearLimit(c, t);
     if (this.lensOn) { const q = this.lensOn, lx = q.ox - t.z * q.k, ly = q.oy + r * q.k; if (Math.hypot(lx - q.cx, ly - q.cy) < q.rad * 1.5) { c.save(); c.beginPath(); c.arc(q.cx, q.cy, q.rad - 1, 0, 7); c.clip(); drawTool(c, tool, Math.min(q.k, 12), lx, ly, {}); c.restore(); } }
@@ -431,7 +437,7 @@ export class PartView {
   drawMarks(c, marks) {
     c.font = `600 20px ${FONT}`; c.textAlign = 'left'; c.textBaseline = 'middle'; this.nameBoxes = [];
     const tl = this.s.tool, tbox = tl ? [[this.X(tl.z) - 24, this.Y(Math.abs(tl.x)) - 10, 130, 130]] : [];
-    const used = [...(this.lines || []), ...this.tags.map((t) => [t.x, t.y, t.w, t.h]), ...marks.map((m) => [this.X(m.z) - 6, this.Y(m.r) - 6, 12, 12]), ...(this.s.icons || []).filter((q) => q.at).map((q) => [q.at[0] - 14, q.at[1] - 14, 28, 28]), ...tbox], F = this.s.final || [];
+    const used = [...(this.lines || []), ...this.tags.map((t) => [t.x, t.y, t.w, t.h]), ...marks.map((m) => [this.X(m.z) - 6, this.Y(m.r) - 6, 12, 12]), ...(this.s.signs || []).filter((q) => q.at).map((q) => [q.at[0] - q.w / 2, q.at[1] - 14, q.w, 28]), ...tbox], F = this.s.final || [];
     for (let i = 1; i < F.length; i++) { const x0 = this.X(F[i - 1].z), y0 = this.Y(F[i - 1].r), x1 = this.X(F[i].z), y1 = this.Y(F[i].r), n = Math.min(80, Math.ceil(Math.hypot(x1 - x0, y1 - y0) / 6)); for (let k = 0; k <= n; k++) used.push([x0 + (x1 - x0) * k / n - 1, y0 + (y1 - y0) * k / n - 1, 2, 2]); }
     const W = this.w - this.right, H = this.h - (this.s.scales === false ? 0 : SCALE_B) - (this.s.pad || 0), cross = !!this.s.cross, o = cross ? 15 : 8;
     const hit = (a, b, w, h) => used.reduce((n, [u, v, uw, uh]) => n + (a < u + uw && a + w > u && b < v + uh && b + h > v), 0) + (b < this.oy || a < 2 || a + w > W || b + h > H ? 9 : 0);
@@ -458,22 +464,62 @@ export class PartView {
       }
     }
   }
-  // on a line of the shape: a slope or a step; a tap changes it (onTap)
-  drawIcons(c, icons) {
-    const P = this.P; for (const q of icons) {
-      q.at = null; if (q.span * this.k < 24) continue; const x = this.X(q.z), y = this.Y(q.r); q.at = [x, y]; if (x < 12 || x > this.w - this.right - 12) continue;
-      c.beginPath(); c.arc(x, y, 14, 0, 7); c.fillStyle = P.touch; c.fill(); c.strokeStyle = P.contour; c.lineWidth = 1.8; c.stroke();
-      c.lineWidth = 2.4; c.strokeStyle = P.txt; c.beginPath(); if (q.kind === 'slope') { c.moveTo(x + 7, y - 5); c.lineTo(x - 7, y + 5); } else { c.moveTo(x + 7, y - 5); c.lineTo(x, y - 5); c.lineTo(x, y + 5); c.lineTo(x - 7, y + 5); } c.stroke();
+  // what holds a line of the shape, on the line
+  drawSigns(c, signs) {
+    const P = this.P; c.font = `600 19px ${FONT}`; c.textAlign = 'center'; c.textBaseline = 'middle';
+    for (const q of signs) { q.at = null; if (q.span * this.k < 26) continue; const x = this.X(q.z), y = this.Y(q.r), w = q.w = Math.max(28, c.measureText(q.text).width + 14); if (x < w / 2 || x > this.w - this.right - w / 2 || this.tags.some((t) => /^sec/.test(t.id) && x + w / 2 > t.x && x - w / 2 < t.x + t.w && y + 13 > t.y && y - 13 < t.y + t.h)) continue; q.at = [x, y]; c.beginPath(); c.roundRect(x - w / 2, y - 13, w, 26, 13); c.fillStyle = P.touch; c.fill(); c.strokeStyle = P.contour; c.lineWidth = 1.8; c.stroke(); c.fillStyle = P.txt; c.fillText(q.text, x, y + 1); }
+  }
+  drawBad(c, bad) { c.strokeStyle = '#FF5C54'; c.lineWidth = 5; c.lineCap = 'round'; for (const [a, b] of bad) { c.beginPath(); c.moveTo(this.X(a.z), this.Y(a.r)); c.lineTo(this.X(b.z), this.Y(b.r)); c.stroke(); } c.lineCap = 'butt'; }
+  drawEdge(c, q) { const x = this.X(q.z); c.strokeStyle = this.P.ask; c.lineWidth = 7; c.lineCap = 'round'; c.beginPath(); c.moveTo(x, this.Y(Math.min(q.lo, q.r - 6 / this.k))); c.lineTo(x, this.Y(q.r)); c.stroke(); c.lineCap = 'butt'; }
+  // helper lines: another colour, they cut nothing. Each one has a chip: its size (type or pull it) and ✕
+  // the distance of a tool that stands outside the picture: a pill beside the arrow that keeps off every size and mark (they are drawn first)
+  drawBadge(c) {
+    const { q, w, bx } = this.badge, H = this.h - this.botBand, W = this.w - this.right, free = (x, y) => ![...this.tags.map((t) => [t.x, t.y, t.w, t.h]), ...(this.lines || [])].some((r) => r && x < r[0] + r[2] + 4 && x + w > r[0] - 4 && y < r[1] + r[3] + 4 && y + 28 > r[1] - 4);
+    let x = bx, y = this.badge.by, ok = free(x, y); for (let n = 1; !ok && n <= 24; n++) { for (const [dx, dy] of [[0, -n * 14], [0, n * 14], [-n * 20, 0], [-n * 20, -n * 14], [-n * 20, n * 14]]) { const X = Math.max(4, Math.min(W - w - 4, bx + dx)), Y = Math.max(this.oy + 2, Math.min(H - 30 - (this.s.pad || 0), this.badge.by + dy)); if (free(X, Y)) { x = X; y = Y; ok = true; break; } } }
+    this.badgeBox = [x, y, w, 28]; c.save(); c.font = `600 22px ${FONT}`; c.beginPath(); c.roundRect(x, y, w, 28, 7); c.fillStyle = this.P.bg; c.fill(); c.strokeStyle = '#FFDB73'; c.lineWidth = 1.5; c.stroke(); c.fillStyle = '#FFDB73'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(q, x + w / 2, y + 15); c.restore();
+  }
+  // What is only PLANNED (the points of the part, drawn on every screen that draws the part): a thin dashed outline and a light hatch where metal is still to go,
+  // quieter than what a cycle shows. Marks and helper lines of the plan are drawn faint, below the sizes of the screen
+  drawPlan(c, plan) {
+    const k = this.k, W = this.w - this.right, f = plan.outline;
+    if (f && f.length) {
+      c.save(); c.globalAlpha = 0.5; c.fillStyle = this.hatchCut; for (let x = 0; x < W; x += 2) { const z = this.toZ(x + 1), ro = this.rNow(z), fo = contourAt(f, z); if (Number.isFinite(fo) && ro > fo + 1e-3 && fo >= 0) c.fillRect(x, this.Y(fo), 2, (ro - fo) * k); } c.restore();
+      // the outline: a dark edge under a dashed plan-yellow line, so it reads on the light and on the dark of the bar
+      c.save(); c.beginPath(); f.forEach((p, i) => (i ? c.lineTo(this.X(p.z), this.Y(p.r)) : c.moveTo(this.X(p.z), this.Y(p.r)))); c.lineJoin = 'round'; c.lineCap = 'round'; c.strokeStyle = 'rgba(8,12,18,0.85)'; c.lineWidth = 5; c.setLineDash([]); c.stroke(); c.strokeStyle = '#FFD24A'; c.lineWidth = 2.6; c.setLineDash([10, 6]); c.stroke(); c.restore();
+    }
+    if (plan.helpers && plan.helpers.length) { c.save(); c.globalAlpha = 0.7; this.drawHelpers(c, plan.helpers); c.restore(); }
+    if (plan.marks && plan.marks.length) { c.save(); c.globalAlpha = 0.95; const keep = this.lines; this.drawMarks(c, plan.marks); this.lines = keep; c.restore(); }
+  }
+  drawHelpers(c, H) {
+    const col = '#BC8CFF', W = this.w - this.right, bot = this.h - this.botBand; let row = 0;
+    for (const q of [...H].sort((a, b) => (b.z ?? 0) - (a.z ?? 0))) {
+      const v = q.z !== undefined, x = v ? this.X(q.z) : 0, y = v ? 0 : this.Y(q.r); if (v ? x < 0 || x > W : y < this.oy || y > bot) continue; c.strokeStyle = col; c.lineWidth = q.on ? 4 : 2.2; c.setLineDash([12, 6]); c.beginPath(); if (v) { c.moveTo(x, Math.max(0, this.oy)); c.lineTo(x, bot); } else { c.moveTo(0, y); c.lineTo(W, y); } c.stroke(); c.setLineDash([]);
+      c.font = `600 24px ${FONT}`; const w = c.measureText(q.label).width + 22, all = w + 42, lo = (this.corner || 0) + 6, cx = v ? Math.max(lo, Math.min(W - all - 4, x - all / 2)) : W - all - 6, cy = v ? bot - 44 - (row++ % 2) * 46 : Math.min(bot - 44, y + 4);
+      c.beginPath(); c.roundRect(cx, cy, all, 40, 8); c.fillStyle = this.P.touch; c.fill(); c.strokeStyle = col; c.lineWidth = q.on ? 3 : 1.6; c.stroke(); c.beginPath(); c.moveTo(cx + w, cy + 5); c.lineTo(cx + w, cy + 35); c.stroke(); c.fillStyle = this.P.txt; c.textAlign = 'left'; c.textBaseline = 'middle'; c.fillText(q.label, cx + 11, cy + 21); c.textAlign = 'center'; c.fillText('✕', cx + w + 21, cy + 21);
+      this.tags.push({ id: `ln-${q.id}`, x: cx, y: cy, w, h: 40, state: 'set' }, { id: `lx-${q.id}`, x: cx + w, y: cy, w: 42, h: 40, state: 'set' });
     }
   }
-  // its sizes stand on the drawing: the length under it between two arrows, the Ø on it. They can be tapped (onSize)
+  // its sizes stand on the drawing: the length under it between two arrows, the Ø on it, the angle of a slope. They can be tapped and pulled
   drawLitSizes(c) {
-    const L = this.litSizes; if (!L) return; const { q, x0, x1 } = L, P = this.P, W = this.w - this.right, R = Math.max((this.s.bar && this.s.bar.d / 2) || 0, q.d0 / 2, q.d1 / 2), y = Math.min(this.h - this.botBand - 26, this.Y(R) + 30), f = (v) => (Math.round(v * 1000) / 1000).toFixed(3).replace(/0+$/, '').replace(/\.$/, '');
+    this.angle = null; const L = this.litSizes; if (!L) return; const { q, x0, x1 } = L, P = this.P, W = this.w - this.right, R = Math.max((this.s.bar && this.s.bar.d / 2) || 0, q.d0 / 2, q.d1 / 2), y = Math.min(this.h - this.botBand - 26, this.Y(R) + 30), f = (v) => (Math.round(v * 1000) / 1000).toFixed(3).replace(/0+$/, '').replace(/\.$/, '');
     c.strokeStyle = P.ask; c.fillStyle = P.ask; c.lineWidth = 2; c.beginPath(); for (const [x, d] of [[x0, q.d0], [x1, q.d1]]) { c.moveTo(x, this.Y(d / 2)); c.lineTo(x, y + 8); } c.moveTo(x1, y); c.lineTo(x0, y); c.stroke();
     if (x0 - x1 > 30) for (const [x, s] of [[x0, 1], [x1, -1]]) { c.beginPath(); c.moveTo(x, y); c.lineTo(x - 11 * s, y - 5); c.lineTo(x - 11 * s, y + 5); c.closePath(); c.fill(); }
-    const chip = (id, t, cx, cy) => { c.font = `600 30px ${FONT}`; const w = Math.max(64, c.measureText(t).width + 22), x = Math.max(4, Math.min(W - w - 4, cx - w / 2)); c.beginPath(); c.roundRect(x, cy - 21, w, 42, 8); c.fillStyle = P.askbg; c.fill(); c.strokeStyle = P.ask; c.lineWidth = 2; c.stroke(); c.fillStyle = P.txt; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(t, x + w / 2, cy + 1); this.tags.push({ id, x, y: cy - 21, w, h: 42, state: 'set' }); return [x, w]; };
-    chip('sec-len', f(q.z1 - q.z0), (x0 + x1) / 2, y); const wide = x0 - x1, yy = (d) => Math.max(this.oy + 26, Math.min(this.Y(d / 2) - 26, this.oy + 60));
+    const chip = (id, t, cx, cy) => { c.font = `600 30px ${FONT}`; const w = Math.max(64, c.measureText(t).width + 22), x = Math.max(4, Math.min(W - w - 4, cx - w / 2)); c.beginPath(); c.roundRect(x, cy - 21, w, 42, 8); c.fillStyle = q.read ? P.bg : P.askbg; c.fill(); c.strokeStyle = P.ask; c.lineWidth = q.read ? 1 : 2; c.stroke(); c.fillStyle = P.txt; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(t, x + w / 2, cy + 1); if (!q.read) this.tags.push({ id, x, y: cy - 21, w, h: 42, state: 'set' }); return [x, w]; };
+    chip('sec-len', f(q.z1 - q.z0), (x0 + x1) / 2, y); const wide = x0 - x1, yy = (d) => Math.max(this.oy + 26, Math.min(this.Y(d / 2) - (this.s.signs && this.s.signs.length ? 38 : 26), this.oy + 60));
     if (q.kind === 'flat') chip('sec-d0', `Ø${f(q.d0)}`, (x0 + x1) / 2, yy(q.d0)); else if (wide > 190) { chip('sec-d1', `Ø${f(q.d1)}`, x1 + 50, yy(q.d1)); chip('sec-d0', `Ø${f(q.d0)}`, x0 - 50, yy(q.d1)); }
+    if (q.kind === 'slope' && wide > 60) this.drawAngle(c, q, x0, x1);
+  }
+  // the angle to the axis, at the end where the slope is thin
+  drawAngle(c, q, x0, x1) {
+    const P = this.P, up = q.d1 > q.d0, x = up ? x0 : x1, y = this.Y(Math.min(q.d0, q.d1) / 2), a = Math.atan2(Math.abs(q.d1 - q.d0) / 2 * this.k, x0 - x1), R = Math.min(70, (x0 - x1) * 0.6), t = `${(a * 180 / Math.PI).toFixed(a < 0.17 ? 2 : 1).replace(/\.0+$/, '')}°`, s = up ? -1 : 1;
+    c.strokeStyle = P.ask; c.lineWidth = 2; c.setLineDash([6, 5]); c.beginPath(); c.moveTo(x, y); c.lineTo(x + s * (R + 14), y); c.stroke(); c.setLineDash([]); c.beginPath(); if (up) c.arc(x, y, R, Math.PI - a, Math.PI); else c.arc(x, y, R, 0, a); c.stroke();
+    if (R >= 34) this.angle = { q, t, x, y, R, up };
+  }
+  // its number, where nothing else stands; without room it is only in the panel
+  sayAngle(c) {
+    const A = this.angle; if (!A) return; const P = this.P, { q, t, x, y, R, up } = A; c.font = `600 24px ${FONT}`; const w = c.measureText(t).width + 16, h = 32, s = up ? -1 : 1, B = [...this.tags, ...(this.nameBoxes || []), ...(this.s.signs || []).filter((g) => g.at).map((g) => ({ x: g.at[0] - g.w / 2, y: g.at[1] - 14, w: g.w, h: 28 }))];
+    const at = [[R + 8, -34], [R + 8, -70], [R + 16, 6], [R + 40, -34], [30, -48], [30, -84]].map(([dx, dy]) => [x + s * dx - (up ? w : 0), y + dy]).find(([u, v]) => u > 2 && u + w < this.w - this.right && v > this.oy + 2 && !B.some((b) => u < b.x + b.w + 3 && u + w + 3 > b.x && v < b.y + b.h + 3 && v + h + 3 > b.y)); if (!at) return;
+    c.beginPath(); c.roundRect(at[0], at[1], w, h, 7); c.fillStyle = q.read || q.stretch ? P.bg : P.askbg; c.fill(); c.strokeStyle = P.ask; c.lineWidth = 1.5; c.stroke(); c.fillStyle = P.txt; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(t, at[0] + w / 2, at[1] + h / 2 + 1); if (!q.read && !q.stretch) this.tags.push({ id: 'sec-angle', x: at[0], y: at[1], w, h, state: 'set' });
   }
   // how far the bar stands out: from its front to the chuck limit. Only known when the chuck limit is set; a broken bar is measured to the jaws as they are drawn
   drawStick(c, q) {
@@ -490,9 +536,9 @@ export class PartView {
   }
   // the line that a finger holds, and its size in large digits beside it
   drawHot(c, q) {
-    const P = this.P, [a, b] = q.pts, x0 = this.X(a.z), y0 = this.Y(a.r), x1 = this.X(b.z), y1 = this.Y(b.r); c.strokeStyle = P.ask; c.lineWidth = 7; c.lineCap = 'round'; c.beginPath(); c.moveTo(x0, y0); c.lineTo(x1, y1); c.stroke(); c.lineCap = 'butt';
-    c.font = `600 34px ${FONT}`; const w = c.measureText(q.label).width + 28, W = this.w - this.right, x = Math.max(6, Math.min(W - w - 6, (x0 + x1) / 2 - w / 2)), my = (y0 + y1) / 2, y = my - 76 > this.oy + 4 ? my - 76 : my + 36;
-    c.beginPath(); c.roundRect(x, y, w, 46, 8); c.fillStyle = P.askbg; c.fill(); c.strokeStyle = P.ask; c.lineWidth = 2; c.stroke(); c.fillStyle = P.txt; c.textAlign = 'left'; c.textBaseline = 'middle'; c.fillText(q.label, x + 14, y + 25);
+    const P = this.P, [a, b = a] = q.pts, x0 = this.X(a.z), y0 = this.Y(a.r), x1 = this.X(b.z), y1 = this.Y(b.r); c.strokeStyle = P.ask; c.lineWidth = 7; c.lineCap = 'round'; c.beginPath(); c.moveTo(x0, y0); c.lineTo(x1, y1); c.stroke(); c.lineCap = 'butt';
+    c.font = `600 34px ${FONT}`; const w = c.measureText(q.label).width + 28, W = this.w - this.right, x = Math.max(6, Math.min(W - w - 6, (x0 + x1) / 2 - w / 2)), my = (y0 + y1) / 2, free = (y) => y > this.oy + 4 && y + 46 < this.h - this.botBand + 40 && !this.tags.some((t) => x < t.x + t.w && x + w > t.x && y < t.y + t.h && y + 46 > t.y), y = [my - 76, my + 36, my - 122, my + 82].find(free) ?? (my - 76 > this.oy + 4 ? my - 76 : my + 36);
+    c.beginPath(); c.roundRect(x, y, w, 46, 8); c.fillStyle = q.stop ? '#5A3A00' : P.askbg; c.fill(); c.strokeStyle = q.stop ? P.warn : P.ask; c.lineWidth = 2; c.stroke(); c.fillStyle = q.stop ? '#FFE2A8' : P.txt; c.textAlign = 'left'; c.textBaseline = 'middle'; c.fillText(q.label, x + 14, y + 25);
   }
   drawTitle(c) {
     const s = this.s, P = this.P; if (!s.title && !s.time) return; if (this.topBand > 50) return;
@@ -528,7 +574,7 @@ export class PartView {
       for (let n = 0; n < 60; n++) { let moved = false; for (let i = 0; i < T.length - 1; i++) { const o = T[i].x + T[i].w + TAG.gap - T[i + 1].x; if (o > 0.5) { T[i].x -= o / 2; T[i + 1].x += o / 2; moved = true; } } if (T[0].x < lo) { T[0].x = lo; } const e = T[T.length - 1]; if (e.x + e.w > hi) e.x = hi - e.w; if (!moved) break; }
       for (let i = 1; i < T.length; i++) T[i].x = Math.max(T[i].x, T[i - 1].x + T[i - 1].w + TAG.gap);
       for (let i = T.length - 1, m = hi; i >= 0; i--) { T[i].x = Math.min(T[i].x, m - T[i].w); m = T[i].x - TAG.gap; }
-      const y = row === 'top' ? 6 : H - TAG.h - 6;
+      const y = row === 'top' ? 6 : H - TAG.h - 6 - (this.s.pad || 0);
       const order = [...T].sort((a, b) => (a.d.state === 'ask') - (b.d.state === 'ask'));
       order.forEach((t) => this.dimLine(c, t, y, row, T.indexOf(t)));
       (this.tagVs ||= {})[row] = vs;
@@ -566,47 +612,20 @@ export class PartView {
       const m = String(d.value).match(/^(.*?)(\.?0*)$/), keep = st === 'ask' || d.live || !String(d.value).includes('.'), a = keep ? String(d.value) : m[1], b = keep ? '' : m[2]; c.font = `600 ${vs}px ${FONT}`; c.textAlign = 'right';
       const wb = b ? c.measureText(b).width : 0; if (b) { c.fillStyle = P.lab; c.fillText(b, x + w - TAG.pad, y + h - 10); } c.fillStyle = st === 'ask' && d.live ? P.ask : P.txt; c.fillText(a, x + w - TAG.pad - wb, y + h - 10);
     }
+    if (d.lock) this.lockOn(c, x + w - 24, y + 8);
     if (d.from && !t.empty) { c.font = `500 17px ${FONT}`; c.textAlign = 'left'; c.fillStyle = P.sec; c.fillText('from part', x + TAG.pad, y + h - 12); }
     c.restore();
   }
+  lockOn(c, x, y) { c.strokeStyle = this.P.contour; c.fillStyle = this.P.contour; c.lineWidth = 2; c.beginPath(); c.arc(x + 7, y + 6, 4, Math.PI, 0); c.stroke(); c.fillRect(x, y + 6, 14, 10); }
   tagOf(id) { return this.tags.find((t) => t.id === id) || null; }
 
-  // ---------------------------------------------------------------- contour editing (Part)
-  drawPoints(c, pts) {
-    const P = this.P; c.font = `600 18px ${FONT}`; c.textAlign = 'center'; c.textBaseline = 'middle';
-    pts.forEach((p, i) => { const x = this.X(p.z), y = this.Y(p.d / 2), on = this.sel === i; c.beginPath(); c.arc(x, y, on ? 13 : 9, 0, 7); c.fillStyle = on ? P.ask : P.touch; c.fill(); c.strokeStyle = on ? '#FFFFFF' : P.rim; c.lineWidth = 2.5; c.stroke();
-      if (p.c || p.r) { const t = p.c ? `C${num(p.c)}` : `R${num(p.r)}`; c.fillStyle = 'rgba(8,12,16,.75)'; c.fillRect(x - 22, y - 38, 44, 22); c.fillStyle = P.contour; c.fillText(t, x, y - 26); } });
-    if (this.drag !== null && pts[this.drag]) { const p = pts[this.drag], t = `Ø${num(p.d)}   Z ${num(p.z)}`, x = Math.max(80, Math.min(this.w - 130, this.X(p.z))), y = this.Y(p.d / 2) + 42; c.font = `600 24px ${FONT}`; const w = c.measureText(t).width + 24; c.fillStyle = P.askbg; c.beginPath(); c.roundRect(x - w / 2, y - 18, w, 38, 8); c.fill(); c.fillStyle = P.txt; c.fillText(t, x, y + 2); }
-  }
-  grab(e) { try { this.cv.setPointerCapture(e.pointerId); } catch { /* the finger is already gone */ } }
-  at(e) { const q = this.cv.getBoundingClientRect(); return [(e.clientX - q.left) * this.w / q.width, (e.clientY - q.top) * this.h / q.height]; }
-  down(e) {
-    const [x, y] = this.at(e), hit = this.tags.find((t) => x >= t.x - 6 && x <= t.x + t.w + 6 && y >= t.y - 6 && y <= t.y + t.h + 8);
-    if (hit) { if (hit.state !== 'read' && this.onDim) this.onDim(hit.id); return; }
-    if (this.s.marks && this.onMark) {
-      let m = null, md = 30; this.s.marks.forEach((q, i) => { const d = Math.hypot(this.X(q.z) - x, this.Y(q.r) - y); if (d < md) { md = d; m = i; } });
-      if (this.takeLine(e, x, y, md)) return;
-      if (m !== null && md > 10 && this.onTap && this.onTap({ z: this.toZ(x), r: this.toR(y), px: x, py: y })) return;      // beside a point, on a line: the line
-      if (m !== null) { this.mark = { i: m, x, y, moved: false }; this.grab(e); return; }
-    }
-    const pts = this.s.points; if (!pts || !this.onContour) { if (this.onTap && y > this.oy && y < this.h - this.botBand) this.onTap({ z: this.toZ(x), r: this.toR(y), px: x, py: y }); return; }
-    let best = null, bd = 36; pts.forEach((p, i) => { const d = Math.hypot(this.X(p.z) - x, this.Y(p.d / 2) - y); if (d < bd) { bd = d; best = i; } });
-    this.sel = this.drag = best; if (best !== null) this.grab(e); this.onContour(pts, false, best); this.ask();
-  }
-  // a line of the shape under the finger, not too near to a point
-  takeLine(e, x, y, md) {
-    const q = { z: this.toZ(x), r: this.toR(y), px: x, py: y }; if (!this.onLine || md < 16 || y < this.oy || y > this.h - this.botBand || !this.onLine(q, 'hit')) return false;
-    this.line = { q, x, y, moved: false }; this.grab(e); return true;
-  }
-  move(e) {
-    if (this.line) { const [x, y] = this.at(e), M = this.line; if (!M.moved && Math.hypot(x - M.x, y - M.y) < 8) return; M.moved = true; this.onLine(M.q, 'move', { dz: (M.x - x) / this.k, dr: (y - M.y) / this.k }); return; }
-    if (this.mark) { const [x, y] = this.at(e), M = this.mark; if (!M.moved && Math.hypot(x - M.x, y - M.y) < 8) return; M.moved = true; const q = this.k > 11 ? 10 : 2, f = (v) => Math.round(v * q) / q; M.to = { z: f(this.toZ(x)), r: Math.max(0, f(2 * this.toR(y)) / 2) }; this.onMark(M.i, M.to, 'move'); return; }
-    if (this.drag === null) return; const [x, y] = this.at(e), pts = this.s.points, i = this.drag, snap = (v) => Math.round(v * 2) / 2, bar = this.s.bar || { d: 250, len: 500 };
-    const a = pts[i - 1], b = pts[i + 1], z = i === 0 ? 0 : Math.min(b ? b.z : bar.len, Math.max(a ? a.z : 0, snap(this.toZ(x)))), d = Math.min(b ? b.d : bar.d, bar.d, Math.max(a ? a.d : 0, 0, snap(2 * this.toR(y))));
-    pts[i] = { ...pts[i], z, d }; this.onContour(pts, true, i); this.ask();
-  }
-  up() { if (this.line) { const M = this.line; this.line = null; this.onLine(M.q, M.moved ? 'end' : 'tap'); if (!M.moved && this.onTap) this.onTap(M.q); this.touch(); return; }
-    if (this.mark) { const M = this.mark; this.mark = null; this.onMark(M.i, M.to || null, M.moved ? 'end' : 'tap'); this.touch(); return; } if (this.drag !== null) { const i = this.drag; this.drag = null; this.onContour(this.s.points, false, i); this.ask(); } }
+  // ---------------------------------------------------------------- the picture under two fingers (editor/gestures.js)
+  tagAt(x, y, more = 0) { return this.tags.find((t) => x >= t.x - more && x <= t.x + t.w + more && y >= t.y - more && y <= t.y + t.h + more) || null; }
+  zoomBy(f, px, py) { const z = this.toZ(px), r = this.toR(py), k = Math.max(this.fitK * 0.5, Math.min(160, this.k * f)); this.move(k, px + z * k, py - r * k); }
+  panBy(dx, dy) { this.move(this.k, this.ox + dx, this.oy + dy); }
+  // some of the part always stays in the picture
+  move(k, ox, oy) { const W = this.w - this.right, H = this.h - this.botBand; this.free = { k, ox: Math.max(20 + Math.min(0, this.z1) * k, Math.min(W - 20 + this.work * k, ox)), oy: Math.max(20 - this.R * k, Math.min(H - 20, oy)) }; Object.assign(this, this.free); this.touch(); }
+  whole() { if (!this.free) return false; this.free = null; this.touch(); return true; }
 
   // ---------------------------------------------------------------- 3D: the lathe of machine3d.js over the same place
   async ensure3d() {

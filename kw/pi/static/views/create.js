@@ -1,6 +1,7 @@
 // PART, step 1 SHAPE: the list of operations, a big drawing with sizes that can be tapped, a few main fields, the rest under
 // "More". The drawing shows what the chosen operation takes off (hatched), its passes and the tool where it works.
-import { undoButtons } from '../history.js';
+import { undoButtons } from '../editor/history.js';
+import { gestures } from '../editor/gestures.js';
 import { h, clear, fmt, numpad as pad, sheet, toast, undoToast, sortable } from '../ui.js';
 import { icon } from '../icons.js';
 import { OPS, generate, stepsOf, pointsOf, angleOfStep, threadBar, MOUNT, high } from '../gen.js';
@@ -65,7 +66,7 @@ export function mount(el, app, part) {
   const list = h('div.p-ops.scroll'); sortable(list, '.p-opw', (a, b) => moveOp(a, b)); const addBtn = h('button.big.p-add', { onclick: palette }, '+ ADD');
   const undoRow = h('div.p-undo');
   const left = h('div.p-left', {}, undoRow, list, addBtn);
-  const cv = h('canvas'), pv = new PartView(cv, { onDim: (id) => edit(id) });
+  const cv = h('canvas'), pv = new PartView(cv); gestures(pv, { size: (id) => edit(id) });
   const views = h('div.p-seg', {}, ...[['cut', 'This cut'], ['done', 'Finished'], ['3d', '3D']].map(([k, l]) => h('button', { 'data-k': k, onclick: () => { view = k; draw(); } }, l)));
   const front = h('canvas.p-front'), frontBox = h('div.p-frontbox', {}, front, h('span', {}, 'from the tailstock'));
   const strip = h('div.p-strip.scroll'), stage = h('div.p-stage', {}, h('div.p-two', {}, frontBox, h('div.p-draw', {}, cv)), strip);

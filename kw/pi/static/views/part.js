@@ -1,10 +1,10 @@
 // PART: the open part in three steps. 1 Shape (operations and sizes), 2 Check (dry run), 3 Send (the whole part, or cut by cut).
 // One blue button at the bottom right always means the next step. The open part is saved as a draft by itself; "Save" puts it
 // into Library. A program from CAM has no shape to edit: it starts with Check.
-import { history } from '../history.js';
+import { history } from '../editor/history.js';
 import { h, clear, fmt, sheet, textInput, toast, confirmBox, undoToast } from '../ui.js';
 import { icon } from '../icons.js';
-import { programOf } from './lathe/shape.js';
+import { programOf } from '../editor/shape.js';
 import { generate } from '../gen.js';
 import { mmss, readProgram } from '../stock.js';
 import { PartView } from '../draw.js';

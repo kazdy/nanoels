@@ -84,11 +84,13 @@ export function cycleMinutes(st, rpm) {
   const L = cutLen(st), n = Math.max(1, st.passes) * (st.starts || 1), f = Math.abs(st.pitch), v = f * Math.max(30, rpm || 0);
   return L === null || !(v > 0) ? null : st.mode === MODE.CUT ? L / v + n * L / RAPID : n * (L / v + L / RAPID + 0.03);
 }
-export const minutes = (m) => (!Number.isFinite(m) || m === null ? '' : m < 1 ? `about ${Math.max(5, Math.round(m * 12) * 5)} s` : `about ${m < 10 ? short(Math.round(m * 2) / 2, 1) : Math.round(m)} min`);
+export const minutes = (m) => (!Number.isFinite(m) || m === null ? '' : m < 1 ? `about ${Math.max(5, Math.round(m * 12) * 5)} s` : m >= 90 ? `about ${m < 360 ? short(Math.round(m / 30) / 2, 1) : Math.round(m / 60)} h` : `about ${m < 10 ? short(Math.round(m * 2) / 2, 1) : Math.round(m)} min`);
+// a cycle of more than an hour: the line says what to change
+export const LONG = 60;
 export const clock = (min) => { const s = Math.max(0, Math.round(min * 60)); return s >= 3600 ? `${Math.floor(s / 3600)}:${String(Math.floor(s / 60) % 60).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}` : `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
 
 export function taperInfo(st) {
-  const o = outside(st), [zs, ze, xs, xe] = cycleFields(MODE.TAPER, 1, o).map((k) => stopOf(st, k)); if (zs === null || xe === null) return {};
+  const o = outside(st), [zs, ze, xs, xe] = cycleFields(MODE.TAPER, 1, o).map((k) => stopOf(st, k)); if (zs === null || xe === null || st.ratioSet === false) return {};      // without an angle there is no taper
   const toBar = xs === null ? 0 : taperLen(dia(xe), dia(xs), st.cone, o); if (ze === null) return { toBar };
   const e = taperEnd(zs, ze, xs ?? (o ? -500 : 0), xe, st.cone, o);
   return { toBar, d: st.thick ?? dia(e.x), len: (st.thick === undefined && e.out ? e.z : ze) - zs, z: e.out ? e.z : ze };

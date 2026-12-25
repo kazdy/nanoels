@@ -4,7 +4,7 @@
 //     (none) = straight;  'step' = stays on this Ø until the Z of the next point, then goes square to its Ø
 //     'here' = goes square to the next Ø already at this Z
 //   c = chamfer on the front edge of the Ø that begins at this point
-import { expandContour } from '../../gen.js';
+import { expandContour } from '../gen.js';
 
 export const SAME_Z = 0.05, NEAR = 0.1;
 const isNum = (v) => v !== null && v !== undefined && v !== '' && Number.isFinite(Number(v));

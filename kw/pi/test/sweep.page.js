@@ -38,9 +38,20 @@ window.sweep = async (tab, cfg = {}) => {
     }
     if (!out && have[r[3]] !== null && have[r[2]] === null && Math.abs(bore - Math.abs(have[r[3]])) < 0.01) bad.push('hole drawn at the finished size');
     // what is asked = what is missing
-    if (step) { const ks = step.k === 'start' ? [r[0], r[2]] : [step.k]; for (const k of ks) if (KEYS.includes(k) && have[k] !== null) bad.push(`asks again for ${M.names(st)[r.indexOf(k)]} which is set`); }
-    const asked = s.dims.filter((q) => q.state === 'ask').map((q) => q.label); if (step && !asked.length && !['thread', 'ratio'].includes(step.k)) bad.push(`asks for ${step.k}, nothing glows on the drawing`);
-    if (step && /\?.*\?/.test(asked.join('|')) && step.k !== 'start') bad.push(`two sizes glow: ${asked}`);
+    // a taper has no steps: its four numbers are tiles (editor/taper.js), a number that is missing is an empty tag and the column says how many are to give
+    const steps = base !== 'taper';
+    if (steps && step) { const ks = step.k === 'start' ? [r[0], r[2]] : [step.k]; for (const k of ks) if (KEYS.includes(k) && have[k] !== null) bad.push(`asks again for ${M.names(st)[r.indexOf(k)]} which is set`); }
+    const asked = s.dims.filter((q) => q.state === 'ask').map((q) => q.label); if (steps && step && !asked.length && !['thread', 'ratio'].includes(step.k)) bad.push(`asks for ${step.k}, nothing glows on the drawing`);
+    if (steps && step && /\?.*\?/.test(asked.join('|')) && step.k !== 'start') bad.push(`two sizes glow: ${asked}`);
+    if (!steps) {
+      const D = (id) => s.dims.find((q) => q.id === id), T = M.taperInfo(st), ready = !step && !document.querySelector('.lathe .side .secinfo.warn');
+      if (st.ratioSet === false && ((s.final && s.final.length) || (s.finalIn && s.finalIn.length))) bad.push('a taper is drawn although no angle is chosen');
+      for (const id of ['near', 'far', 'len', 'ratio']) if (!D(id)) bad.push(`the ${id} of the taper is not on the drawing`);
+      if (D('near') && D('near').value != null && have[r[3]] !== null && Math.abs(val(D('near')) - dia(have[r[3]])) > 0.002) bad.push(`the small end says ${D('near').value}, the ELS has Ø${dia(have[r[3]])}`);
+      if (D('len') && D('len').value != null && D('len').type === 'len' && Math.abs(D('len').z1 - D('len').z0 - val(D('len'))) > 0.002) bad.push(`the length says ${D('len').value}, drawn ${D('len').z1 - D('len').z0}`);
+      if (D('len') && D('len').value != null && T.len && Math.abs(val(D('len')) - T.len) > 0.01) bad.push(`the length says ${D('len').value}, the ELS cuts ${T.len}`);
+      if (!document.querySelector('.lathe .side [data-cut="taper"]')) bad.push('the column of the taper is not there');
+    }
     if (!step && !given.length) bad.push('ready without sizes');
     for (const q of s.dims) if (q.type === 'dia' && q.z < (s.bar?.z0 ?? 0) - 0.01) bad.push(`${q.label} points at the air, Z ${q.z.toFixed(2)}`);
     for (const t of s.threads || []) if (Math.min(t.z0, t.z1) < (s.bar?.z0 ?? 0) - 0.01) bad.push('thread drawn in front of the face');
@@ -55,7 +66,7 @@ window.sweep = async (tab, cfg = {}) => {
     if (cfg.face !== undefined && Math.abs((s.bar?.z0 ?? 0) - f0) > 1e-9) bad.push(`bar.z0 ${s.bar?.z0} is not the start of the bar ${f0}`); else if ((s.bar?.z0 ?? 0) > f0 + 1e-9) bad.push(`bar.z0 ${s.bar?.z0} is behind the start of the bar ${f0}`);
     if (!barTxt.includes(`from Z ${M.short(f0)}`) || !barTxt.includes(cfg.d ? `Ø${M.short(cfg.d)}` : 'Ø auto')) bad.push(`BAR button says "${barTxt}", the bar starts at ${f0}`);
     { const o = overflow(); if (o) bad.push(`warning overflows its box: ${o}`); }
-    for (const c of clipped()) bad.push(`text cut off: ${c}`);
+    for (const c of clipped()) bad.push(`text cut off: ${c}`); for (const c of hiddenParts()) bad.push(`hidden: ${c}`); { const t = document.body.innerText; if (/Ø\s*Ø/.test(t)) bad.push(`Ø twice: ${t.match(/.{0,20}Ø\s*Ø.{0,20}/)[0].replace(/\s+/g, ' ')}`); }
     // picture
     const b = document.querySelector('.lathe .side .lmain'), bt = b ? b.innerText.replace(/\s+/g, ' ') : ''; TL.add(L.view.cv, name, `${step ? `${step.n}/${step.of} ${M.stepWords(st, step)}` : 'ready'}  | ${bt}`, bad, n); n++;
     if (b && !b.disabled && /HERE/.test(bt)) { const mine = L.auto.typed(L.st); b.click(); await settle(); const now = at(L.st), may = step.k === 'start' ? [r[0], r[2]] : [step.k]; for (const k of KEYS) if (have[k] !== null && (mine.has(k) || !L.auto.from(L.st).has(k)) && (now[k] === null || Math.abs(now[k] - have[k]) > 1e-3)) { const nm = M.names(st)[r.indexOf(k)], said = document.body.innerText.includes(`${nm} `) && /is cleared/.test(document.body.innerText); if (!said || now[k] !== null && !L.auto.from(L.st).has(k)) bad.push(now[k] === null ? `button "${bt.replace(/ HERE.*/, ' HERE')}" wipes ${nm} without a word` : `button "${bt.replace(/ HERE.*/, ' HERE')}" overwrites ${nm}`); } document.querySelectorAll('.toast').forEach((e) => e.remove()); }
@@ -111,7 +122,7 @@ window.sweepPoints = async (where) => {
       const barTxt = document.querySelector(where === 'dro' ? '.dro .barbtn' : '.lathe .barbtn')?.innerText.replace(/\s+/g, ' ') || ''; if (!barTxt.includes(`from Z ${M.short(P.faceZ())}`)) bad.push(`BAR button says "${barTxt}"`);
       if (where === 'dro' && v.s.model) { const m = v.s.model, f0 = P.faceZ(), R = Math.max(P.bar, P.shape.max) / 2; if (m.rAt(f0 - 0.3) > 0 || Math.abs(m.rAt(f0 + 0.3) - R) > 0.01 || Math.abs(m.rAt(f0 + 30) - R) > 0.01) bad.push(`the drawn bar is not Ø${2 * R} from Z ${f0}`); }
       { const o = overflow(); if (o) bad.push(`warning overflows its box: ${o}`); }
-      for (const c of clipped()) bad.push(`text cut off: ${c}`);
+      for (const c of clipped()) bad.push(`text cut off: ${c}`); for (const c of hiddenParts()) bad.push(`hidden: ${c}`); { const t = document.body.innerText; if (/Ø\s*Ø/.test(t)) bad.push(`Ø twice: ${t.match(/.{0,20}Ø\s*Ø.{0,20}/)[0].replace(/\s+/g, ' ')}`); }
       TL.add(v.cv, name, '', bad, n); n++; rows.push({ tab: `points-${where}`, name, bad }); }
   }
   P.change([], '', 0, null); return { rows, sheets: TL.sheets() };
@@ -126,7 +137,7 @@ window.sweepChamfer = async () => {
     for (const F of [s.final, s.finalIn]) for (let i = 1; i < (F || []).length; i++) if (Math.abs(F[i].r - F[i - 1].r) > 1e-6 && F[i].z - F[i - 1].z > 1.5) bad.push(`a slope that nobody asked for ${JSON.stringify(F)}`);
     const barTxt = document.querySelector('.lathe .barbtn')?.innerText.replace(/\s+/g, ' ') || ''; if (!barTxt.includes(`from Z ${M.short(f0)}`)) bad.push(`BAR button says "${barTxt}"`);
     { const o = overflow(); if (o) bad.push(`warning overflows its box: ${o}`); }
-    for (const c of clipped()) bad.push(`text cut off: ${c}`);
+    for (const c of clipped()) bad.push(`text cut off: ${c}`); for (const c of hiddenParts()) bad.push(`hidden: ${c}`); { const t = document.body.innerText; if (/Ø\s*Ø/.test(t)) bad.push(`Ø twice: ${t.match(/.{0,20}Ø\s*Ø.{0,20}/)[0].replace(/\s+/g, ' ')}`); }
     TL.add(L.view.cv, name, '', bad, n); n++; rows.push({ tab: 'chamfer', name, bad });
   }
   return { rows, sheets: TL.sheets() };

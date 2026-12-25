@@ -1,6 +1,6 @@
-// The points list as a drawing (views/lathe/shape.js), with the list from the owner's screenshot. node kw/pi/test/shape.test.mjs
+// The points list as a drawing (editor/shape.js), with the list from the owner's screenshot. node kw/pi/test/shape.test.mjs
 import assert from 'node:assert';
-import { shapeOf, makeEven, programOf, problem } from '../static/views/lathe/shape.js';
+import { shapeOf, makeEven, programOf, problem } from '../static/editor/shape.js';
 import { generate } from '../static/gen.js';
 const P = [{ d: 30, z: 2 }, { d: 3, z: null }, { d: 37.422, z: 28.751 }, { d: 30.02, z: 8.841 }, { d: 30.002, z: 17.966 }, { d: 34, z: 17.966 }, { d: 34, z: 25 }].map((p, i) => ({ name: `P${i + 1}`, ...p }));
 let S = shapeOf(P, 40);
