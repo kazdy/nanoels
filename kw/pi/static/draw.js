@@ -92,13 +92,13 @@ export class PartView {
   }
   place() {
     const s = this.s, dims = s.dims || [], bar = s.bar || {}, zs = [], rs = [(bar.d || 0) / 2];
-    for (const P of [s.final, s.finalIn]) for (const p of P || []) { zs.push(p.z); rs.push(p.r); }
+    for (const P of [s.final, s.finalIn, s.plan && s.plan.outline]) for (const p of P || []) { zs.push(p.z); rs.push(p.r); }
     for (const d of dims) { for (const z of [d.z, d.z0, d.z1]) if (Number.isFinite(z) && d.state !== 'ask') zs.push(z); if (Number.isFinite(d.r) && d.state !== 'ask') rs.push(d.r); }
     for (const t of s.threads || []) zs.push(t.z0, t.z1);
     zs.push(bar.z0 ?? 0);
     // The part decides the picture: the room kept for a tool (or for the bar) may add a margin, never more. A tool that stands far away does not shrink the part
     // to a strip, it is an arrow at the edge with its distance (drawToolAt)
-    const room = s.room || {}, solid = !!((s.final && s.final.length) || (s.finalIn && s.finalIn.length) || (s.marks && s.marks.length) || s.model), cz1 = Math.max(6, ...zs), cz0 = Math.min(0, ...zs), cR = Math.max(4, ...rs), span = cz1 - cz0, wide = solid ? Math.max(10, 0.35 * span) : Infinity;
+    const room = s.room || {}, solid = !!((s.plan && s.plan.outline && s.plan.outline.length) || (s.final && s.final.length) || (s.finalIn && s.finalIn.length) || (s.marks && s.marks.length) || s.model), cz1 = Math.max(6, ...zs), cz0 = Math.min(0, ...zs), cR = Math.max(4, ...rs), span = cz1 - cz0, wide = solid ? Math.max(10, 0.35 * span) : Infinity;
     this.core = { z0: cz0, z1: cz1, r: cR };
     if (room.r) rs.push(solid ? Math.min(room.r, cR + Math.max(6, 0.35 * cR)) : room.r);
     let work = Math.max(6, ...zs, Math.min(room.z1 ?? 0, cz1 + wide)), right = Math.min(0, ...zs, Math.max(room.z0 ?? 0, cz0 - wide)), R = Math.max(4, ...rs);
@@ -133,15 +133,17 @@ export class PartView {
       this.key = key; this.rev = rev; this.baseAt = t0; this.renderBase();
     } else if (rev !== this.rev) { clearTimeout(this.late); this.late = setTimeout(() => this.ask(), 80); }
     const c = this.ctx; c.setTransform(1, 0, 0, 1, 0, 0); c.drawImage(this.base, 0, 0); c.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    if (s.plan) this.drawPlan(c, s.plan);
     if (s.lit) this.drawLit(c, s.lit);
     if (s.guide) this.drawGuide(c, s.guide);
-    if (s.tool) this.drawToolAt(c, s.tool);
+    this.badge = null; this.badgeBox = null; if (s.tool) this.drawToolAt(c, s.tool);
     if (s.front && s.final && s.final.length) this.contour(c, s.final);
     if (s.bad) this.drawBad(c, s.bad); if (s.edge) this.drawEdge(c, s.edge);
     this.lines = []; this.drawDims(c, s.dims || []); if (s.helpers) this.drawHelpers(c, s.helpers); if (s.lit) this.drawLitSizes(c); if (s.stick) this.drawStick(c, s.stick);
     if (s.signs) this.drawSigns(c, s.signs);
     if (s.hot) this.drawHot(c, s.hot);
     if (s.marks) this.drawMarks(c, s.marks); if (s.lit) this.sayAngle(c);
+    if (this.badge) this.drawBadge(c);
     this.drawTitle(c);
     this.ms = performance.now() - t0;
   }
@@ -401,7 +403,7 @@ export class PartView {
     const W = this.w - this.right, H = this.h - (this.s.scales === false ? 0 : SCALE_B), r = Math.abs(t.x), x = this.X(t.z), xz = this.X(t.at ?? t.z), y = this.Y(r), P = this.P, tool = t.shape || t.tool || { kind: 'turn' };
     c.save(); c.beginPath(); c.rect(0, 0, W, H); c.clip();
     c.strokeStyle = P.ask; c.globalAlpha = 0.4; c.lineWidth = 1; c.setLineDash([5, 5]); c.beginPath(); c.moveTo(xz, this.oy); c.lineTo(xz, H); c.moveTo(x, y); c.lineTo(W, y); c.stroke(); c.setLineDash([]); c.globalAlpha = 1;
-    this.toolAway = 0;
+    this.toolAway = 0; this.badge = null;
     if (x > -10 && x < W + 12 && y < H + 4) {
       const opt = { minInsert: this.s.scale ? 22 : 38, maxInsert: this.s.scale ? 0 : 84, live: t.live, ang: t.ang }, veil = this.s.front && (this.s.marks || []).some((m) => { const mx = this.X(m.z), my = this.Y(m.r); return mx > x - 24 && mx < x + 110 && my > y - 20; });
       if (veil) { const q = this.veil || (this.veil = document.createElement('canvas')); q.width = this.cv.width; q.height = this.cv.height; const g = q.getContext('2d'); g.setTransform(this.dpr, 0, 0, this.dpr, 0, 0); drawTool(g, tool, this.k, x, y, opt); c.globalAlpha = 0.65; c.drawImage(q, 0, 0, this.w, this.h); c.globalAlpha = 1; }
@@ -410,7 +412,7 @@ export class PartView {
     } else {                                                    // outside the picture: say where it is
       const ax = Math.max(24, Math.min(W - 24, x)), ay = Math.max(this.oy + 24, Math.min(H - 24 - (this.s.pad || 0), y)), a = Math.atan2(y - ay, x - ax), K = this.core, away = K ? Math.hypot(Math.max(0, K.z0 - t.z, t.z - K.z1), Math.max(0, r - K.r)) : 0; this.toolAway = away;
       c.fillStyle = '#FFDB73'; c.save(); c.translate(ax, ay); c.rotate(a); c.beginPath(); c.moveTo(16, 0); c.lineTo(-10, -13); c.lineTo(-10, 13); c.closePath(); c.fill(); c.restore();
-      if (away > 0.5) { const q = `${away >= 10 ? Math.round(away) : Math.round(away * 10) / 10} mm`; c.font = `600 22px ${FONT}`; const w = c.measureText(q).width + 14, bx = Math.max(4, Math.min(W - w - 4, ax - w / 2 - Math.cos(a) * 44)), by = Math.max(this.oy + 2, Math.min(H - 30 - (this.s.pad || 0), ay - 15 - Math.sin(a) * 36)); c.beginPath(); c.roundRect(bx, by, w, 28, 7); c.fillStyle = P.bg; c.fill(); c.strokeStyle = '#FFDB73'; c.lineWidth = 1.5; c.stroke(); c.fillStyle = '#FFDB73'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(q, bx + w / 2, by + 15); }
+      if (away > 0.5) { const q = `${away >= 10 ? Math.round(away) : Math.round(away * 10) / 10} mm`; c.font = `600 22px ${FONT}`; const w = c.measureText(q).width + 14, bx = Math.max(4, Math.min(W - w - 4, ax - w / 2 - Math.cos(a) * 44)), by = Math.max(this.oy + 2, Math.min(H - 30 - (this.s.pad || 0), ay - 15 - Math.sin(a) * 36)); this.badge = { q, w, bx, by }; }
     }
     c.restore(); this.nearLimit(c, t);
     if (this.lensOn) { const q = this.lensOn, lx = q.ox - t.z * q.k, ly = q.oy + r * q.k; if (Math.hypot(lx - q.cx, ly - q.cy) < q.rad * 1.5) { c.save(); c.beginPath(); c.arc(q.cx, q.cy, q.rad - 1, 0, 7); c.clip(); drawTool(c, tool, Math.min(q.k, 12), lx, ly, {}); c.restore(); } }
@@ -470,6 +472,24 @@ export class PartView {
   drawBad(c, bad) { c.strokeStyle = '#FF5C54'; c.lineWidth = 5; c.lineCap = 'round'; for (const [a, b] of bad) { c.beginPath(); c.moveTo(this.X(a.z), this.Y(a.r)); c.lineTo(this.X(b.z), this.Y(b.r)); c.stroke(); } c.lineCap = 'butt'; }
   drawEdge(c, q) { const x = this.X(q.z); c.strokeStyle = this.P.ask; c.lineWidth = 7; c.lineCap = 'round'; c.beginPath(); c.moveTo(x, this.Y(Math.min(q.lo, q.r - 6 / this.k))); c.lineTo(x, this.Y(q.r)); c.stroke(); c.lineCap = 'butt'; }
   // helper lines: another colour, they cut nothing. Each one has a chip: its size (type or pull it) and ✕
+  // the distance of a tool that stands outside the picture: a pill beside the arrow that keeps off every size and mark (they are drawn first)
+  drawBadge(c) {
+    const { q, w, bx } = this.badge, H = this.h - this.botBand, W = this.w - this.right, free = (x, y) => ![...this.tags.map((t) => [t.x, t.y, t.w, t.h]), ...(this.lines || [])].some((r) => r && x < r[0] + r[2] + 4 && x + w > r[0] - 4 && y < r[1] + r[3] + 4 && y + 28 > r[1] - 4);
+    let x = bx, y = this.badge.by, ok = free(x, y); for (let n = 1; !ok && n <= 24; n++) { for (const [dx, dy] of [[0, -n * 14], [0, n * 14], [-n * 20, 0], [-n * 20, -n * 14], [-n * 20, n * 14]]) { const X = Math.max(4, Math.min(W - w - 4, bx + dx)), Y = Math.max(this.oy + 2, Math.min(H - 30 - (this.s.pad || 0), this.badge.by + dy)); if (free(X, Y)) { x = X; y = Y; ok = true; break; } } }
+    this.badgeBox = [x, y, w, 28]; c.save(); c.font = `600 22px ${FONT}`; c.beginPath(); c.roundRect(x, y, w, 28, 7); c.fillStyle = this.P.bg; c.fill(); c.strokeStyle = '#FFDB73'; c.lineWidth = 1.5; c.stroke(); c.fillStyle = '#FFDB73'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(q, x + w / 2, y + 15); c.restore();
+  }
+  // What is only PLANNED (the points of the part, drawn on every screen that draws the part): a thin dashed outline and a light hatch where metal is still to go,
+  // quieter than what a cycle shows. Marks and helper lines of the plan are drawn faint, below the sizes of the screen
+  drawPlan(c, plan) {
+    const k = this.k, W = this.w - this.right, f = plan.outline;
+    if (f && f.length) {
+      c.save(); c.globalAlpha = 0.5; c.fillStyle = this.hatchCut; for (let x = 0; x < W; x += 2) { const z = this.toZ(x + 1), ro = this.rNow(z), fo = contourAt(f, z); if (Number.isFinite(fo) && ro > fo + 1e-3 && fo >= 0) c.fillRect(x, this.Y(fo), 2, (ro - fo) * k); } c.restore();
+      // the outline: a dark edge under a dashed plan-yellow line, so it reads on the light and on the dark of the bar
+      c.save(); c.beginPath(); f.forEach((p, i) => (i ? c.lineTo(this.X(p.z), this.Y(p.r)) : c.moveTo(this.X(p.z), this.Y(p.r)))); c.lineJoin = 'round'; c.lineCap = 'round'; c.strokeStyle = 'rgba(8,12,18,0.85)'; c.lineWidth = 5; c.setLineDash([]); c.stroke(); c.strokeStyle = '#FFD24A'; c.lineWidth = 2.6; c.setLineDash([10, 6]); c.stroke(); c.restore();
+    }
+    if (plan.helpers && plan.helpers.length) { c.save(); c.globalAlpha = 0.7; this.drawHelpers(c, plan.helpers); c.restore(); }
+    if (plan.marks && plan.marks.length) { c.save(); c.globalAlpha = 0.95; const keep = this.lines; this.drawMarks(c, plan.marks); this.lines = keep; c.restore(); }
+  }
   drawHelpers(c, H) {
     const col = '#BC8CFF', W = this.w - this.right, bot = this.h - this.botBand; let row = 0;
     for (const q of [...H].sort((a, b) => (b.z ?? 0) - (a.z ?? 0))) {

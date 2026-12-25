@@ -101,12 +101,18 @@ export function setLine(pts, a, how, { other = false, name = '' } = {}) {
   return solve(pts, bare, want, (W) => { const [x, y] = other ? [k0 + 1, k0] : [k0, k0 + 1]; W.stay(x, 'd'); W.stay(x, 'z'); if (level) { W.stay(y, 'z'); return; } W.stay(y, 'd'); if (other) { W.front(k0 - 1); W.behind(k0 + 1); } else { W.front(k0); W.behind(k0 + 1); } }, { after });
 }
 
-// A finger holds the whole line and moves it by { dz, dr }. H = { kind:'flat'|'square'|'slope', ids:[points that carry it] }. The lines beside it get longer
-// or shorter, they keep their direction; what is typed stays
+// A finger holds the whole line and moves it by { dz, dd }, up / down = Ø, sideways = Z, both at once when it goes diagonally. H = { kind:'flat'|'square'|'slope',
+// ids:[points that carry it] }. A neighbour line that is free just follows with its end. A neighbour with a SET angle (30°, a taper, FLAT, SQUARE) keeps it, and its
+// FAR point stays where it is: the end of the pulled line that touches it slides along that line (its Z follows from the Ø, or the Ø from the Z); the other end is
+// free and follows the finger. What cannot move that way does not move (the caller says so at the finger)
 export function pullLine(pts, H, { dd, dz }) {
   const O = sorted(pts), ks = H.ids.map((i) => O.indexOf(i)), lo = Math.min(...ks), hi = Math.max(...ks), d = (k) => Number(pts[O[k]].d), z = (k) => Number(pts[O[k]].z), slope = H.kind === 'slope' && ks.length > 1;
-  const want = H.kind === 'flat' ? ks.map((k) => ({ c: [[D(k), 1]], v: d(ks[0]) + dd })) : H.kind === 'square' ? ks.map((k) => ({ c: [[Z(k), 1]], v: z(ks[0]) + dz })) : []; if (slope) { const m = (d(hi) - d(lo)) / (z(hi) - z(lo)); want.push({ c: [[D(hi), 1], [D(lo), -1], [Z(hi), -m], [Z(lo), m]], v: 0 }, { c: [[D(lo), 1], [Z(lo), -m]], v: d(lo) + dd - m * (z(lo) + dz) }); }
-  return solve(pts, pts, want, (W) => { for (let q = 1; q < W.n; q++) { W.dir(lo - q); W.dir(hi + q - 1); } for (let k = 0; k < W.n; k++) if (!ks.includes(k)) { W.stay(k, 'd'); W.stay(k, 'z'); } if (slope) for (const k of ks) { W.stay(k, 'd', d(k) + dd); W.stay(k, 'z', z(k) + dz); } });
+  const below = lo > 0 && lineOf(pts, O[lo - 1]), above = hi + 1 < O.length && lineOf(pts, O[hi]), slides = (k) => (k === lo && !!below) || (k === hi && !!above), far = [...(below ? [lo - 1] : []), ...(above ? [hi + 1] : [])];
+  const want = far.flatMap((k) => [{ c: [[D(k), 1]], v: d(k) }, { c: [[Z(k), 1]], v: z(k) }]);
+  if (H.kind === 'flat') for (const k of ks) { want.push({ c: [[D(k), 1]], v: d(ks[0]) + dd }); if (!slides(k)) want.push({ c: [[Z(k), 1]], v: z(k) + dz }); }
+  else if (H.kind === 'square') for (const k of ks) { if (!slides(k)) want.push({ c: [[D(k), 1]], v: d(k) + dd }); want.push({ c: [[Z(k), 1]], v: z(ks[0]) + dz }); }
+  if (slope) { const m = (d(hi) - d(lo)) / (z(hi) - z(lo)); want.push({ c: [[D(hi), 1], [D(lo), -1], [Z(hi), -m], [Z(lo), m]], v: 0 }, { c: [[D(lo), 1], [Z(lo), -m]], v: d(lo) + dd - m * (z(lo) + dz) }); }
+  return solve(pts, pts, want, (W) => { for (let k = 0; k < W.n; k++) if (!ks.includes(k)) { W.stay(k, 'd'); W.stay(k, 'z'); } if (slope) for (const k of ks) if (!slides(k)) { W.stay(k, 'd', d(k) + dd); W.stay(k, 'z', z(k) + dz); } });
 }
 // A finger holds one point. It goes where its locks and its lines let it go
 export function pullPoint(pts, i, to) {

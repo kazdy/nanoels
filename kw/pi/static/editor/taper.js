@@ -12,13 +12,15 @@ const have = (v) => v !== null && v !== undefined && Number.isFinite(v);
 export const given = (S) => KEYS.filter((k) => have(S.v[k]));
 
 // the words of a number on this side of the part
+// the name without its Ø, for a sentence that gives the Ø after it
+export const nm = (out, k) => NAMES(out)[k].replace(/ Ø$/, '');
 export const NAMES = (out) => ({ near: out ? 'small end Ø' : 'big end Ø', far: out ? 'big end Ø' : 'small end Ø', len: 'length', ratio: 'angle' });
 
 // the fourth number from the other three; bad = why it cannot be
 export function work(v, k, out) {
   const s = out ? 1 : -1;
-  if (k === 'far') { const f = v.near + s * v.ratio * v.len; return f > EPS && f <= MAX_DIA ? { v: r4(f) } : { bad: f > MAX_DIA ? `Ø ${MAX_DIA} is the most` : `A taper of this length runs out of Ø: the ${NAMES(out).far} would be ${r4(f)}` }; }
-  if (k === 'near') { const n = v.far - s * v.ratio * v.len; return n > EPS && n <= MAX_DIA ? { v: r4(n) } : { bad: n > MAX_DIA ? `Ø ${MAX_DIA} is the most` : `A taper of this length runs out of Ø: the ${NAMES(out).near} would be ${r4(n)}` }; }
+  if (k === 'far') { const f = v.near + s * v.ratio * v.len; return f > EPS && f <= MAX_DIA ? { v: r4(f) } : { bad: f > MAX_DIA ? `Ø ${MAX_DIA} is the most` : `A taper of this length runs out of Ø: the ${nm(out, 'far')} would be Ø${r4(f)}` }; }
+  if (k === 'near') { const n = v.far - s * v.ratio * v.len; return n > EPS && n <= MAX_DIA ? { v: r4(n) } : { bad: n > MAX_DIA ? `Ø ${MAX_DIA} is the most` : `A taper of this length runs out of Ø: the ${nm(out, 'near')} would be Ø${r4(n)}` }; }
   if (k === 'len') { const d = s * (v.far - v.near); if (!(d > EPS)) return { bad: out ? `The big end Ø must be more than the small end Ø` : `The small end Ø must be less than the big end Ø` }; const l = d / v.ratio; return l > 0.01 && l <= MAX_Z ? { v: r4(l) } : { bad: l > MAX_Z ? `${r4(l)} mm: longer than the lathe` : 'The taper is shorter than 0.01 mm' }; }
   const d = s * (v.far - v.near); if (!(d > EPS)) return { bad: out ? `The big end Ø must be more than the small end Ø` : `The small end Ø must be less than the big end Ø` };
   const q = d / v.len; return q > 1e-4 && q <= 12 ? { v: q } : { bad: q > 12 ? 'This angle is not possible' : 'The angle is too small' };
@@ -58,7 +60,7 @@ export const ratioOfDeg = (a) => 2 * Math.tan(a * Math.PI / 180);
 // Does it fit? ctx = { bar (Ø of the bar at the start, 0 = not known), room (mm from the start Z to the chuck limit, null = no limit set) }
 export function fit(S, out, { bar = 0, room = null } = {}) {
   const v = S.v; if (!have(v.near) || !have(v.far) || !have(v.len)) return '';
-  const big = Math.max(v.near, v.far); if (out && bar > 0 && big > bar + 1e-6) return `The ${NAMES(out).far} Ø${r4(big)} is more than the bar, Ø${r4(bar)}`;
+  const big = Math.max(v.near, v.far); if (out && bar > 0 && big > bar + 1e-6) return `The ${nm(out, 'far')} Ø${r4(big)} is more than the bar, Ø${r4(bar)}`;
   if (v.len > MAX_Z + 1e-6) return `${r4(v.len)} mm is longer than the lathe`;
   if (room !== null && v.len > room + 1e-6) return `Does not fit: ${r4(v.len - room)} mm too long for the chuck limit`;
   return '';

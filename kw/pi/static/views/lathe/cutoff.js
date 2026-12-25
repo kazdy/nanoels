@@ -5,6 +5,7 @@ import { tile, main, startCap, toolTiles, liveWarn } from './cycle.js';
 import { pickFeed, pickMaterial, advice } from './pickers.js';
 import { toolFor, limitsOf, chuckOf, onPart } from './scene.js';
 import { originZ } from '../../tooldraw.js';
+import { contourAt } from '../../draw.js';
 
 export function cutoffPanel(L) {
   const { app } = L, set = (o) => app.els.setup({ mode: MODE.CUT, cutoff: true, ...o }).catch(L.err), blade = (st) => st.blade || 2;
@@ -12,15 +13,18 @@ export function cutoffPanel(L) {
   const askBlade = async () => { const v = await numpad({ title: 'How wide is the blade?', unit: 'mm', value: blade(L.st), chips: [1.5, 2, 2.5, 3], check: (q) => (q > 8 ? 'Wider than 8 mm is not a parting blade' : null) }); if (v > 0) set({ blade: v }); };
   const askPeck = async () => { const v = await numpad({ title: 'Back out to break the chip?', unit: 'mm', value: L.st.peck || '', hint: 'it goes back a little after every n mm', chips: [{ label: 'no', value: 0 }, 0.5, 1, 2, 3] }); if (typeof v === 'number') set({ peck: v }); };
   const ends = (st) => { const r = roles(st); return [stopOf(st, r[2]), stopOf(st, r[3])]; };
+  // the shape of the part is planned but not turned yet: the cutoff works from the real metal, so it says so, in one line
+  const planTurned = (st) => { const P = app.points, part = L.bar().part; if (!P || !part || st.len == null || !P.shape || !P.shape.nodes.length) return ''; const f = L.bar().z0; for (let z = f + 0.2; z < Math.min(st.len, P.shape.end || 0); z += 0.25) { const want = contourAt(P.shape.outline, z); if (Number.isFinite(want) && part.rAt(z) > want + 0.05) return 'The shape is planned, not turned yet. Turn it first, then cut off'; } return ''; };
   function hint(st) {
     const [xs] = ends(st), t = app.tool(app.active.tool), D = xs === null ? 0 : dia(xs), a = advice(app, st);
+    const pl = planTurned(st); if (pl) return pl;
     if (st.len != null && D && st.len + blade(st) > 3 * D) return `${short((st.len + blade(st)) / D, 1)} times the Ø out of the chuck: it will chatter. Part nearer to the chuck`;
     if (t && t.kind === 'groove' && t.reach && D && D / 2 > Number(t.reach)) return `This blade reaches ${short(Number(t.reach))} mm, the bar needs ${short(D / 2)}`;
     if (a && st.rpm > 0 && Math.abs(st.rpm - Math.min(a.rpm, 800)) > 0.4 * Math.min(a.rpm, 800)) return `${a.name}, ${t && t.material === 'hss' ? 'HSS' : 'carbide'}: SPEED to about ${Math.min(a.rpm, 800)} rpm`;
     return '';
   }
   return {
-    key: (st) => JSON.stringify([st.pitch, st.x.stopA, st.x.stopB, st.len, st.blade, st.peck, st.edge, st.setup, st.done, st.end, st.sp && st.sp.wait, app.active, app.workMaterial, Math.round((st.rpm || 0) / 25), st.lim && st.lim.ok, L.noMetal(st)]),
+    key: (st) => JSON.stringify([planTurned(st), st.pitch, st.x.stopA, st.x.stopB, st.len, st.blade, st.peck, st.edge, st.setup, st.done, st.end, st.sp && st.sp.wait, app.active, app.workMaterial, Math.round((st.rpm || 0) / 25), st.lim && st.lim.ok, L.noMetal(st)]),
     paint(side, st) {
       const step = jobStep(st), no = L.noMetal(st), w = no || hint(st), m = app.material(app.workMaterial), a = advice(app, st), t = app.tool(app.active.tool);
       side.append(h('div.ltiles', {}, tile('feed, mm per turn', num(Math.abs(st.pitch), 3).replace(/0$/, ''), 'half below Ø5', () => pickFeed(L)), tile('chip break', st.peck > 0 ? short(st.peck) : 'no', st.peck > 0 ? 'mm, then back' : 'in one go', askPeck, st.peck > 0 ? '' : '.word.none'),

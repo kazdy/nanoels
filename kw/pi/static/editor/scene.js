@@ -41,3 +41,9 @@ function tags({ pts, shape: S }, sel, chain) {
   if (!chain) return [...top, ...bottom]; const C = [{ z: S.start, r: 0, ids: [null] }, ...bottom].filter((q, i, A) => i !== 0 || A.length < 2 || A[1].z - q.z > 0.05);
   return [...top, ...C.slice(1).map((q, i) => { const p = C[i], a = p.ids[p.ids.length - 1], b = q.ids[0]; return { id: a === null ? `z${b}` : `c${a}-${b}`, type: 'len', z0: p.z, z1: q.z, r: Math.max(p.r, q.r), label: a === null ? `to ${pts[b].name}` : `${pts[a].name} to ${pts[b].name}`, value: num(q.z - p.z), state: 'set', opt: true, keep: on(q.ids), lock: a !== null && !!tieOf(pts, a, b) }; })];
 }
+
+// The plan of the part for every screen that is not the editor: only what is planned, the outline, the marks, the helper lines. Null when there is no shape
+export function planOf(P) {
+  const S = P.shape; if (!S || !S.nodes.length) return null; const pts = P.pts, shown = pts.map((p, i) => i).filter((i) => complete(pts[i]));
+  return { outline: S.outline, marks: shown.map((i) => ({ z: Number(pts[i].z), r: Number(pts[i].d) / 2, label: pts[i].name, on: false })), helpers: P.lines.length ? P.lines.map((l) => ({ id: l.id, ...(l.z !== undefined ? { z: l.z, label: `Z ${short(l.z)}` } : { r: l.d / 2, label: `Ø${short(l.d)}` }), on: false })) : null };
+}

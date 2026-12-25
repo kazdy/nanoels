@@ -20,3 +20,19 @@ return (root = document) => {
   return bad;
 };
 })();
+// no tile or button may be partly hidden: by a scroll box that cuts it, or by another element lying on it. List rows (.lpt, .lpts) scroll on purpose.
+if (!window.hiddenParts) window.hiddenParts = (() => {
+const SEL = 'button, .lt, .ptile, .choice, .lchip, .tile, [role="button"], .sz';
+const scrolls = (e) => { const s = getComputedStyle(e); return /(auto|scroll|hidden)/.test(s.overflowY) && e.scrollHeight > e.clientHeight + 1 || /(auto|scroll|hidden)/.test(s.overflowX) && e.scrollWidth > e.clientWidth + 1; };
+return (root = document) => {
+  const bad = [];
+  for (const b of root.querySelectorAll(SEL)) {
+    const cs = getComputedStyle(b); if (cs.visibility === 'hidden' || cs.display === 'none' || b.closest('[hidden]') || (!b.offsetParent && cs.position !== 'fixed') || b.closest('.lpts, .lpt, .swiped, .dlist .lpt, canvas')) continue;
+    const r = b.getBoundingClientRect(); if (r.width < 6 || r.height < 6 || r.bottom < 0 || r.top > innerHeight) continue; const name = `"${b.innerText.replace(/\s+/g, ' ').trim().slice(0, 30)}"`;
+    for (let a = b.parentElement; a && a !== document.body; a = a.parentElement) { if (!scrolls(a)) continue; const q = a.getBoundingClientRect(), cut = Math.max(q.top - r.top, r.bottom - q.bottom, q.left - r.left, r.right - q.right); if (cut > 1.5 && cut < Math.min(r.height, r.width) - 1.5) { bad.push(`${name} is partly hidden by a scroll box (${Math.round(cut)} px)`); break; } }
+    const pts = [[0.5, 0.5], [0.15, 0.2], [0.85, 0.2], [0.15, 0.8], [0.85, 0.8]]; let covered = 0, by = null; for (const [fx, fy] of pts) { const x = r.left + r.width * fx, y = r.top + r.height * fy; if (x < 0 || y < 0 || x > innerWidth || y > innerHeight) continue; const e = document.elementFromPoint(x, y); if (e && e !== b && !b.contains(e) && !e.contains(b)) { covered++; by = e; } }
+    if (covered && covered < pts.length) bad.push(`${name} is partly covered by ${by.tagName.toLowerCase()}${by.className ? '.' + String(by.className).split(' ')[0] : ''}`);
+  }
+  return [...new Set(bad)];
+};
+})();

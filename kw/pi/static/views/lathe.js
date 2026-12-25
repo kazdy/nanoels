@@ -8,6 +8,7 @@ import { undercutFor } from '../cutting.js';
 import { autoSizes } from './lathe/auto.js';
 import { nothingToCut } from './lathe/frompart.js';
 import { MODE, TABS, TAB_MODE, tabOf, passMode, MODE_WORD, num, short, dia, stopOf, KEYS, SIDE, roles, names, nameOf, farName, jobStep, check, taperInfo, outside, cycleMinutes, leftAfter, depthOf } from './lathe/model.js';
+import { planOf } from '../editor/scene.js';
 import { geometry, jobKey, cycleScene, plainScene, toolFor, NOBAR } from './lathe/scene.js';
 import { cyclePanel, runPanel, feedPanel } from './lathe/cycle.js';
 import { chamferPanel } from './lathe/chamfer.js';
@@ -95,7 +96,7 @@ export function mount(el, app) {
 
   // ---------------------------------------------------------------- jobs
   async function openTab(t) {
-    const st = L.st; if (!st || st.on || st.paused) return; L.backTo = null; if (L.steps && t !== L.tab) { if (t !== 'points') L.endSteps(); }
+    const st = L.st; if (!st || st.on || st.paused) return; L.backTo = null; L.grooveAt = null; if (L.steps && t !== L.tab) { if (t !== 'points') L.endSteps(); }
     if (L.zerosOpen) L.zeros(false);
     L.busy = true; app.ui.line.say({ done: true });
     const was = L.tab, cham = L.chamfer; if (t !== was && !L.steps) dropGo(!!st.guide); L.tab = t; L.chamfer = t === 'chamfer'; L.quick = t === 'points' ? L.quick : false; L.repaint();
@@ -237,7 +238,7 @@ export function mount(el, app) {
   }
 
   function draw() {
-    if (!L.shown || !L.st || !L.panel) return; const s = L.panel.scene ? L.panel.scene(L.st) : null; if (s) L.view.set(s);
+    if (!L.shown || !L.st || !L.panel) return; const s = L.panel.scene ? L.panel.scene(L.st) : null; if (s) { if (!s.front && !s.plan) s.plan = planOf(app.points); L.view.set(s); }
   }
   L.draw = draw;
   // what is known about the bar, for every drawing: where it starts, how thick it is at a Z

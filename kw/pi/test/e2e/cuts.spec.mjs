@@ -15,9 +15,9 @@ const view = (page) => page.evaluate(() => { const V = kwApp.lathe.view; V.draw(
 
 test('Taper on a bar Ø25: three numbers are given, the fourth is calc; the Ø5 - Ø60 - 100 of Image 66 is no 1 : 1', async ({ app: page }, info) => {
   await steel(page); await bar(page, 25); await tab(page, 'Taper'); await expect(side(page).locator('[data-cut="taper"]')).toBeVisible(); await expect.poll(async () => (await stops(page))[2]).toBe(-12.5);
-  for (const k of ['near', 'far', 'len', 'ratio']) await expect(num(page, k)).toBeVisible(); await expect(side(page)).toContainText('give 3 more numbers'); await shot(page, info, 'taper-empty');
+  for (const k of ['near', 'far', 'len', 'ratio']) await expect(num(page, k)).toBeVisible(); await expect(page.locator('#line')).toContainText('Give 3 more numbers'); await expect(side(page).locator('.secinfo')).toHaveText('Taper outside'); await shot(page, info, 'taper-empty');
   expect((await view(page)).final).toBe(false);
-  await set(page, 'near', 10); await set(page, 'far', 20); await expect(side(page)).toContainText('give 1 more'); expect((await view(page)).final).toBe(false);      // two numbers: nothing is guessed
+  await set(page, 'near', 10); await set(page, 'far', 20); await expect(page.locator('#line')).toContainText('Give 1 more'); await expect(side(page)).toContainText('1 more'); expect((await view(page)).final).toBe(false);      // two numbers: nothing is guessed
   await set(page, 'len', 50); await expect(side(page).locator('.sz.calc')).toContainText('angle'); await expect(num(page, 'ratio')).toContainText('5.711°'); await expect.poll(() => page.evaluate(() => Math.round(kwApp.sim.cone * 1e4) / 1e4)).toBe(0.2);
   await expect.poll(async () => (await stops(page))[3]).toBe(-5); await expect.poll(async () => (await stops(page))[1]).toBe(50 + (await stops(page))[0]); await shot(page, info, 'taper-three');
   expect((await view(page)).final).toBe(true); await expect(page.locator('#line')).not.toContainText('Which taper');
@@ -36,10 +36,10 @@ test('Image 66: Ø5, Ø60, length 100 on a bar Ø70 is a taper of 100 mm, and no
 
 test('a taper that does not fit says so at once and is not READY: Ø40 on a bar Ø25, MT2 from Ø20 to Ø40 is 400 mm', async ({ app: page }, info) => {
   await steel(page); await bar(page, 25); await tab(page, 'Taper'); await set(page, 'near', 10); await set(page, 'far', 40); await set(page, 'len', 20);
-  await expect(side(page).locator('.secinfo.warn')).toContainText('more than the bar, Ø25'); await expect(page.locator('#line')).toContainText('more than the bar'); await expect(page.locator('#line')).not.toContainText('READY'); expect((await stops(page))[1]).toBe(null); await shot(page, info, 'toobig');
+  await expect(page.locator('#line')).toContainText('more than the bar, Ø25'); expect((await page.evaluate(() => document.body.innerText)).toLowerCase().split('more than the bar').length - 1, 'the message is shown once').toBe(1); await expect(side(page)).toContainText('does not fit'); await expect(side(page).locator('.secinfo')).toHaveText('Taper outside'); await expect(page.locator('#line')).not.toContainText('READY'); expect((await stops(page))[1]).toBe(null); await shot(page, info, 'toobig');
   await bar(page, 50); await page.evaluate(() => kwApp.els.limit('chuck', { pos: 100 })); await page.waitForTimeout(200); await tab(page, 'Turn'); await tab(page, 'Taper'); await side(page).getByRole('button', { name: /CLEAR/ }).click();
   await set(page, 'near', 20); await set(page, 'far', 40); await num(page, 'ratio').click(); await page.locator('#layer .ptile', { hasText: 'MT2' }).click();
-  await expect(num(page, 'len')).toContainText('400.400'); await expect(side(page).locator('.secinfo.warn')).toContainText('Does not fit: 300.4 mm too long'); await expect(page.locator('#line')).not.toContainText('READY'); expect((await stops(page))[1]).toBe(null); await shot(page, info, 'mt2');
+  await expect(num(page, 'len')).toContainText('400.400'); await expect(page.locator('#line')).toContainText('Does not fit: 300.4 mm too long', { timeout: 20000 }); expect((await page.evaluate(() => document.body.innerText)).toLowerCase().split('300.4 mm too long').length - 1, 'once').toBe(1); await expect(page.locator('#line')).not.toContainText('READY'); expect((await stops(page))[1]).toBe(null); await shot(page, info, 'mt2');
   await page.evaluate(() => kwApp.els.limit('chuck', { clear: true }));
 });
 
@@ -70,5 +70,12 @@ for (const where of ['points', 'dro', 'taper']) test(`FIT favours the part: a to
   if (where === 'taper') { await set(page, 'near', 10); await set(page, 'far', 20); await set(page, 'len', 30); }
   const k = () => page.evaluate((v) => { const w = eval(v); w.draw(); return [w.k, w.toolAway]; }, V(where)); await page.waitForTimeout(300); const [near] = await k();
   await page.evaluate(() => { kwApp.sim.x = -150; kwApp.sim.z = -260; }); await page.waitForTimeout(500); const [far, away] = await k();
-  expect(far / near, `the part keeps its size (${near} -> ${far})`).toBeGreaterThan(0.8); expect(away, 'the distance of the tool is known').toBeGreaterThan(100); await shot(page, info, `far-${where}`);
+  expect(far / near, `the part keeps its size (${near} -> ${far})`).toBeGreaterThan(0.8); expect(away, 'the distance of the tool is known').toBeGreaterThan(100); const over = await page.evaluate((v) => { const w = eval(v); w.draw(); const B = w.badgeBox; if (!B) return ['no badge']; return w.tags.filter((t) => B[0] < t.x + t.w + 2 && B[0] + B[2] > t.x - 2 && B[1] < t.y + t.h + 2 && B[1] + B[3] > t.y - 2).map((t) => t.id); }, V(where)); expect(over, 'the distance badge lies on no size tag').toEqual([]); await shot(page, info, `far-${where}`);
+});
+
+test('Ø5 to Ø60, 100 long: the time is in hours, over an hour the column says what to change, the depth looks at the metal where the pass cuts', async ({ app: page }, info) => {
+  await steel(page); await bar(page, 70); await tab(page, 'Taper'); await set(page, 'near', 5); await set(page, 'far', 60); await set(page, 'len', 100);
+  await expect(side(page).locator('.lsay .time')).toContainText(/about [\d.]+ h$/, { timeout: 15000 }); await expect(side(page).locator('.lsay')).toContainText('deeper pass or bigger feed'); await shot(page, info, 'long');
+  const why = await page.evaluate(() => kwApp.lathe.auto.plan(kwApp.lathe.st).hint.why); expect(why, 'the thin tip alone is not the reason for a shallow pass').not.toContain('thin');      // the 0.3 here is what the spindle can turn at Ø70, not the Ø5 tip
+  expect(await page.evaluate(() => document.body.innerText)).not.toMatch(/Ø\s*Ø/);
 });

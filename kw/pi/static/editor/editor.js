@@ -25,7 +25,7 @@ import { panelModel, paintPanel } from './panel.js';
 import { measure } from './measure.js';
 import { complete } from './shape.js';
 
-const FINGER = 22, SAME = (a, b) => JSON.stringify(a) === JSON.stringify(b), r3 = (v) => Math.round(v * 1000) / 1000;
+const FINGER = 22, DEAD = 12, SAME = (a, b) => JSON.stringify(a) === JSON.stringify(b), r3 = (v) => Math.round(v * 1000) / 1000;
 const SIZES = ['face', 'chain', 'off'], SAYS = { face: 'Ø and Z of every point', chain: 'Ø and the length of every piece', off: 'none, only of what is chosen' };
 
 export function editor(place, S = {}) {
@@ -56,7 +56,9 @@ export function editor(place, S = {}) {
   }
   function tap(q) {
     if (ed.measure.on) { const o = near(q)[0], e = o && edgeOf(P, o.sel.edge); if (e && e.z !== null) ed.measure.mark({ d: e.d, z: e.z, name: e.name }); return; }
-    if (one() || !shows()) return; const E = near(q), i = sectionAt(P, q.z, q.r); if (E.length > 1 && !(E[0].e < 10 && E[1].e > FINGER * 0.8)) { before = at = P.sel; ed.asking = [...E.slice(0, 5), ...(i !== null && E.length < 5 ? [{ sel: { sec: i }, name: sectionName(sectionsOf(P)[i]), sub: 'the section' }] : [])]; ed.paint(); return; }
+    if (one() || !shows()) return; const E = near(q), i = sectionAt(P, q.z, q.r);
+    // a point or an edge is chosen already: the next tap on another point or edge is the second end of the stretch, at once. Face and point near each other: the point
+    if (P.sel && P.sel.edge && !ed.asking) { const c = E.filter((o) => !SAME(o.sel, P.sel)), o = c.find((x) => x.sel.edge.pt !== undefined && x.sub !== 'the face') || c.find((x) => x.sel.edge.ln === undefined) || c[0]; if (o && o.sel.edge) { pick(o.sel); return; } } const pointsHit = E.filter((o) => o.sel.edge.pt !== undefined && o.sub !== 'the face'); if (E.length > 1 && !(pointsHit.length === 1 && pointsHit[0] === E[0] && E[0].e < 14) && !(E[0].e < 10 && E[1].e > FINGER * 0.8)) { before = at = P.sel; ed.asking = [...E.slice(0, 5), ...(i !== null && E.length < 5 ? [{ sel: { sec: i }, name: sectionName(sectionsOf(P)[i]), sub: 'the section' }] : [])]; ed.paint(); return; }
     ed.asking = null; ed.adding = false; if (E.length) pick(E[0].sel); else if (i !== null) pick({ sec: i }); else { before = P.sel; ed.let(); }
   }
 
@@ -74,6 +76,8 @@ export function editor(place, S = {}) {
   const half = (v) => { const w = view.k > 45 ? 0.1 : 0.5; return r3(Math.round(v / w) * w); };
   // as far as it goes: when the last step is too far the finger gets the one before it
   const far = (f, by, d0, z0) => { let r = f(by), n = 0; while (!r.pts && !(r.bad || []).length && n++ < 80) { const s = (v, o) => { if (Math.abs(v) <= 0.5) return 0; const q = o === null ? v - 0.5 * Math.sign(v) : (v > 0 ? Math.ceil((o + v) * 2 - 1.001) : Math.floor((o + v) * 2 + 1.001)) / 2 - o; return q * v <= 0 ? 0 : q; }; by = { dd: s(by.dd, d0), dz: s(by.dz, z0) }; if (!by.dd && !by.dz) return { r: null, by }; r = f(by); } return { r, by, stop: n > 0 }; };
+  // no pull may carry a point in front of the face of the bar that was not there before
+  const inFront = (r) => { if (!r.pts) return r; const f = P.faceZ(); const i = r.pts.findIndex((p, n) => n < P.pts.length && complete(p) && Number(p.z) < f - 1e-6 && Number(P.pts[n].z) >= f - 1e-6); return i < 0 ? r : { bad: [], text: `${r.pts[i].name} would be in front of the face` }; };
   function grab(q) {
     if (one() || !shows() || !may() || ed.measure.on) return null; const E = near(q), line = lineAt(q), pt = E.find((o) => o.sel.edge.pt !== undefined && o.sub !== 'the face' && (o.e < 13 || !line || line.e > 7)), ln = E.find((o) => o.sel.edge.ln !== undefined), G = pt && !(ln && ln.e < pt.e && P.sel && SAME(P.sel, ln.sel)) ? { pt: pt.sel.edge.pt } : ln ? { ln: ln.sel.edge.ln } : line; if (!G) return null;
     const off = S.locked && S.locked() && G.ln === undefined, was = P.pts, live = {}; if (off) return { move() { if (performance.now() - said > 4000) { said = performance.now(); toast('LOCK is on: MORE, then LOCK lets you pull points and lines', 'warn', 5000); } } };
@@ -83,9 +87,9 @@ export function editor(place, S = {}) {
       move({ dz, dr }) {
         if (G.ln !== undefined) { const l = P.lines.find((o) => o.id === G.ln); if (!l) return; G.from ??= l; const z = l.z !== undefined, v = z ? snapLine(G.from.z + dz, 'z', l.id) : Math.max(1, snapLine(G.from.d + 2 * dr, 'd', l.id)); if (v !== (z ? l.z : l.d)) P.setLine(l.id, z ? { z: v } : { d: v }, live); return; }
         if (G.pt !== undefined) { const p = was[G.pt], to = { d: Math.max(0, snap(Number(p.d) + 2 * dr, 'd', [G.pt])), z: snap(Number(p.z) + dz, 'z', [G.pt]) }; show(() => { const n = P.pts[G.pt]; return { pts: [c(Number(n.d), Number(n.z))], label: `Ø${num(Number(n.d))}   Z ${num(Number(n.z))}` }; }); if (!P.apply(() => pullPoint(was, G.pt, to), { live })) ed.paint(); return; }
-        const p0 = was[G.ids[0]], by = G.kind === 'flat' ? { dd: snap(Number(p0.d) + 2 * dr, 'd', G.ids) - Number(p0.d), dz: 0 } : G.kind === 'square' ? { dd: 0, dz: snap(Number(p0.z) + dz, 'z', G.ids) - Number(p0.z) } : { dd: half(2 * dr), dz: half(dz) }, sl = G.kind === 'slope', o = far((b) => pullLine(was, G, b), by, sl ? null : Number(p0.d), sl ? null : Number(p0.z)); const back = o.r || (live.on ? { pts: was } : null);
+        const p0 = was[G.ids[0]], dead = (v) => (Math.abs(v) * view.k < DEAD ? 0 : v), ez = dead(dz), er = dead(dr), by = G.kind === 'flat' ? { dd: er ? snap(Number(p0.d) + 2 * er, 'd', G.ids) - Number(p0.d) : 0, dz: ez ? snap(Number(p0.z) + ez, 'z', G.ids) - Number(p0.z) : 0 } : G.kind === 'square' ? { dd: er ? half(2 * er) : 0, dz: ez ? snap(Number(p0.z) + ez, 'z', G.ids) - Number(p0.z) : 0 } : { dd: half(2 * dr), dz: half(dz) }, sl = G.kind === 'slope', o = far((b) => inFront(pullLine(was, G, b)), by, null, null); const back = o.r || (live.on ? { pts: was } : null);
         show(() => { const A = G.ids.map((i) => P.pts[i]), n = A[0], dd = Number(n.d) - Number(p0.d), dq = Number(n.z) - Number(p0.z), sg = (v) => `${v < 0 ? '−' : '+'}${short(Math.abs(v))}`, L = A.length > 1 ? A.map((a) => c(Number(a.d), Number(a.z))) : [c(Number(n.d), G.kind === 'flat' ? P.shape.start : Number(n.z)), c(Number(n.d), Number(n.z))];
-        return { pts: L, stop: !!(o.stop || o.r && !o.r.pts), label: G.kind === 'flat' ? `Ø${num(Number(n.d))}` : G.kind === 'square' ? `Z ${num(Number(n.z))}` : `Ø ${sg(dd)}   Z ${sg(dq)}` }; }); if (!back || !P.apply(() => back, { live })) ed.paint();
+        return { pts: L, stop: !!(o.stop || o.r && !o.r.pts), label: o.r && !o.r.pts && o.r.text ? o.r.text : (!back || !back.pts) && (by.dd || by.dz) ? 'Held by its set angle' : G.kind === 'flat' ? `Ø${num(Number(n.d))}   Z ${sg(dq)}` : G.kind === 'square' ? `Z ${num(Number(n.z))}   Ø ${sg(dd)}` : `Ø ${sg(dd)}   Z ${sg(dq)}` }; }); if (!back || !P.apply(() => back, { live })) ed.paint();
       },
       end() { held = null; if (G.ln === undefined) P.settle(live); ed.paint(); },
     };
