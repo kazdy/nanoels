@@ -14,6 +14,7 @@
 #define KW_PREF_SC_SEP "kwScSep"
 #define KW_PREF_SC_LIM "kwScLim"
 #define KW_PREF_SC_WAIT "kwScWait"
+#define KW_PREF_SC_NUT "kwScNut"
 #define KW_SCALE_REST_MS 300            // tyle po ostatnim kroku silnika suport moze jeszcze dojezdzac
 #define KW_SCALE_FREE_MS 500            // MANUAL z osobnym X_EN / Z_EN: tyle po ruchu serwo puszcza
 
@@ -34,10 +35,12 @@ static KwScale kwScale[2];              // 0 X, 1 Z
 static volatile bool kwScaleSep = false;           // osobne X_EN / Z_EN (piny ENA na H5); false = wspolny AX_EN, w MANUAL trzymaja obie osie
 static volatile long kwScaleLimDu = 5000;          // najwieksza roznica silnika i linialu w ruchu
 static volatile int kwScaleWait = 200;             // ms od wlaczenia serwa do pierwszego kroku
+static volatile bool kwScaleNut = false;           // "uzywam half nut": w MANUAL posuw i gwint Z jada przy zapietej i odpietej nakretce, sruba kreci sie dalej, miejsce Z z linialu
 static char kwScaleErr[72] = "";                   // dlaczego stanelo; zostaje do nastepnej czynnosci operatora
 
 static bool kwManual();
 static bool kwManThreadKept();
+static bool kwNutRun();
 static Axis* kwScaleAxis(int i) { return i ? &z : &x; }
 static long kwPlace(Axis* a) { return a->pos + kwFrame(a); }
 static bool kwScaleOn(Axis* a) { return a != &y && kwScale[a == &z].on; }
@@ -87,6 +90,7 @@ static void kwScaleLoad(Preferences& pref) {
   kwScaleSep = pref.getBool(KW_PREF_SC_SEP, false);
   kwScaleLimDu = min(50000L, max(2000L, pref.getLong(KW_PREF_SC_LIM, 5000)));
   kwScaleWait = min(2000, max(0, (int) pref.getInt(KW_PREF_SC_WAIT, 200)));
+  kwScaleNut = pref.getBool(KW_PREF_SC_NUT, false);
 }
 // Ustawienia: wartosci ponizej 0 bez zmian. Zwraca tekst odmowy albo NULL
 static const char* kwScaleSet(int i, int on, float perMm, int rev) {
@@ -105,13 +109,14 @@ static const char* kwScaleSet(int i, int on, float perMm, int rev) {
   if (on > 0) s.on = true;
   return NULL;
 }
-static const char* kwScaleSetAll(int sep, long limDu, int wait) {
+static const char* kwScaleSetAll(int sep, long limDu, int wait, int nut = -1) {
   if (limDu >= 0 && (limDu < 2000 || limDu > 50000)) return "Scale limit: 0.2 to 5 mm";
   if (wait > 2000) return "Servo wait: 0 to 2000 ms";
   Preferences pref; pref.begin(PREF_NAMESPACE);
   if (sep >= 0) { kwScaleSep = sep; pref.putBool(KW_PREF_SC_SEP, sep); }
   if (limDu >= 0) { kwScaleLimDu = limDu; pref.putLong(KW_PREF_SC_LIM, limDu); }
   if (wait >= 0) { kwScaleWait = wait; pref.putInt(KW_PREF_SC_WAIT, wait); }
+  if (nut >= 0) { kwScaleNut = nut; pref.putBool(KW_PREF_SC_NUT, nut); }
   pref.end();
   return NULL;
 }
@@ -174,7 +179,7 @@ void kwScaleTick() {
       if (now - s.heldAt >= (unsigned long) kwScaleWait) a->kwFree = false;      // serwo juz trzyma, P = S
     } else if (busy) {
       s.moved = false; s.ranAt = now;
-      if (!s.bad && labs(stepsToDu(a, off)) > kwScaleLimDu) {
+      if (!s.bad && !(i && kwNutRun()) && labs(stepsToDu(a, off)) > kwScaleLimDu) {      // half nut: w posuwie Z odpieta nakretka jest zamierzona, miejsce z linialu
         s.bad = true;
         if (kwLimHas(2) && !i || i && (kwLimHas(0) || kwLimHas(1))) kwLimitsOk = false;
         char t[72], n[16];

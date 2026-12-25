@@ -140,7 +140,8 @@ static void watch() {                         // rules that hold in every scenar
   bool moved = gx != lastX || gz != lastZ; lastX = gx; lastZ = gz; if (moved) nMoves++;
   if (moved) part.at(toolD() / 2, toolZ());
   static double was[2] = {0, 0}; double now[2] = {(double) (x.pos + kwFrame(&x)), (double) (z.pos + kwFrame(&z))};
-  if (moved) for (int i = 0; i < 3; i++) if (kwLimHas(i)) { int a = i == 2 ? 0 : 1, s = i == 0 ? 1 : -1; if (s * (now[a] - kwLimAt[i]) > 1 && s * (now[a] - was[a]) > 0) { fail("past the %s: Ø %.3f Z %.3f", kwLimName(i), toolD(), toolZ()); break; } }
+  if (moved) for (int i = 0; i < 3; i++) if (kwLimHas(i) && !(i < 2 && kwNutFree())) {      // the half nut: the screw may turn past a limit (the carriage is what the scenarios check, or there is no scale and the screen says so)
+     int a = i == 2 ? 0 : 1, s = i == 0 ? 1 : -1; if (s * (now[a] - kwLimAt[i]) > 1 && s * (now[a] - was[a]) > 0) { fail("past the %s: Ø %.3f Z %.3f", kwLimName(i), toolD(), toolZ()); break; } }
   was[0] = now[0]; was[1] = now[1];
   if (kwUiActive()) {
     if (moved && !isOn && !x.movingManually && !z.movingManually && kwNowUs - lastNum > 60000000) fail("an axis moves without START and without the joystick (X %.3f Z %.3f)", toolD(), toolZ());

@@ -60,6 +60,7 @@ enum KwAdapterCode {
   KW_SC_ON = 1269,       // linial X zamontowany albo nie; +1 Z
   KW_SC_REV = 1271,      // liczy w druga strone X; +1 Z
   KW_SC_SEP = 1273,      // X_EN i Z_EN: osobno albo razem (AX_EN)
+  KW_SC_NUT = 1274,      // "uzywam half nut": tak / nie (zostaje zapieta)
   KW_PBP = 1290,         // PASS BY PASS: kwPbpCmdOn / kwPbpCmdTake z komendy Pi
   KW_AWAY = 1291,        // TOOL AWAY / BACK TO CUT: w ruchu odjezdza od razu, inaczej pyta
   KW_PARK = 1292, KW_PARK_CLEAR = 1293,   // PARK HERE: miejsce odjazdu tu, gdzie stoi noz; zwykle miejsce
@@ -114,6 +115,7 @@ struct KwAxisView {
   long guideDu;     // cel prowadzenia w ukladzie wyswietlanym
   bool scale, free; // jest linial; serwo puszczone: korba jest wolna, pozycja idzie z linialu
   long scaleDu;     // miejsce z linialu w ukladzie wyswietlanym
+  long originDu;    // miejsce zera w maszynie: pozycja wyswietlana + to = miejsce, ktorego nie rusza zadne zero; zmienia sie tylko, gdy zero sie przesunie
 };
 
 // MANUAL (dzwignia MODE zwarta): ekran FEED Z / FEED X / THREAD, jeden ogranicznik na os
@@ -130,6 +132,10 @@ struct KwManView {
   bool hasTogo;         // jedzie do ogranicznika: ile jeszcze (X: srednica)
   long togoDu;
   bool carLock;         // Carriage Lock: Z i gwint nie ruszaja
+  bool nut;             // "uzywam half nut": sruba kreci sie dalej, Z i granice z linialu (bez linialu: Z niepewne, bez granicy i ogranicznika)
+  bool nutStand;        // Z jedzie, a linial stoi ponad 2 mm: odpieta nakretka albo martwy linial
+  bool nutFits;         // skok gwintu dzieli sie przez skok sruby bez reszty: nakretke wolno odpiac
+  long screwDu;         // skok sruby Z
   bool same;            // ELS pamieta nitke: START THREAD wejdzie w te sama
 };
 
@@ -206,7 +212,7 @@ struct KwUiState {
   bool alu;             // robota z Pi mowi: aluminium
   long stillDu;         // TAPER / TURN: ile Ø jeszcze zostalo do zdjecia (stozek juz prawie jest); 0 = nie wiadomo, liczy sie caly wymiar
   int scMm[2];          // linialy X i Z: impulsow na mm, setne
-  bool scRev[2], scSep; // liczy w druga strone; osobne X_EN i Z_EN
+  bool scRev[2], scSep, scNut; // liczy w druga strone; osobne X_EN i Z_EN; uzywam half nut
   long scLimDu;         // najwieksza roznica linialu i silnika w ruchu
   int scWait;           // ms od wlaczenia serwa do pierwszego kroku
   const char* state;    // stan cyklu slowami (kwPhase): READY, GOING IN, CUTTING 2 of 5, GOING BACK, NEXT PASS?, DONE, GOING AWAY, TOOL AWAY; "" = nie dotyczy

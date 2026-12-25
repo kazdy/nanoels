@@ -4770,3 +4770,208 @@ cut 1 1
 expect zoff<0.012 ; d=5.3048+-0.02
 run
 expect pbp.n=2 ; phase=next
+
+# ------------------------------------------------------------------ 2b: the half nut as a setting, the origin of the zeros
+== origin: the machine place of the zero is in the status, it moves only with a zero
+expect x.origin=0 ; z.origin=0
+zero 50 0
+expect x.origin=-5 ; z.origin=5
+ws {"t":"scales","x":200,"z":200}
+nut open
+crank z 3
+wait 400
+expect z.origin=5 ; x.origin=-5 ; z.pos=3+-0.01
+nut closed
+== half nut: the setting is off at first, a Nextion key and the Pi turn it on and off
+expect sc=null
+ws {"t":"scales","z":200}
+expect sc.nut=false
+nx 1274
+expect sc.nut=true
+nx 1274
+expect sc.nut=false
+ws {"t":"scales","nut":true}
+expect err=null ; sc.nut=true
+start
+expect sc.nut=true
+== half nut, I use it: the nut opens in a Z feed, the screw goes on, Z is the scale's
+ws {"t":"scales","x":200,"z":200,"nut":true}
+mode manual
+nx 356
+wait 500
+expect on=true
+nut open
+expect cz>5.5 ; cz<6.5
+wait 1500
+expect on=true ; end= ; prompt!~off its scale ; cz>5.5 ; cz<6.5 ; z.pos>5.5 ; z.pos<6.5 ; z>7 ; man.nut=true
+stop
+wait 600
+expect on=false ; cz>5.5 ; cz<6.5 ; z.pos>5.5 ; z.pos<6.5
+nx 356
+wait 300
+nut closed
+wait 800
+expect on=true ; cz>6.5
+stop
+== half nut, I use it: the chuck limit counts from the scale, the hand cannot stop the screw but the limit does
+ws {"t":"scales","x":200,"z":200,"nut":true}
+ws {"t":"limit","which":"chuck","pos":14}
+mode manual
+nx 356
+wait 500
+nut open
+wait 1000
+expect on=true ; z.pos>5.5 ; z.pos<6.5
+crank z 5
+expect on=true ; z.pos>10.5 ; z.pos<11.5
+crank z 3.5
+wait 100
+expect on=false ; prompt~chuck limit ; z.pos>13.9 ; cz<14.4
+== half nut, I use it: the stop point counts from the scale
+ws {"t":"scales","x":200,"z":200,"nut":true}
+mode manual
+go 40 3
+nx 367
+expect man.sz=3
+go 40 1
+nx 356
+wait 600
+nut open
+wait 1000
+expect on=true ; man.togo>0
+crank z 0.5
+expect on=true
+crank z 1
+wait 100
+expect on=false ; prompt~At the stop ; z.pos>2.95 ; cz<3.6
+== half nut, I use it, no scale on Z: Z is not measured, no stop point, the chuck limit does not stop the screw
+ws {"t":"scales","nut":true}
+ws {"t":"limit","which":"chuck","pos":8}
+mode manual
+nx 367
+expect prompt~not measured ; man.sz=null
+nx 356
+wait 6000
+expect on=true ; z>8.5 ; prompt!~chuck limit
+stop
+== half nut, I use it: a thread fits the screw or it does not, the screen says so
+ws {"t":"scales","nut":true}
+mode manual
+nx 362
+expect man.sel=t ; man.fits=false
+ws {"t":"scales","nut":false}
+expect man.fits=null
+== half nut, I use it: the scale has to prove itself, until then the chuck limit holds by the motor (dead scale, nut closed)
+glass z 0
+ws {"t":"scales","x":200,"z":200,"nut":true}
+ws {"t":"limit","which":"chuck","pos":9}
+mode manual
+nx 356
+wait 2500
+expect on=true ; man.stand=true ; man.proved=false ; prompt!~stopped
+wait 2500
+expect on=false ; prompt~chuck limit ; cz<9.01 ; cz>8.9
+== half nut, I use it: a dead scale and a stop point, the motor stops at it
+glass z 0
+ws {"t":"scales","x":200,"z":200,"nut":true}
+mode manual
+go 40 8
+nx 367
+go 40 5
+nx 356
+wait 4000
+expect on=false ; prompt~At the stop ; cz<8.01 ; cz>7.9
+== half nut, I use it: a scale that counts the wrong way is a fault, the run stops with the reason
+glass z -200
+ws {"t":"scales","x":200,"z":200,"nut":true}
+mode manual
+nx 356
+wait 1500
+expect on=false ; end=error ; prompt~wrong way ; cz<8
+== half nut, I use it: a scale that counts too much is a fault
+glass z 400
+ws {"t":"scales","x":200,"z":200,"nut":true}
+mode manual
+nx 356
+wait 1500
+expect on=false ; end=error ; prompt~more than the motor ; cz<8
+== half nut, I use it: the nut opens after the scale proved itself, the line says Z stands, the limit is the scale's
+ws {"t":"scales","x":200,"z":200,"nut":true}
+ws {"t":"limit","which":"chuck","pos":14}
+mode manual
+nx 356
+wait 700
+expect on=true ; man.proved=true ; man.stand=false
+nut open
+wait 1800
+expect on=true ; man.stand=true ; cz<7 ; prompt!~stopped
+crank z 6
+expect on=true ; man.stand=false
+crank z 3
+wait 100
+expect on=false ; prompt~chuck limit ; z.pos>13.9
+== half nut, I use it, nut closed: overshoot at the chuck limit, 1 mm thread at 175 rpm (the motor stops with the scale: never past, 0.02 mm early)
+go 40 5
+ws {"t":"scales","x":200,"z":200,"nut":true}
+ws {"t":"limit","which":"chuck","pos":14}
+mode manual
+nx 362
+key 1
+nx 363
+pot 0.3
+wait 800
+nx 358
+wait 20000
+expect on=false ; cz<14.0001 ; cz>13.97
+== half nut, I use it, nut closed: overshoot at the chuck limit, 1 mm thread at 500 rpm (the motor stops with the scale: never past, 0.02 mm early)
+go 40 5
+ws {"t":"scales","x":200,"z":200,"nut":true}
+ws {"t":"limit","which":"chuck","pos":14}
+mode manual
+nx 362
+key 1
+nx 363
+pot 0.5
+wait 800
+nx 358
+wait 20000
+expect on=false ; cz<14.0001 ; cz>13.97
+== half nut, I use it, nut closed: overshoot at the chuck limit, 4 mm thread at 175 rpm (the motor stops with the scale: never past, 0.02 mm early)
+go 40 5
+ws {"t":"scales","x":200,"z":200,"nut":true}
+ws {"t":"limit","which":"chuck","pos":14}
+mode manual
+nx 362
+key 4
+nx 363
+pot 0.3
+wait 800
+nx 358
+wait 20000
+expect on=false ; cz<14.0001 ; cz>13.97
+== half nut, I use it, nut closed: overshoot at the chuck limit, 4 mm thread at 316 rpm (the motor stops with the scale: never past, 0.02 mm early)
+go 40 5
+ws {"t":"scales","x":200,"z":200,"nut":true}
+ws {"t":"limit","which":"chuck","pos":14}
+mode manual
+nx 362
+key 4
+nx 363
+pot 0.4
+wait 800
+nx 358
+wait 20000
+expect on=false ; cz<14.0001 ; cz>13.97
+== half nut, I use it, nut closed: overshoot at the chuck limit, 0.5 mm/rev feed at 500 rpm
+go 40 5
+ws {"t":"scales","x":200,"z":200,"nut":true}
+ws {"t":"limit","which":"chuck","pos":14}
+mode manual
+nx 361
+key 0.5
+nx 363
+pot 0.5
+wait 800
+nx 356
+wait 20000
+expect on=false ; cz<14.0001 ; cz>13.97

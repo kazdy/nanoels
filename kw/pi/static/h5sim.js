@@ -22,6 +22,7 @@ export const MODE_NAMES = ['FEED', 'FEED X', 'ASYNC', 'TAPER', 'TURN', 'FACE', '
 const LAST_SETUP = { 3: 3, 4: 3, 5: 3, 6: 3, 7: 4, 8: 3, 9: 2, 12: 3, 13: 1 };
 const TWO_SIDES = [3, 4, 6, 7];
 const JOG_MM_S = 4, RAPID_MM_S = 32, C_DEG_S = 180, MAX_RPM = 2000, SAFE = 0.5, STEP = 0.005;   // STEP: one motor step
+const SCREW_Z_MM = 4;      // the Z screw, DEFAULT_SCREW_Z_DU in the firmware
 const NAME_RE = /^[A-Za-z0-9_-]{2,40}$/;
 const F = ['', 'zr', 'zl', 'xo', 'xi'], KEYS = ['zr', 'zl', 'xo', 'xi'], LIM = ['chuck', 'tail', 'xout'], LIM_NAME = ['chuck limit', 'tailstock limit', 'X limit'];
 const r2 = (v) => Math.round(v * 100) / 100, r3 = (v) => Math.round(v * 1000) / 1000, r4 = (v) => Math.round(v * 10000) / 10000;
@@ -65,7 +66,7 @@ export class H5Sim {
     // MANUAL (the MODE lever closed): feed Z, feed X, thread and one stop per axis (kwMan in the firmware). Stops are kept as the place in the machine (shown + org)
     this.mn = { sel: 'z', fz: 0.1, fx: 0.05, pitch: 1.5, left: false, inside: false, pick: -1, dir: 1, stop: { x: null, z: null }, side: { x: 0, z: 0 }, seen: -1, mirror: 0.1, hx: null }; this.mnRun = null;   // hx: the remembered thread, angle (spun) and place in the machine (z + org) of its first START
     // scales (h5/kw_scale.h). dev: how far a slide really is from where the motor thinks; ref: the same when its scale started, so the scale reads pos + dev - ref
-    this.sc = { x: { on: false, mm: 200, rev: false }, z: { on: false, mm: 200, rev: false }, sep: false, limit: 0.5, wait: 200 }; this.scErr = '';
+    this.sc = { x: { on: false, mm: 200, rev: false }, z: { on: false, mm: 200, rev: false }, sep: false, limit: 0.5, wait: 200, nut: false }; this.scErr = '';      // nut: "I use the half nut"
     this.sl = Object.fromEntries(['x', 'z'].map((k) => [k, { dev: 0, ref: 0, free: false, moved: false, bad: false, want: -1e9, ran: -1e9, held: -1e9, servo: true }]));
     this.nutOpen = false; this.slips = { x: false, z: false };      // the machine: open half nut; the motor turns but the slide stands
     if (!opts.manual) this.timer = setInterval(() => { const t = performance.now(), dt = Math.min(100, t - this.clockAt); this.clockAt = t; this.step(dt); }, 20);
@@ -155,16 +156,25 @@ export class H5Sim {
   // ---------------------------------------------------------------- scales and the hand on the handles
   hand(ax, d) { const s = this.sl[ax]; if (s.servo && !(ax === 'z' && this.nutOpen)) return false; s.dev += d; return true; }      // the crank moves a slide; false = the servo holds it
   setNut(open) { this.nutOpen = open; }
+  // half nut ("I use it"): Z feeds and threads with the nut open or closed, the screw turns on; with a Z scale the place, the chuck limit and the stop come from the scale
+  nutRun() { return !!(this.on && this.mnRun && this.mnRun.nut); }
+  nutFree() { return this.nutRun() && (this.mnRun.proved || !this.sc.z.on); }      // the scale has proved itself (or there is none): the limits and the stop are not the motor's
+  nutShown() { return this.sc.nut && this.sc.z.on && this.manual(); }
+  scaleAt(k) { const s = this.sl[k]; return this[k] + s.dev - s.ref + ((s.gain ?? 1) - 1) * (this[k] - (s.gainP ?? 0)); }
+  setGlass(k, n) { const s = this.sl[k]; s.gain = n / this.sc[k].mm; s.gainP = this[k]; }      // what the scale on the machine gives: counts per mm (- = the other way, 0 = cable off), only a test knob
+  manAt(k) { return k === 'z' && this.sc.nut && this.sc.z.on ? this.scaleAt('z') : this[k]; }
+  manTol(k) { return k === 'z' && this.sc.nut && this.sc.z.on ? Math.max(STEP, 1 / this.sc.z.mm) : 0; }
+  nutFits() { const p = this.mn.pitch, q = Math.round(SCREW_Z_MM / p * 1e6) / 1e6; return p > 0 && Math.abs(q - Math.round(q)) < 1e-6; }
   scaleSet(ax, { on, mm, rev }) {
     const c = this.sc[ax]; if (mm > 0 && (mm < 10 || mm > 5000)) return 'Scale: 10 to 5000 counts per mm';
     if (mm > 0) c.mm = mm; if (rev !== undefined) c.rev = rev; if (on !== undefined) c.on = on;
     this.scaleFresh(ax); return null;
   }
-  scaleFresh(ax) { const s = this.sl[ax]; s.ref = s.dev; s.moved = s.bad = false; }
-  scaleSetAll({ sep, limit, wait }) {
+  scaleFresh(ax) { const s = this.sl[ax]; s.ref = s.dev; s.gainP = this[ax]; s.moved = s.bad = false; }
+  scaleSetAll({ sep, limit, wait, nut }) {
     if (limit !== undefined && (limit < 0.2 || limit > 5)) return 'Scale limit: 0.2 to 5 mm';
     if (wait > 2000) return 'Servo wait: 0 to 2000 ms';
-    if (sep !== undefined) this.sc.sep = sep; if (limit !== undefined) this.sc.limit = limit; if (wait !== undefined) this.sc.wait = wait;
+    if (sep !== undefined) this.sc.sep = sep; if (limit !== undefined) this.sc.limit = limit; if (wait !== undefined) this.sc.wait = wait; if (nut !== undefined) this.sc.nut = !!nut;
     return null;
   }
   scaleRuns(ax) { return this.on && this.mode !== 13 && (this.mode > 1 || ax === (this.mnRun ? this.mnRun.k : this.mode === 1 ? 'x' : 'z')); }
@@ -186,7 +196,7 @@ export class H5Sim {
       if (s.free) { follow(); s.moved = false; s.ran = t; if (t - s.held >= this.sc.wait) s.free = false; continue; }
       if (busy) {
         s.moved = false; s.ran = t;
-        if (!s.bad && Math.abs(off) > this.sc.limit + 1e-9) {
+        if (!s.bad && !(k === 'z' && this.nutRun()) && Math.abs(off) > this.sc.limit + 1e-9) {
           s.bad = true; if ((k === 'x' ? [2] : [0, 1]).some((i) => this.lim[i] !== null)) this.limitsOk = false;
           const v = this.sc.limit * (k === 'z' ? 1 : 2), n = this.measure ? `${(v / 25.4).toFixed(3)} in` : `${v.toFixed(1)} mm`;
           if (this.held) this.jogStopped = true;
@@ -279,7 +289,7 @@ export class H5Sim {
         if (this.locked) return err(busy);
         const per = ['x', 'z'].map((k) => (typeof j[k] === 'number' && j[k] >= 0 ? j[k] : undefined)), n = (v) => (typeof v === 'number' && v >= 0 ? v : undefined);
         if (per.some((v) => v && (v < 10 || v > 5000))) return err('scales: x and z 10 to 5000 counts per mm, 0 = no scale');
-        const no = this.scaleSetAll({ sep: j.sep, limit: n(j.limit), wait: n(j.wait) }); if (no) return err(no);
+        const no = this.scaleSetAll({ sep: j.sep, limit: n(j.limit), wait: n(j.wait), nut: j.nut }); if (no) return err(no);
         ['x', 'z'].forEach((k, i) => { if (per[i] !== undefined || j[`${k}rev`] !== undefined) this.scaleSet(k, { on: per[i] === undefined ? undefined : per[i] > 0, mm: per[i], rev: j[`${k}rev`] }); });
         return ok();
       }
@@ -614,8 +624,9 @@ export class H5Sim {
       const no = code < 1267 ? (n.n > 0 ? this.scaleSet(code === 1265 ? 'x' : 'z', { mm: n.n }) : 'Scale: 10 to 5000 counts per mm') : this.scaleSetAll(code === 1267 ? { limit: n.value } : { wait: Math.trunc(n.n) });
       if (no) this.say(no); return;
     }
-    if (code >= 1269 && code <= 1273) {
+    if (code >= 1269 && code <= 1274) {
       if (this.locked) return;
+      if (code === 1274) { this.sc.nut = !this.sc.nut; return; }
       const k = code % 2 ? 'x' : 'z', c = this.sc[k];
       if (code === 1273) this.sc.sep = !this.sc.sep; else this.scaleSet(k, code < 1271 ? { on: !c.on } : { rev: !c.rev }); return;
     }
@@ -1347,12 +1358,38 @@ export class H5Sim {
     this.spindleTick(dt);
     if (this.power) this.status();
   }
+  // the Z scale in a half nut run: it has to follow the motor (0.5 mm, right way, within the scale limit) before it may hold the limits and the stop; a scale that stands while the motor turns is said on the screen
+  nutWatch(mr) {
+    const half = 0.5, tol = this.sc.limit, two = 2, q = 0.25, S = this.scaleAt('z'), dm = this.z - mr.p0, ds = S - mr.s0;
+    if (Math.abs(S - mr.mS) >= q) { mr.mS = S; mr.mP = this.z; mr.stand = false; } else if (Math.abs(this.z - mr.mP) > two) mr.stand = true;
+    if (!mr.proved) {
+      const bad = Math.abs(dm) >= half && ds * dm < 0 && Math.abs(ds) > q ? 'Z scale counts the wrong way: check its direction' : Math.abs(ds) > Math.abs(dm) + tol ? 'Z scale counts more than the motor moved: check its setting' : null;
+      if (bad) { this.scErr = bad; this.finishRun('error'); mr.stand = false; return true; }
+      if (Math.abs(dm) >= half && Math.abs(ds) >= half && ds * dm > 0 && Math.abs(ds - dm) <= tol * 0.4) mr.proved = true;
+    }
+    return false;
+  }
   feedTick(dt) {
     const mr = this.mnRun;
     if (this.spinOff() && !(mr && mr.thread)) { this.finishRun('stopped'); this.say('Feed ended: the spindle stopped'); return; }
     const k = mr ? mr.k : this.mode === 1 ? 'x' : 'z', d = mr && mr.thread ? this.manThreadStep(mr) : this.rpm / 60 * dt * this.pitch, i = k === 'x' ? (d < 0 ? 2 : -1) : d > 0 ? 0 : 1;
     if (!d) return;
     const [a, b] = this.stops[k], cur = this[k];
+    if (mr && mr.nut) {                    // half nut: the scale has to prove itself first (nutWatch), then the stop and the limits are the scale's
+      if (!this.sc.z.on) { this[k] = cur + d; return; }
+      if (this.nutWatch(mr)) return;
+      if (mr.proved) {
+        const S = this.scaleAt('z'), bd = mr.bound, lz = d > 0 ? 0 : 1, dir = d > 0 ? 1 : -1;
+        if (bd && (S + bd.dir * 0.02 - bd.at) * bd.dir >= 0) { this.mn.side.z = bd.dir; this.finishRun('stopped'); this.say('At the stop'); return; }
+        if (this.lim[lz] !== null && (S + dir * 0.02 - this.limShown(lz)) * (lz ? -1 : 1) >= 0) { this.finishRun('stopped'); this.say(`At the ${LIM_NAME[lz]}`); return; }      // 0.02 mm early: the braking must not take the scale past the limit
+        let to = cur + d;
+        const cap = (v) => { const t = cur + (v - S) - dir * 0.02; to = dir > 0 ? Math.min(to, t) : Math.max(to, t); };      // the motor goes as far as the scale would with it
+        if (this.lim[lz] !== null) cap(this.limShown(lz)); if (bd && bd.dir === dir) cap(bd.at);
+        this.stops.z = [null, null];      // the motor's stop that follows the scale is inside, the screen does not show it
+        this[k] = to;
+        return;
+      }
+    }
     let to = this.limStep(k, cur, cur + d);
     if (a !== null) to = Math.min(to, a); if (b !== null) to = Math.max(to, b);
     const bd = mr && mr.bound;
@@ -1379,7 +1416,7 @@ export class H5Sim {
   manTick() {
     const m = this.mn;
     if (this.mdNow !== 'manual') { this.mnRun = null; return; }
-    for (const k of ['x', 'z']) if (m.stop[k] !== null && m.side[k] && Math.abs(m.stop[k] - (this[k] + this.org[k])) > STEP / 2) m.side[k] = 0;
+    for (const k of ['x', 'z']) if (m.stop[k] !== null && m.side[k] && Math.abs(m.stop[k] - (this.manAt(k) + this.org[k])) > Math.max(STEP / 2, this.manTol(k))) m.side[k] = 0;
     if (this.mnRun) { if (!this.on) { this.mnRun = null; this.manFree(); this.manPush(); } return; }
     if (this.on || this.mode > 1) return;
     if (this.mode !== m.seen) this.manSyncMode();
@@ -1397,17 +1434,17 @@ export class H5Sim {
     if (this.spinOff()) return no(this.spinHint(), true);
     const S = this.runDir() < 0 ? -1 : 1;
     if (ax === 't') { const mx = Math.min(9999, Math.floor(RAPID_MM_S * 60 / m.pitch)); if (Math.abs(this.rpm) > mx) return no(`Too fast: ${Math.floor(mx / 10) * 10} rpm at most for this pitch`); }
-    const D = ax === 't' ? S * (m.left ? -1 : 1) : d, k = ax === 'x' ? 'x' : 'z', at = this.manShown(k), cur = this[k];
+    const D = ax === 't' ? S * (m.left ? -1 : 1) : d, k = ax === 'x' ? 'x' : 'z', nut = k === 'z' && this.sc.nut, noStop = nut && !this.sc.z.on, at = noStop ? null : this.manShown(k), cur = this.manAt(k);
     if (this.sc[k].on && !this.ena[k]) return no(`The ${k.toUpperCase()} motor is off`);
     if (this.sl[k].free) { this.manWait = { k, ax, d }; return; }                 // the servo comes on first
-    const onStop = at !== null && Math.abs(at - cur) < STEP / 2;
+    const onStop = at !== null && Math.abs(at - cur) < Math.max(STEP / 2, this.manTol(k));
     if (onStop && m.side[k] === D) return no('At the stop. Clear it or go back');
     this.manChoose(ax);
     m.dir = D;
-    const bound = at !== null && !onStop && (at - cur) * D > 0 ? { at, dir: D } : null;
+    const bound = at !== null && !onStop && (at - (nut ? this.z : cur)) * D > 0 ? { at, dir: D } : null;      // until the scale proves itself the motor's place holds, as without the setting
     this.pitch = ax === 't' ? (m.left ? -m.pitch : m.pitch) : D * S * this.manF(ax);
     if (!onStop) m.side[k] = 0;
-    this.begin(); this.mnRun = { k, bound, thread: ax === 't' };
+    this.begin(); this.mnRun = { k, bound, thread: ax === 't', nut, proved: false, stand: false, p0: this.z, s0: this.sc.z.on ? this.scaleAt('z') : 0, mP: this.z, mS: this.sc.z.on ? this.scaleAt('z') : 0 };
     if (ax === 't') this.manThreadOn(this.mnRun);
     if (bound) this.stops[k][bound.dir > 0 ? 0 : 1] = bound.at;          // the firmware shows the stop of the run as the old stop of that axis
   }
@@ -1463,7 +1500,8 @@ export class H5Sim {
   }
   manStopSet(k, typed, neg) {
     if (this.on) return;
-    let v = this[k];
+    if (k === 'z' && this.sc.nut && !this.sc.z.on) return void this.say('Z is not measured: no stop point');
+    let v = this.manAt(k);
     if (typed) {
       if (!this.num) return;
       const n = this.takeNum(), du = Math.round(n.value * 10000);
@@ -1498,7 +1536,7 @@ export class H5Sim {
   manView() {
     const m = this.mn, r = this.mnRun, sx = this.manShown('x');
     return { sel: m.sel, fz: m.fz, fx: m.fx, pitch: m.pitch, pick: m.pick, left: m.left, in: m.inside, sx: sx === null ? null : r4(-2 * sx), sz: this.manShown('z'), dir: m.dir, same: !!m.hx,
-      togo: this.on && r && r.bound ? r2(Math.abs(r.bound.at - this[r.k]) * (r.k === 'x' ? 2 : 1)) : null };
+      togo: this.on && r && r.bound ? r2(Math.abs(r.bound.at - (r.nut ? this.scaleAt('z') : this[r.k])) * (r.k === 'x' ? 2 : 1)) : null, ...(this.sc.nut ? { nut: true, fits: this.nutFits(), stand: !!(this.nutRun() && r.stand), proved: !!(this.nutRun() && r.proved) } : {}) };
   }
   mark() { if (this.trace) this.trace.push([this.x, this.z]); }
 
@@ -1690,7 +1728,7 @@ export class H5Sim {
   }
 
   status() {
-    const ax = (a) => ({ pos: r4(this[a]), act: true, ena: this.ena[a], stopA: this.stops[a][0], stopB: this.stops[a][1], ...(this.sc[a].on ? { scale: r4(this[a] + this.sl[a].dev - this.sl[a].ref), free: this.sl[a].free } : { scale: null }) });
+    const ax = (a) => ({ pos: r4(a === 'z' && this.nutShown() ? this.scaleAt('z') : this[a]), origin: r4(this.org[a]), act: true, ena: this.ena[a], stopA: this.stops[a][0], stopB: this.stops[a][1], ...(this.sc[a].on ? { scale: r4(this.scaleAt(a)), free: this.sl[a].free } : { scale: null }) });
     const p = this.prompt(), alarm = this.alarm(), names = this.names(), hold = this.holdState(), prg = this.mode === 9 && this.wanted && this.scan && this.scan.spindle;
     const st = {
       t: 'st', on: this.locked, sync: this.on && this.mnRun && this.mnRun.wait ? Math.max(1, Math.floor(this.mnRun.wait * 2400)) : 0, mode: this.mode, modeName: MODE_NAMES[this.mode], measure: this.measure,
@@ -1700,7 +1738,7 @@ export class H5Sim {
       num: { active: !!this.num, raw: this.num ? this.num.raw : 0, value: this.num ? this.num.value : 0, text: this.num ? this.num.text : '' },
       end: this.end, done: this.done, take: this.done === 2 ? r4(this.take) : 0, phase: this.phase()[0], state: this.phase()[1], pbp: this.pbpView(), away: this.awayView(), left: this.pickLeft, sharp: this.sharp, finish: this.finish,
       maxRpm: (this.mode === 7 || (this.manual() && this.mn.sel === 't' && this.mode < 2)) && this.pitch ? Math.min(9999, Math.floor(RAPID_MM_S * 60 / (Math.abs(this.pitch) * this.starts))) : 0, ratioSet: this.ratioSet && this.cone > 0,
-      ...(this.sc.x.on || this.sc.z.on ? { sc: { x: this.sc.x.mm, z: this.sc.z.mm, xrev: this.sc.x.rev, zrev: this.sc.z.rev, sep: this.sc.sep, limit: this.sc.limit, wait: this.sc.wait } } : {}),
+      ...(this.sc.x.on || this.sc.z.on || this.sc.nut ? { sc: { x: this.sc.x.mm, z: this.sc.z.mm, xrev: this.sc.x.rev, zrev: this.sc.z.rev, sep: this.sc.sep, limit: this.sc.limit, wait: this.sc.wait, nut: this.sc.nut } } : {}),
       ...(alarm ? { alarm } : {}), ...(this.carLock ? { cl: true } : {}), ...(this.md ? { md: this.md, mdNow: this.mdNow } : {}), ...(this.manual() ? { man: this.manView() } : {}),
       lim: { chuck: this.limShown(0), tail: this.limShown(1), xout: this.limShown(2), ok: this.limitsOk }, zero: { ...this.zero }, rough: this.rough ? 'steps' : 'along',
       cutoff: this.cutoff && this.mode === 6, blade: this.blade, peck: this.peck, len: this.len, edge: this.edgeTail ? 'tail' : 'chuck',
