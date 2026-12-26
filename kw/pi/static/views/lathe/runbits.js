@@ -34,6 +34,6 @@ export function runButtons(L, st) {
 }
 // what the big button says while the ELS waits: the tool is away, or it asks before it moves
 export function awayCap(st) {
-  const a = away(st); if (a.ask === 'away') return cap('green', 'START on the panel', 'the tool drives away. Is the way clear?'); if (a.ask === 'back' || a.on && st.setup) return cap('green', 'START on the panel', `back to the cut${a.op ? `, pass ${a.op}` : ''}. Is the way clear?`);
-  if (a.on) return cap('white', 'TOOL AWAY', 'measure, then BACK TO CUT'); return null;
+  const a = away(st); if (a.ask === 'away') return cap('green', 'START on the panel', 'drives away. Way clear?'); if (a.ask === 'back' || a.on && st.setup) return cap('green', 'START on the panel', `back to the cut${a.op ? `, pass ${a.op}` : ''}`);
+  if (a.on) return cap('white', 'TOOL AWAY', 'then BACK TO CUT'); return null;
 }

@@ -9,16 +9,18 @@ import { fold } from './fold.js';
 import { pullNumber } from './gestures.js';
 
 export function numberTile(t) {
-  const b = h('button', { 'data-size': t.k, disabled: t.edit === false ? true : null, onclick: t.tap }, h('span', {}, t.label, t.calc ? h('em', {}, 'calc') : null), h('b', {}, t.value ?? 'add'), t.sub ? h('i', {}, t.sub) : null);
+  const b = h('button', { 'data-size': t.k, disabled: t.edit === false ? true : null, onclick: t.tap }, h('span', {}, t.label, t.calc ? h('em', {}, 'calc') : null), h('b', {}, t.value ?? 'not set'), t.sub ? h('i', {}, t.sub) : null);
   if (t.edit !== false && t.pull) pullNumber(b, t.pull);
   return h('div.sz' + (t.calc ? '.calc' : '') + (t.make ? '.has' : '') + (t.value === null || t.value === undefined ? '.blank' : ''), {}, b, t.make ? h('button.szlock.follow', { 'data-calc': t.k, 'data-noswipe': 1, 'aria-label': `Work out ${t.label} from the others`, onclick: t.make }, 'calc') : null);
 }
 
+// three calm groups, always in this order and place: the sizes (with what belongs to them), the row of buttons (MORE, PASS BY PASS, TOOL AWAY), the settings. MORE
+// takes the place of the settings while it is open, so nothing is ever half visible. The foot (one line, CLEAR, the big button) is the same on every tab.
 export function paintCut(ed, side, C) {
-  const body = h('div.cutbody.scroll'), again = () => ed.paint();
-  body.append(h('div.secinfo' + (C.info.warn ? '.warn' : ''), { 'data-k': 'cutinfo' }, h('b', {}, C.name), C.info && C.info.text ? ` · ${C.info.text}` : ''));
-  body.append(h('div.secsizes', {}, C.numbers.map(numberTile)), ...(C.actions || []));
-  if (C.more && C.more.length) { const [b, ...rest] = fold(`cut-${C.id}`, h('div.secsizes', {}, C.more.map((q) => (q.nodeType ? q : numberTile(q)))), again); body.append(C.bar && C.bar.length ? h('div.cutbar', {}, b, ...C.bar) : b, ...rest); } else if (C.bar && C.bar.length) body.append(h('div.cutbar', {}, ...C.bar));
-  body.append(h('div.ltiles.cutset', {}, setupTiles(C.settings || {})));
-  side.append(h('div.secpanel.cut', { 'data-k': 'cut', 'data-cut': C.id }, body, ...(C.foot || [])));
+  const foot = C.foot || [], body = h('div.cutbody.scroll'), again = () => ed.paint(), bar = C.bar || [];
+  const sizes = h('div.cutg.sizes', {}, h('div.secinfo' + (C.info.warn ? '.warn' : ''), { 'data-k': 'cutinfo' }, h('b', {}, C.name), C.info && C.info.text ? ` \u00b7 ${C.info.text}` : ''), h('div.secsizes' + (C.numbers.length > 4 && !C.numbers.some((n) => n.make) ? '.many' : ''), {}, C.numbers.map(numberTile)), ...(C.actions || []));
+  let third = h('div.ltiles.cutset', {}, setupTiles(C.settings || {})), row = bar;
+  if (C.more && C.more.length) { const [b, ...rest] = fold(`cut-${C.id}`, h('div.secsizes' + (C.more.length > 4 ? '.many' : ''), {}, C.more.map((q) => (q.nodeType ? q : numberTile(q)))), again); row = [b, ...bar]; if (rest.length) third = h('div.cutg.more', {}, ...rest); }
+  body.append(sizes, ...(row.length ? [h('div.cutbar', {}, ...row)] : []), third);
+  side.append(h('div.secpanel.cut', { 'data-k': 'cut', 'data-cut': C.id }, body, ...(foot.some((e) => e && e.classList && e.classList.contains('lsay')) ? [] : [h('div.lsay.none')]), ...foot));
 }

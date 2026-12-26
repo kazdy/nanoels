@@ -22,14 +22,14 @@ export function chamferPanel(L) {
   const edge = () => { const part = L.bar().part, z = part ? part.faceZ() : 0, d = !part ? 0 : C.out ? part.at(z + 0.1) : part.wall(z + 0.1); return d > 0 ? { d: Math.round(d * 1000) / 1000, z } : null; };
   // '' or why there is nothing to cut at this place
   const noEdge = () => { const part = L.bar().part, f = L.bar().z0; if (C.d === null || !part) return ''; if (C.z < f - 0.05) return `Nothing to cut here: the bar starts at Z ${short(f)}. Is that right? Tap BAR`; if (!C.c || !C.out || !part.known || C.z < f + 0.05) return ''; return part.at(C.z - 0.1) >= C.d - 0.02 ? `There is no edge at Z ${short(C.z)}: the bar is Ø${short(part.at(C.z - 0.1))} in front of it too` : ''; };
-  const askD = async () => { const v = await numpad({ title: C.out ? 'Ø at the edge' : 'Hole Ø', unit: 'mm', value: C.d ?? '', here: { label: 'IT IS HERE', pos: () => `Ø${num(dia(L.st.x.pos))}` } }); if (v === 'here') put({ d: +dia(L.st.x.pos).toFixed(3), from: false }); else if (v > 0) put({ d: v, from: false }); };
+  const askD = async () => { const v = await numpad({ title: C.out ? 'Ø at the edge' : 'Hole Ø', unit: 'mm', value: C.d ?? '', here: { label: 'SET HERE', pos: () => `Ø${num(dia(L.st.x.pos))}` } }); if (v === 'here') put({ d: +dia(L.st.x.pos).toFixed(3), from: false }); else if (v > 0) put({ d: v, from: false }); };
   const askC = async () => { const v = await numpad({ title: 'How big is the chamfer?', unit: 'mm', value: C.c ?? '', check: (q) => (C.d && C.out && q > C.d / 2 ? 'More than the part has' : q > 20 ? 'Use Taper for that' : null) }); if (v > 0) put({ c: v }); };
-  const askZ = async () => { const v = await numpad({ title: 'Z of the edge', unit: 'mm', allowNeg: true, value: C.z, hint: '0 = the face of the part', chips: [{ label: '0 = face', value: 0 }], here: { label: 'IT IS HERE', pos: () => `Z ${num(L.st.z.pos)}` } }); if (v === 'here') put({ z: +L.st.z.pos.toFixed(3) }); else if (typeof v === 'number') put({ z: v }); };
+  const askZ = async () => { const v = await numpad({ title: 'Z of the edge', unit: 'mm', allowNeg: true, value: C.z, hint: '0 = the face of the part', chips: [{ label: '0 = face', value: 0 }], here: { label: 'SET HERE', pos: () => `Z ${num(L.st.z.pos)}` } }); if (v === 'here') put({ z: +L.st.z.pos.toFixed(3) }); else if (typeof v === 'number') put({ z: v }); };
   const set = (st) => C.d !== null && C.c > 0 && st.mode === MODE.TAPER;
   const busy = () => L.st && (L.st.on || L.st.paused);
   const pullOf = (k, v, min, max, step = 0.1) => () => (busy() || v === null ? null : { value: v, step, min, max, set: (q) => { put({ [k]: q, ...(k === 'd' ? { from: false } : {}) }); return true; } });
   const model = () => {
-    const numbers = [{ k: 'd', label: C.out ? 'edge Ø' : 'hole Ø', value: C.d === null ? null : num(C.d), edit: !busy(), tap: askD, pull: pullOf('d', C.d, 0.1, MAX_DIA) }, { k: 'z', label: 'edge Z', value: num(C.z), edit: !busy(), tap: askZ, pull: pullOf('z', C.z, -MAX_Z, MAX_Z) },
+    const numbers = [{ k: 'z', label: 'edge Z', value: num(C.z), edit: !busy(), tap: askZ, pull: pullOf('z', C.z, -MAX_Z, MAX_Z) }, { k: 'd', label: C.out ? 'edge Ø' : 'hole Ø', value: C.d === null ? null : num(C.d), edit: !busy(), tap: askD, pull: pullOf('d', C.d, 0.1, MAX_DIA) },
       { k: 'c', label: 'size × 45°', value: C.c ? num(C.c, 2) : null, edit: !busy(), tap: askC, pull: pullOf('c', C.c || null, 0.1, 20, 0.1) }, { k: 'side', label: 'which edge', value: C.out ? 'outside' : 'hole', edit: !busy(), tap: flip }];
     const miss = [C.d === null && (C.out ? 'edge Ø' : 'hole Ø'), !C.c && 'size'].filter(Boolean); return { numbers, miss, tell: miss.length ? `Set ${miss.join(' and ')}` : '' };
   };
@@ -43,7 +43,7 @@ export function chamferPanel(L) {
       if (ok && st.done === 1) { side.append(h('div.lhead', {}, h('b.secname', {}, 'Chamfer')), h('div.lsay.done', {}, h('b', {}, 'Done.'), h('i', {}, 'Bigger? Choose the size, then START')), h('div.lact', {}, main('NEXT EDGE', 'its Ø, then START', () => app.lathe.openChamfer(), '.two'))); return; }
       // the four usual sizes sit in the row of TOOL AWAY: the column holds a two-line warning as well
       const chips = [0.3, 0.5, 1, 2].map((v) => h('button.cutact.chipn' + (C.c === v ? '.sel' : ''), { 'data-chip': v, onclick: () => put({ c: v }) }, short(v)));
-      const say = ne ? h('div.lsay', {}, h('i.warn', {}, ne)) : null;
+      const say = null;      // the top line says it once
       const big = !ok ? cap('white', 'SET THE NUMBERS', M.miss.join(', ')) : awayCap(st) || (ne ? main('WHERE IS THE EDGE?', `Z ${short(C.z)}`, askZ) : startCap(st));
       paintCut(L.ed, side, { id: 'chamfer', name: `Chamfer ${C.out ? 'outside' : 'inside'}`, info: { warn: false }, numbers: M.numbers, actions: [], bar: [...chips, ...runButtons(L, st)], more: [], settings: settingsOf(L, { ...st, aux: C.out }),
         foot: [...(say ? [say] : []), h('div.lact', {}, h('button.ltype', { onclick: () => app.lathe.openChamfer() }, 'NEXT', h('span', {}, 'edge')), big)] });

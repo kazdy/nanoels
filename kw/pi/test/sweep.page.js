@@ -47,7 +47,7 @@ window.sweep = async (tab, cfg = {}) => {
       const ids = base === 'cutoff' ? [r[2], 'len', r[3]] : base === 'groove' ? [r[2], r[3]] : [r[0], r[1], r[2], r[3]];
       for (const k of ids) { const D = s.dims.find((q) => q.id === k); if (!D) { bad.push(`${k} is not on the drawing`); continue; } const t = tileOf(k); if (!t && !(base === 'thread' && (k === r[2] || k === r[3]))) { bad.push(`${k} has no tile`); continue; }
         if (t && D.value != null && D.state !== 'empty') { const tv = t.querySelector('b').innerText.replace('\u2212', '-'); if (Math.abs(Number(tv) - Number(String(D.value).replace('\u2212', '-'))) > 0.002) bad.push(`${k}: tile says ${tv}, drawing says ${D.value}`); }
-        if (t && D.state === 'empty' && !/add/.test(t.querySelector('b').innerText)) bad.push(`${k}: empty on the drawing, ${t.querySelector('b').innerText} on the tile`); }
+        if (t && D.state === 'empty' && !/add|not set/.test(t.querySelector('b').innerText)) bad.push(`${k}: empty on the drawing, ${t.querySelector('b').innerText} on the tile`); }
       const going = /SET THE NUMBERS/.test(sideT), start = /START on the panel|PECK|PASSES|TOO DEEP|CHANGE (THE )?END|GO TO|NEXT PASS|TOOL AWAY|BACK TO CUT/.test(sideT);
       if (step && !going) bad.push('numbers are missing but the button does not say so'); if (!step && going) bad.push('SET THE NUMBERS although every number is there');
       if (!step && !start) bad.push('everything is set and there is no START in the column');

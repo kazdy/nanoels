@@ -4,7 +4,9 @@
 import { h, numpad, toast } from '../../ui.js';
 import { METRIC } from '../../threads.js';
 import { MODE, num, short, stopOf, KEYS, pickOf, tapLine } from './model.js';
-import { tile, main, cap } from './cycle.js';
+import { main, cap } from './cycle.js';
+import { pickMaterial } from './pickers.js';
+import { paintCut } from '../../editor/cut.js';
 import { chuckOf } from './scene.js';
 import { toolIcon } from '../../tooldraw.js';
 import { editor } from '../../editor/editor.js';
@@ -75,15 +77,16 @@ export function tapPanel(L) {
     get deep() { return deep; },
     key: (st) => { const t = st.tap || {}; return JSON.stringify([st.on, st.paused, st.reset, t.fwd, t.back, t.rpm, t.len, t.phase, t.go, t.stuck, t.ask, t.left, st.pitch, st.pick, st.end, inside(st), st.sp && st.sp.auto, app.active, app.workMaterial, T]); },
     paint(side, st) {
-      const t = st.tap; if (!t) return; if (st.on || st.paused) { paintRun(side, st); return; } const q = now(st), cv = h('canvas'), m = mat(); requestAnimationFrame(() => toolIcon(cv, shape(q), { pad: 3 }));
-      side.append(h('div.ltiles', {}, tile('turns forward', t2(t.fwd), 'then', askFwd), tile('turns back', t.back > 0 ? t2(t.back) : 'none', t.back > 0 ? 'breaks the chip' : 'in one go', askBack, t.back > 0 ? '' : '.word.none'),
-        tile('speed, rpm', String(t.rpm), `${m ? m.name.split(' ')[0] : 'steel'}: about ${tapRpm(q.d, m)}`, askRpm), tile(q.kind === 'die' ? 'thread length' : 'thread depth', t.len == null ? 'open' : short(t.len), t.len == null ? 'until BACK OUT' : `${t2(turnsFor(t.len, q.pitch) || 0)} turns`, askLen, t.len == null ? '.word.none' : ''),
-        h('button.lt.pic', { 'data-k': 'tapdie', onclick: pick }, cv, h('div', {}, h('span', {}, q.kind === 'die' ? 'die' : 'tap'), h('em', {}, q.known ? `${labelOf(q.d, q.pitch)}${q.left ? ' left' : ''}` : 'choose'))), wayTile('tool')));
-      if (!q.known) { side.append(h('div.lsay', {}, h('b', {}, 'Which tap or die?'), h('i', {}, 'It gives the pitch, the speed and the drill')), h('div.lact', {}, main('PICK THE THREAD', 'M3 to M12', pick, '.two'))); return; }
-      const w = hint(st, q);
-      if (inside(st) && !t.ask) { side.append(h('div.lsay', {}, h('i.warn', {}, `Stopped ${num(t.at, 1)} turns in the thread`)), h('div.lact', {}, h('button.tapout.primary', { onclick: out }, h('b', {}, 'BACK OUT'), h('span', {}, 'asks first, then START turns the chuck back')))); return; }
-      side.append(h('div.lsay', {}, h('b', {}, q.kind === 'die' ? `Bar Ø${barFor(q.d, q.pitch)}, chamfer, oil` : `Drill Ø${drillFor(q.d, q.pitch)}, chamfer, oil`), w ? h('i.warn', {}, w) : h('i', {}, 'Leave the tailstock clamp open')));
-      side.append(h('div.lact', {}, inside(st) || t.ask === 'out' ? h('button.tapout.primary', { onclick: out }, h('b', {}, 'BACK OUT'), h('span', {}, 'turns the chuck now')) : null, st.sp && st.sp.auto === false ? cap('white', 'SPINDLE to ELS', 'then START') : st.reset ? cap('white', 'RESET on the panel', 'once, then START') : cap('green', t.ask ? 'START turns the chuck' : 'START on the panel', t.ask === 'out' ? 'backwards' : t.ask ? `${t2(t.fwd)} forward, ${t.back > 0 ? `${t2(t.back)} back` : 'not back'}` : 'asks first')));
+      const t = st.tap; if (!t) return; if (st.on || st.paused) { paintRun(side, st); return; } const q = now(st), m = mat(), w = q.known ? hint(st, q) : '', stuck = q.known && inside(st) && !t.ask;
+      // the same column as every cut: the numbers, one row, the settings, the foot
+      const N = (k, label, value, tap, sub) => ({ k, label, value, sub, edit: true, tap });
+      const numbers = [N('tapdie', q.kind === 'die' ? 'die' : 'tap', q.known ? `${labelOf(q.d, q.pitch)}${q.left ? ' left' : ''}` : null, pick), N('tlen', q.kind === 'die' ? 'thread length' : 'thread depth', t.len == null ? 'open' : short(t.len), askLen), N('fwd', 'turns forward', t2(t.fwd), askFwd), N('back', 'turns back', t.back > 0 ? t2(t.back) : 'none', askBack)];
+      const settings = { material: { value: m ? m.name.split(' ')[0] : 'choose', sub: m ? '' : 'for the speed', warn: !m, word: true, tap: () => pickMaterial(L) }, feed: { label: 'pitch', value: q.known ? short(q.pitch, 3) : '—', sub: 'mm per turn' }, speed: { value: `${t.rpm} rpm`, sub: `about ${tapRpm(q.d, m)}`, warn: t.rpm > tapRpm(q.d, m) * 1.4, tap: askRpm } };
+      const out2 = h('button.tapout.primary', { onclick: out }, h('b', {}, 'BACK OUT'), h('span', {}, stuck ? 'asks first' : 'turns the chuck now'));
+      const say = !q.known ? h('div.lsay', {}, h('i', {}, 'Which tap or die? It gives the pitch, the speed and the drill')) : stuck ? h('div.lsay', {}, h('i.warn', {}, `Stopped ${num(t.at, 1)} turns in the thread`)) : h('div.lsay', {}, h('b', {}, q.kind === 'die' ? `Bar Ø${barFor(q.d, q.pitch)}` : `Drill Ø${drillFor(q.d, q.pitch)}`), w ? h('i.warn', {}, w) : h('i', {}, 'chamfer, oil, clamp open'));
+      const big = !q.known ? main('PICK THE THREAD', 'M3 to M12', pick, '.two') : stuck ? out2 : st.sp && st.sp.auto === false ? cap('white', 'SPINDLE to ELS', 'then START') : st.reset ? cap('white', 'RESET on the panel', 'once, then START') : cap('green', t.ask ? 'START turns the chuck' : 'START on the panel', t.ask === 'out' ? 'backwards' : t.ask ? `${t2(t.fwd)} forward, ${t.back > 0 ? `${t2(t.back)} back` : 'not back'}` : 'asks first');
+      paintCut(L.ed, side, { id: 'tap', name: q.known ? name(q) : 'Tap or die', info: { warn: false }, numbers, bar: [h('button.cutact', { 'data-k': 'way', onclick: () => L.way('tool') }, 'CUT WITH A TOOL')], more: [], settings,
+        foot: [say, h('div.lact', {}, inside(st) || t.ask === 'out' ? (stuck ? null : out2) : null, big)] });
     },
     strip(st) { const t = st.tap || {}, f = t.turns ? Math.max(0, Math.min(1, t.phase === 'out' || t.go === 'out' ? 1 : t.at / t.turns)) : 0, q = now(st); return { text: name(q), n: t.turns ? 1 : 0, i: 0, f }; },
     line: (st) => ({ own: tapLine(st, now(st)) }),

@@ -61,8 +61,8 @@ export function pointList(app) {
   const name = () => { let n = 1; while (P.pts.some((p) => p.name === `P${n}`)) n++; return `P${n}`; };
   P.canUndo = P.hist.canUndo;
   P.addHere = () => { if (st()) P.change([...P.pts, { name: name(), d: +hereD().toFixed(3), z: +hereZ().toFixed(3) }]); };
-  P.askD = (v = '', extra = {}) => numpad({ title: 'Ø of the point', unit: 'mm', value: v ?? '', check: (q) => (q > MAX_DIA ? `The lathe swings ${MAX_DIA} mm at most` : q <= 0 ? 'More than 0, please' : null), here: { label: 'Ø HERE', pos: () => `Ø${num(hereD())}` }, ...extra }).then((q) => val(q, hereD()));
-  P.askZ = (v = '', extra = {}) => numpad({ title: 'Z of the point', unit: 'mm', allowNeg: true, value: v ?? '', hint: 'from the face, + towards the chuck', check: (q) => (Math.abs(q) > 600 ? 'Z is outside the lathe' : null), here: { label: 'Z HERE', pos: () => `Z ${num(hereZ())}` }, ...extra }).then((q) => val(q, hereZ()));
+  P.askD = (v = '', extra = {}) => numpad({ title: 'Ø of the point', unit: 'mm', value: v ?? '', check: (q) => (q > MAX_DIA ? `The lathe swings ${MAX_DIA} mm at most` : q <= 0 ? 'More than 0, please' : null), here: { label: 'SET HERE', pos: () => `Ø${num(hereD())}` }, ...extra }).then((q) => val(q, hereD()));
+  P.askZ = (v = '', extra = {}) => numpad({ title: 'Z of the point', unit: 'mm', allowNeg: true, value: v ?? '', hint: 'from the face, + towards the chuck', check: (q) => (Math.abs(q) > 600 ? 'Z is outside the lathe' : null), here: { label: 'SET HERE', pos: () => `Z ${num(hereZ())}` }, ...extra }).then((q) => val(q, hereZ()));
   P.addTyped = async () => { const d = await P.askD('', { hint: 'Cancel = a point without a Ø' }), z = await P.askZ('', { hint: 'from the face. Cancel = a point without Z' }); if (d === null && z === null) return; P.change([...P.pts, { name: name(), d, z, ...(d === null ? {} : { ld: true }), ...(z === null ? {} : { lz: true }) }]); };
   P.put = (i, o) => P.change(P.pts.map((p, n) => (n === i ? { ...p, ...o } : p)));
   // a typed number is locked. Two points of one cylinder (or of one shoulder) that a tag names together change together
@@ -71,7 +71,7 @@ export function pointList(app) {
   // ---------------------------------------------------------------- helper lines: { id, z } or { id, d }
   P.setLine = (id, o, live = null) => { if (live ? !live.on : true) keep(); if (live) live.on = true; P.lines = id === null ? [...P.lines, { id: 1 + Math.max(0, ...P.lines.map((l) => l.id)), ...o }] : P.lines.map((l) => (l.id === id ? { ...l, ...o } : l)); store(); tell(); };
   P.dropLine = (id) => { keep(); P.lines = P.lines.filter((l) => l.id !== id); P.sel = null; store(); tell(); undoToast('The helper line is gone', P.undo); };
-  P.askLine = async (l) => { const z = l.z !== undefined, v = z ? await P.askZ(l.z ?? '', { title: 'Where is the line?', here: { label: 'WHERE THE TOOL IS', pos: () => `Z ${num(hereZ())}` } }) : await P.askD(l.d ?? '', { title: 'Which Ø has the line?', here: { label: 'WHERE THE TOOL IS', pos: () => `Ø${num(hereD())}` } }); if (v !== null) P.setLine(l.id ?? null, z ? { z: r3(v) } : { d: r3(v) }); };
+  P.askLine = async (l) => { const z = l.z !== undefined, v = z ? await P.askZ(l.z ?? '', { title: 'Where is the line?', here: { label: 'SET HERE', pos: () => `Z ${num(hereZ())}` } }) : await P.askD(l.d ?? '', { title: 'Which Ø has the line?', here: { label: 'SET HERE', pos: () => `Ø${num(hereD())}` } }); if (v !== null) P.setLine(l.id ?? null, z ? { z: r3(v) } : { d: r3(v) }); };
 
   // The bar: where it starts in Z and how thick it is. One sheet for both, it stays open so both can be set; the values follow the tool.
   P.barSheet = () => {
