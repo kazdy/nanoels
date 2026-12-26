@@ -101,6 +101,8 @@ export class Els {
   code(n) { return this.cmd({ t: 'act', code: n, press: true }); }   // buttons of the KW screens (342 new part, 343 one more pass, ...)
   pos(axis, pos) { return this.cmd({ t: 'pos', axis, pos }); }   // this place has this position; X: radius with sign
   setup(o) { return this.cmd({ t: 'setup', ...(this.material ? { material: this.material() } : {}), ...o }); }   // whole cycle: mode, pitch, starts, passes, aux, pick, zr, zl, xo, xi; the material (steel | alu) goes with it for the depth guard, still = Ø that is still on a cone
+  pbp(o) { return this.cmd({ t: 'pbp', ...o }); }                                      // PASS BY PASS: { on } and / or { take } (Ø of the next pass, Face: mm, Thread: 0 = the ELS suggests)
+  away() { return this.code(1291); }                                                   // TOOL AWAY / BACK TO CUT: while it cuts it goes at once, standing it only asks (START answers)
   deepOk() { return this.cmd({ t: 'deepok' }); }                                       // after "too deep": the passes (CUTOFF: the peck) that the ELS asked for
   passLimit(o) { return this.cmd({ t: 'passlimit', ...o }); }                          // { steel, alu }: most Ø per pass, 0.2 to 20
   limit(which, o = { here: true }) { return this.cmd({ t: 'limit', which, ...o }); }   // chuck | tail | xout: { here:true } | { pos } | { clear:true }

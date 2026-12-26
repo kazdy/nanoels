@@ -39,7 +39,7 @@ test('short bar, drive away, Z = 0: nothing moves against the tool', async ({ ap
   await quiet(page); await page.evaluate(() => kwApp.points.change([{ name: 'P1', d: 30, z: -10 }], '', 60, 0));
   await drive(page, 40, -30); await here(page, -30);
   const before = await bar(page); expect(before.face - -30).toBe(30);
-  await page.getByRole('button', { name: 'Z = 0', exact: true }).click();
+  await page.getByRole('button', { name: 'SET Z', exact: true }).click(); await page.locator('.side .zt').click(); for (const k of ['0']) await page.locator(`#layer .np-key[data-k="${k}"]`).click(); await page.locator('#layer .row.end button').last().click();      // TYPE: this place is Z 0, the tool does not touch the face
   await here(page, 0);
   const after = await bar(page);
   expect(after.face - 0).toBe(30);                               // the bar is as far from the tool as before
@@ -116,7 +116,7 @@ test('MANUAL: the small screen cannot choose a cycle, a program or a thread cycl
   for (const code of [98, 99, 101, 102, 100, 105, 290, 380]) { await run('S.panel(a[0], true); S.panel(a[0], false)', code); expect(await st(), `code ${code}`).toEqual(was); await expect.poll(() => page.evaluate(() => kwApp.sim.prompt().text)).toBe('Turn MODE to AUTO for this'); }
   expect(await page.evaluate(() => kwApp.els.setup({ mode: 7, pitch: 1.5 }).then(() => 'ok', (e) => e.message))).toContain('Turn MODE to AUTO'); expect(await st()).toEqual(was);
   await page.evaluate(() => kwApp.go('lathe')); await expect(page.locator('.view.on')).toHaveAttribute('data-v', 'dro');
-  await page.locator('.dro').getByRole('button', { name: 'MORE' }).click(); await page.getByRole('button', { name: /ZEROS & LIMITS/ }).last().click(); await expect(page.getByText('Drive close to the jaws')).toBeVisible(); await page.getByRole('button', { name: 'CLOSE', exact: true }).click(); await expect(page.locator('.view.on')).toHaveAttribute('data-v', 'dro');
+  await page.locator('.dro').getByRole('button', { name: 'MORE' }).click(); await page.getByRole('button', { name: /ZEROS & LIMITS/ }).last().click(); await expect(page.locator('.side .zp')).toContainText('Limits · optional'); await expect(page.locator('.side .zr.sel')).toHaveCount(1); await page.getByRole('button', { name: 'DONE', exact: true }).click(); await expect(page.locator('.view.on')).toHaveAttribute('data-v', 'dro');
   await run("S.setMode('auto')"); await expect(page.locator('.view.on')).toHaveAttribute('data-v', 'lathe'); await expect(page.locator('.ltabs [data-t="feed"]')).toBeHidden(); await run('S.panel(97, true)'); expect((await st())[0]).toBe(4);
   await run('S.setMode(null)');
 });

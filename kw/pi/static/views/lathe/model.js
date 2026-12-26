@@ -105,7 +105,7 @@ export { prepDia, halfAngle, taperLabel as taperName };
 // what the Carriage Lock stops: everything that moves along Z. A groove and feed X go on
 export const needsZ = (st) => [MODE.FEED, MODE.PROGRAM, MODE.TAPER, MODE.TURN, MODE.FACE, MODE.THREAD].includes(st.mode) || st.mode === MODE.CUT && !!st.cutoff;
 const progTitle = (st) => (st.gc && st.gc.prog) || '';
-export function describe(st, connected = true, x = {}) {
+function describeBase(st, connected = true, x = {}) {
   if (!connected || !st) return { state: 'NO LINK', cls: 'nolink', line: 'No link to the lathe control. The machine works on its own panel: use START and STOP there.', kind: 'warn' };
   const alarm = st.alarm || (st.estop ? st.prompt || 'E-STOP is pressed' : '');
   if (alarm) return { state: 'ALARM', cls: 'alarm', line: alarm, kind: 'alarm' };
@@ -134,7 +134,7 @@ export function describe(st, connected = true, x = {}) {
   }
   if (st.mode === MODE.TAP) return tapLine(st);
   if (!passMode(st.mode)) return S.wait ? D('IDLE', 'idle', `${spin}, then START feeds along ${st.mode === MODE.XFEED ? 'X' : 'Z'}`, 'warn') : D('READY', 'ready', `START feeds along ${st.mode === MODE.XFEED ? 'X' : 'Z'}, ${short(Math.abs(st.pitch))} mm per turn, until STOP${stopOf(st, 'zl') !== null ? ' or the end Z' : ''}`);
-  const lim = st.lim && st.lim.ok === false && (st.lim.chuck != null || st.lim.tail != null || st.lim.xout != null);
+  const lim = !x.manual && st.lim && st.lim.ok === false && (st.lim.chuck != null || st.lim.tail != null || st.lim.xout != null);
   const step = jobStep(st);
   if (step) return D('SET UP', 'idle', `START does nothing yet. ${stepWords(st, step)}`);
   if (st.deep && st.done !== 1) return D('SET UP', 'idle', st.deep.ask, 'warn');      // the ELS would refuse START: a pass deeper than the machine allows. It says how many passes (or which peck) would do
@@ -145,7 +145,17 @@ export function describe(st, connected = true, x = {}) {
   if (st.maxRpm > 0 && st.rpm > st.maxRpm) return D('SET UP', 'idle', `Too fast for this pitch: turn SPEED below ${st.maxRpm} rpm`, 'warn');
   const r = roles(st), xs = stopOf(st, r[2]), zs = st.mode === MODE.CUT ? null : stopOf(st, r[0]), n = st.cutoff ? 'the part off' : `${st.passes} ${st.passes === 1 ? 'pass' : 'passes'}`;
   const back = st.end === 'stopped' || st.end === 'estop' || st.end === 'error' ? 'Stopped, not finished. ' : '';
+  if (st.pbp && st.pbp.next != null && st.pbp.take > 0) return D('READY', 'ready', `${back}START cuts ${st.pbp.last ? 'the last pass' : `pass ${st.pbp.n + 1}`}, to ${st.mode === MODE.FACE ? 'Z' : 'Ø'}${short(st.pbp.next)}${st.setup ? '' : '. The first START shows the way'}`);
   return D('READY', 'ready', st.setup ? `START: the tool goes to Ø${short(dia(xs))}${zs === null ? '' : `, Z ${short(zs)}`}, cuts ${n}. Is the way clear?` : `${back}START shows the way, START again cuts ${n}`);
+}
+// The same words as the Nextion (kwPhase in h5/kw_glue.h): READY, CUTTING 2 of 5, GOING BACK, NEXT PASS?, TOOL AWAY, STOPPED. The sentence stays the screen's own,
+// except while the tool is away or asks before it moves: then it is the sentence of the ELS.
+const PHASE_CLS = { cutting: 'run', approach: 'run', back: 'run', away: 'pause', held: 'pause', next: 'ready', ready: 'ready', done: 'done', stopped: 'idle' };
+export function describe(st, connected = true, x = {}) {
+  const d = describeBase(st, connected, x); if (!connected || !st || !passMode(st.mode) || st.mode === MODE.TAP || typeof st.state !== 'string' || !st.state) return d;
+  const a = st.away || {}; if (!['READY', 'RUNNING', 'PAUSED', 'DONE', 'IDLE'].includes(d.state) && !(d.state === 'SET UP' && (a.on || a.ask))) return d;
+  const kind = a.on || a.ask ? 'ask' : d.kind, line = (a.on || a.ask || st.trip) && st.prompt ? st.prompt : d.line;
+  return { ...d, state: st.state, cls: PHASE_CLS[st.phase] || d.cls, kind, line };
 }
 // TAP / DIE, by itself or as G84.1 of a program: the same words everywhere. q = { kind, d, pitch, known } when the tailstock tool is known
 const turn = (v) => `${short(v, 2)} ${v === 1 ? 'turn' : 'turns'}`;

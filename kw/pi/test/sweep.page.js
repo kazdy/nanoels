@@ -25,7 +25,7 @@ window.sweep = async (tab, cfg = {}) => {
     for (const i of given) sim.setStop(r[i], i < 2 ? T[i] : -T[i] / 2);
     await settle(); const st = L.st, s = L.view.s, step = M.jobStep(st), have = at(st), bad = [];
     const barTxt = document.querySelector('.lathe .barbtn')?.innerText.replace(/\s+/g, ' ') || '';
-    const line = document.querySelector('.lathe') && (app.ui?.line?.text || M.describe(st, true, {}).line), sideT = document.querySelector('.lathe .side').innerText.replace(/\s+/g, ' ');
+    const line = document.querySelector('.lathe') && (app.ui?.line?.text || (document.querySelector('#line .t') && document.querySelector('#line .t').innerText) || M.describe(st, true, {}).line), sideT = document.querySelector('.lathe .side').innerText.replace(/\s+/g, ' ');
     // what is drawn = what is written
     const out = M.outside(st), bar = (s.bar?.d ?? 0) / 2, bore = (s.bar?.bore ?? 0) / 2, lr = Math.abs(st.x.pos);
     const val = (q) => Number(String(q.value ?? '').replace('−', '-'));
@@ -37,13 +37,25 @@ window.sweep = async (tab, cfg = {}) => {
       if (q.state === 'empty' && q.r !== undefined && q.value != null) bad.push(`${q.label} empty with a value`);
     }
     if (!out && have[r[3]] !== null && have[r[2]] === null && Math.abs(bore - Math.abs(have[r[3]])) < 0.01) bad.push('hole drawn at the finished size');
-    // what is asked = what is missing
-    // a taper has no steps: its four numbers are tiles (editor/taper.js), a number that is missing is an empty tag and the column says how many are to give
-    const steps = base !== 'taper';
-    if (steps && step) { const ks = step.k === 'start' ? [r[0], r[2]] : [step.k]; for (const k of ks) if (KEYS.includes(k) && have[k] !== null) bad.push(`asks again for ${M.names(st)[r.indexOf(k)]} which is set`); }
-    const asked = s.dims.filter((q) => q.state === 'ask').map((q) => q.label); if (steps && step && !asked.length && !['thread', 'ratio'].includes(step.k)) bad.push(`asks for ${step.k}, nothing glows on the drawing`);
-    if (steps && step && /\?.*\?/.test(asked.join('|')) && step.k !== 'start') bad.push(`two sizes glow: ${asked}`);
-    if (!steps) {
+    // no tab has steps: every number is a tile of the column (editor/cut.js, taper.js, pass.js ...), a number that is missing is an empty tag and the column says what is to give
+    const numbered = base === 'taper';
+    const side = document.querySelector('.lathe .side'), tileOf = (k) => side && side.querySelector(`button[data-size="${k}"]`);
+    if (!numbered) {
+      const col = side && side.querySelector('[data-cut]'); if (!col && !(base === 'thread' && L.askWay)) bad.push('the column of the cut is not there');
+      if (/step \d of|SET .* HERE|BAR Ø IS HERE|PICK THE THREAD/.test(sideT)) bad.push('the old steps are still on the screen');
+      const glow = s.dims.filter((q) => (q.state === 'ask' || q.live) && q.id !== 'zpos'); if (glow.length) bad.push(`a size glows: ${glow.map((q) => q.label)}`);
+      const ids = base === 'cutoff' ? [r[2], 'len', r[3]] : base === 'groove' ? [r[2], r[3]] : [r[0], r[1], r[2], r[3]];
+      for (const k of ids) { const D = s.dims.find((q) => q.id === k); if (!D) { bad.push(`${k} is not on the drawing`); continue; } const t = tileOf(k); if (!t && !(base === 'thread' && (k === r[2] || k === r[3]))) { bad.push(`${k} has no tile`); continue; }
+        if (t && D.value != null && D.state !== 'empty') { const tv = t.querySelector('b').innerText.replace('\u2212', '-'); if (Math.abs(Number(tv) - Number(String(D.value).replace('\u2212', '-'))) > 0.002) bad.push(`${k}: tile says ${tv}, drawing says ${D.value}`); }
+        if (t && D.state === 'empty' && !/add/.test(t.querySelector('b').innerText)) bad.push(`${k}: empty on the drawing, ${t.querySelector('b').innerText} on the tile`); }
+      const going = /SET THE NUMBERS/.test(sideT), start = /START on the panel|PECK|PASSES|TOO DEEP|CHANGE (THE )?END|GO TO|NEXT PASS|TOOL AWAY|BACK TO CUT/.test(sideT);
+      if (step && !going) bad.push('numbers are missing but the button does not say so'); if (!step && going) bad.push('SET THE NUMBERS although every number is there');
+      if (!step && !start) bad.push('everything is set and there is no START in the column');
+      if (step && !/Set /.test(line)) bad.push(`numbers are missing, the top line says "${line}"`);
+      if (/SET THE NUMBERS/.test(sideT) && /START on the panel/.test(sideT)) bad.push('SET THE NUMBERS and START together');
+      const sc = side && side.querySelector('.cutbody'); if (sc && sc.scrollHeight > sc.clientHeight + 2) bad.push(`the column scrolls: ${String(sc.scrollHeight).replace(/\d/g, (d) => 'abcdefghij'[d])} of ${String(sc.clientHeight).replace(/\d/g, (d) => 'abcdefghij'[d])} ${[...sc.children].map((e) => e.className + ':' + String(e.offsetHeight).replace(/\d/g, (d) => 'abcdefghij'[d])).join(' ')} (a=0 b=1 ...) side ${side.className} ${[...side.children].map((e) => e.className + ':' + String(e.offsetHeight).replace(/\d/g, (d) => 'abcdefghij'[d])).join(' ')} ${String(side.offsetHeight).replace(/\d/g, (d) => 'abcdefghij'[d])}`);
+    }
+    if (numbered) {
       const D = (id) => s.dims.find((q) => q.id === id), T = M.taperInfo(st), ready = !step && !document.querySelector('.lathe .side .secinfo.warn');
       if (st.ratioSet === false && ((s.final && s.final.length) || (s.finalIn && s.finalIn.length))) bad.push('a taper is drawn although no angle is chosen');
       for (const id of ['near', 'far', 'len', 'ratio']) if (!D(id)) bad.push(`the ${id} of the taper is not on the drawing`);
@@ -56,10 +68,6 @@ window.sweep = async (tab, cfg = {}) => {
     for (const q of s.dims) if (q.type === 'dia' && q.z < (s.bar?.z0 ?? 0) - 0.01) bad.push(`${q.label} points at the air, Z ${q.z.toFixed(2)}`);
     for (const t of s.threads || []) if (Math.min(t.z0, t.z1) < (s.bar?.z0 ?? 0) - 0.01) bad.push('thread drawn in front of the face');
     { const Z = (l) => s.dims.find((q) => q.type === 'z' && q.label.startsWith(l)), a = Z('start Z'), b = Z('end Z'), left = tab === 'threadLeft'; if (a && b && (a.state === 'empty' || b.state === 'empty') && a.state !== 'ask' && b.state !== 'ask' && (left ? a.z < b.z : a.z > b.z)) bad.push('start Z and end Z are on the wrong sides'); }
-    // the big button never offers a size that makes no sense: it is off (disabled) and says why
-    const big = document.querySelector('.lathe .side .lmain'), offered = big && /HERE/.test(big.innerText) && !big.disabled;
-    if (offered && step && step.role !== undefined && step.k !== 'len') { const e = M.check(st, step.k, step.k[0] === 'x' ? dia(st.x.pos) : st.z.pos); if (e) bad.push(`button offers a wrong ${M.names(st)[step.role]} ${step.k[0] === 'x' ? dia(st.x.pos) : st.z.pos}`); }
-    if (offered && step && step.k === 'len' && st.z.pos <= f0) bad.push(`button offers a part length of ${st.z.pos}`);
     if (tab === 'groove' && !step && st.z.pos <= f0 && !document.querySelector('.lathe .side .warn')) bad.push('ready to groove in the air, no word about it');
     if (base === 'thread' && out && have[r[3]] !== null && have[r[2]] === null && bar <= Math.abs(have[r[3]]) + 0.01) bad.push('bar drawn at the root of the thread');
     // the bar: where it starts is one number for the drawing, the button and the hints
@@ -69,7 +77,6 @@ window.sweep = async (tab, cfg = {}) => {
     for (const c of clipped()) bad.push(`text cut off: ${c}`); for (const c of hiddenParts()) bad.push(`hidden: ${c}`); { const t = document.body.innerText; if (/Ø\s*Ø/.test(t)) bad.push(`Ø twice: ${t.match(/.{0,20}Ø\s*Ø.{0,20}/)[0].replace(/\s+/g, ' ')}`); }
     // picture
     const b = document.querySelector('.lathe .side .lmain'), bt = b ? b.innerText.replace(/\s+/g, ' ') : ''; TL.add(L.view.cv, name, `${step ? `${step.n}/${step.of} ${M.stepWords(st, step)}` : 'ready'}  | ${bt}`, bad, n); n++;
-    if (b && !b.disabled && /HERE/.test(bt)) { const mine = L.auto.typed(L.st); b.click(); await settle(); const now = at(L.st), may = step.k === 'start' ? [r[0], r[2]] : [step.k]; for (const k of KEYS) if (have[k] !== null && (mine.has(k) || !L.auto.from(L.st).has(k)) && (now[k] === null || Math.abs(now[k] - have[k]) > 1e-3)) { const nm = M.names(st)[r.indexOf(k)], said = document.body.innerText.includes(`${nm} `) && /is cleared/.test(document.body.innerText); if (!said || now[k] !== null && !L.auto.from(L.st).has(k)) bad.push(now[k] === null ? `button "${bt.replace(/ HERE.*/, ' HERE')}" wipes ${nm} without a word` : `button "${bt.replace(/ HERE.*/, ' HERE')}" overwrites ${nm}`); } document.querySelectorAll('.toast').forEach((e) => e.remove()); }
     rows.push({ tab: tab + (tag ? ` [${tag}]` : ''), name, step: step && step.k, line, side: sideT.slice(0, 260), bt, bar: s.bar, dims: s.dims.map((q) => [q.label, q.value, q.state, q.type === 'dia' ? 2 * q.r : q.z]), bad });
   }
   return { rows, sheets: TL.sheets() };
@@ -168,7 +175,7 @@ window.sweepZero = async () => {
   // twice in a row
   await put(-30); await app.touchOff('z', 0, { scope: 'all' }); await wait(150); sim.z = -5; await wait(200); await app.touchOff('z', 0, { scope: 'all' }); await wait(200); eq(P.face, 35, 'twice: bar start'); eq(P.pts[0].z, 25, 'twice: point'); btn('UNDO')?.click(); await wait(300); eq(P.face, 30, 'twice, one undone');
   // ZEROS & LIMITS: touch the face
-  await put(-30, 12); L.zeros(true); await wait(400); const z0 = [...document.querySelectorAll('[data-z="z"] button')].pop(); if (!z0) bad.push('no Z = 0 HERE in ZEROS & LIMITS'); else { z0.click(); await wait(400); const ch = document.querySelector('.dialog.ask .choice.primary'); if (ch) { ch.click(); await wait(300); } eq(P.face, 0, 'ZEROS & LIMITS: the bar starts at the touched face'); eq(P.pts[0].z, 20, 'ZEROS & LIMITS: points went with the zero'); }
+  await put(-30, 12); L.zeros(true); await wait(400); document.querySelector('.side [data-z="z"]').click(); await wait(100); const z0 = document.querySelector('.side .zs'); if (!z0) bad.push('no SET HERE in ZEROS & LIMITS'); else { z0.click(); await wait(400); const ch = document.querySelector('.dialog.ask .choice.primary'); if (ch) { ch.click(); await wait(300); } eq(P.face, 0, 'ZEROS & LIMITS: the bar starts at the touched face'); eq(P.pts[0].z, 20, 'ZEROS & LIMITS: points went with the zero'); }
   L.zeros(false); P.change([], '', 0, null); return { bad };
 };
 

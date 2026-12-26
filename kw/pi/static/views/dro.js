@@ -21,7 +21,7 @@ export function mount(el, app) {
 
   // ---------------------------------------------------------------- readouts
   const axis = (k) => {
-    const mode = h('i', {}, 'ABS'), lab = h('button.daxl', { 'aria-label': `${k.toUpperCase()}: absolute or from here`, onclick: () => { L().toggleInc(k); paint(); } }, h('b', {}, k.toUpperCase()), h('span', {}, k === 'x' ? 'Ø mm' : 'mm'), mode), key = h('button.daxk', { onclick: () => { L().first(k); paint(); } }, '');
+    const mode = h('i', {}, 'ABS'), lab = h('button.daxl', { 'aria-label': `${k.toUpperCase()}: absolute or from here`, onclick: () => { L().toggleInc(k); paint(); } }, h('b', {}, k.toUpperCase()), h('span', {}, k === 'x' ? 'Ø mm' : 'mm'), mode), key = h('button.daxk', { onclick: () => { L().first(k, 'dro'); paint(); } }, '');
     const n = h('b.dn', {}, '—'), dot = h('i'), bar = h('div.dbar', {}, h('u'), dot), say = h('span'), now = h('span'), val = h('button.dval', { 'aria-label': `Type ${k.toUpperCase()}`, onclick: () => typeHere(k) }, n, bar, h('div.dsay', {}, say, now));
     return { root: h('div.dax', { 'data-axis': k }, h('div.dkeys', {}, lab, key), val), mode, key, n, dot, bar, say, now };
   };
@@ -36,7 +36,7 @@ export function mount(el, app) {
   function numbers(s) {
     const q = L(), part = s && O.part ? toLine(P.shape.outline, Math.max(P.bar / 2, P.shape.max / 2), s.x.pos, s.z.pos) : { x: null, z: null };
     for (const k of ['x', 'z']) {
-      const A = ax[k], R = q.read(k), t = s ? num(R.v) : '—'; A.mode.textContent = R.inc ? 'INC' : 'ABS'; A.root.classList.toggle('inc', R.inc); const l = R.inc ? 'ZERO' : k === 'x' ? 'MEASURED Ø' : 'Z = 0'; if (A.key.textContent !== l) A.key.textContent = l;
+      const A = ax[k], R = q.read(k), t = s ? num(R.v) : '—'; A.mode.textContent = R.inc ? 'INC' : 'ABS'; A.root.classList.toggle('inc', R.inc); const l = R.inc ? 'ZERO' : k === 'x' ? 'SET Ø' : 'SET Z'; if (A.key.textContent !== l) A.key.textContent = l;
       if (A.n.textContent !== t) A.n.textContent = t; A.n.className = `dn${t.length > 7 ? ' xl' : t.length > 6 ? ' l' : ''}`; if (!s) { A.say.textContent = A.now.textContent = ''; needle(A, null, ''); continue; }
       const d = part[k], deep = d !== null && d < -0.004, on = d !== null && Math.abs(d) <= 0.004; A.root.classList.toggle('go', R.has && !R.hit); A.root.classList.toggle('hit', R.has ? R.hit : on); A.root.classList.toggle('deep', deep);
       A.now.textContent = R.has || R.inc ? `now ${R.now}` : s[k].ena === false ? 'axis is off' : ''; A.say.className = deep ? 'deep' : '';
@@ -100,7 +100,7 @@ export function mount(el, app) {
     show() { shown = true; sig = ''; requestAnimationFrame(() => { view.resize(); paint(); }); }, hide() { shown = false; auto = false; }, theme() { view.touch(); },
     active() { sig = ''; paint(); },
     line(s) {
-      const O2 = (line, kind = '') => ({ state: 'IDLE', cls: 'idle', line, kind }), d = dia(s.x.pos); if (askLimits(s)) return O2('Is the chuck limit still right? MORE, then ZEROS & LIMITS', 'warn'); if (s.promptKind === 2 && s.prompt && /limit|jaws|target|guide/i.test(s.prompt)) return O2(s.prompt, 'warn');
+      const O2 = (line, kind = '') => ({ state: 'IDLE', cls: 'idle', line, kind }), d = dia(s.x.pos); if (askLimits(s, app.mode !== 'manual')) return O2('Is the chuck limit still right? MORE, then ZEROS & LIMITS', 'warn'); if (s.promptKind === 2 && s.prompt && /limit|jaws|target|guide/i.test(s.prompt)) return O2(s.prompt, 'warn');
       if (!(s.rpm > 0)) return O2('The spindle stands'); return O2(`${Math.round(Math.PI * d * s.rpm / 1000)} m/min at Ø${short(d, 1)}${feed ? `\n${feed.toFixed(2)} mm per turn` : ''}`);
     },
     get view() { return view; }, options: O, setAuto,

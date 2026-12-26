@@ -56,7 +56,7 @@ export function editor(place, S = {}) {
   }
   function tap(q) {
     if (ed.measure.on) { const o = near(q)[0], e = o && edgeOf(P, o.sel.edge); if (e && e.z !== null) ed.measure.mark({ d: e.d, z: e.z, name: e.name }); return; }
-    if (one() || !shows()) return; const E = near(q), i = sectionAt(P, q.z, q.r);
+    if (one()) { const o = one(); if (o.tap) o.tap(q); return; } if (!shows()) return; const E = near(q), i = sectionAt(P, q.z, q.r);
     // a point or an edge is chosen already: the next tap on another point or edge is the second end of the stretch, at once. Face and point near each other: the point
     if (P.sel && P.sel.edge && !ed.asking) { const c = E.filter((o) => !SAME(o.sel, P.sel)), o = c.find((x) => x.sel.edge.pt !== undefined && x.sub !== 'the face') || c.find((x) => x.sel.edge.ln === undefined) || c[0]; if (o && o.sel.edge) { pick(o.sel); return; } } const pointsHit = E.filter((o) => o.sel.edge.pt !== undefined && o.sub !== 'the face'); if (E.length > 1 && !(pointsHit.length === 1 && pointsHit[0] === E[0] && E[0].e < 14) && !(E[0].e < 10 && E[1].e > FINGER * 0.8)) { before = at = P.sel; ed.asking = [...E.slice(0, 5), ...(i !== null && E.length < 5 ? [{ sel: { sec: i }, name: sectionName(sectionsOf(P)[i]), sub: 'the section' }] : [])]; ed.paint(); return; }
     ed.asking = null; ed.adding = false; if (E.length) pick(E[0].sel); else if (i !== null) pick({ sec: i }); else { before = P.sel; ed.let(); }
