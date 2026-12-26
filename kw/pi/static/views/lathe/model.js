@@ -125,7 +125,7 @@ function describeBase(st, connected = true, x = {}) {
   }
   if (st.num && st.num.active) return D('IDLE', 'idle', `${st.num.text} is typed on the panel. # puts it into ${x.asked || 'the size that glows'}`, 'ask');
   if (st.promptKind === 2 && st.prompt && !/^(Set the sizes|No programs yet|Spindle|Set F or R|F\/0\/R is at 0|Ended by E-STOP)/.test(st.prompt)) return D('IDLE', 'idle', st.prompt, 'warn');
-  if (st.guide) return D('IDLE', 'idle', `Drive ${st.guide.axis.toUpperCase()}: it stops by itself at ${st.guide.axis === 'x' ? `Ø${short(dia(st.guide.target))}` : `Z ${short(st.guide.target)}`}`, 'ask');
+  if (st.guide) return D('IDLE', 'idle', guideSays(st.guide), 'ask');
   if (st.cl && needsZ(st)) return D('SET UP', 'idle', 'Carriage Lock is on: the carriage cannot move. Release it on the panel', 'warn');
   if (st.mode === MODE.PROGRAM) {
     const n = progTitle(st); if (!n) return D('IDLE', 'idle', 'START does nothing yet: choose a program first');
@@ -183,3 +183,6 @@ function goal(st) {
   if (st.mode === MODE.FACE) return ze === null ? '' : ` to Z ${short(ze)}`;
   return ` to Ø${short(dia(xe))}`;
 }
+
+// the ELS stops an axis at a place by itself (GO THERE, GO TO): the top line of Lathe and DRO says so
+export const guideSays = (g) => `Drive ${g.axis.toUpperCase()}: it stops by itself at ${g.axis === 'x' ? `Ø${short(dia(g.target))}` : `Z ${short(g.target)}`}`;

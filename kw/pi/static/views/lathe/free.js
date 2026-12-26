@@ -1,18 +1,5 @@
-// Driving by hand over a drawing: how far it is to the line of the part, and which point is next. What the tool takes off is in part-model.js.
+// Driving by hand over a drawing: which point is next (the nearest one). What the tool takes off is in part-model.js.
 // Pure functions, no DOM. r = radius, z from the face, + to the chuck.
-import { contourAt } from '../../draw.js';
-
-// Distance from the tool to the line of the part, along each axis: { x: on the Ø, z } + = still to go, - = too deep, null = no line there.
-// P = outline [{z,r}] from the face; behind its end the bar goes on with radius bar.
-export function toLine(P, bar, x, z) {
-  if (!P || !P.length) return { x: null, z: null }; const r = Math.abs(x), end = P[P.length - 1].z, at = (q) => (q > end ? Math.max(bar, P[P.length - 1].r) : contourAt(P, q, bar)), EPS = 5e-4;
-  const here = z < P[0].z - EPS ? null : at(z), dx = here === null ? null : 2 * (r - here);
-  // along Z: where the line reaches this radius
-  let dz = null; const cross = []; for (let i = 0; i < P.length; i++) { const a = i ? P[i - 1] : { z: P[0].z, r: 0 }, b = P[i]; if ((a.r - r) * (b.r - r) <= 0 && a.r !== b.r) cross.push(a.z + (b.z - a.z) * (r - a.r) / (b.r - a.r)); } if (bar > P[P.length - 1].r && r < bar && r >= P[P.length - 1].r) cross.push(end);
-  if (dx !== null && dx < -EPS) { const back = cross.filter((q) => q <= z + EPS).pop(); dz = back === undefined ? null : back - z; } else { const on = cross.find((q) => q >= z - EPS); dz = on === undefined ? null : Math.max(0, on - z); }
-  if (dx !== null && dx < -EPS && dz !== null) return Math.abs(dz) < Math.abs(dx) / 2 ? { x: null, z: dz } : { x: dx, z: null };      // past the line: the nearer way back
-  return { x: dx, z: dz };
-}
 
 // The next target while driving by hand: the nearest point, points ahead count as nearer; one that was reached comes back after leaving it.
 export function nearest(pts, st, dir, passed) {

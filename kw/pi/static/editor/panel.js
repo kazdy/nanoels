@@ -19,8 +19,9 @@ export function panelModel(ed) {
   const s = litOf(P); if (s) return { is: 'section', ...sectionModel(ed, s, st) };
   return { is: 'list', head, open: null, rows: rows(ed), even: F.even ? { to: F.even.to, names: F.even.points.map((i) => P.pts[i].name).join(', ') } : null, cut: S.who === 'els' ? F.nodes.length > 0 : null, bad, empty: !P.pts.length };
 }
-const rows = ({ P, app }) => P.pts.map((p, i) => ({ i, name: p.name, d: p.d === null || p.d === '' ? null : num(Number(p.d)), z: p.z === null || p.z === '' ? null : num(Number(p.z)), go: app.lathe && app.lathe.point === i, ok: complete(p) }));
-const pointModel = ({ P, app }, i, e) => { const p = P.pts[i]; return { i, name: p.name, d: val(p.d), z: val(p.z), ld: !!p.ld, lz: !!p.lz, c: p.c || 0, go: !!(app.lathe && app.lathe.point === i), cuts: e ? edgeCuts(e, P) : [], s: e ? { name: p.name, z0: e.z, z1: e.z, d0: Math.max(e.d, e.hi), d1: Math.max(e.d, e.hi), before: e.lo } : null }; };
+const armed = (app, i) => !!(app.lathe && app.lathe.go && app.lathe.go.pt === i);      // GO THERE is on at this point (a tap alone only shows the way)
+const rows = ({ P, app }) => P.pts.map((p, i) => ({ i, name: p.name, d: p.d === null || p.d === '' ? null : num(Number(p.d)), z: p.z === null || p.z === '' ? null : num(Number(p.z)), go: armed(app, i), ok: complete(p) }));
+const pointModel = ({ P, app }, i, e) => { const p = P.pts[i]; return { i, name: p.name, d: val(p.d), z: val(p.z), ld: !!p.ld, lz: !!p.lz, c: p.c || 0, go: armed(app, i), cuts: e ? edgeCuts(e, P) : [], s: e ? { name: p.name, z0: e.z, z1: e.z, d0: Math.max(e.d, e.hi), d1: Math.max(e.d, e.hi), before: e.lo } : null }; };
 // what is wrong with the whole shape, said at once and not only when it is cut
 function lim(P, st) {
   const S = P.shape, L = st && st.lim; if (!S.nodes.length) return ''; if (S.falling && S.falling.drop > 0.1) return `Red: at Z ${short(S.falling.z)} it falls to the chuck, a turning tool cannot get in`; if (S.tooBig) return `Ø${short(S.max)} is more than the bar, Ø${short(S.bar)}`;
@@ -56,7 +57,7 @@ function strip(ed, q) {
 }
 
 export function paintPanel(ed, side, M) {
-  const { P, app, S } = ed, gone = () => app.lathe && app.lathe.point >= 0 && app.lathe.cancelGo(), closeBtn = () => h('button.secx', { 'aria-label': 'Let it go', onclick: () => ed.let() }, '✕');
+  const { P, app, S } = ed, gone = () => app.lathe && app.lathe.go && app.lathe.go.pt !== undefined && app.lathe.disarm(), closeBtn = () => h('button.secx', { 'aria-label': 'Let it go', onclick: () => ed.let() }, '✕');
   if (M.is === 'measure') { ed.measure.paint(side); return; }
   if (M.is === 'choose') { side.append(h('div.secpanel', { 'data-k': 'choose' }, h('div.lhead', {}, h('b.secname', {}, 'Which one?'), h('div.sp'), closeBtn()), h('div.chooser.scroll', {}, ed.asking.map((q) => h('button.big', { onclick: () => ed.take(q.sel) }, h('b', {}, q.name), h('span', {}, q.sub)))))); return; }
   if (M.is === 'line') { const add = (o) => { ed.adding = false; P.setLine(null, o); P.choose({ edge: { ln: P.lines[P.lines.length - 1].id } }); }, st = app.els.st, mid = ed.middle(), T = (t, sub, o) => h('button.big', { onclick: () => add(o()) }, h('b', {}, t), sub); const z = h('span'), d = h('span'); ed.live = () => { const s = app.els.st; if (!s) return; z.textContent = `Z ${num(s.z.pos)}`; d.textContent = `Ø${num(dia(s.x.pos))}`; }; if (st) ed.live();

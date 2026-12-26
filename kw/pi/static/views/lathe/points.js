@@ -1,5 +1,5 @@
 // POINTS: the editor of the part (editor/editor.js) as the way into the cycles: every section and edge opens its cut, "Cut this shape" makes a program out of it,
-// GO THERE lets the readouts count down to a point. The DRO shows the same editor for driving by hand.
+// a chosen point is what the readouts count down to, GO THERE adds the stop of the ELS. The DRO shows the same editor for driving by hand.
 import { h, sheet } from '../../ui.js';
 import { icon } from '../../icons.js';
 import { editor } from '../../editor/editor.js';
@@ -10,15 +10,20 @@ import { main } from './cycle.js';
 export function pointsEditor(L, stage) {
   const { app } = L, inPoints = () => !L.panel || L.panel === L.panels.points, P = app.points;
   const more = () => { const close = sheet({ title: 'More', width: 900, body: () => h('div.dmores.four', {}, L.ed.acts().map(([ic, t, sub, fn, off]) => h('button.dmore', { disabled: off ? true : null, onclick: () => { close(); fn(); } }, icon(ic), h('b', {}, t), h('span', {}, sub)))) }); };
-  return editor(stage, { app, who: 'els', corner: 128, last: true, may: () => !(L.st && (L.st.on || L.st.paused)), repaint: () => { L.repaint(); L.draw(); }, go: (i) => L.goPoint(i), one: () => (inPoints() ? null : { onDim: (id) => (id === 'steps' ? null : L.panel.onDim ? L.panel.onDim(id) : L.typeSize(id)), number: (id) => (L.panel.number ? L.panel.number(id) : null), tap: (q) => (L.panel.tap ? L.panel.tap(q) : null) }),
+  return editor(stage, { app, who: 'els', corner: 128, last: true, may: () => !(L.st && (L.st.on || L.st.paused)), repaint: () => { L.repaint(); L.draw(); }, go: (i) => L.goThere(i), one: () => (inPoints() ? null : { onDim: (id) => (id === 'steps' ? null : L.panel.onDim ? L.panel.onDim(id) : L.typeSize(id)), number: (id) => (L.panel.number ? L.panel.number(id) : null), tap: (q) => (L.panel.tap ? L.panel.tap(q) : null) }),
     more: (id) => { if (id !== 'stick' || !inPoints()) return false; L.zeros(true); return true; }, head: (b) => b('MORE', more), hint: 'Drive somewhere and add the point. Points with Ø and Z are joined to the line of your part.',
     foot: (M) => { const b = main('ADD POINT HERE', '', P.addHere, '.two'); L.live((s) => { b.lastChild.textContent = `Ø${num(dia(s.x.pos))}  Z ${num(s.z.pos)}`; }); return [h('div.lact.addrow', {}, h('button.ltype', { onclick: P.addTyped }, 'TYPE', h('span', {}, 'a point')), b), h('button.cutit' + (M.cut ? '.go' : ''), { disabled: M.cut ? null : true, onclick: () => cutShape(L.ed).catch(L.err) }, 'CUT THIS SHAPE')]; } });
 }
 
 export function pointsPanel(L) {
-  const { app, ed } = L, P = app.points; L.point = -1; P.on(() => { if (L.point >= P.pts.length) L.point = -1; if (L.shown && L.panel === L.panels.points) { L.repaint(); L.draw(); } });
-  // drive to a point: the readouts count down; the ELS stops there unless free
-  L.goPoint = (i, o = {}) => { const p = P.pts[i]; if (L.point === i) { L.cancelGo(); return; } if (!p || L.st.on) return; L.point = i; L.goTo({ ...(p.d !== null ? { x: Number(p.d) } : {}), ...(p.z !== null ? { z: Number(p.z) } : {}), ...o }); L.repaint(); };
+  const { app, ed } = L, P = app.points;
+  // what is chosen is the target (lathe.js: L.goal). GO THERE only adds the stop: it follows the chosen point, and goes when the point is let go of or deleted
+  P.on(() => {
+    const g = L.go; if (g && g.pt !== undefined) {
+      const p = P.pts[g.pt], has = (v) => v !== null && v !== undefined && v !== '' ? Number(v) : undefined; if (!p || L.picked() !== g.pt) L.dropGo(true); else if (has(p.d) !== g.x || has(p.z) !== g.z) L.arm(g.pt, { free: g.free });
+    }
+    if (L.shown && L.panel === L.panels.points) { L.repaint(); L.draw(); }
+  });
   return {
     get points() { return P.pts; }, get shape() { return P.shape; }, set: P.set,
     key: (st) => JSON.stringify([ed.key(), !!st.on]), paint(side) { ed.paintIn(side); if (ed.live) L.live(() => ed.live && ed.live()); },

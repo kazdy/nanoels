@@ -24,6 +24,7 @@ import { tapPanel, wayPanel } from './lathe/tap.js';
 import { pauseCard, alarmCard } from './lathe/cards.js';
 import { prepSetup } from './lathe/pickers.js';
 import { overButton, barButton, backButton, helpFor } from './lathe/startover.js';
+import { readout } from '../readout.js';
 
 const ARRIVE = 0.0051, WAIT = 4000;
 
@@ -35,10 +36,8 @@ export function mount(el, app) {
   // ---------------------------------------------------------------- readouts
   const axis = (k) => {
     const m = h('i', {}, 'ABS'), lab = h('button.axl', { 'aria-label': `${k.toUpperCase()}: absolute or from here`, onclick: () => toggleInc(k) }, h('b', {}, k.toUpperCase()), h('span', {}, k === 'x' ? 'Ø mm' : 'mm'), m);
-    const top = h('div.axt', {}, h('span'), h('span')), n = h('div.axn', {}, '—'), bar = h('i');
-    const b1 = h('button', { onclick: () => first(k) }, ''), b2 = h('button', { onclick: () => (L.go && L.go[k] !== undefined ? L.cancelGo() : askGo(k)) }, 'GO TO');
-    const val = h('div.axv', {}, top, n, h('div.axb', {}, bar));
-    return { root: h('div.ax', { 'data-axis': k }, lab, val, h('div.axk', {}, b1, b2)), lab, m, top, n, bar, val, b1, b2 };
+    const b1 = h('button', { onclick: () => first(k) }, ''), b2 = h('button', { onclick: () => (L.goal(k) ? L.cancelGo(k) : askGo(k)) }, 'GO TO'), val = readout(L, k);
+    return { root: h('div.ax', { 'data-axis': k }, lab, val.root, h('div.axk', {}, b1, b2)), lab, m, val, b1, b2 };
   };
   const ax = { x: axis('x'), z: axis('z') };
   const zb = zerosButton(L), dro = h('div.ldro', {}, ax.x.root, ax.z.root, zb);
@@ -66,30 +65,47 @@ export function mount(el, app) {
     if (locked()) return; const v = await numpad(k === 'x' ? { title: 'Stop at which Ø?', unit: 'mm', hint: 'drive X with the joystick: it stops there', check: (q) => (q > MAX_DIA ? `The lathe swings ${MAX_DIA} mm at most` : null) } : { title: 'Stop at which Z?', unit: 'mm', allowNeg: true, hint: 'drive Z with the joystick: it stops there', check: (q) => (Math.abs(q) > 600 ? 'Z is outside the lathe' : null) });
     if (typeof v === 'number') L.goTo({ [k]: k === 'x' ? Math.abs(v) : v, one: true });
   }
-  // targets { x: Ø, z }: the ELS stops the axis that is being moved there; free: only the countdown; one: over when it is reached
+  // The target of both readouts is what is chosen: a point (P.sel; a tap only shows the way, nothing is armed and nothing goes to the ELS) or a typed GO TO.
+  // L.go is the armed part: { x: Ø, z, pt? } the ELS stops the axis that is being moved there; free: only the countdown; one: over when it is reached; pt: the point GO THERE was pressed at
+  const ok = (v) => v !== null && v !== undefined && v !== '' && Number.isFinite(Number(v));
+  L.picked = () => { const q = app.points.sel, e = q && (q.edge || q.edges && q.edges[1]), i = e && e.pt !== undefined ? e.pt : -1; return app.points.pts[i] ? i : -1; };      // the last point that was tapped: a second tap is a stretch for the editor and the new target here
+  L.chosen = () => (app.current === 'dro' || L.tab === 'points' ? L.picked() : -1);                // a point chosen for a cycle's drawing is no target of the readouts
+  L.goal = (k) => {                                                    // { v, name } where axis k is to go, or null; a typed GO TO wins over the point
+    const g = L.go; if (g && g[k] !== undefined) return { v: g[k], name: g.pt !== undefined && app.points.pts[g.pt] ? app.points.pts[g.pt].name : null };
+    const p = app.points.pts[L.chosen()], s = L.st, v = p && (k === 'x' ? p.d : p.z); return p && s && !s.on && !s.paused && ok(v) ? { v: Number(v), name: p.name } : null;
+  };
   L.goTo = (t) => { L.go = t; L.from = {}; L.arrived = 0; const k = t.x !== undefined && (t.z === undefined || Math.abs(toGo('x')) > ARRIVE * 2) ? 'x' : 'z'; guard(k); numbers(); draw(); };
-  L.cancelGo = () => { L.go = null; L.point = -1; L.goOff = performance.now(); app.els.clearGuide().catch(() => {}); L.repaint(); };
-  const dropGo = (any) => { if (!L.go && !any) return; L.go = null; L.point = -1; L.goOff = performance.now(); app.els.clearGuide().catch(() => {}); };      // the screen lets go of its target: the ELS must not keep the line
+  // GO THERE: the stop of the ELS at point i, on top of the countdown that the tap already shows. Again = off
+  L.goThere = (i, o = {}) => {
+    const p = app.points.pts[i]; if (!p || !L.st || L.st.on) return; if (L.go && L.go.pt === i) { L.cancelGo(); return; } if (L.picked() !== i) app.points.choose({ edge: { pt: i } });
+    L.arm(i, o); L.repaint();
+  };
+  L.arm = (i, o = {}) => { const p = app.points.pts[i]; L.goTo({ ...(ok(p.d) ? { x: Number(p.d) } : {}), ...(ok(p.z) ? { z: Number(p.z) } : {}), pt: i, ...o }); };
+  // CANCEL: a typed GO TO goes; a point is let go of (then the stop goes with it, see below). Everything shows plain positions again
+  L.cancelGo = (k) => {
+    const own = !!L.go && L.go.pt === undefined && (k === undefined || L.go[k] !== undefined); if (own) dropGo();
+    if (k === undefined || !own) { if (L.go) dropGo(); if (L.picked() >= 0) app.points.choose(null); }
+    L.repaint();
+  };
+  L.disarm = () => dropGo();
+  const dropGo = (any) => { if (!L.go && !any) return; L.go = null; L.goOff = performance.now(); app.els.clearGuide().catch(() => {}); };      // the screen lets go of its target: the ELS must not keep the line
+  L.dropGo = dropGo;
   const guard = (k) => { L.axis = k; L.from[k] = null; const t = L.go; if (t.free) return; (k === 'x' ? app.els.guideXPos(-t.x / 2) : app.els.guideZ(t.z)).catch(L.err); };
   const toGo = (k) => (k === 'x' ? L.go.x - dia(L.st.x.pos) : L.go.z - L.st.z.pos);
 
-  // what a readout shows now: the place, the way from here (INC) or the way still to go; used by the DRO too
+  // what a readout shows now: the place, the way from here (INC) or the way still to go; used by readout.js for both screens
+  L.fromKey = {};
   L.read = (k) => {
-    const st = L.st, has = !!(st && L.go && L.go[k] !== undefined), inc = L.mode[k] === 'inc'; if (!st) return { has: false, inc, v: null };
-    const abs = k === 'x' ? dia(st.x.pos) : st.z.pos, now = `${k === 'x' ? 'Ø' : 'Z '}${num(abs)}`; if (!has) return { has, inc, abs, now, hit: false, v: inc ? (k === 'x' ? 2 * (Math.abs(st.x.pos) - Math.abs(L.inc.x)) : st.z.pos - L.inc.z) : abs };
-    let v = toGo(k); const hit = Math.abs(v) <= ARRIVE * (k === 'x' ? 2 : 1); if (hit) v = 0; if (!L.from[k]) L.from[k] = Math.max(Math.abs(v), 0.5); return { has, inc, abs, now, hit, v, goal: k === 'x' ? `Ø${num(L.go.x)}` : `Z ${num(L.go.z)}` };
+    const st = L.st, g = st ? L.goal(k) : null, has = !!g, inc = L.mode[k] === 'inc'; if (!st) return { has: false, inc, v: null };
+    const abs = k === 'x' ? dia(st.x.pos) : st.z.pos, now = `${k === 'x' ? 'Ø' : 'Z '}${num(abs)}`; if (!has) { L.fromKey[k] = null; return { has, inc, abs, now, hit: false, v: inc ? (k === 'x' ? 2 * (Math.abs(st.x.pos) - Math.abs(L.inc.x)) : st.z.pos - L.inc.z) : abs }; }
+    if (L.fromKey[k] !== g.v) { L.fromKey[k] = g.v; L.from[k] = null; }                // a new target: the bar starts empty
+    let v = g.v - abs; const hit = Math.abs(v) <= ARRIVE * (k === 'x' ? 2 : 1); if (hit) v = 0; if (!L.from[k]) L.from[k] = Math.max(Math.abs(v), 0.5); return { has, inc, abs, now, hit, v, name: g.name, goal: k === 'x' ? `Ø${num(g.v)}` : `Z ${num(g.v)}` };
   };
   function numbers() {
-    const st = L.st;
     for (const k of ['x', 'z']) {
-      const A = ax[k], { has, inc, v, hit, now, goal } = L.read(k); A.root.classList.toggle('inc', inc); A.m.textContent = inc ? 'INC' : 'ABS';
-      const lab1 = inc ? 'ZERO' : k === 'x' ? 'SET Ø' : 'SET Z'; if (A.b1.textContent !== lab1) A.b1.textContent = lab1;
-      const lab2 = has ? 'CANCEL' : 'GO TO'; if (A.b2.textContent !== lab2) A.b2.textContent = lab2;
-      if (!st) { A.n.textContent = '—'; A.root.classList.remove('go', 'hit'); A.top.firstChild.textContent = A.top.lastChild.textContent = ''; A.bar.style.width = 0; continue; }
-      const off = st[k].ena === false; A.bar.style.width = has ? `${Math.round(100 * (1 - Math.min(1, Math.abs(v) / L.from[k])))}%` : '0%';
-      A.top.firstChild.textContent = has ? (hit ? 'on target' : `to go to ${goal}`) : inc ? 'from here' : ''; A.top.lastChild.textContent = has || inc ? `now ${now}` : off ? 'axis is off' : '';
-      A.root.classList.toggle('go', has && !hit); A.root.classList.toggle('hit', hit); A.root.classList.toggle('top', has || inc || off);
-      const t = num(v); if (A.n.textContent !== t) A.n.textContent = t; A.n.classList.toggle('long', t.length === 7); A.n.classList.toggle('xlong', t.length > 7);
+      const A = ax[k], R = A.val.paint(); A.root.classList.toggle('inc', R.inc); A.m.textContent = R.inc ? 'INC' : 'ABS';
+      const lab1 = R.inc ? 'ZERO' : k === 'x' ? 'SET Ø' : 'SET Z'; if (A.b1.textContent !== lab1) A.b1.textContent = lab1;
+      const lab2 = R.has ? 'CANCEL' : 'GO TO'; if (A.b2.textContent !== lab2) A.b2.textContent = lab2;
     }
   }
 
@@ -248,7 +264,8 @@ export function mount(el, app) {
   // what is known about the bar, for every drawing: where it starts, how thick it is at a Z
   L.bar = () => { const P = app.points; return P ? { z0: P.faceZ(), given: P.face !== null || P.part.faced !== null, d: P.bar, at: (z) => P.part.at(z), part: P.part } : NOBAR; };
   L.cycleScene = (st, x = {}) => cycleScene(st, { bar: L.bar(), tool: app.tool(app.active.tool), tail: app.tool(app.active.tail), from: L.auto.from(st), ...x });
-  L.plainScene = (st, x = {}) => plainScene(st, { face: L.bar().z0, part: L.bar().part, tool: app.tool(app.active.tool), tail: app.tool(app.active.tail), target: L.go ? { ...(L.go.x !== undefined ? { x: L.go.x / 2 } : {}), ...(L.go.z !== undefined ? { z: L.go.z } : {}) } : null, ...x });
+  const aim = () => { const x = L.goal('x'), z = L.goal('z'); return x || z ? { ...(x ? { x: x.v / 2 } : {}), ...(z ? { z: z.v } : {}) } : null; };      // what the drawing marks as the target
+  L.plainScene = (st, x = {}) => plainScene(st, { face: L.bar().z0, part: L.bar().part, tool: app.tool(app.active.tool), tail: app.tool(app.active.tail), target: aim(), ...x });
 
   // '' or one sentence: every size is there, but there is no metal to take off
   L.noMetal = (st) => (st.on || st.paused || st.done || st.alarm || st.estop || st.num && st.num.active || !passMode(st.mode) || jobStep(st) || !app.points || L.tab === 'points' || L.tab === 'chamfer' ? '' : nothingToCut(app.points.part, st, toolFor(st, app.tool(app.active.tool))));

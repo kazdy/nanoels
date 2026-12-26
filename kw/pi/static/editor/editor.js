@@ -108,7 +108,7 @@ export function editor(place, S = {}) {
   // ---------------------------------------------------------------- for the screen
   ed.key = () => JSON.stringify([panelModel(ed), P.name]);
   ed.paintIn = (side) => { ed.live = null; paintPanel(ed, side, panelModel(ed)); if (ed.measure.on) ed.live = () => ed.measure.live && ed.measure.live(); };
-  ed.scene = (base) => sceneOf(P, base, app.els.st, { target: app.lathe ? app.lathe.point : -1, sizes, names: !S.names || S.names(), line: shows(), held });
+  ed.scene = (base) => sceneOf(P, base, app.els.st, { sizes, names: !S.names || S.names(), line: shows(), held });
   // what is not needed all the time: [icon, name, what it does, function, off]
   ed.acts = () => [['measure', 'MEASURE', 'distance, angle, taper', () => { ed.asking = null; ed.adding = false; P.sel = null; ed.measure.open(); }], ['library', 'MY SHAPES', P.name || 'save and load', P.shapes], ['list', 'SIZES', SAYS[sizes], () => { sizes = SIZES[(SIZES.indexOf(sizes) + 1) % SIZES.length]; try { localStorage.setItem(KEY, sizes); } catch { /* sandboxed page */ } toast(`Sizes on the drawing: ${SAYS[sizes]}`, 'info'); ed.paint(); }, false, 'stay'], ['erase', 'CLEAR ALL', 'points and helper lines', () => { if (app.lathe && app.lathe.point >= 0) app.lathe.cancelGo(); P.sel = null; P.clear(); }, !P.pts.length && !P.lines.length]];
   return ed;
