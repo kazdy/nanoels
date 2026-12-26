@@ -7237,6 +7237,7 @@ void taskJoystick(void *param) {
     readJoystickAxis(joystickZ);
     readJoystickAxis(joystickX);
     readJoystickAxis(joystickY);
+    kwJoyTry(joystickZ->direction != 0 || joystickX->direction != 0); // KW fork: tabela stanow
 
     bool moveNeutral = joystickZ->direction == 0 && joystickX->direction == 0;
     bool buttonPressed = updateJoystickButton(rawButtonPressed, moveNeutral);
@@ -8412,7 +8413,7 @@ void buttonPlusMinusPress(bool plus) {
 
 void buttonOnOffPress(bool on) {
   resetMillis = millis();
-  if (on && kwIoBlocked()) { beep(); return; } // KW fork: E-STOP albo alarm serwa
+  if (on && kwIoBlocked()) { kwEstopStart(); return; } // KW fork: E-STOP albo alarm serwa: START mowi dlaczego
   if (on && kwManualStart()) return; // KW fork: MANUAL (dzwignia MODE): START osi albo gwintu
   if (kwTripPress(on)) return; // KW fork: START po TOOL AWAY? rusza odjazd, STOP cofa pytanie
   if (on && kwStartRefused()) { beep(); return; } // KW fork: najpierw F albo R i RESET

@@ -110,6 +110,10 @@ async function play(sc) {
       case 'slip': s.slips[a[0]] = !!parseFloat(a.slice(1)); break;
       case 'joy0': if (s.held) s.panel(s.held, false); break;
       case 'wait': step(v); break;
+      case 'chuck': s.chuckSaid = !!v; break;
+      case 'zerook': s.zero = { x: !!v, z: !!v }; s.skip = false; break;
+      case 'jog': s.setSpindleJog(a === 'F' ? 1 : a === 'R' ? -1 : 0); break;
+      case 'quietsay': case 'quietself': s.q = { by: c === 'quietself' ? s.task : 'display', lvl: '', cond: null, text: '' }; s.say(a); s.q = null; break;      // a message while the Nextion task asks "what would START say?": another task's is said, the asker's own is not
       case 'still': { const x = s.x, z = s.z; step(v); if (Math.abs(x - s.x) + Math.abs(z - s.z) > 1e-6) fail(`moves (Ø ${-2 * s.x} Z ${s.z}) but should stand`); return true; }
       case 'moves': { const x = s.x, z = s.z; step(v); if (Math.abs(x - s.x) + Math.abs(z - s.z) < 1e-6) fail('stands but should move'); return true; }
       case 'run': if (!until(() => s.holdState() === 2, (v || 240) * 1000)) fail('still runs'); break;
@@ -119,7 +123,7 @@ async function play(sc) {
     }
     step(220); return true;
   }
-  s.x = -30; s.z = 5; s.setPot(0.5); s.setMode('auto'); step(600); await command('zero 60 5');
+  s.x = -30; s.z = 5; s.setPot(0.5); s.setMode('auto'); step(600); await command('zero 60 5'); s.chuckSaid = true;
   s.zero = { x: true, z: true };
   for (const [n, l] of sc.cmds) {
     line = n;
@@ -148,6 +152,7 @@ function off(a, b) {
   return Math.max(...a.map((p) => Math.min(...(b.length > 1 ? b.slice(1) : b).map((q, i) => { const o = b[i], dx = q[0] - o[0], dz = q[1] - o[1], L = dx * dx + dz * dz, t = L ? Math.max(0, Math.min(1, ((p[0] - o[0]) * dx + (p[1] - o[1]) * dz) / L)) : 0; return Math.hypot(p[0] - o[0] - t * dx, p[1] - o[1] - t * dz); }))));
 }
 
+const running0 = (a, st) => a.on && st.on && !a.hold && !st.hold;
 function compare(f, st, path, loose, cmd) {
   const o = [], a = f.st, dif = (k, x, y) => o.push(`${k}: firmware ${JSON.stringify(x)}, simulator ${JSON.stringify(y)}`), near = (x, y, t = 0.0111) => (x === null || y === null || x === undefined || y === undefined ? (x ?? null) === (y ?? null) : Math.abs(x - y) <= t);
   for (const k of ['on', 'mode', 'measure', 'starts', 'passes', 'pick', 'aux', 'setup', 'lastSetup', ...(a.on && st.on && !a.hold && !st.hold && (a.away?.trip || st.away?.trip) ? [] : ['end']), 'done', 'left', 'sharp', 'ratioSet', 'hold', 'paused', 'idle', 'alarm', 'rough', 'cutoff', 'edge', 'reset', 'kbd', 'estop', 'modeName']) if ((a[k] ?? null) !== (st[k] ?? null)) dif(k, a[k], st[k]);
@@ -158,6 +163,9 @@ function compare(f, st, path, loose, cmd) {
   if ((a.md ?? null) !== (st.md ?? null)) dif('md', a.md, st.md);
   if ((a.mdNow ?? null) !== (st.mdNow ?? null)) dif('mdNow', a.mdNow, st.mdNow);
   if ((a.cl ?? null) !== (st.cl ?? null)) dif('cl', a.cl, st.cl);
+  if (a.stage !== st.stage) dif('stage', a.stage, st.stage);
+  if ((a.startNo ?? null) !== (st.startNo ?? null) && !running0(a, st)) dif('startNo', a.startNo, st.startNo);
+  if ((a.danger ?? null) !== (st.danger ?? null) && !running0(a, st)) dif('danger', a.danger, st.danger);
   if (!!a.man !== !!st.man) dif('man', a.man, st.man);
   else if (a.man) {
     const m = a.man, q = st.man;
@@ -181,6 +189,8 @@ function compare(f, st, path, loose, cmd) {
   if (!!a.deep !== !!st.deep) dif('deep', a.deep, st.deep);
   else if (a.deep) { for (const k of ['once', 'face', 'need', 'ask']) if (a.deep[k] !== st.deep[k]) dif(`deep.${k}`, a.deep[k], st.deep[k]); for (const k of ['each', 'limit', 'peck']) if (!near(a.deep[k], st.deep[k], 0.00011)) dif(`deep.${k}`, a.deep[k], st.deep[k]); }
   for (const k of ['x', 'z']) if (a.zero[k] !== st.zero[k]) dif(`zero.${k}`, a.zero[k], st.zero[k]);
+  if (!!a.zero.skip !== !!st.zero.skip) dif('zero.skip', a.zero.skip, st.zero.skip);
+  if (JSON.stringify(a.latch ?? null) !== JSON.stringify(st.latch ?? null)) dif('latch', a.latch, st.latch);
   for (const k of ['spindle', 'rpm']) if (a.prg[k] !== st.prg[k]) dif(`prg.${k}`, a.prg[k], st.prg[k]);
   for (const k of ['auto', 'run', 'perm', 'wait']) if (a.sp[k] !== st.sp[k]) dif(`sp.${k}`, a.sp[k], st.sp[k]);
   if (!!a.tap !== !!st.tap) dif('tap', a.tap, st.tap); else if (a.tap) { for (const k of ['fwd', 'back', 'rpm', 'left', 'stuck', 'ask']) if (a.tap[k] !== st.tap[k]) dif(`tap.${k}`, a.tap[k], st.tap[k]); for (const k of ['len', 'turns']) if (!near(a.tap[k], st.tap[k])) dif(`tap.${k}`, a.tap[k], st.tap[k]); if (!near(a.tap.at, st.tap.at, running ? 0.6 : 0.35)) dif('tap.at', a.tap.at, st.tap.at); if (!running) for (const k of ['phase', 'go']) if (a.tap[k] !== st.tap[k]) dif(`tap.${k}`, a.tap[k], st.tap[k]); }

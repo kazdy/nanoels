@@ -1020,6 +1020,8 @@ reset
 wait 600
 still 400
 expect prompt~Ended by E-STOP
+# the E-STOP lost the zeros: touched again
+zerook 1
 start
 expect prompt=Run paus?
 == program: only the comment of the pause is its text
@@ -1219,7 +1221,7 @@ nx 370
 go 41 1
 ws {"t":"setup","mode":4,"pitch":0.2,"passes":3,"zr":0,"zl":40.2,"xo":-20,"xi":-15}
 start
-expect prompt~end Z is 3.2 mm behind the chuck limit ; promptKind=2 ; setup=0 ; on=false
+expect prompt~end Z is 3.2 mm behind the chuck limit ; promptKind=2 ; setup=0 ; on=false ; danger~behind the chuck limit ; stage=still
 start
 still 300
 ws {"t":"setup","mode":4,"pitch":0.2,"passes":1,"zr":0,"zl":37,"xo":-20,"xi":-19}
@@ -3374,6 +3376,8 @@ wait 6000
 expect prompt=E-STOP: the way back is gone. Check X and Z
 reset
 wait 700
+# the E-STOP lost the zeros (no scale): the operator touches them again
+zerook 1
 start
 expect setup=3 ; prompt~To Ø40 Z0
 == away: E-STOP on the way out
@@ -4975,3 +4979,352 @@ wait 800
 nx 356
 wait 20000
 expect on=false ; cz<14.0001 ; cz>13.97
+
+# ------------------------------------------------------------------ the state matrix (kw/matrix/matrix.json, els/macierz-stanow.md): every state, START and what is refused
+== matrix: still: START of every kind goes, the stage says still
+expect stage=still ; danger=null
+mode manual
+nx 356
+expect stage=feed ; on=true ; danger=null
+nx 359
+expect stage=still ; on=false
+nx 358
+expect stage=feed ; on=true ; man.sel=t
+== matrix: MANUAL feed: START says it runs, what changes the job says STOP first, STOP and the feed keys always work
+go 40 5
+mode manual
+nx 356
+expect stage=feed
+start
+expect on=true ; prompt=Already running ; danger=null
+nx 342
+expect on=true ; prompt=Press STOP first
+nx 370
+expect on=true ; prompt=Press STOP first
+nx 98
+expect mode=0 ; on=true ; prompt=Press STOP first
+nx 361
+expect on=true ; man.sel=z ; prompt=Press STOP first
+nx 366
+expect on=true
+nx 359
+expect on=false ; stage=still
+== matrix: a cycle that cuts: START, mode, zeros and limits say STOP first, STOP works
+ws {"t":"passlimit","steel":20,"alu":20}
+go 40 0
+ws {"t":"setup","mode":4,"pitch":0.2,"passes":3,"zr":0,"zl":20,"xo":-20,"xi":-15}
+start
+start
+cut 1 3
+expect stage=cycle ; on=true
+start
+expect prompt=Already running
+nx 342
+expect prompt=Press STOP first ; on=true
+nx 372
+expect prompt=Press STOP first ; on=true
+nx 99
+expect prompt=Press STOP first ; mode=4
+key 5
+expect prompt=Press STOP first
+stop
+expect stage=still ; on=false
+== matrix: a cycle in a pause: START goes on, the job stays locked
+ws {"t":"passlimit","steel":20,"alu":20}
+go 40 0
+ws {"t":"setup","mode":4,"pitch":0.2,"passes":3,"zr":0,"zl":20,"xo":-20,"xi":-15}
+start
+start
+cut 1 3
+pause
+expect stage=held ; hold=2
+nx 342
+expect prompt=Press STOP first ; stage=held
+nx 99
+expect prompt=Press STOP first ; mode=4
+start
+expect hold=0 ; stage=cycle
+stop
+== matrix: E-STOP: START of every kind is refused with the red band, nothing changes
+estop 1
+expect stage=estop ; alarm~E-STOP
+start
+expect on=false ; danger~E-STOP ; stage=estop
+mode manual
+nx 356
+expect on=false ; danger~E-STOP ; man.sel=z
+nx 358
+expect on=false ; danger~E-STOP
+estop 0
+reset
+expect stage=still ; alarm=null ; prompt!~E-STOP: release
+== matrix: MANUAL with the spindle turning R: START goes with a yellow line, no red band
+go 40 5
+mode manual
+dir R
+reset
+wait 800
+nx 356
+expect on=true ; stage=feed ; prompt~turns R ; danger=null
+nx 359
+== matrix: a program that waits at M0: START goes on, limits say wait, zeros are free
+prog tool G21 G90 G94\nG0 X-20 Z0\nM0 (change the tool)\nG0 X-18\nM2
+ws {"t":"select","name":"tool"}
+start
+start
+run
+expect stage=m0 ; paused=true
+nx 370
+expect prompt=Wait for the program ; stage=m0
+nx 342
+expect prompt=Press STOP first
+start
+run
+expect end=done ; stage=still
+== matrix: TAP at work: START says it runs, a size says STOP first
+dir 0
+wait 200
+nx 290 416
+start
+start
+wait 800
+expect stage=tap ; on=true
+start
+expect prompt=Already running
+nx 342
+expect prompt=Press STOP first
+pause
+expect stage=held
+stop
+== matrix: the joystick in a cycle that cuts says STOP first, in its pause TOOL AWAY first, in MANUAL and at rest it goes
+ws {"t":"passlimit","steel":20,"alu":20}
+go 40 0
+joy in 200
+expect prompt!~first ; stage=still
+ws {"t":"setup","mode":4,"pitch":0.2,"passes":3,"zr":0,"zl":20,"xo":-20,"xi":-15}
+start
+start
+cut 1 3
+joy in 200
+expect prompt=Press STOP first
+pause
+joy in 200
+expect prompt=TOOL AWAY first ; stage=held
+stop
+== matrix: the joystick in MANUAL feed and in an M0 pause is free
+go 40 5
+mode manual
+nx 356
+joy in 200
+expect prompt!~first ; stage=feed
+nx 359
+== matrix: a plain refusal is known before START is pressed: the button of the Nextion says it (Spindle Lock, R, BYPASS, too fast)
+ws {"t":"passlimit","steel":20,"alu":20}
+go 40 0
+ws {"t":"setup","mode":4,"pitch":0.2,"passes":3,"zr":0,"zl":20,"xo":-20,"xi":-15}
+expect startNo=null
+dir 0
+reset
+lock
+dir F
+expect startNo~Spindle Lock is on
+start
+expect on=false ; prompt~Spindle Lock is on ; danger=null ; stage=still
+lock
+expect startNo=null
+dir R
+reset
+wait 400
+expect startNo~Cycles cut with F, not R
+start
+expect on=false ; prompt~Cycles cut with F, not R
+dir F
+reset
+wait 400
+expect startNo=null
+== matrix: a program on BYPASS: START is grey and refuses, a feed on BYPASS is fine
+prog need G21 G90 G95\nG97 S900 M3\nG0 X-20 Z0\nG1 Z3 F0.2\nM2
+ws {"t":"select","name":"need"}
+auto 0
+reset
+wait 300
+expect startNo~Set SPINDLE to ELS
+start
+expect prompt~Set SPINDLE to ELS ; on=false
+== matrix: a thread cycle with the spindle too fast for the pitch: grey and refused, slower it goes
+go 20 -3
+nx 416
+nx 321
+key 20#
+expect xo=8 ; zr=-3 ; zl=20 ; prompt=Ready
+pot 1
+wait 800
+expect startNo~Too fast ; rpm>1600
+start
+expect on=false ; prompt~Too fast ; prompt~rpm at most ; setup=0
+pot 0.3
+wait 800
+expect startNo=null
+start
+expect setup>0
+
+# ------------------------------------------------------------------ 1h2: repairs of the matrix (the question about START belongs to the asking task, one sentence once, table D, table B zeros and chuck limit)
+== 1h2: a message of another task during the question "what would START say?" is said, the asker's own is not
+quietself The asker is quiet
+expect prompt!~asker is quiet
+quietsay Another task speaks
+expect prompt=Another task speaks
+== 1h2 D: the lever on BYPASS: a yellow line all the time, JOG and Spindle Lock say what to do, the C axis refuses
+auto 0
+reset
+ws {"t":"setup","mode":4,"pitch":0.2,"passes":3,"zr":0,"zl":20,"xo":-20,"xi":-15}
+wait 300
+expect prompt=Spindle on BYPASS: the ELS does not control it ; promptKind=2
+jog F
+expect prompt=Set SPINDLE to ELS
+jog 0
+wait 100
+== 1h2 D: Spindle Lock on BYPASS says Set SPINDLE to ELS
+auto 0
+reset
+wait 300
+lock
+expect prompt=Set SPINDLE to ELS
+== 1h2 D: the C axis on BYPASS is refused
+auto 0
+wait 300
+ws {"t":"czero","id":4}
+expect err=Set SPINDLE to ELS
+== 1h2 B5: AUTO cycle without the bar touched is refused, then without the face, then it starts; MANUAL does not ask
+go 40 1
+nx 327
+key 40#
+key 30#
+zerook 0
+start
+expect on=false ; promptKind=2 ; prompt=Touch the bar first
+zerook 1
+still 300
+start
+expect prompt!~Touch
+== 1h2 B5: SKIP is the operator's answer: both zeros are skipped until X is zeroed again
+go 40 1
+nx 327
+key 40#
+key 30#
+zerook 0
+nx 1305
+expect zero.skip=true
+start
+expect prompt!~Touch
+== 1h2 B5: no chuck limit never blocks START (it is only a yellow line once, under the next question)
+chuck 0
+go 40 1
+nx 327
+key 40#
+key 30#
+start
+nx 1264
+still 300
+start
+expect on=false ; setup=3 ; prompt~Way clear
+start
+expect on=true ; prompt!~chuck
+== 1h2 latch: SET HERE on the bar remembers X, then MEASURED counts the zero from that place (the bar is thinner than it looked)
+go 40 0
+nx 1306
+expect latch.d=40
+go 70 0
+expect d=70 ; latch.d=40
+key 38C
+expect latch=null ; d=68 ; zero.x=true
+== 1h2 latch: and the other sign, the bar is thicker than it looked
+go 40 0
+nx 1306
+go 70 0
+key 42C
+expect latch=null ; d=72
+== 1h2 latch: CANCEL and the Pi both forget the place
+go 40 0
+nx 1306
+expect latch.d=40
+nx 1307
+expect latch=null
+ws {"t":"latch"}
+expect latch.d=40
+ws {"t":"latch","on":false}
+expect latch=null
+== 1h2 latch: E-STOP drops it
+go 40 0
+nx 1306
+estop 1
+wait 300
+expect latch=null
+estop 0
+reset
+== 1h2 latch: another X zero drops it with the reason
+go 40 0
+nx 1306
+zero 40 0
+wait 200
+expect latch=null ; prompt~dropped
+== 1h2 latch: START of a cycle drops it
+go 40 1
+nx 327
+key 40#
+key 30#
+nx 1306
+start
+nx 1264
+still 300
+start
+still 300
+start
+expect on=true ; latch=null
+run
+expect on=false ; end=done
+still 500
+== 1h2 limits typed: the chuck limit is a Z, the tailstock a distance from the face, the X limit a Ø
+go 40 0
+key 52.4
+nx 1310
+expect lim.chuck=52.4
+key 30
+nx 1311
+expect lim.tail=-30
+key 80
+nx 1312
+expect lim.xout~40
+key 700
+nx 1310
+expect prompt=Z is outside the lathe ; lim.chuck=52.4
+== 1h2 tool away typed: first the Ø, then the distance in front of the face; bad numbers are said
+go 40 0
+key 90
+nx 1313
+key 30
+nx 1313
+expect away.park~90 ; away.park~-30
+nx 1293
+expect away.park=null
+key 300
+nx 1313
+expect prompt=That Ø is not possible ; away.park=null
+key 90
+nx 1313
+key 1
+nx 1313
+expect prompt=PARK has to be in front of the face, at least Z -2 ; away.park=null
+== 1h2 tool away from the Pi: numbers, here, clear, bad numbers
+go 40 0
+ws {"t":"park","id":2,"x":90,"z":-30}
+expect away.park~90 ; away.park~-30
+ws {"t":"park","id":3,"clear":true}
+expect away.park=null
+ws {"t":"park","id":4,"x":300,"z":-30}
+expect err~park
+ws {"t":"park","id":5,"x":90,"z":1}
+expect err~front of the face
+go 90 -30
+ws {"t":"park","id":6,"here":true}
+expect away.park~90 ; away.park~-30

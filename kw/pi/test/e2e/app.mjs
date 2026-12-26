@@ -11,6 +11,7 @@ export const test = base.extend({
     await page.goto('about:blank'); await cdp.send('Storage.clearDataForOrigin', { origin: new URL(baseURL).origin, storageTypes: 'all' });
     await page.goto(`${baseURL}/index.html?demo=1&view=lathe`, { timeout: 15000 });
     await page.waitForFunction(() => !!(window.kwApp && kwApp.sim && kwApp.views.lathe && kwApp.views.lathe.L.st), null, { timeout: 15000 });
+    await page.evaluate(() => { kwApp.sim.zero = { x: true, z: true }; kwApp.sim.chuckSaid = true; });      // a lathe where the bar and the face are touched: START in AUTO asks for them (1h2), the zero tests set their own
     await use(page); page.off('pageerror', on);
     if (info.status !== info.expectedStatus) await info.attach('failed', { body: await page.screenshot(), contentType: 'image/png' });
     expect(errors, 'page errors').toEqual([]);

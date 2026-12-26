@@ -70,6 +70,8 @@ long kwPlungeSpeed(Axis* a);                           // dosuw noza w materiale
 bool kwStartRefused();                                 // START cyklu przy stojacym wrzecionie: podpowiedz na ekranie zamiast startu
 bool kwCycleHold();                                    // modeTurn / modeCut: PAUZA miedzy przejsciami
 bool kwIoPresent();
+void kwJoyTry(bool deflected);                         // taskJoystick: the stick leaves the middle: where the matrix says no, it says why
+bool kwEstopStart();                                   // buttonOnOffPress: START with E-STOP on says why (the red band)
 bool kwIoBlocked();                                    // E-STOP albo alarm serwa: zadnych ruchow
 int kwIoJoy(int axis);                                 // joystick z ADC plytki: 0 X, 1 Z, 2 Y
 bool kwIoJoyButton();

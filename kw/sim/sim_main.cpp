@@ -77,11 +77,11 @@ static void dump(const std::string& path) {
   fprintf(j, "\"passLimDu\":[%ld,%ld],\"alu\":%d,\"stillDu\":%ld,", s.passLimDu[0], s.passLimDu[1], s.alu, s.stillDu);
   fprintf(j, "\"scMm\":[%d,%d],\"scRev\":[%d,%d],\"scSep\":%d,\"scLimDu\":%ld,\"scWait\":%d,", s.scMm[0], s.scMm[1], s.scRev[0], s.scRev[1], s.scSep, s.scLimDu, s.scWait);
   fprintf(j, "\"state\":%s,\"pbp\":%d,\"pbpN\":%d,\"pbpTakeDu\":%ld,\"pbpAtDu\":%ld,\"pbpNextDu\":%ld,\"pbpSuggestDu\":%ld,\"pbpHasNext\":%d,\"pbpLast\":%d,", q(s.state).c_str(), s.pbp, s.pbpN, s.pbpTakeDu, s.pbpAtDu, s.pbpNextDu, s.pbpSuggestDu, s.pbpHasNext, s.pbpLast);
-  fprintf(j, "\"awayCan\":%d,\"awayTrip\":%d,\"awayOn\":%d,\"awayAsk\":%d,\"awayOp\":%d,\"awayCutDu\":%ld,\"parkOwn\":%d,\"parkXDu\":%ld,\"parkZDu\":%ld,", s.awayCan, s.awayTrip, s.awayOn, s.awayAsk, s.awayOp, s.awayCutDu, s.parkOwn, s.parkXDu, s.parkZDu);
+  fprintf(j, "\"awayCan\":%d,\"awayTrip\":%d,\"awayOn\":%d,\"awayAsk\":%d,\"awayOp\":%d,\"awayCutDu\":%ld,\"latch\":%d,\"latchDu\":%ld,\"parkStage\":%d,\"zeroSkip\":%d,\"parkOwn\":%d,\"parkXDu\":%ld,\"parkZDu\":%ld,", s.awayCan, s.awayTrip, s.awayOn, s.awayAsk, s.awayOp, s.awayCutDu, s.latch, s.latchDu, s.parkStage, s.zeroSkip, s.parkOwn, s.parkXDu, s.parkZDu);
   fprintf(j, "\"progs\":[");
   for (int i = 0; i < 8; i++) fprintf(j, "%s%s", i ? "," : "", q(s.progs[i]).c_str());
-  fprintf(j, "],\"numText\":%s,\"numTarget\":%s,\"prompt\":%s,\"gcodeName\":%s,\"gcodeCmd\":%s,\"ip\":%s,\"fw\":%s,\"alarm\":%s}\n",
-          q(s.numText).c_str(), q(s.numTarget).c_str(), q(s.prompt).c_str(), q(s.gcodeName).c_str(), q(s.gcodeCmd).c_str(), q(s.ip).c_str(), q(s.fw).c_str(), q(s.alarm).c_str());
+  fprintf(j, "],\"numText\":%s,\"numTarget\":%s,\"prompt\":%s,\"gcodeName\":%s,\"gcodeCmd\":%s,\"ip\":%s,\"fw\":%s,\"alarm\":%s,\"startNo\":%s,\"danger\":%s}\n",
+          q(s.numText).c_str(), q(s.numTarget).c_str(), q(s.prompt).c_str(), q(s.gcodeName).c_str(), q(s.gcodeCmd).c_str(), q(s.ip).c_str(), q(s.fw).c_str(), q(s.alarm).c_str(), q(s.startNo).c_str(), q(s.danger).c_str());
   fclose(j);
 }
 // to, co kwUiTick() bierze z kwPhase() i kwAwayCan(); stan ustawiony recznie (GOING AWAY...) zostaje
@@ -287,17 +287,43 @@ static void cutoff() {
   type("7"); s.done = 0; ui.render(s); shot("72-what-number-cutoff"); type(""); ui.render(s);
 }
 
+static void man(char sel);
 static void limits() {
-  reset(4); s.zeroXOk = s.zeroZOk = false; tap(90, 40); tap(500, 40); shot("80-limits-1-bar"); expect(ui.page() == KwUi::LIMITS, "ZEROS & LIMITS from the mode list");
-  tap(MX, MY); expect(ui.page() == KwUi::FIELD && ui.field(s) + KW_FIELD_SET == KW_MEASURED, "bar Ø: measured Ø"); type("30.02"); ui.render(s); expect(tap(600, 230) == KW_MEASURED && ui.page() == KwUi::LIMITS, "back to the steps"); type(""); s.zeroXOk = true; ui.render(s);
-  shot("80-limits-2-face"); expect(tap(MX, MY) == 90, "Z = 0 here"); s.zeroZOk = true; toolAt(36, 52.4); shot("80-limits-3-chuck"); expect(tap(MX, MY) == KW_LIM_CHUCK, "chuck limit here");
-  s.hasLim[0] = true; s.limDu[0] = 524000; s.limitsOk = true; shot("80-limits-4-tail"); expect(tap(MX, MY) == KW_LIM_TAIL, "tailstock limit here"); tap(150, 370); shot("80-limits-5-x"); expect(tap(MX, MY) == KW_LIM_XOUT, "X limit here");
-  tap(150, 440); toolAt(90, -30); shot("80-limits-6-park"); expect(tap(MX, MY) == KW_PARK, "PARK HERE"); s.parkOwn = true; s.parkXDu = 900000; s.parkZDu = -300000; shot("80-limits-6-park-set"); expect(tap(350, MY) == KW_PARK_CLEAR, "the usual park place again"); s.parkOwn = false; toolAt(36, 52.4);
-  tap(150, 240); shot("80-limits-3-chuck-set"); expect(tap(350, MY) == KW_LIM_CLEAR, "clear the chuck limit"); s.note = true; say("X is not zeroed yet: touch the bar first", KW_P_WARN); shot("80-limits-refused"); s.note = false; say(""); home();
-  s.limitsOk = false; tap(750, 40); shot("50-menu-limits"); tap(600, 360); shot("81-limits-still-right"); expect(tap(MX, MY) == KW_LIM_OK, "STILL RIGHT"); tap(400, MY); shot("81-limits-again"); expect(ui.page() == KwUi::LIMITS, "SET AGAIN stays on the page"); home();
+  // CHOOSE: a tap always selects, in any order; exactly one row is chosen; TYPE / CLEAR / SET HERE stay in the same place
+  reset(4); s.zeroXOk = s.zeroZOk = false; tap(90, 40); tap(500, 40); shot("80-limits-1-nothing-set"); expect(ui.page() == KwUi::LIMITS && ui.mem().lim == 0, "ZEROS & LIMITS from the mode list, the bar is chosen");
+  tap(150, 380); expect(ui.mem().lim == 4, "a tap on X limit selects it before the zeros"); shot("80-limits-2-x-chosen"); tap(150, 313); expect(ui.mem().lim == 3, "and the next one too"); shot("80-limits-2-tail-chosen");
+  tap(150, 118); expect(ui.mem().lim == 0, "back to the bar");
+  expect(tap(350, MY) == 0 && ui.page() == KwUi::FIELD && ui.field(s) + KW_FIELD_SET == KW_MEASURED, "bar Ø: TYPE opens measured Ø"); type("30.02"); ui.render(s); shot("80-limits-3-bar-typed"); expect(tap(600, 230) == KW_MEASURED && ui.page() == KwUi::LIMITS, "back to the page"); type(""); ui.render(s);
+  // DRIVE, SET HERE on the bar remembers X; then MEASURED Ø
+  toolAt(31.4, -1); expect(tap(MX, MY) == KW_BAR_HERE, "bar: SET HERE remembers X"); s.latch = true; s.latchDu = -157000; shot("80-limits-4-bar-remembered");
+  expect(tap(MX, MY) == 0 && ui.page() == KwUi::FIELD && ui.field(s) + KW_FIELD_SET == KW_MEASURED, "MEASURED Ø after backing off"); type("30.6"); ui.render(s); expect(tap(600, 230) == KW_MEASURED && ui.page() == KwUi::LIMITS, "measured Ø: back to the page"); type(""); s.latch = false; s.zeroXOk = true; ui.render(s);
+  expect(ui.mem().lim == 1, "the bar is set: the face is next"); shot("80-limits-5-face");
+  s.latch = true; ui.render(s); ui.render(s); s.latch = false; ui.render(s);
+  expect(tap(MX, MY) == 90, "face: SET HERE");
+  tap(350, MY); type("1.5"); ui.render(s); expect(ui.field(s) + KW_FIELD_SET == KW_ZIS && tap(600, 230) == KW_ZIS && ui.page() == KwUi::LIMITS, "face: TYPE and back to the page"); type(""); ui.render(s);
+  s.zeroZOk = true; toolAt(36, 52.4); shot("80-limits-6-ready"); expect(ui.mem().lim == 1, "no push into the limits");
+  // limits, optional
+  tap(150, 248); shot("80-limits-7-chuck"); expect(tap(MX, MY) == KW_LIM_CHUCK, "chuck limit: SET HERE");
+  expect(tap(350, MY) == 0 && ui.page() == KwUi::FIELD && ui.field(s) + KW_FIELD_SET == KW_LIM_TYPE, "chuck limit: TYPE"); type("52.4"); ui.render(s); shot("80-limits-7-chuck-typed"); expect(tap(600, 230) == KW_LIM_TYPE && ui.page() == KwUi::LIMITS, "chuck limit: typed and back"); type(""); ui.render(s);
+  s.hasLim[0] = true; s.limDu[0] = 524000; s.limitsOk = true; shot("80-limits-7-chuck-set"); expect(tap(444, MY) == KW_LIM_CLEAR, "clear the chuck limit");
+  tap(150, 313); shot("80-limits-8-tail"); expect(tap(MX, MY) == KW_LIM_TAIL, "tailstock limit: SET HERE"); expect(tap(350, MY) == 0 && ui.field(s) + KW_FIELD_SET == KW_LIM_TYPE + 1, "tailstock: TYPE"); type("30"); ui.render(s); expect(tap(600, 230) == KW_LIM_TYPE + 1, "tailstock typed"); type(""); ui.render(s);
+  tap(150, 378); shot("80-limits-9-x"); expect(tap(MX, MY) == KW_LIM_XOUT, "X limit: SET HERE"); expect(tap(350, MY) == 0 && ui.field(s) + KW_FIELD_SET == KW_LIM_TYPE + 2, "X limit: TYPE"); type("80"); ui.render(s); expect(tap(600, 230) == KW_LIM_TYPE + 2, "X limit typed"); type(""); ui.render(s);
+  s.hasLim[1] = s.hasLim[2] = true; s.limDu[1] = -300000; s.limDu[2] = -400000; shot("80-limits-9-all-set");
+  tap(150, 443); toolAt(90, -30); shot("80-limits-10-park"); expect(tap(MX, MY) == KW_PARK, "tool away: SET HERE");
+  expect(tap(350, MY) == 0 && ui.page() == KwUi::FIELD && ui.field(s) + KW_FIELD_SET == KW_PARK_TYPE, "tool away: TYPE, first the Ø"); type("90"); ui.render(s); shot("80-limits-10-park-typed-x");
+  expect(tap(600, 230) == KW_PARK_TYPE && ui.page() == KwUi::LIMITS, "tool away: the Ø is taken"); type(""); s.parkStage = 1; ui.render(s);
+  expect(ui.page() == KwUi::FIELD && ui.mem().field == KW_FD_PARKZ, "then the distance in front of the face"); shot("80-limits-10-park-z"); type("30"); ui.render(s); expect(tap(600, 230) == KW_PARK_TYPE && ui.page() == KwUi::LIMITS, "tool away: the distance is taken"); type(""); s.parkStage = 0; ui.render(s);
+  s.parkOwn = true; s.parkXDu = 900000; s.parkZDu = -300000; shot("80-limits-10-park-set"); expect(tap(444, MY) == KW_PARK_CLEAR, "the usual park place again"); s.parkOwn = false;
+  s.note = true; say("X is not zeroed yet: touch the bar first", KW_P_WARN); shot("80-limits-11-refused"); s.note = false; say(""); home();
+  // power on: "still right?" only for the limits that are set, rows amber, SET HERE and STILL RIGHT
+  s.limitsOk = false; tap(750, 40); shot("50-menu-limits"); tap(600, 360); tap(150, 248); expect(ui.mem().lim == 2, "the chuck limit row is chosen"); shot("81-limits-ask-chuck"); expect(tap(500, 330) == KW_LIM_OK, "STILL RIGHT"); expect(tap(MX, MY) == KW_LIM_CHUCK, "SET HERE in the ask state");
+  tap(150, 118); shot("81-limits-ask-bar"); tap(150, 378); shot("81-limits-ask-x"); home();
   xs(30.6, 24); zs(-1, 48); s.passes = 6; s.rpm = 820; say("Ready"); shot("82-limits-ask-before-start"); expect(tap(MX, MY) == KW_LIM_OK, "START waits for the answer"); s.limitsOk = true; shot("82-limits-ready");
   s.hasLim[1] = s.hasLim[2] = true; s.limDu[1] = -300000; s.limDu[2] = -800000; zs(-1, 55.6); s.note = true; say("end Z is 3.2 mm behind the chuck limit", KW_P_WARN); shot("82-limits-refused"); s.note = false;
   zs(-1, 48); s.on = true; s.op = 4; toolAt(26, 40); say("Pass 4 of 6"); shot("82-limits-running"); s.on = false;
+  reset(4); xs(30.6, 24); zs(-1, 48); s.passes = 6; s.rpm = 820; say("Ready"); s.zeroZOk = false; ui.render(s); shot("85-start-without-face");
+  expect(tap(MX, MY) == 0 && ui.page() == KwUi::LIMITS && ui.mem().lim == 1, "START without Z = 0 leads to the page with the face chosen"); shot("85-start-without-face-page"); s.zeroZOk = true; home();
+  s.limitsOk = false; s.hasLim[0] = true; man('z'); shot("82-limits-manual-silent"); s.limitsOk = true; home();
 }
 
 // zera najpierw, wielokrotny gwint, wymiar za granica maszyny
@@ -305,7 +331,7 @@ static void corrections() {
   reset(4); s.zeroXOk = s.zeroZOk = false; toolAt(30.6, -1); shot("83-zero-first"); expect(tap(MX, MY) == 0 && ui.page() == KwUi::FIELD, "touch the bar: MEASURED Ø"); home();
   type("30.6"); shot("83-zero-first-typed"); expect(ui.field(s) + KW_FIELD_SET == KW_MEASURED && tap(MX, MY) == KW_MEASURED && tap(350, MY) == 28, "typed: measured Ø, DEL"); type(""); s.zeroXOk = true; ui.render(s);
   shot("83-z-not-set"); tap(300, 40); expect(ui.page() == KwUi::LIMITS && ui.mem().lim == 1, "Z = 0 NOT SET opens the face step"); home(); s.zeroZOk = true; shot("83-both-set"); tap(300, 40); expect(ui.page() == KwUi::MAIN, "SET UP is not a button");
-  s.zeroXOk = false; ui.render(s); s.nowMs += 1000; tap(350, MY); shot("83-zero-skipped"); expect(ui.mem().skip && tap(MX, MY) == KW_FIELD_HERE + KW_FD_START, "SKIP: SET HERE works without zeros"); s.zeroXOk = true; ui.render(s); s.zeroXOk = false; ui.render(s); expect(!ui.mem().skip, "a new zero asks again next time"); s.zeroXOk = true;
+  s.zeroXOk = false; ui.render(s); s.nowMs += 1000; expect(tap(350, MY) == KW_ZERO_SKIP, "SKIP tells the firmware"); shot("83-zero-skipped"); expect(ui.mem().skip && tap(MX, MY) == KW_FIELD_HERE + KW_FD_START, "SKIP: SET HERE works without zeros"); s.zeroXOk = true; ui.render(s); s.zeroXOk = false; ui.render(s); expect(!ui.mem().skip, "a new zero asks again next time"); s.zeroXOk = true;
   reset(3); s.zeroXOk = false; s.ratioSet = true; shot("83-zero-first-taper"); reset(4); s.aux = false; s.zeroXOk = false; toolAt(17.5, -2); shot("83-zero-first-bore"); reset(6); s.cutoff = true; s.bladeDu = 20000; s.partLenDu = -1; s.zeroXOk = s.zeroZOk = false; shot("83-zero-first-cutoff"); s.zeroXOk = true; ui.render(s);
   // granice: 1 szczeki, 2 konik, 3 X
   auto lims = [](double c, double t, double x) { s.hasLim[0] = c != NO; s.limDu[0] = c == NO ? 0 : lround(c * 10000); s.hasLim[1] = t != NO; s.limDu[1] = t == NO ? 0 : lround(t * 10000); s.hasLim[2] = x != NO; s.limDu[2] = x == NO ? 0 : -lround(x * 5000); };
@@ -476,6 +502,8 @@ static void manual() {
   say("Feed ended: the spindle stopped and the screen says the long thing it has to say twice over", KW_P_WARN); shot("m8-note-long-1"); inc("man-note-page", [] { s.nowMs += 3000; });
   s.note = false; say("Typing on the Pi screen", KW_P_PI); s.kbdToPi = true; shot("m8-pi"); s.kbdToPi = false; say("");
   s.alarm = "E-STOP: release it, then press RESET"; say("", KW_P_ALARM); shot("m9-alarm"); expect(tap(500, 230) == 0, "alarm: no START"); s.alarm = 0; say("");
+  man('z'); s.danger = "E-STOP is on"; s.note = true; say("E-STOP is on", KW_P_WARN); shot("mx-9-manual-danger"); s.danger = NULL; s.note = false; say("");
+  man('z'); s.man.run = true; s.on = true; say("Already running", KW_P_WARN); s.note = true; shot("mx-a-manual-running-refused"); s.on = false; s.note = false; say("");
   // praca
   s.on = true; s.man.run = true; shot("ma-run-z"); expect(tap(600, 150) == KW_MAN_STOP && tap(600, 230) == KW_MAN_STOP && tap(200, 120) == 0, "STOP over both rows, reacts at the press");
   { s.nowMs += 1000; ui.render(s); KwTouch a = ui.touch(600, 200, true); expect(a.code == KW_MAN_STOP && a.press, "STOP: the press, not the release"); ui.touch(600, 200, false); }
@@ -555,13 +583,25 @@ static void away() {
   s.awayAsk = 2; say("Back to line 6, the chuck will turn. START?", KW_P_ASK); shot("bc-program-back-asks"); s.awayAsk = 0; s.awayOn = false; s.hold = 0; s.rpm = 900; s.state = "GOING BACK"; say("Back to the cut"); shot("bc-program-going-back"); ownState = false; s.on = false;
 }
 
+// the state matrix: START refused plainly = grey button with the sentence; danger = the red band; a locked job says STOP first
+static void matrix() {
+  reset(4); xs(30.6, 24); zs(-1, 48); s.passes = 6; toolAt(32, -3); s.rpm = 820; say("Ready"); shot("mx-1-cycle-ready");
+  s.startNo = "Spindle Lock is on: press it"; say("Spindle Lock is on: press it", KW_P_WARN); s.note = true; shot("mx-2-cycle-lock"); expect(tap(MX, MY) == 0, "matrix: Spindle Lock: START is grey");
+  s.startNo = "Cycles cut with F, not R"; say("Cycles cut with F, not R", KW_P_WARN); shot("mx-3-cycle-reverse"); expect(tap(MX, MY) == 0, "matrix: R: START is grey");
+  s.startNo = NULL; s.note = false; say("E-STOP is on"); s.danger = "E-STOP is on"; s.note = true; shot("mx-4-danger-band"); s.danger = NULL; s.note = false; say("Ready");
+  s.on = true; s.op = 1; say("Press STOP first", KW_P_WARN); s.note = true; shot("mx-5-cycle-stop-first"); s.on = false; s.note = false;
+  reset(7); s.pick = 17; s.duprDu = 15000; xs(10, 8.16); zs(-4, 19); s.rpm = 1500; s.maxRpm = 400; s.startNo = "Too fast: 400 rpm at most for this pitch"; say("Too fast: 400 rpm at most for this pitch", KW_P_WARN); s.note = true; shot("mx-6-thread-fast"); expect(tap(MX, MY) == 0, "matrix: thread too fast: START is grey"); s.startNo = NULL; s.note = false;
+  reset(9); s.gcodeName = "bushing-d24"; s.progCount = 3; s.progIndex = 0; s.spinManual = true; s.progNeedsSpindle = true; s.rpm = 0; s.startNo = "Set SPINDLE to ELS"; say("Set SPINDLE to ELS", KW_P_WARN); s.note = true; shot("mx-7-program-bypass"); s.startNo = NULL; s.note = false; s.spinManual = false;
+  reset(4); s.on = true; s.hold = 2; s.op = 1; xs(30.6, 24); zs(-1, 48); say("Press STOP first", KW_P_WARN); s.note = true; shot("mx-8-held-stop-first"); s.on = false; s.hold = 0; s.note = false;
+}
+
 int main(int argc, char** argv) {
   dir = argc > 1 ? argv[1] : ".";
   list_ = fopen((std::string(dir) + "/list.txt").c_str(), "w");
   if (!list_) { printf("cannot write to %s\n", dir); return 2; }
   ui.begin(&sink, true);
   s.nowMs = 1000;
-  feeds(); turning(); typing(); boring(); facing(); grooving(); threading(); taps(); tapers(); cutoff(); limits(); corrections(); programs(); alarms(); passByPass(); away(); rest(); chains(); manual();
+  feeds(); turning(); typing(); boring(); facing(); grooving(); threading(); taps(); tapers(); cutoff(); limits(); corrections(); programs(); alarms(); matrix(); passByPass(); away(); rest(); chains(); manual();
   fclose(list_);
   // gwinty: srednice z tablic
   expect(labs(kwThreadRootDu(kwPicks[17]) - 81597) < 5, "M10 root 8.160");

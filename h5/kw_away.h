@@ -300,15 +300,37 @@ bool kwTripPress(bool on) {
 }
 static void kwParkSave() { Preferences pref; pref.begin(PREF_NAMESPACE); pref.putBool(KW_PREF_PARKO, kwParkOwn); pref.putLong(KW_PREF_PARKX, kwParkDu[0]); pref.putLong(KW_PREF_PARKZ, kwParkDu[1]); pref.end(); }
 static void kwParkLoad(Preferences& pref) { kwParkOwn = pref.getBool(KW_PREF_PARKO, false); kwParkDu[0] = pref.getLong(KW_PREF_PARKX, 0); kwParkDu[1] = pref.getLong(KW_PREF_PARKZ, 0); }
-static void kwParkKey(bool here) {
-  if (kwLocked() && !kwPaused) { beep(); return; }
-  if (!here) { kwParkOwn = false; kwParkSave(); return; }
-  if (!kwZeroOk[0] || !kwZeroOk[1]) { kwSay("PARK is counted from the zeros: set X and Z first"); return; }
-  long xd = getAxisPosDu(&x), zd = getAxisPosDu(&z);
-  if (zd > -20000) { kwSay("PARK has to be in front of the face, at least Z -2"); return; }
-  if (xd > 0) { kwSay("PARK has to be on your side of the centre"); return; }
+// the place where TOOL AWAY waits: xd = X (radius, negative on the operator's side), zd = Z. false = refused, the reason is said
+static bool kwParkPut(long xd, long zd) {
+  if (!kwZeroOk[0] || !kwZeroOk[1]) { kwSay("PARK is counted from the zeros: set X and Z first"); return false; }
+  if (zd > -20000) { kwSay("PARK has to be in front of the face, at least Z -2"); return false; }
+  if (xd > 0) { kwSay("PARK has to be on your side of the centre"); return false; }
+  if (-2 * xd > KW_MAX_DIA_DU) { kwSay("Ø 250 is the maximum"); return false; }
+  if (zd < -6000000) { kwSay("Z is outside the lathe"); return false; }
   kwParkOwn = true; kwParkDu[0] = xd; kwParkDu[1] = zd;
   kwParkSave();
+  return true;
+}
+static long kwParkTypedX = 0;
+static void kwParkKey(bool here) {
+  if (kwLocked() && !kwPaused) { beep(); return; }
+  kwParkStage = 0;
+  if (!here) { kwParkOwn = false; kwParkSave(); return; }
+  kwParkPut(getAxisPosDu(&x), getAxisPosDu(&z));
+}
+// the typed place: first the Ø, then the distance in front of the face (Z = minus that)
+static void kwParkNumber() {
+  if (isOn || !inNumpad) { beep(); return; }
+  long du = numpadToDeciMicrons();
+  kwNumClose();
+  if (kwLocked() && !kwPaused) { kwParkStage = 0; return; }
+  if (!kwParkStage) {
+    if (du <= 0 || du > KW_MAX_DIA_DU) { kwSay("That Ø is not possible"); return; }
+    kwParkTypedX = du; kwParkStage = 1;
+    return;
+  }
+  kwParkStage = 0;
+  kwParkPut(-kwParkTypedX / 2, -du);
 }
 
 // ------------------------------------------------------------------ PROGRAM (watek G-code)
@@ -453,7 +475,7 @@ static void kwGcGo(int what) {
 static bool kwGcBackRefused() {
   const KwGcSnap& s = kwGcChk;
   const char* no = kwCarLock() ? KW_CL_START : x.disabled ? "The X motor is off" : z.disabled ? "The Z motor is off" : (s.dir == 3 || s.dir == 4) && kwProgBlock() ? kwProgBlock() : NULL;
-  if (no) { kwSay(no); kwNoteSpin = no == kwProgBlock(); return true; }
+  if (no) { kwSay(no); kwSpinMark(no == kwProgBlock()); return true; }
   KwGcPt p = kwGcHere();
   if (kwGcOpen(kwGcPts[kwGcOpenPt]) && (p.z <= kwGcFront + 60 || p.x <= kwPlaceShown(&x, kwWay.x) + 60 || (kwGcOuter != LONG_MAX && p.x < kwGcOuter - 1000))) return false;
   if (!kwGcOpen(kwGcPts[kwGcOpenPt]) && x.posGlobal == kwEndXGlobal && z.posGlobal == kwEndZGlobal) return false;
