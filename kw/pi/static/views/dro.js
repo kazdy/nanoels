@@ -50,11 +50,11 @@ export function mount(el, app) {
 
   // ---------------------------------------------------------------- targets
   function target(i) { setAuto(false); if (free(st())) L().goThere(i); paint(); }
-  function setAuto(v) { if (v && !P.pts.length) { toast('Add a point first', 'warn'); return; } auto = v; passed = new Set(); hitAt = 0; if (v) { follow(st()); toast('The nearest point is the target by itself', 'info'); } paint(); }
+  function setAuto(v) { if (v && !P.pts.length) { toast('Add a point first', 'warn'); return; } auto = v; L().follows = v; passed = new Set(); hitAt = 0; if (v) { follow(st()); toast(P.route() ? 'The next point of your order is the target by itself' : 'The nearest point is the target by itself', 'info'); } paint(); }
   function follow(s) {                                                         // AUTO: the nearest point is the chosen one; with STOP THERE the ELS stops at it as well
     if (!auto || !free(s)) return; const q = L(), cur = q.picked(), ks = ['x', 'z'].filter((k) => q.goal(k)); if (P.sel && cur < 0) return;
     if (cur >= 0 && ks.length && ks.every((k) => q.read(k).hit)) { const now = performance.now(); hitAt = hitAt || now; if (now - hitAt < 600) return; passed.add(cur); } else hitAt = 0;
-    const i = nearest(P.pts, { z: s.z.pos, r: Math.abs(s.x.pos) }, dir, passed); if (i >= 0 && i !== cur) { hitAt = 0; mine = true; if (O.stop) q.goThere(i); else P.choose({ edge: { pt: i } }); mine = false; }
+    const R = P.route(), k = R ? R.indexOf(cur) : -1, i = R ? (k < 0 ? R[0] : passed.has(cur) ? R[k + 1] ?? cur : cur) : nearest(P.pts, { z: s.z.pos, r: Math.abs(s.x.pos) }, dir, passed); if (i >= 0 && i !== cur) { hitAt = 0; mine = true; if (O.stop) q.goThere(i); else P.choose({ edge: { pt: i } }); mine = false; }
   }
   // beeps get faster towards the target, one long at it
   let au = null; const beep = (ms, f) => { try { au = au || new AudioContext(); const o = au.createOscillator(), g = au.createGain(); o.frequency.value = f; g.gain.value = 0.15; o.connect(g).connect(au.destination); o.start(); o.stop(au.currentTime + ms / 1000); } catch { /* no sound on this machine */ } };
@@ -66,7 +66,7 @@ export function mount(el, app) {
   function more() {
     const sw = (k, ic, label, sub) => { const b = h('button.dmore' + (O[k] ? '.on' : ''), { onclick: () => { O[k] = !O[k]; store(); b.classList.toggle('on', O[k]); if (k === 'sound' && O[k]) beep(80, 880); if (k === 'stop' && L().go) L().disarm(); paint(); } }, icon(ic), h('b', {}, label), h('span', {}, sub)); return b; };
     const act = (ic, label, sub, fn, off) => h('button.dmore', { disabled: off ? true : null, onclick: () => { close(); fn(); } }, icon(ic), h('b', {}, label), h('span', {}, sub)); let close = null;
-    sheet({ title: 'More', width: 1140, body: (done) => { close = done; return h('div', {}, h('div.dmores.seven', {}, act('undo', 'UNDO', 'the last change of the points', P.undo, !P.canUndo() || !free(st())), act('zeros', 'ZEROS & LIMITS', 'touch off, chuck limit', () => { app.go('lathe', 'zeros'); L().zeros(true, 'dro'); }), ed.acts().map((q) => act(...q))),
+    sheet({ title: 'More', width: 1140, body: (done) => { close = done; return h('div', {}, h('div.dmores.four', {}, act('undo', 'UNDO', 'the last change of the points', P.undo, !P.canUndo() || !free(st())), act('zeros', 'ZEROS & LIMITS', 'touch off, chuck limit', () => { app.go('lathe', 'zeros'); L().zeros(true, 'dro'); }), ed.acts().map((q) => act(...q))),
       h('div.label', { style: { margin: '14px 0 6px' } }, 'On or off'), h('div.dmores', {}, sw('stop', 'stopat', 'STOP THERE', 'AUTO: the joystick stops at the point'), sw('sound', 'sound', 'SOUND', 'beeps near the point'), sw('part', 'part', 'PART', 'the line of the part'), sw('names', 'names', 'NAMES', 'beside the points'), sw('lock', 'lock', 'LOCK', 'a touch moves no point'))); } });
   }
 
@@ -86,10 +86,10 @@ export function mount(el, app) {
     was = { z, r }; if (!feedAt) feedAt = { t: now, z, r }; else if (now - feedAt.t > 400) { const f = s.rpm > 20 ? Math.hypot(z - feedAt.z, r - feedAt.r) / ((now - feedAt.t) / 60000 * s.rpm) : 0; feed = f > 0.004 ? (feed ? 0.5 * feed + 0.5 * f : f) : 0; feedAt = { t: now, z, r }; }
     if (!shown) return; follow(s); sing(); paint();
   }
-  P.on(() => { if (P.sel !== sel) { sel = P.sel; if (!mine) auto = false; } if (shown) paint(); });      // whoever chooses by hand, or lets go, has ended AUTO
+  P.on(() => { if (P.sel !== sel) { sel = P.sel; if (!mine) auto = L().follows = false; } if (shown) paint(); });      // whoever chooses by hand, or lets go, has ended AUTO
   return {
     status, conn() { was = feedAt = null; if (shown) paint(); },
-    show() { shown = true; sig = ''; requestAnimationFrame(() => { view.resize(); paint(); }); }, hide() { shown = false; auto = false; }, theme() { view.touch(); },
+    show() { shown = true; sig = ''; requestAnimationFrame(() => { view.resize(); paint(); }); }, hide() { shown = false; auto = false; if (app.lathe) app.lathe.follows = false; }, theme() { view.touch(); },
     active() { sig = ''; paint(); },
     line(s) {
       const O2 = (line, kind = '') => ({ state: 'IDLE', cls: 'idle', line, kind }), d = dia(s.x.pos); if (askLimits(s, app.mode !== 'manual')) return O2('Is the chuck limit still right? MORE, then ZEROS & LIMITS', 'warn'); if (s.promptKind === 2 && s.prompt && /limit|jaws|target|guide/i.test(s.prompt)) return O2(s.prompt, 'warn');

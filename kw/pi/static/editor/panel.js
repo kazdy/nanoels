@@ -17,12 +17,12 @@ export function panelModel(ed) {
   if (q) return { is: 'edge', run, name: q.line ? 'Helper line' : q.name, info: q.line ? 'It cuts nothing. Pull it, or tap its size' : q.wall ? `Ø${short(q.lo)} to Ø${short(q.hi)}` : `Ø${short(q.d)}`, id: q.line ? `ln-${q.line.id}` : null, line: q.line || null, size: q.line ? (q.line.z !== undefined ? ['Z', num(q.line.z)] : ['Ø', num(q.line.d)]) : null, strip: q.wall ? stripOf(P, q.wall.a, q.wall.step) : null, cuts: edgeCuts(q, P), s: q.z === null ? null : { z0: q.z, z1: q.z, d0: q.d, d1: q.d, before: q.lo } };
   const s = two ? null : litOf(P); if (s) return { is: 'section', run, ...sectionModel(ed, s, st) };
   const bad = bads(P), i = P.picked(), [a, b] = two ? two.map((n) => P.pts[n]) : [];
-  return { is: 'list', run, head, rows: rows(P), sel: i, from: two ? two[0] : -1, point: i < 0 ? null : pointModel(ed, i, edgeOf(P, { pt: i })), pair: two ? { from: nameOf(P.pts, two[0]), dz: num(Number(b.z) - Number(a.z)), dd: num(Number(b.d) - Number(a.d)) } : null,
+  return { is: 'list', run, head, own: !!P.route(), rows: rows(P), sel: i, from: two ? two[0] : -1, point: i < 0 ? null : pointModel(ed, i, edgeOf(P, { pt: i })), pair: two ? { from: nameOf(P.pts, two[0]), dz: num(Number(b.z) - Number(a.z)), dd: num(Number(b.d) - Number(a.d)) } : null,
     even: F.even && i < 0 ? { to: F.even.to, names: F.even.points.map((n) => P.pts[n].name).join(', ') } : null, cut: S.who === 'els' ? F.nodes.length > 0 : null, ok: !bad, bad };
 }
 const armed = (app, i) => !!(app.lathe && app.lathe.go && app.lathe.go.pt === i);      // GO THERE is on at this point (a tap alone only shows the way)
-// the rows in the order of the drawing: left (the chuck) on top; what is not on the drawing yet stands at the end
-const rows = (P) => [...[...P.shape.order].reverse(), ...P.pts.map((p, i) => i).filter((i) => !P.shape.order.includes(i))].map((i) => { const p = P.pts[i], v = (q) => (q === null || q === undefined || q === '' ? null : num(Number(q))); return { i, name: nameOf(P.pts, i), d: v(p.d), z: v(p.z), ok: complete(p) }; });
+// the rows in the order of the drawing or of the owner (points.js: P.order); what is not on the drawing yet stands at the end
+const rows = (P) => P.order().map((i) => { const p = P.pts[i], v = (q) => (q === null || q === undefined || q === '' ? null : num(Number(q))); return { i, name: nameOf(P.pts, i), d: v(p.d), z: v(p.z), ok: complete(p) }; });
 const pointModel = ({ P, app }, i, e) => { const p = P.pts[i], miss = p.z === null || p.z === '' ? 'add Z first' : 'add Ø first'; return { i, name: nameOf(P.pts, i), d: val(p.d), z: val(p.z), ld: !!p.ld, lz: !!p.lz, c: p.c || 0, go: armed(app, i), cuts: e ? edgeCuts(e, P) : ['chamfer', 'groove', 'cutoff'].map((k) => [k, k.toUpperCase(), miss]), s: e ? { name: e.name, z0: e.z, z1: e.z, d0: Math.max(e.d, e.hi), d1: Math.max(e.d, e.hi), before: e.lo } : null }; };
 // what is wrong with the whole shape, said at once and not only when it is cut: the first fault and how many there are (shape.js faults)
 function bads(P) { const F = P.shape.nodes.length ? P.faults() : []; return F.length ? { text: F[0].text, n: F.length } : null; }

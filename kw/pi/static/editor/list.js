@@ -1,19 +1,20 @@
 // The list of points beside the drawing, in the order of the drawing: the first row is the point next to the chuck (left), points without Ø or Z stand at the end.
+// A row is pulled up or down by its grip: the owner's own order (points.js: P.reorder).
 // It is ONE element that stays: a refresh changes what is different in it and never scrolls it. It scrolls by itself only to show something that is new to the eye:
 //   a point chosen on the drawing (with its neighbours above and below), a new point (lit for a moment), what UNDO brought back. A tap on a row moves only the
 //   part of that row that was cut off. Letting go moves nothing, not even when the column gets taller: then an empty tail keeps the rows where they are.
 import { h } from '../ui.js';
-import { swipe } from './gestures.js';
+import { swipe, reorder } from './gestures.js';
 
 const LIT = 1600;
 export function pointRows(ed, gone) {
   const { P } = ed, root = h('div.lpts.scroll'), tail = h('div.ltail'), E = new Map(); root.append(tail);
   let R = [], top = 0, seen = null, todo = null, due = false, tailOk = false, byRow = false;
   const add = (e, k, off) => h('button.add', { 'data-noswipe': 1, disabled: off ? true : null, onclick: () => P.askInto(e.i, k) }, `add ${k === 'd' ? 'Ø' : 'Z'}`);
-  const make = () => { const e = h('div.lpt'); swipe(e, () => { if (!ed.may()) return; gone(); P.remove(e.i); }); return e; };
+  const make = () => { const e = h('div.lpt'); reorder(root, e, '.grip', { may: () => ed.may(), rows: () => R.filter((r) => r.ok).map((r) => E.get(r.key)), put: (k) => P.reorder(e.i, k) }); swipe(e, () => { if (!ed.may()) return; gone(); P.remove(e.i); }); return e; };
   const fill = (e, r, off) => {
-    const s = JSON.stringify([r.name, r.d, r.z, off]); e.i = r.i; e.dataset.i = r.i; if (e.sig === s) return; e.sig = s; if (off) e.dataset.noswipe = 1; else delete e.dataset.noswipe;
-    e.replaceChildren(h('button.pgo', { onclick: () => { byRow = true; ed.take({ edge: { pt: e.i } }); byRow = false; } }, h('i', {}, r.name), r.d === null ? null : h('b', {}, `Ø${r.d}`), r.z === null ? null : h('b', {}, `Z ${r.z}`)), ...(r.d === null ? [add(e, 'd', off)] : r.z === null ? [add(e, 'z', off)] : []));
+    const s = JSON.stringify([r.name, r.d, r.z, r.ok, off]); e.i = r.i; e.dataset.i = r.i; if (e.sig === s) return; e.sig = s; if (off) e.dataset.noswipe = 1; else delete e.dataset.noswipe;
+    e.replaceChildren(...(r.ok ? [h('span.grip' + (off ? '.off' : ''), { 'data-noswipe': 1, 'aria-label': `Pull ${r.name} to another place` })] : []), h('button.pgo', { onclick: () => { byRow = true; ed.take({ edge: { pt: e.i } }); byRow = false; } }, h('i', {}, r.name), r.d === null ? null : h('b', {}, `Ø${r.d}`), r.z === null ? null : h('b', {}, `Z ${r.z}`)), ...(r.d === null ? [add(e, 'd', off)] : r.z === null ? [add(e, 'z', off)] : []));
   };
   const light = (k) => { const e = E.get(k); if (!e) return; e.classList.remove('fresh'); void e.offsetWidth; e.classList.add('fresh'); clearTimeout(e.lit); e.lit = setTimeout(() => e.classList.remove('fresh'), LIT); };
   root.addEventListener('scroll', () => { if (!root.clientHeight) return; top = root.scrollTop; const t = Math.max(0, Math.round(top + root.clientHeight - high())); if (t < tail.offsetHeight) tail.style.height = `${t}px`; });
@@ -23,7 +24,7 @@ export function pointRows(ed, gone) {
     // M = the model of the panel (panel.js): rows, sel and from = the indexes of the target and of the point it is measured from, run, undo
     show(M, hint) {
       if (root.isConnected && root.clientHeight) top = root.scrollTop; const names = {}, was = seen, key = (r) => { const n = names[r.name] = (names[r.name] || 0) + 1; return n > 1 ? `${r.name}#${n}` : r.name; };
-      R = M.rows.map((r) => ({ ...r, key: key(r) })); const on = new Set(R.map((r) => r.key)); for (const [k, e] of E) if (!on.has(k)) { e.remove(); E.delete(k); }
+      root.classList.toggle('own', M.own); R = M.rows.map((r) => ({ ...r, key: key(r) })); const on = new Set(R.map((r) => r.key)); for (const [k, e] of E) if (!on.has(k)) { e.remove(); E.delete(k); }
       root.querySelector('.lempty')?.remove(); if (!R.length) root.prepend(h('div.lempty', {}, h('b', {}, 'No points yet.'), h('span', {}, hint)));
       R.forEach((r, n) => { let e = E.get(r.key); if (!e) E.set(r.key, e = make()); fill(e, r, M.run); e.classList.toggle('sel', r.i === M.sel); e.classList.toggle('from', r.i === M.from); e.classList.toggle('loose', !r.ok); if (root.children[n] !== e) root.insertBefore(e, root.children[n] || tail); });
       const of = (i) => R.find((r) => r.i === i)?.key ?? null, val = Object.fromEntries(R.map((r) => [r.key, `${r.d} ${r.z}`])), rank = Object.fromEntries(R.map((r, n) => [r.key, n])), redo = M.head.undo.split('/')[1]; seen = { sel: of(M.sel), from: of(M.from), val, rank, redo, n: R.length }; due = true; tailOk = !was || seen.n >= was.n;

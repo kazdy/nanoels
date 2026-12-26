@@ -251,9 +251,9 @@ export function mount(el, app) {
     const r = L.runs = L.runs && L.runs.op === st.op ? L.runs : { op: st.op, f: 0, rpm: L.runs ? L.runs.rpm : 0 }; r.f = Math.max(r.f, f); if (!st.paused && !(st.sp && st.sp.wait)) r.rpm = st.rpm || r.rpm; r.toGo = Math.abs(b - p);
     const all = cycleMinutes(st, r.rpm); r.left = all === null ? null : all * (1 - (Math.max(1, st.op) - 1 + r.f) / n);
   }
-  // the bar must be known, or at least the shape: otherwise driving in the air would be cutting. A new zero (app.zeroing) is no motion
+  // A standing spindle cuts nothing: then driving moves only the tool. The bar must be known, or at least the shape: otherwise driving in the air would be cutting. A new zero (app.zeroing) is no motion
   function byHand(st, part) {
-    if (st.paused || st.on && st.mode > 1 || app.zeroing || !part.known && !(app.points.shape.max > 0)) { part.hands = null; return; } part.setTool(app.tool(app.active.tool) || { kind: 'turn' }); part.hand(st.x.pos, st.z.pos);
+    if (!(Math.abs(st.rpm) >= 1) || st.paused || st.on && st.mode > 1 || app.zeroing || !part.known && !(app.points.shape.max > 0)) { part.hands = null; return; } part.setTool(app.tool(app.active.tool) || { kind: 'turn' }); part.hand(st.x.pos, st.z.pos);
   }
 
   function draw() {
@@ -268,6 +268,17 @@ export function mount(el, app) {
 
   // '' or one sentence: every size is there, but there is no metal to take off
   L.noMetal = (st) => (st.on || st.paused || st.done || st.alarm || st.estop || st.num && st.num.active || !passMode(st.mode) || jobStep(st) || !app.points || L.tab === 'points' || L.tab === 'chamfer' ? '' : nothingToCut(app.points.part, st, toolFor(st, app.tool(app.active.tool))));
+
+  // The owner's own order of the points (points.js: P.route): driven to the chosen point, the readouts go on to the next one. Not when the tool stood there already (the point
+  // is being changed), and not with GO THERE: going on would take the stop away under a joystick that is still held. AUTO of the DRO does it itself
+  let way = null;
+  setInterval(() => goOn(L.st), 150);      // not with the state: a lathe that stands sends nothing new
+  function goOn(st) {
+    const P = app.points, R = P && P.route(), i = R ? L.chosen() : -1; if (!R || !st || i < 0 || !P.sel.edge || L.go || L.follows || st.on || st.paused || L.zerosOpen || document.getElementById('layer').childElementCount) { way = null; return; }
+    const ks = ['x', 'z'].filter((k) => L.goal(k)), key = JSON.stringify([i, ks.map((k) => L.goal(k).v)]); if (!way || way.key !== key) way = { key, away: !!(way && way.went), at: 0 };
+    if (!ks.length || !ks.every((k) => L.read(k).hit)) { way.away = true; way.at = 0; return; } if (!way.away) return; const now = performance.now(); way.at = way.at || now; if (now - way.at < 600) return;
+    const n = R[R.indexOf(i) + 1]; if (n !== undefined) { way.went = true; P.choose({ edge: { pt: n } }); }
+  }
 
   // ---------------------------------------------------------------- status
   let last = null;

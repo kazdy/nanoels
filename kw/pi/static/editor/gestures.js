@@ -59,3 +59,16 @@ export function swipe(el, gone) {
   });
   return el;
 }
+
+// A row pulled up or down by its grip: the others make room, near the edge the list scrolls. O = { may(), rows() -> the elements that can change places, put(place) }
+export function reorder(list, el, grip, O) {
+  el.addEventListener('pointerdown', (e) => {
+    if (e.button || !e.target.closest(grip) || !O.may()) return; const id = e.pointerId, A = O.rows(), k = A.indexOf(el), size = el.offsetHeight, y0 = e.clientY, top0 = list.scrollTop; if (k < 0) return; e.preventDefault(); let y = y0, to = k, on = false, raf = 0;
+    const place = () => { const d = Math.max(-k * size, Math.min((A.length - 1 - k) * size, y - y0 + list.scrollTop - top0)); to = k + Math.round(d / size); el.style.transform = `translateY(${d}px)`; A.forEach((q, n) => { if (q !== el) q.style.transform = n > k && n <= to ? `translateY(${-size}px)` : n < k && n >= to ? `translateY(${size}px)` : ''; }); };
+    const run = () => { const b = list.getBoundingClientRect(), v = y < b.top + 26 ? -1 : y > b.bottom - 26 ? 1 : 0; if (v) { const most = Math.max(0, A.length * size - list.clientHeight); list.scrollTop = Math.max(0, Math.min(most, list.scrollTop + v * 6)); place(); } raf = requestAnimationFrame(run); };
+    const move = (m) => { if (m.pointerId !== id) return; y = m.clientY; if (!on) { if (Math.abs(y - y0) < SLOP) return; on = true; el.classList.add('pulled'); raf = requestAnimationFrame(run); } place(); };
+    const end = () => { cancelAnimationFrame(raf); removeEventListener('pointermove', move); removeEventListener('pointerup', up); removeEventListener('pointercancel', cancel); el.classList.remove('pulled'); for (const q of A) q.style.transform = ''; };
+    const cancel = (m) => { if (m.pointerId === id) end(); }, up = (m) => { if (m.pointerId !== id) return; end(); if (on && to !== k && el.isConnected && O.may()) O.put(to); };
+    addEventListener('pointermove', move); addEventListener('pointerup', up); addEventListener('pointercancel', cancel);
+  });
+}

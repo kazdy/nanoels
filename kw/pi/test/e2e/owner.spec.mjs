@@ -4,6 +4,8 @@ import { test, expect } from './app.mjs';
 const drive = (page, x, z) => page.evaluate(([x, z]) => { const s = kwApp.sim; if (x !== null) s.x = -x / 2; if (z !== null) s.z = z; }, [x, z]);
 const here = (page, z) => expect.poll(() => page.evaluate(() => Math.round(kwApp.els.st.z.pos * 1000) / 1000)).toBe(z);
 const bar = (page) => page.evaluate(() => { const P = kwApp.points; return { face: P.faceZ(), given: P.face, d: P.bar, pts: P.pts.map((p) => Number(p.z)), turned: P.part.steps().map((t) => t.z) }; });
+// metal goes only while the spindle turns (owner, 2026-12-26)
+const spin = async (page) => { await page.evaluate(() => { const S = kwApp.sim; S.setSpindleSwitch(1); S.setPot(0.5); S.perm = true; S.handRun = true; S.spDir = 1; }); await expect.poll(() => page.evaluate(() => kwApp.els.st.rpm)).toBeGreaterThan(100); };
 const quiet = (page) => page.evaluate(() => { kwApp.sim.setSpindleSwitch(0); kwApp.sim.guide = null; kwApp.points.change([], '', 0, null); });
 
 test('points to the right with ADD POINT HERE: all names, all tags, each at its own point', async ({ app: page }, testInfo) => {
@@ -25,7 +27,7 @@ test('points to the right with ADD POINT HERE: all names, all tags, each at its 
 test('blade in the DRO: T3 plunged in a bar of Ø25 leaves its slot under the drawn blade', async ({ app: page }, testInfo) => {
   await quiet(page); await page.evaluate(async () => { kwApp.points.change([], '', 25, null); await kwApp.setActive({ tool: 'T3' }); });
   await page.getByRole('button', { name: 'DRO', exact: true }).click();
-  await drive(page, 17, 40); await here(page, 40); await drive(page, null, 28.862); await here(page, 28.862);
+  await drive(page, 17, 40); await here(page, 40); await spin(page); await drive(page, null, 28.862); await here(page, 28.862);
   for (let d = 17; d > 6.3; d -= 1.5) { await drive(page, d, null); }
   await drive(page, 6.224, null); await expect.poll(() => page.evaluate(() => Math.round(Math.abs(kwApp.els.st.x.pos) * 2 * 1000) / 1000)).toBe(6.224);
   await expect(page.locator('.dro')).toContainText('6.224');
@@ -67,7 +69,7 @@ for (const where of ['dro', 'turn']) test(`BAR STARTS HERE in ${where}`, async (
 test('cut by hand in the DRO, then a new zero: the cut stays where it is', async ({ app: page }) => {
   await quiet(page); await page.evaluate(async () => { kwApp.points.change([], '', 25, 0); await kwApp.setActive({ tool: 'T3' }); });
   await page.getByRole('button', { name: 'DRO', exact: true }).click();
-  await drive(page, 26, 10); await here(page, 10); for (let d = 26; d >= 14; d -= 2) { await drive(page, d, null); await expect.poll(() => page.evaluate(() => Math.round(-kwApp.els.st.x.pos * 2))).toBe(d); }
+  await drive(page, 26, 10); await here(page, 10); await spin(page); for (let d = 26; d >= 14; d -= 2) { await drive(page, d, null); await expect.poll(() => page.evaluate(() => Math.round(-kwApp.els.st.x.pos * 2))).toBe(d); }
   // where the slot lies against the tool, and how much metal is gone altogether
   const look = () => page.evaluate(() => { const F = kwApp.points.part, z = kwApp.els.st.z.pos, cut = []; for (let i = 0; i < F.n; i++) if (F.r[i] > 0 && F.r[i] < 12.4) cut.push(F.zAt(i) - z); return cut.length ? [+Math.min(...cut).toFixed(1), +Math.max(...cut).toFixed(1), cut.length] : null; });
   const was = await look(); expect(was).not.toBeNull();
@@ -222,7 +224,7 @@ test('a part that was cut never gets metal by itself: the pin Ø6.5 turned by dr
   await page.getByRole('button', { name: 'Points', exact: true }).click();
   const at = async (d, z) => { await drive(page, d, z); await expect.poll(() => page.evaluate(([d, z]) => Math.abs(kwApp.els.st.z.pos - z) < 0.002 && Math.abs(Math.abs(kwApp.els.st.x.pos) - d / 2) < 0.002, [d, z])).toBe(true); };
   const line = async (a, b) => { const n = Math.ceil(Math.max(Math.abs(b[1] - a[1]), Math.abs(b[0] - a[0]) / 2) / 4); for (let i = 1; i <= n; i++) await at(a[0] + (b[0] - a[0]) * i / n, a[1] + (b[1] - a[1]) * i / n); };
-  await at(30, -4); let prev = [30, -4];
+  await at(30, -4); await spin(page); let prev = [30, -4];
   for (let d = 22; d >= 6.5; d -= 5.166) { await line(prev, [d, -4]); await line([d, -4], [d, 21.071]); await line([d, 21.071], [30, 21.071]); await line([30, 21.071], [30, -4]); prev = [30, -4]; }
   await line([30, -4], [0, -4]); await line([0, -4], [0, 1.4]); await line([0, 1.4], [0, 1.478]); await line([0, 1.478], [6.5, 7.107]); await line([6.5, 7.107], [30, 7.107]); await line([30, 7.107], [30, 1]);
   const m0 = await metal(page); expect(m0.faced).toBeCloseTo(1.478, 2); expect(m0.r[0]).toBe(0);

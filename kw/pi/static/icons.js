@@ -2,7 +2,7 @@
 const P = {
   stopat: '<path d="M3 12h11M10 8l4 4-4 4"/><path d="M19 4v16"/>', sound: '<path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M16.5 9a4 4 0 010 6M19 6.5a8 8 0 010 11"/>', names: '<circle cx="7" cy="16" r="3"/><path d="M7 11v10M2 16h10"/><path d="M13 10V3h3a2 2 0 010 4h-3"/>',
   lock: '<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 018 0v3"/>', measure: '<path d="M4 18L18 4"/><path d="M4 18h14"/><path d="M11 18a7 7 0 00-2-5"/><circle cx="4" cy="18" r="1.4"/><circle cx="18" cy="4" r="1.4"/>', bar: '<rect x="3" y="7" width="15" height="10"/><path d="M18 12h3M3 12h2M8 12h2M13 12h2"/>',
-  list: '<circle cx="5" cy="6" r="1.5"/><circle cx="5" cy="12" r="1.5"/><circle cx="5" cy="18" r="1.5"/><path d="M10 6h10M10 12h10M10 18h10"/>', more: '<circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/>', plus: '<path d="M12 4v16M4 12h16"/>',
+  rows: '<path d="M9 7h12M9 12h12M9 17h12M4 5v14M2 7l2-2 2 2M2 17l2 2 2-2"/>', list: '<circle cx="5" cy="6" r="1.5"/><circle cx="5" cy="12" r="1.5"/><circle cx="5" cy="18" r="1.5"/><path d="M10 6h10M10 12h10M10 18h10"/>', more: '<circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/>', plus: '<path d="M12 4v16M4 12h16"/>',
   zeros: '<circle cx="15" cy="8" r="5"/><path d="M15 3v10M10 8h10"/><path d="M4 3v18M8 15v6M4 21h16"/><path d="M4 6l3 3M4 11l3 3M4 16l3 3"/>',
   lathe: '<path d="M2 6h5v12H2z"/><path d="M7 9h9v3h4"/><path d="M7 15h13"/><path d="M13 21v-4l3-2 3 2v4"/>',
   part: '<path d="M3 18v-5h5V9h6V5h7"/><path d="M3 18h18"/><path d="M6 21v-1M12 21v-1M18 21v-1"/>',

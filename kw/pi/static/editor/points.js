@@ -120,6 +120,15 @@ export function pointList(app) {
   // ---------------------------------------------------------------- what is chosen, on every screen the same: null, { sec: index in sectionsOf }, { edge } or { edges: [a, b], dia,
   // open: the section between two points is opened, joined: two sections, not two taps on edges }
   P.choose = (sel) => { P.sel = sel; tell(); }; P.light = (i) => P.choose(i === undefined || i === null || i < 0 ? null : { sec: i });
+  // The rows of the list. Without an order of the owner: as on the drawing, the chuck side on top. A pulled row gives every point its place o (a point added later stands
+  // at the end): then that is the order, and route() the way the readouts go (lathe.js goOn, AUTO of the DRO). The shape never asks for o, it always runs along Z
+  P.route = () => (P.pts.some((p) => p.o !== undefined && complete(p)) ? P.shape.order.slice().sort((a, b) => (P.pts[a].o ?? 1e6) - (P.pts[b].o ?? 1e6) || a - b) : null);
+  P.order = () => [...(P.route() || [...P.shape.order].reverse()), ...P.pts.map((p, i) => i).filter((i) => !P.shape.order.includes(i))];
+  P.asDrawn = () => P.change(P.pts.map(({ o, ...p }) => p), 'The order of the drawing again');
+  P.reorder = (i, to) => {
+    const R = P.order().filter((n) => P.shape.order.includes(n)), k = R.indexOf(i); if (k < 0 || k === to) return; R.splice(to, 0, ...R.splice(k, 1)); const drawn = [...P.shape.order].reverse().every((n, m) => n === R[m]); if (drawn) { P.asDrawn(); return; }
+    P.change(P.pts.map((p, n) => (R.includes(n) ? { ...p, o: R.indexOf(n) } : p)), 'Your own order: at a point the readouts go on to the row below');
+  };
   // the point that was tapped last (of two the second one): the target of the readouts, and what the action area is about; -1 = none
   P.picked = () => { const q = P.sel, e = q && (q.edge || q.edges && q.edges[1]), i = e && e.pt !== undefined ? e.pt : -1; return P.pts[i] ? i : -1; };
   Object.defineProperty(P, 'section', { get: () => (P.sel && P.sel.sec !== undefined ? P.sel.sec : -1) });
