@@ -91,6 +91,9 @@ export class PartView {
   layout() {
     if (this.still && this.k0) return; this.k0 = true; this.place(); this.fitK = this.k; if (this.free) Object.assign(this, this.free);
   }
+  // The break line in the bar says "a piece is left out here": right of it the scale is true, left of it is not. So the tool never goes over it: the break and the jaws stay
+  // in front of the tool (in steps of 10 mm, the picture does not run with it), up to the true place of the jaws when the chuck limit is known.
+  reachOf(s) { const t = s.tool; return s.chuck && t && !s.noTool && Number.isFinite(t.z) ? Math.max(0, Math.ceil((t.z + 4) / 10) * 10) : 0; }
   place() {
     const s = this.s, dims = s.dims || [], bar = s.bar || {}, zs = [], rs = [(bar.d || 0) / 2];
     for (const P of [s.final, s.finalIn, s.plan && s.plan.outline]) for (const p of P || []) { zs.push(p.z); rs.push(p.r); }
@@ -107,6 +110,7 @@ export class PartView {
     this.topBand = dia ? TAG.h + 12 : s.title ? 40 : 14; this.botBand = (s.scales === false ? 6 : SCALE_B) + (bot ? TAG.h + 26 : 6) + (s.pad || 0);
     this.right = s.scales === false ? 8 : SCALE_R;
     const oy = this.topBand + 16, H = this.h - oy - this.botBand, W = this.w - this.right, jawZ = s.chuck && Number.isFinite(s.chuck.jawZ) ? s.chuck.jawZ : null;
+    const reach = this.reach = this.reachOf(s); if (reach > work - 3) work = Math.max(work, jawZ === null ? reach : Math.min(reach, Math.max(jawZ, s.tool.z)));
     const chuckPx = s.chuck === null || s.chuck === undefined ? 14 : Math.min(116, W * 0.15);
     const toolPx = s.noTool ? 26 : Math.min(110, H * 0.3);
     let z1 = work + (jawZ === null ? 3 : 0), broken = s.chuck && jawZ === null;
@@ -128,6 +132,7 @@ export class PartView {
     const s = this.s, P = this.P = drawPalette(), t0 = performance.now();
     if (s.view === '3d' && this.m3 && this.m3.ok) { this.draw3d(); return; }
     if (s.scale && s.tool && this.near && !this.free) { const x = this.X(s.tool.z), y = this.Y(Math.abs(s.tool.x)), W = this.w - this.right, H = this.h - this.botBand; if (x < W * 0.16 || x > W * 0.84 || y > H * 0.88 || (y < H * 0.12 && this.oy < 0)) this.key = ''; }
+    if (this.reach !== this.reachOf(s) && !this.still) this.key = '';
     const rev = s.model ? sig(s.model) : '', key = STATIC.map((f) => sig(s[f])).join('|') + `|${this.dims4()}|${this.w}x${this.h}@${this.dpr}|${P === PALS.light}|${s.pass ?? ''}|${this.corner || 0}`;
     if (key !== this.key || (rev !== this.rev && t0 - (this.baseAt || 0) > 70)) {
       this.layout(); if (![this.k, this.ox, this.oy].every(Number.isFinite) || this.k <= 0) { console.error('PartView: the scene has a number that is not one', JSON.stringify({ k: this.k, ox: this.ox, bar: s.bar, room: s.room, dims: s.dims, final: s.final, threads: s.threads })); return; }
@@ -408,15 +413,17 @@ export class PartView {
   }
 
   // ---------------------------------------------------------------- moving things
+  // The size of the insert in px. A fixed scale (5:1, 1:1, 1:5) is true for the tool too. FIT keeps it readable, and from there it grows and shrinks with the picture
+  insertPx() { const q = this.fitK > 0 ? this.k / this.fitK : 1; return this.s.scale ? {} : { minInsert: 38 * q, maxInsert: 84 * q }; }
   drawToolAt(c, t) {
     const W = this.w - this.right, H = this.h - (this.s.scales === false ? 0 : SCALE_B), r = Math.abs(t.x), x = this.X(t.z), xz = this.X(t.at ?? t.z), y = this.Y(r), P = this.P, tool = t.shape || t.tool || { kind: 'turn' };
     c.save(); c.beginPath(); c.rect(0, 0, W, H); c.clip();
     c.strokeStyle = P.ask; c.globalAlpha = 0.4; c.lineWidth = 1; c.setLineDash([5, 5]); c.beginPath(); c.moveTo(xz, this.oy); c.lineTo(xz, H); c.moveTo(x, y); c.lineTo(W, y); c.stroke(); c.setLineDash([]); c.globalAlpha = 1;
     this.toolAway = 0; this.badge = null;
     if (x > -10 && x < W + 12 && y < H + 4) {
-      const opt = { minInsert: this.s.scale ? 22 : 38, maxInsert: this.s.scale ? 0 : 84, live: t.live, ang: t.ang }, veil = this.s.front && (this.s.marks || []).some((m) => { const mx = this.X(m.z), my = this.Y(m.r); return mx > x - 24 && mx < x + 110 && my > y - 20; });
+      const opt = { ...this.insertPx(), live: t.live, ang: t.ang }, veil = this.s.front && (this.s.marks || []).some((m) => { const mx = this.X(m.z), my = this.Y(m.r); return mx > x - 24 && mx < x + 110 && my > y - 20; });
       if (veil) { const q = this.veil || (this.veil = document.createElement('canvas')); q.width = this.cv.width; q.height = this.cv.height; const g = q.getContext('2d'); g.setTransform(this.dpr, 0, 0, this.dpr, 0, 0); drawTool(g, tool, this.k, x, y, opt); c.globalAlpha = 0.65; c.drawImage(q, 0, 0, this.w, this.h); c.globalAlpha = 1; }
-      else drawTool(c, tool, this.k, x, y, opt);
+      else { const q = drawTool(c, tool, this.k, x, y, opt); this.toolK = q && q.k; }                         // toolK: px per mm of the tool itself
       if (t.feed) this.feedArrow(c, x, y, t, tool);
     } else {                                                    // outside the picture: say where it is
       const ax = Math.max(24, Math.min(W - 24, x)), ay = Math.max(this.oy + 24, Math.min(H - 24 - (this.s.pad || 0), y)), a = Math.atan2(y - ay, x - ax), K = this.core, away = K ? Math.hypot(Math.max(0, K.z0 - t.z, t.z - K.z1), Math.max(0, r - K.r)) : 0; this.toolAway = away;
@@ -433,7 +440,7 @@ export class PartView {
   drawGhost(c, g) {
     const W = this.w - this.right, H = this.h - (this.s.scales === false ? 0 : SCALE_B), P = this.P, x = this.X(g.z), y = this.Y(Math.abs(g.x)), tool = g.shape || { kind: 'turn' };
     c.save(); c.beginPath(); c.rect(0, 0, W, H); c.clip();
-    if (x > -10 && x < W + 12 && y < H + 4) { c.globalAlpha = 0.42; drawTool(c, tool, this.k, x, y, { minInsert: this.s.scale ? 22 : 38, maxInsert: this.s.scale ? 0 : 84 }); c.globalAlpha = 1; }
+    if (x > -10 && x < W + 12 && y < H + 4) { c.globalAlpha = 0.42; drawTool(c, tool, this.k, x, y, this.insertPx()); c.globalAlpha = 1; }
     const f = g.from, fx = f ? this.X(f.z) : x, fy = f ? this.Y(Math.abs(f.x)) : y, L = Math.hypot(x - fx, y - fy);
     if (f && L > 46) { const ux = (x - fx) / L, uy = (y - fy) / L, a = Math.atan2(uy, ux), sx = fx + ux * 22, sy = fy + uy * 22, ex = x - ux * 14, ey = y - uy * 14; c.strokeStyle = c.fillStyle = P.ask; c.lineWidth = 5; c.lineCap = 'round'; c.setLineDash([]); c.beginPath(); c.moveTo(sx, sy); c.lineTo(ex - ux * 14, ey - uy * 14); c.stroke(); c.beginPath(); c.moveTo(ex, ey); c.lineTo(ex - Math.cos(a - 0.45) * 26, ey - Math.sin(a - 0.45) * 26); c.lineTo(ex - Math.cos(a + 0.45) * 26, ey - Math.sin(a + 0.45) * 26); c.closePath(); c.fill(); c.lineCap = 'butt'; }
     c.restore();
