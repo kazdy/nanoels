@@ -57,6 +57,7 @@ void KwIoLogic::step(const KwIoRaw& r, uint32_t ms) {
   // +24 V dla przelacznika S9 jest dopiero za Pilzem i za STOP: bez niego nie wiadomo, gdzie stoi, wiec zostaje ostatni znany stan
   if (first_) s_.autoMode = true;
   if (r.pilz && !s_.spin.stop && cnt_ >= DEBOUNCE - 1) s_.autoMode = down(3, KW3B_AUT);
+  if (!first_ && !s_.autoMode && (fell(1, KW2A_JOGF) || fell(2, KW2B_JOGB) || fell(0, KW1B_SPL))) push(KW_EV_NOELS, 0, true);      // JOG and Spindle Lock need the ELS: say so
   if (fell(0, KW1B_SPL) && (lock_ || (!running_ && still_ && s_.spin.safe && s_.autoMode))) lock_ = !lock_;
   if (!s_.spin.safe || !s_.autoMode) lock_ = false;
   s_.spin.lock = lock_;

@@ -276,6 +276,10 @@ static void command(const std::string& line) {
   else if (c == "joy") { std::istringstream l(a); std::string w; double ms = 100; l >> w >> ms; m.joyX = w == "in" ? 1 : w == "out" ? -1 : 0; m.joyZ = w == "left" ? 1 : w == "right" ? -1 : 0; step(ms); if (l >> w) return; m.joyX = m.joyZ = 0; step(150); }   // "joy in 500 keep": stays deflected
   else if (c == "joy0") m.joyX = m.joyZ = 0;
   else if (c == "wait") { step(v); }
+  else if (c == "zerook") { kwZeroOk[0] = kwZeroOk[1] = v != 0; kwZeroSkip = false; }      // the zeros are set / lost (a scenario starts with them set)
+  else if (c == "chuck") { kwChuckSaid = v != 0; }      // chuck 0: the yellow line has not been said yet
+  else if (c == "jog") { m.jog = a == "F" ? 1 : a == "R" ? -1 : 0; step(60); }
+  else if (c == "quietsay" || c == "quietself") { kwQuietBy = c == "quietself" ? xTaskGetCurrentTaskHandle() : (TaskHandle_t) 2; kwSay(a.c_str()); kwQuietBy = NULL; }   // a message while the Nextion task asks "what would START say?": another task's is said, the asker's own is not
   else if (c == "still") { int n = nMoves; step(v); if (nMoves != n) fail("moves (Ø %.3f Z %.3f) but should stand", toolD(), toolZ()); quiet = true; }
   else if (c == "moves") { int n = nMoves; step(v); if (nMoves == n) fail("stands (Ø %.3f Z %.3f) but should move", toolD(), toolZ()); quiet = true; }
   else if (c == "run") { double left = v > 0 ? v * 1000 : 240000; while (left > 0 && busy()) { step(50); left -= 50; } if (busy()) fail("still runs after %.0f s", v > 0 ? v : 240.0); }
@@ -320,7 +324,7 @@ int main(int argc, char** argv) {
       if (traceOut) freopen((std::string(tmp) + "/" + std::to_string(ran)).c_str(), "w", stdout);
       title = sc.first; if (verbose) printf("== %s\n", title.c_str());
       if (fuzz) { hostFuzz = true; hostRng.seed(seed * 7919 + 1); title += " (switches " + std::to_string(seed) + ")"; }
-      command("go 60 5"); command("zero 60 5");
+      command("go 60 5"); command("zero 60 5"); kwChuckSaid = true;      // the yellow "No chuck limit set" is said once: the old scenarios have heard it already
       for (auto& l : sc.second) { lineNo = l.first; command(l.second); if (failed && fuzz) break; }
       if (hostQueueFull) fail("a queue was full %d times", hostQueueFull);
       if (emergencyStop) fail("the ELS died with emergency stop %d", emergencyStop);

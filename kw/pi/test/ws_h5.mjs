@@ -8,7 +8,7 @@ import readline from 'node:readline';
 import { H5Sim, B } from '../static/h5sim.js';
 
 const PORT = +(process.argv[2] || 8181);
-const sim = new H5Sim();
+const sim = new H5Sim(); sim.zero = { x: true, z: true }; sim.chuckSaid = true;      // bar and face touched: a program in AUTO asks for them
 
 function frame(text) {
   const data = Buffer.from(text);

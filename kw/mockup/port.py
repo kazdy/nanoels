@@ -48,6 +48,7 @@ function fnv(s) { let h = 2166136261; for (const c of enc.encode(s)) h = Math.im
   return o;
 }''',
     'begins': 'const begins = (t, w) => t.startsWith(w);',
+    'hasWord': 'const hasWord = (t, w) => t.includes(w);',
     'fmtTime': "const fmtTime = (t) => (t < 0 ? '' : t < 3600 ? F('%ld:%02ld', idiv(t, 60), t % 60) : F('%ld h %02ld', idiv(t, 3600), idiv(t, 60) % 60));",
     'about': "const about = (t) => (t < 0 ? '' : t < 55 ? `about ${idiv(t + 9, 10) * 10} s` : t < 3570 ? `about ${idiv(t + 30, 60)} min` : F('about %.1f h', t / 3600));",
     'num': "const num = (du, measure, dec = 3) => kwFmtLen(du, measure, dec).replace('-', '−');",
@@ -170,6 +171,8 @@ METH_HAND = {
     if (this.page_ === FIELD && this.m_.field >= KW_FD_SC) return KW_SC + this.m_.field - KW_FD_SC - KW_FIELD_SET;
     if (this.page_ === FIELD && this.m_.field >= KW_FD_PLIM) return KW_PLIM + this.m_.field - KW_FD_PLIM - KW_FIELD_SET;
     if (this.page_ === FIELD && this.m_.field === KW_FD_TAKE) return KW_PBP_TAKE - KW_FIELD_SET;
+    if (this.page_ === FIELD && this.m_.field >= KW_FD_LIM && this.m_.field <= KW_FD_LIM + 2) return KW_LIM_TYPE + this.m_.field - KW_FD_LIM - KW_FIELD_SET;
+    if (this.page_ === FIELD && (this.m_.field === KW_FD_PARK || this.m_.field === KW_FD_PARKZ)) return KW_PARK_TYPE - KW_FIELD_SET;
     if (this.page_ === FIELD) return this.m_.field === KW_FD_MEAS ? KW_MEASURED - KW_FIELD_SET : this.m_.field === KW_FD_ZIS ? KW_ZIS - KW_FIELD_SET : this.m_.field;
     if (this.page_ === TAPER) return KW_TAPER_HALF - KW_FIELD_SET;
     if (s.man.on && (this.page_ === MAIN || this.page_ >= MAN_AXIS)) {      // MANUAL: # takes the number to what is chosen

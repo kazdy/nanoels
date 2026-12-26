@@ -81,6 +81,8 @@ static inline void vTaskDelay(uint32_t ms) { hostSleep(ms * 1000ull); }
 static inline void delayMicroseconds(int) {}
 static inline TickType_t xTaskGetTickCount() { return (TickType_t) (kwNowUs / 1000); }
 static inline void vTaskDelayUntil(TickType_t* w, TickType_t d) { *w += d; int32_t left = (int32_t) (*w - xTaskGetTickCount()); if (left > 0) hostSleep(left * 1000ull); else hostYield(); }
+typedef void* TaskHandle_t;
+static inline TaskHandle_t xTaskGetCurrentTaskHandle() { return hostCur ? (void*) hostCur : (void*) 1; }      // the motion loop and the test are task 1
 static inline void vTaskDelete(void*) { if (hostCur) { hostCur->done = true; hostYield(); } }
 static inline BaseType_t xTaskCreatePinnedToCore(void (*fn)(void*), const char* name, int, void* arg, int, void*, int) {
   HostTask* t = new HostTask; t->fn = fn; t->arg = arg; t->name = name; t->stack.resize(512 * 1024);

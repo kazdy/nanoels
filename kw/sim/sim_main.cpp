@@ -77,7 +77,7 @@ static void dump(const std::string& path) {
   fprintf(j, "\"passLimDu\":[%ld,%ld],\"alu\":%d,\"stillDu\":%ld,", s.passLimDu[0], s.passLimDu[1], s.alu, s.stillDu);
   fprintf(j, "\"scMm\":[%d,%d],\"scRev\":[%d,%d],\"scSep\":%d,\"scLimDu\":%ld,\"scWait\":%d,", s.scMm[0], s.scMm[1], s.scRev[0], s.scRev[1], s.scSep, s.scLimDu, s.scWait);
   fprintf(j, "\"state\":%s,\"pbp\":%d,\"pbpN\":%d,\"pbpTakeDu\":%ld,\"pbpAtDu\":%ld,\"pbpNextDu\":%ld,\"pbpSuggestDu\":%ld,\"pbpHasNext\":%d,\"pbpLast\":%d,", q(s.state).c_str(), s.pbp, s.pbpN, s.pbpTakeDu, s.pbpAtDu, s.pbpNextDu, s.pbpSuggestDu, s.pbpHasNext, s.pbpLast);
-  fprintf(j, "\"awayCan\":%d,\"awayTrip\":%d,\"awayOn\":%d,\"awayAsk\":%d,\"awayOp\":%d,\"awayCutDu\":%ld,\"parkOwn\":%d,\"parkXDu\":%ld,\"parkZDu\":%ld,", s.awayCan, s.awayTrip, s.awayOn, s.awayAsk, s.awayOp, s.awayCutDu, s.parkOwn, s.parkXDu, s.parkZDu);
+  fprintf(j, "\"awayCan\":%d,\"awayTrip\":%d,\"awayOn\":%d,\"awayAsk\":%d,\"awayOp\":%d,\"awayCutDu\":%ld,\"latch\":%d,\"latchDu\":%ld,\"parkStage\":%d,\"zeroSkip\":%d,\"parkOwn\":%d,\"parkXDu\":%ld,\"parkZDu\":%ld,", s.awayCan, s.awayTrip, s.awayOn, s.awayAsk, s.awayOp, s.awayCutDu, s.latch, s.latchDu, s.parkStage, s.zeroSkip, s.parkOwn, s.parkXDu, s.parkZDu);
   fprintf(j, "\"progs\":[");
   for (int i = 0; i < 8; i++) fprintf(j, "%s%s", i ? "," : "", q(s.progs[i]).c_str());
   fprintf(j, "],\"numText\":%s,\"numTarget\":%s,\"prompt\":%s,\"gcodeName\":%s,\"gcodeCmd\":%s,\"ip\":%s,\"fw\":%s,\"alarm\":%s,\"startNo\":%s,\"danger\":%s}\n",
@@ -287,17 +287,43 @@ static void cutoff() {
   type("7"); s.done = 0; ui.render(s); shot("72-what-number-cutoff"); type(""); ui.render(s);
 }
 
+static void man(char sel);
 static void limits() {
-  reset(4); s.zeroXOk = s.zeroZOk = false; tap(90, 40); tap(500, 40); shot("80-limits-1-bar"); expect(ui.page() == KwUi::LIMITS, "ZEROS & LIMITS from the mode list");
-  tap(MX, MY); expect(ui.page() == KwUi::FIELD && ui.field(s) + KW_FIELD_SET == KW_MEASURED, "bar Ø: measured Ø"); type("30.02"); ui.render(s); expect(tap(600, 230) == KW_MEASURED && ui.page() == KwUi::LIMITS, "back to the steps"); type(""); s.zeroXOk = true; ui.render(s);
-  shot("80-limits-2-face"); expect(tap(MX, MY) == 90, "Z = 0 here"); s.zeroZOk = true; toolAt(36, 52.4); shot("80-limits-3-chuck"); expect(tap(MX, MY) == KW_LIM_CHUCK, "chuck limit here");
-  s.hasLim[0] = true; s.limDu[0] = 524000; s.limitsOk = true; shot("80-limits-4-tail"); expect(tap(MX, MY) == KW_LIM_TAIL, "tailstock limit here"); tap(150, 370); shot("80-limits-5-x"); expect(tap(MX, MY) == KW_LIM_XOUT, "X limit here");
-  tap(150, 440); toolAt(90, -30); shot("80-limits-6-park"); expect(tap(MX, MY) == KW_PARK, "PARK HERE"); s.parkOwn = true; s.parkXDu = 900000; s.parkZDu = -300000; shot("80-limits-6-park-set"); expect(tap(350, MY) == KW_PARK_CLEAR, "the usual park place again"); s.parkOwn = false; toolAt(36, 52.4);
-  tap(150, 240); shot("80-limits-3-chuck-set"); expect(tap(350, MY) == KW_LIM_CLEAR, "clear the chuck limit"); s.note = true; say("X is not zeroed yet: touch the bar first", KW_P_WARN); shot("80-limits-refused"); s.note = false; say(""); home();
-  s.limitsOk = false; tap(750, 40); shot("50-menu-limits"); tap(600, 360); shot("81-limits-still-right"); expect(tap(MX, MY) == KW_LIM_OK, "STILL RIGHT"); tap(400, MY); shot("81-limits-again"); expect(ui.page() == KwUi::LIMITS, "SET AGAIN stays on the page"); home();
+  // CHOOSE: a tap always selects, in any order; exactly one row is chosen; TYPE / CLEAR / SET HERE stay in the same place
+  reset(4); s.zeroXOk = s.zeroZOk = false; tap(90, 40); tap(500, 40); shot("80-limits-1-nothing-set"); expect(ui.page() == KwUi::LIMITS && ui.mem().lim == 0, "ZEROS & LIMITS from the mode list, the bar is chosen");
+  tap(150, 380); expect(ui.mem().lim == 4, "a tap on X limit selects it before the zeros"); shot("80-limits-2-x-chosen"); tap(150, 313); expect(ui.mem().lim == 3, "and the next one too"); shot("80-limits-2-tail-chosen");
+  tap(150, 118); expect(ui.mem().lim == 0, "back to the bar");
+  expect(tap(350, MY) == 0 && ui.page() == KwUi::FIELD && ui.field(s) + KW_FIELD_SET == KW_MEASURED, "bar Ø: TYPE opens measured Ø"); type("30.02"); ui.render(s); shot("80-limits-3-bar-typed"); expect(tap(600, 230) == KW_MEASURED && ui.page() == KwUi::LIMITS, "back to the page"); type(""); ui.render(s);
+  // DRIVE, SET HERE on the bar remembers X; then MEASURED Ø
+  toolAt(31.4, -1); expect(tap(MX, MY) == KW_BAR_HERE, "bar: SET HERE remembers X"); s.latch = true; s.latchDu = -157000; shot("80-limits-4-bar-remembered");
+  expect(tap(MX, MY) == 0 && ui.page() == KwUi::FIELD && ui.field(s) + KW_FIELD_SET == KW_MEASURED, "MEASURED Ø after backing off"); type("30.6"); ui.render(s); expect(tap(600, 230) == KW_MEASURED && ui.page() == KwUi::LIMITS, "measured Ø: back to the page"); type(""); s.latch = false; s.zeroXOk = true; ui.render(s);
+  expect(ui.mem().lim == 1, "the bar is set: the face is next"); shot("80-limits-5-face");
+  s.latch = true; ui.render(s); ui.render(s); s.latch = false; ui.render(s);
+  expect(tap(MX, MY) == 90, "face: SET HERE");
+  tap(350, MY); type("1.5"); ui.render(s); expect(ui.field(s) + KW_FIELD_SET == KW_ZIS && tap(600, 230) == KW_ZIS && ui.page() == KwUi::LIMITS, "face: TYPE and back to the page"); type(""); ui.render(s);
+  s.zeroZOk = true; toolAt(36, 52.4); shot("80-limits-6-ready"); expect(ui.mem().lim == 1, "no push into the limits");
+  // limits, optional
+  tap(150, 248); shot("80-limits-7-chuck"); expect(tap(MX, MY) == KW_LIM_CHUCK, "chuck limit: SET HERE");
+  expect(tap(350, MY) == 0 && ui.page() == KwUi::FIELD && ui.field(s) + KW_FIELD_SET == KW_LIM_TYPE, "chuck limit: TYPE"); type("52.4"); ui.render(s); shot("80-limits-7-chuck-typed"); expect(tap(600, 230) == KW_LIM_TYPE && ui.page() == KwUi::LIMITS, "chuck limit: typed and back"); type(""); ui.render(s);
+  s.hasLim[0] = true; s.limDu[0] = 524000; s.limitsOk = true; shot("80-limits-7-chuck-set"); expect(tap(444, MY) == KW_LIM_CLEAR, "clear the chuck limit");
+  tap(150, 313); shot("80-limits-8-tail"); expect(tap(MX, MY) == KW_LIM_TAIL, "tailstock limit: SET HERE"); expect(tap(350, MY) == 0 && ui.field(s) + KW_FIELD_SET == KW_LIM_TYPE + 1, "tailstock: TYPE"); type("30"); ui.render(s); expect(tap(600, 230) == KW_LIM_TYPE + 1, "tailstock typed"); type(""); ui.render(s);
+  tap(150, 378); shot("80-limits-9-x"); expect(tap(MX, MY) == KW_LIM_XOUT, "X limit: SET HERE"); expect(tap(350, MY) == 0 && ui.field(s) + KW_FIELD_SET == KW_LIM_TYPE + 2, "X limit: TYPE"); type("80"); ui.render(s); expect(tap(600, 230) == KW_LIM_TYPE + 2, "X limit typed"); type(""); ui.render(s);
+  s.hasLim[1] = s.hasLim[2] = true; s.limDu[1] = -300000; s.limDu[2] = -400000; shot("80-limits-9-all-set");
+  tap(150, 443); toolAt(90, -30); shot("80-limits-10-park"); expect(tap(MX, MY) == KW_PARK, "tool away: SET HERE");
+  expect(tap(350, MY) == 0 && ui.page() == KwUi::FIELD && ui.field(s) + KW_FIELD_SET == KW_PARK_TYPE, "tool away: TYPE, first the Ø"); type("90"); ui.render(s); shot("80-limits-10-park-typed-x");
+  expect(tap(600, 230) == KW_PARK_TYPE && ui.page() == KwUi::LIMITS, "tool away: the Ø is taken"); type(""); s.parkStage = 1; ui.render(s);
+  expect(ui.page() == KwUi::FIELD && ui.mem().field == KW_FD_PARKZ, "then the distance in front of the face"); shot("80-limits-10-park-z"); type("30"); ui.render(s); expect(tap(600, 230) == KW_PARK_TYPE && ui.page() == KwUi::LIMITS, "tool away: the distance is taken"); type(""); s.parkStage = 0; ui.render(s);
+  s.parkOwn = true; s.parkXDu = 900000; s.parkZDu = -300000; shot("80-limits-10-park-set"); expect(tap(444, MY) == KW_PARK_CLEAR, "the usual park place again"); s.parkOwn = false;
+  s.note = true; say("X is not zeroed yet: touch the bar first", KW_P_WARN); shot("80-limits-11-refused"); s.note = false; say(""); home();
+  // power on: "still right?" only for the limits that are set, rows amber, SET HERE and STILL RIGHT
+  s.limitsOk = false; tap(750, 40); shot("50-menu-limits"); tap(600, 360); tap(150, 248); expect(ui.mem().lim == 2, "the chuck limit row is chosen"); shot("81-limits-ask-chuck"); expect(tap(500, 330) == KW_LIM_OK, "STILL RIGHT"); expect(tap(MX, MY) == KW_LIM_CHUCK, "SET HERE in the ask state");
+  tap(150, 118); shot("81-limits-ask-bar"); tap(150, 378); shot("81-limits-ask-x"); home();
   xs(30.6, 24); zs(-1, 48); s.passes = 6; s.rpm = 820; say("Ready"); shot("82-limits-ask-before-start"); expect(tap(MX, MY) == KW_LIM_OK, "START waits for the answer"); s.limitsOk = true; shot("82-limits-ready");
   s.hasLim[1] = s.hasLim[2] = true; s.limDu[1] = -300000; s.limDu[2] = -800000; zs(-1, 55.6); s.note = true; say("end Z is 3.2 mm behind the chuck limit", KW_P_WARN); shot("82-limits-refused"); s.note = false;
   zs(-1, 48); s.on = true; s.op = 4; toolAt(26, 40); say("Pass 4 of 6"); shot("82-limits-running"); s.on = false;
+  reset(4); xs(30.6, 24); zs(-1, 48); s.passes = 6; s.rpm = 820; say("Ready"); s.zeroZOk = false; ui.render(s); shot("85-start-without-face");
+  expect(tap(MX, MY) == 0 && ui.page() == KwUi::LIMITS && ui.mem().lim == 1, "START without Z = 0 leads to the page with the face chosen"); shot("85-start-without-face-page"); s.zeroZOk = true; home();
+  s.limitsOk = false; s.hasLim[0] = true; man('z'); shot("82-limits-manual-silent"); s.limitsOk = true; home();
 }
 
 // zera najpierw, wielokrotny gwint, wymiar za granica maszyny
@@ -305,7 +331,7 @@ static void corrections() {
   reset(4); s.zeroXOk = s.zeroZOk = false; toolAt(30.6, -1); shot("83-zero-first"); expect(tap(MX, MY) == 0 && ui.page() == KwUi::FIELD, "touch the bar: MEASURED Ø"); home();
   type("30.6"); shot("83-zero-first-typed"); expect(ui.field(s) + KW_FIELD_SET == KW_MEASURED && tap(MX, MY) == KW_MEASURED && tap(350, MY) == 28, "typed: measured Ø, DEL"); type(""); s.zeroXOk = true; ui.render(s);
   shot("83-z-not-set"); tap(300, 40); expect(ui.page() == KwUi::LIMITS && ui.mem().lim == 1, "Z = 0 NOT SET opens the face step"); home(); s.zeroZOk = true; shot("83-both-set"); tap(300, 40); expect(ui.page() == KwUi::MAIN, "SET UP is not a button");
-  s.zeroXOk = false; ui.render(s); s.nowMs += 1000; tap(350, MY); shot("83-zero-skipped"); expect(ui.mem().skip && tap(MX, MY) == KW_FIELD_HERE + KW_FD_START, "SKIP: SET HERE works without zeros"); s.zeroXOk = true; ui.render(s); s.zeroXOk = false; ui.render(s); expect(!ui.mem().skip, "a new zero asks again next time"); s.zeroXOk = true;
+  s.zeroXOk = false; ui.render(s); s.nowMs += 1000; expect(tap(350, MY) == KW_ZERO_SKIP, "SKIP tells the firmware"); shot("83-zero-skipped"); expect(ui.mem().skip && tap(MX, MY) == KW_FIELD_HERE + KW_FD_START, "SKIP: SET HERE works without zeros"); s.zeroXOk = true; ui.render(s); s.zeroXOk = false; ui.render(s); expect(!ui.mem().skip, "a new zero asks again next time"); s.zeroXOk = true;
   reset(3); s.zeroXOk = false; s.ratioSet = true; shot("83-zero-first-taper"); reset(4); s.aux = false; s.zeroXOk = false; toolAt(17.5, -2); shot("83-zero-first-bore"); reset(6); s.cutoff = true; s.bladeDu = 20000; s.partLenDu = -1; s.zeroXOk = s.zeroZOk = false; shot("83-zero-first-cutoff"); s.zeroXOk = true; ui.render(s);
   // granice: 1 szczeki, 2 konik, 3 X
   auto lims = [](double c, double t, double x) { s.hasLim[0] = c != NO; s.limDu[0] = c == NO ? 0 : lround(c * 10000); s.hasLim[1] = t != NO; s.limDu[1] = t == NO ? 0 : lround(t * 10000); s.hasLim[2] = x != NO; s.limDu[2] = x == NO ? 0 : -lround(x * 5000); };

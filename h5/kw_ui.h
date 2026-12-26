@@ -65,6 +65,11 @@ enum KwAdapterCode {
   KW_PBP = 1290,         // PASS BY PASS: kwPbpCmdOn / kwPbpCmdTake z komendy Pi
   KW_AWAY = 1291,        // TOOL AWAY / BACK TO CUT: w ruchu odjezdza od razu, inaczej pyta
   KW_PARK = 1292, KW_PARK_CLEAR = 1293,   // PARK HERE: miejsce odjazdu tu, gdzie stoi noz; zwykle miejsce
+  KW_ZERO_SKIP = 1305,   // SKIP: the operator says "I know, the bar is not touched"; START stops asking until the X zero is set
+  KW_BAR_HERE = 1306,    // SET HERE on the bar: remember where X stands; the Ø is typed after measuring (KW_MEASURED)
+  KW_BAR_CANCEL = 1307,  // forget the remembered place
+  KW_LIM_TYPE = 1310,    // 1310 + 0 / 1 / 2: the typed number is the chuck limit (Z), the tailstock limit (distance), the X limit (Ø)
+  KW_PARK_TYPE = 1313,   // TYPE for TOOL AWAY: first the Ø, then the Z (in front of the face)
   KW_PBP_KEY = 1294,     // PASS BY PASS <-> ALL PASSES
   KW_PBP_TAKE = 1295,    // wpisana liczba: ile w nastepnym przejsciu
   KW_PBP_QUICK = 1296,   // 1296 + n: kwPbpQuick[n]
@@ -83,6 +88,7 @@ enum KwCtx { KW_CTX_PITCH = 0, KW_CTX_PASSES = 1, KW_CTX_STARTS = 2, KW_CTX_DIRE
 enum KwField { KW_FD_NONE = 0, KW_FD_ZR = 1, KW_FD_ZL = 2, KW_FD_XOUT = 3, KW_FD_XIN = 4, KW_FD_PASSES = 5, KW_FD_FEED = 6,
                KW_FD_START = 7 /* punkt startowy: X i Z naraz */, KW_FD_THREAD = 8 /* wybierz gwint */, KW_FD_THICK = 9 /* TAPER: Ø drugiego konca, z niej wychodzi end Z */, KW_FD_RATIO = 10 /* TAPER: ktory stozek */,
                KW_FD_MEAS = 11 /* strona Measured Ø */, KW_FD_ZIS = 12 /* strona Z is */,
+               KW_FD_LIM = 13 /* 13, 14, 15: wpisana granica szczeki, konika, X na zewnatrz */, KW_FD_PARK = 16 /* TOOL AWAY wpisane: Ø */, KW_FD_PARKZ = 17 /* i Z */,
                KW_FD_TAKE = 70 /* pass by pass, ile w nastepnym przejsciu: kod KW_PBP_TAKE */,
                KW_FD_BLADE = 71, KW_FD_PARTLEN = 72, KW_FD_PECK = 73 /* CUTOFF: kod - KW_FIELD_SET */,
                KW_FD_PLIM = 74 /* granica przejscia w stali, 75 w aluminium: kod KW_PLIM + (pole - 74) */,
@@ -229,6 +235,10 @@ struct KwUiState {
   int awayAsk;          // pytanie przed START: 1 TOOL AWAY, 2 BACK TO CUT
   int awayOp;           // od tego przejscia pojdzie dalej
   long awayCutDu;       // Ø ostatniego skrawania (do porownania z suwmiarka), -1 = nie wiadomo
+  bool latch;           // SET HERE on the bar: X is remembered
+  long latchDu;         // where X stood then (displayed, radius)
+  int parkStage;        // TYPE for TOOL AWAY: 1 = the Ø is typed, the Z is next
+  bool zeroSkip;        // SKIP: START does not ask for the zeros
   bool parkOwn;         // PARK HERE ustawione
   long parkXDu, parkZDu;    // to miejsce: Ø i Z
 };
@@ -296,6 +306,8 @@ class KwUi {
   bool lastNumActive_ = false, lastOn_ = false, lastAux_ = true, lastChamfer_ = false;
   int lastMode_ = 0, modeSeen_ = 0, lastNumLen_ = 0;
   int lastLim_ = 0;
+  int lastPark_ = 0;
+  int needZero_ = 0;
   uint32_t lastSizes_ = 0, bodySig_ = 0, actSig_ = 0, msgHash_ = 0, now_ = 0, startAt_ = 0;
   bool startShown_ = false;
   int limWhich_ = 0;                     // ktora granice przekracza wymiar

@@ -34,6 +34,7 @@ const cutBytes = (s, n) => { let out = '', k = 0; for (const c of s) { k += byte
 
 export class H5Sim {
   constructor(opts = {}) {
+    this.task = 'main';
     this.speed = opts.speed || 1;                // time factor for programs and cycles
     this.listeners = new Set();
     this.clock = 0; this.clockAt = performance.now();
@@ -51,7 +52,7 @@ export class H5Sim {
     this.cutoff = false; this.blade = 2; this.peck = 0; this.len = null; this.edgeTail = false;
     this.still = 0; this.stillSig = '';      // TAPER / TURN: how much Ø is still on (the Pi says it for a cone that is there already); valid for these sizes and this taper only
     this.passLim = [4, 6]; this.alu = false;      // the depth guard: most Ø per pass in steel and in aluminium (Face: half, in mm); aluminium only when the job says so
-    this.lim = [null, null, null]; this.limitsOk = true; this.zero = { x: false, z: false };
+    this.lim = [null, null, null]; this.limitsOk = true; this.zero = { x: false, z: false }; this.skip = false; this.latch = null; this.chuckSaid = false; this.parkStage = 0; this.parkTypedX = 0;
     this.kbd = 'els'; this.kbdAt = 0; this.ui = 'kw'; this.seq = 0; this.note = null;
     this.jobs = new Map(); this.jobAt = 4; this.lastIn = {};
     this.progs = new Map(opts.programs || []); this.wanted = ''; this.scan = null; this.upload = null;
@@ -125,7 +126,7 @@ export class H5Sim {
     if (!on) { if (this.spAuto) this.handRun = false; this.stopAll(); this.guide = null; this.num = null; this.kbd = 'els'; } else { this.mn.hx = null; this.zero = { x: false, z: false }; this.limitsOk = this.lim.every((l) => l === null); this.scaleFresh('x'); this.scaleFresh('z'); }
     this.lastStatus = '';
   }
-  setSpindleJog(v) { this.spJog = this.permit() && !this.spRun && !this.taken ? Math.sign(v) : 0; }   // own spring-return switch: 1 F, -1 R, 0
+  setSpindleJog(v) { if (v && !this.spAuto && this.power) this.say('Set SPINDLE to ELS'); this.spJog = this.permit() && !this.spRun && !this.taken ? Math.sign(v) : 0; }   // own spring-return switch: 1 F, -1 R, 0
   // MODE lever on the panel: 'manual' = feeding by hand (FEED), 'auto' = cycles and programs. Nothing starts by it; while something runs it waits for the end.
   // null = a panel without the lever (the firmware does not send it yet)
   setMode(v) { this.md = v === 'manual' || v === 'auto' ? v : null; if (!this.md) this.mdNow = null; this.modeSync(); this.lastStatus = ''; }
@@ -139,7 +140,7 @@ export class H5Sim {
   setCarriage(on) { this.carLock = !!on; this.lastStatus = ''; }
   needsZ() { return this.mode === 0 || this.mode === 9 || this.mode === 3 || this.mode === 4 || this.mode === 5 || this.mode === 7 || (this.mode === 6 && (this.cutoff || this.tripOn || this.tripAsk === 1 || (this.grooveZ !== null && (!this.on || this.op < 1)))); }
   clBlocks() { return !!this.carLock && this.needsZ() && !this.tapOn(); }
-  setSpindleLock(on) { if (on && (this.spRun || !this.permitRelay() || !this.spAuto)) return; this.spLock = on; }
+  setSpindleLock(on) { if (on && !this.spAuto && this.power) this.say('Set SPINDLE to ELS'); if (on && (this.spRun || !this.permitRelay() || !this.spAuto)) return; this.spLock = on; }
   setPot(v) { this.pot = Math.max(0, Math.min(1, v)); }
   setSpindleSwitch(v) {
     if (this.spinSwitch === v) return;
@@ -152,6 +153,7 @@ export class H5Sim {
   setAlarm(on) { this.alarmed = on; if (on) this.blocked(); }
   blocked() {
     this.spLock = false; if (this.tripOn && this.mode !== 9) this.tripOver('estop'); else if (this.locked) this.finishRun('estop'); if (this.awayOn) { this.end = 'estop'; this.awayForget(WAY_ESTOP); } this.mn.hx = null; this.held = null;
+    if (!this.sc.x.on) this.latchDrop('X may have moved');      // kwPosUnsure(0) comes before the keypad's own check
     for (const [k, l] of [['x', [2]], ['z', [0, 1]]]) if (!this.sc[k].on) { this.zero[k] = false; if (l.some((i) => this.lim[i] !== null)) this.limitsOk = false; }      // with a scale the ELS knows where the slide went
   }
   // ---------------------------------------------------------------- scales and the hand on the handles
@@ -224,7 +226,7 @@ export class H5Sim {
       case 'ping': return;
       case 'act': {
         const c = j.code;
-        if (!(c >= 1) || (c > 255 && !(c >= 290 && c <= 296) && c !== 301 && c !== 304 && !(c >= 1291 && c <= 1300) && !manCode(c) && (c < 310 || c >= 600))) return err('unknown action code');
+        if (!(c >= 1) || (c > 255 && !(c >= 290 && c <= 296) && c !== 301 && c !== 304 && !(c >= 1291 && c <= 1300) && !(c >= 1305 && c <= 1313) && !manCode(c) && (c < 310 || c >= 600))) return err('unknown action code');
         if (c === B.ON || (c >= 354 && c <= 358)) return err('start only on the machine');
         if (c >= B.LEFT && c <= B.DOWN) return err('the axes move only on the machine');
         this.panel(c, j.press !== false); return ok();
@@ -245,7 +247,7 @@ export class H5Sim {
         if (!this.idle()) return err('ELS is busy');
         if (!this.progs.delete(j.name)) return err('no such program');
         this.progsChanged(); return ok();
-      case 'czero': this.cZero = this.angle; return ok();
+      case 'czero': if (!this.spAuto) return err('Set SPINDLE to ELS'); this.cZero = this.angle; return ok();
       case 'select':
         if (this.locked) return err(busy);
         if (!NAME_RE.test(j.name || '')) return err('bad name');
@@ -278,6 +280,14 @@ export class H5Sim {
         if (j.clear) { this.limClear(i); return ok(); }
         const e = this.limSet(i, j.here ? this[i === 2 ? 'x' : 'z'] : j.pos); return e ? err(e) : ok();
       }
+      case 'park': {
+        const x = j.x, z = j.z;
+        if (!j.here && !j.clear && !(x > 0 && typeof z === 'number')) return err('park: here, x (Ø) and z, or clear'); if (x > 250) return err('park: here, x (Ø) and z, or clear');
+        if (this.locked && !this.m0) return err(busy);
+        this.hush(); if (j.clear) { this.parkKey(false); return ok(); }
+        const done = j.here ? this.parkPut(this.x, this.z) : this.parkPut(-x / 2, z); return done ? ok() : err(this.note ? this.note.text : 'refused');
+      }
+      case 'latch': this.hush(); if (j.on === false) this.latch = null; else this.barHere(); return ok();
       case 'limitok': this.hush(); this.limitsOk = true; return ok();
       case 'passlimit': {
         const v = (q) => (typeof q === 'number' && q >= 0 ? q : -1), a = v(j.steel), b = v(j.alu);
@@ -458,15 +468,16 @@ export class H5Sim {
   takeNum() { const n = this.num; this.num = null; return n; }
   hush() { this.note = null; this.scErr = ''; }
   say(t, spin = false, danger = false) {
-    if (this.q) { this.quietPut(t, danger ? 'R' : 'X'); return t; }
+    if (this.quiet()) { this.quietPut(t, danger ? 'R' : 'X'); return t; }
     this.note = { text: t, until: this.clock + 5000, spin, danger }; return t;
   }
-  warn(t) { if (this.q) this.quietPut(t, 'W'); else this.note = { text: t, until: this.clock + 5000, spin: false, danger: false }; }
+  quiet() { return !!this.q && this.q.by === this.task; }       // kwQuiet(): only the task that asks is quiet; a message of another task is said (this.task = who runs now)
+  warn(t) { if (this.quiet()) this.quietPut(t, 'W'); else this.note = { text: t, until: this.clock + 5000, spin: false, danger: false }; }
   quietPut(t, lvl) { const q = this.q; if (q.lvl === 'X' || q.lvl === 'R' || (q.lvl === 'W' && lvl === 'W')) return; q.text = t; q.lvl = lvl; }
   // what START would say now, without saying it (kwStartNo): a plain refusal makes the button of the Nextion grey with this sentence
   startNo() {
     if (this.locked || this.alarm() || this.manual() || !this.power) return null;
-    this.q = { lvl: '', cond: null, text: '' };
+    this.q = { by: this.task, lvl: '', cond: null, text: '' };
     let no = false;
     try { no = this.startRefused(); } catch (e) { if (e !== MODE_LOCK) throw e; no = true; this.q.cond = null; } finally { var q = this.q; this.q = null; }
     return no && q.lvl === 'X' && ['lock', 'lever', 'dir', 'rpm'].includes(q.cond) ? q.text : null;
@@ -491,8 +502,8 @@ export class H5Sim {
     const c = MX_START[name][KINDS.indexOf(kind)], t = own || (c[1] === ' ' ? c.slice(2) : 'Not now');
     if (c[0] === '+' || c[0] === '-') return false;
     if (c[0] === 'W') { this.warn(t); return false; }
-    if (this.q) this.q.cond = name;
-    this.say(t, spin, c[0] === 'R'); if (name === 'estop') this.note.estop = true; return true;
+    if (this.quiet()) this.q.cond = name;
+    this.say(t, spin, c[0] === 'R'); if (name === 'estop' && this.note) this.note.estop = true; return true;
   }
 
   pitchStep(plus) {
@@ -648,13 +659,18 @@ export class H5Sim {
     if (code !== 397) { this.hush(); if (code !== 1291) this.tripAsk = 0; }
     if (code === 1291) return void this.awayKey();
     if (code === 1292 || code === 1293) return void this.parkKey(code === 1292);
+    if (code === 1305) { this.skip = true; return; }
+    if (code === 1306) return void this.barHere();
+    if (code === 1307) { this.latch = null; return; }
+    if (code >= 1310 && code <= 1312) { if (this.on || !this.num) return; return void this.limNumber(code - 1310, this.takeNum().value); }
+    if (code === 1313) return void this.parkNumber();
     if (code === 1294) return void this.pbpApply(!this.pbp, -1);
     if (code === 1295) { if (this.lockedBy('mode')) return; const n = this.takeNum(); if (!n) return; if (n.value < 0.01 || n.value > 20) return void this.say('A pass takes 0.01 to 20 mm'); return void this.pbpApply(undefined, Math.round(n.value * 1e4)); }
     if (code >= 1296 && code <= 1299) return void this.pbpApply(undefined, [500, 1000, 2000, 5000][code - 1296]);
     if (code === 1300) { if (this.mode === 7) this.pbpApply(undefined, 0); return; }
     if (manCode(code)) return this.manAction(code);
     if (this.mdNow === 'manual' && ((code >= 400 && code < 600) || code === 340)) { if (code === 340) this.manInside(!this.mn.inside); else this.manPick((code - 400) % 100, code >= 500); return; }
-    if (code === 301) { this.num = null; return; }
+    if (code === 301) { this.num = null; this.parkStage = 0; return; }
     if (code === 304) { this.guide = null; return; }
     if (code === 341) { if (this.on) return; const n = this.num; this.num = !n ? { d: '', f: 0 } : n.f < 0 ? { d: n.d, f: 0 } : n; this.numSync(); return; }
     if (code === 347) { if (!this.on && this.num) { this.setup = 0; this.shiftOrigin('z', this.takeNum().value); } return; }
@@ -819,6 +835,7 @@ export class H5Sim {
     if (this.on || !this.num) return;
     const d = this.takeNum().value; this.setup = 0;
     if (!(d > 0 && d <= MAX_DIA)) return void this.say('That Ø is not possible');
+    if (this.latch) { const at = this.latch.at; this.latch = null; this.shiftOrigin('x', this.x - (at - this.org.x + d / 2)); return; }      // the zero comes from the REMEMBERED place
     if (this.awayMeasured(d)) return;
     const there = same(this.mach('x'), this.endX);
     if (!(this.done && (this.mode === 4 || (this.mode === 6 && !this.cutoff)) && !(this.awayOn && !there))) {      // driven off the park place: a new tool touches the Ø
@@ -836,6 +853,7 @@ export class H5Sim {
   // a new zero: typed sizes keep their number, sizes set with SET HERE, the guide target and the limits keep their place
   shiftOrigin(ax, newPos) {
     const d = quant(this[ax] - newPos), still = this.awayOn && this.awayStill;
+    if (ax === 'x') { this.skip = false; this.latchDrop('X was set again'); }
     this.wayGone = null; if (ax === 'z' && this.awayOn) this.awayZNew = true;
     this[ax] = r4(this[ax] - d); this.org[ax] = r4(this.org[ax] + d); this.zero[ax] = true;
     for (const k of KEYS) if (k[0] === ax && this.getStop(k) !== null && !this.typed[k]) this.setStop(k, this.getStop(k) - d, false);
@@ -995,13 +1013,46 @@ export class H5Sim {
     else { this.wayGone = null; this.on = true; this.op = 0; this.setup = 0; this.hold = this.held2 = false; if (!this.awayOn) this.awayTyped(false); this.tripOn = true; this.run = this.tripMoves(); if (this.trace) this.trace = [[this.x, this.z]]; }
     return true;
   }
+  parkPut(x, z) {                                  // kwParkPut: false = refused, the reason is said
+    const no = (t) => { this.say(t); return false; };
+    if (!this.zero.x || !this.zero.z) return no('PARK is counted from the zeros: set X and Z first');
+    if (z > -2) return no('PARK has to be in front of the face, at least Z -2');
+    if (x > 0) return no('PARK has to be on your side of the centre');
+    if (-2 * x > MAX_DIA) return no('Ø 250 is the maximum');
+    if (z < -600) return no('Z is outside the lathe');
+    this.park = { x: r4(x), z: r4(z) }; return true;
+  }
   parkKey(here) {
-    if (this.on) return;
+    if (this.on && !this.m0) return;
+    this.parkStage = 0;
     if (!here) { this.park = null; return; }
-    if (!this.zero.x || !this.zero.z) return void this.say('PARK is counted from the zeros: set X and Z first');
-    if (this.z > -2) return void this.say('PARK has to be in front of the face, at least Z -2');
-    if (this.x > 0) return void this.say('PARK has to be on your side of the centre');
-    this.park = { x: r4(this.x), z: r4(this.z) };
+    this.parkPut(this.x, this.z);
+  }
+  parkNumber() {                                   // TYPE for TOOL AWAY: first the Ø, then the distance in front of the face
+    if (this.on || !this.num) return;
+    const d = this.takeNum().value; if (this.on && !this.m0) { this.parkStage = 0; return; }
+    if (!this.parkStage) { if (!(d > 0 && d <= MAX_DIA)) return void this.say('That Ø is not possible'); this.parkTypedX = d; this.parkStage = 1; return; }
+    this.parkStage = 0; this.parkPut(-this.parkTypedX / 2, -d);
+  }
+  // SET HERE on the bar (kwBarHere): X is remembered; MEASURED Ø then counts the zero from that place. Dropped with a message when it is worth nothing
+  barHere() {
+    if (this.lockedBy('zero')) return;
+    if (this.alarm()) return void this.say(this.alarm());
+    if (!this.ena.x && !this.sc.x.on) return void this.say('The X motor is off');
+    this.latch = { at: this.mach('x'), org: this.org.x };
+  }
+  latchDrop(why) { if (!this.latch) return; this.latch = null; this.say(`The remembered X is dropped: ${why}`); }
+  latchTick() {
+    if (!this.latch) return;
+    if (this.alarm()) this.latchDrop('the machine stopped');
+    else if (this.on || this.m0) this.latchDrop(this.on ? 'a cycle started' : 'the tool changed');
+    else if (this.org.x !== this.latch.org) this.latchDrop('X was set again');
+    else if (!this.ena.x && !this.sc.x.on) this.latchDrop('X may have moved');
+  }
+  limNumber(i, d) {                                // kwLimNumber: typed limit
+    if (this.lockedBy('limits')) return;
+    if (i === 2 ? !(d > 0 && d <= MAX_DIA) : d > 600) return void this.say(i === 2 ? 'That Ø is not possible' : 'Z is outside the lathe');
+    this.limSet(i, i === 2 ? -d / 2 : i === 0 ? d : -d);
   }
   // ---- the program: back along its own trail to an open place, from there X out, Z to the park place, and the same way back
   gcMovedOff() { return !same(this.mach('x'), this.gcPause.x) || !same(this.mach('z'), this.gcPause.z); }
@@ -1078,9 +1129,9 @@ export class H5Sim {
   limSet(i, v) {
     const at = quant(v) + this.org[i === 2 ? 'x' : 'z'];
     if (i < 2 && this.lim[1 - i] !== null && (i === 0 ? at <= this.lim[1] : at >= this.lim[0])) return this.say(i === 0 ? 'The chuck limit must be left of the tailstock limit' : 'The tailstock limit must be right of the chuck limit');
-    this.lim[i] = at; if (this.lim.every((l, k) => k === i || l === null)) this.limitsOk = true; this.setup = 0; return null;
+    this.lim[i] = at; if (i === 0) this.chuckSaid = false; if (this.lim.every((l, k) => k === i || l === null)) this.limitsOk = true; this.setup = 0; return null;
   }
-  limClear(i) { this.lim[i] = null; if (this.lim.every((l) => l === null)) this.limitsOk = true; this.setup = 0; }
+  limClear(i) { this.lim[i] = null; if (i === 0) this.chuckSaid = false; if (this.lim.every((l) => l === null)) this.limitsOk = true; this.setup = 0; }
   // every motion goes through this: nothing passes a limit, away from it is free
   limStep(ax, from, to) {
     const hi = ax === 'z' ? this.limShown(0) : null, lo = this.limShown(ax === 'z' ? 1 : 2);
@@ -1184,10 +1235,19 @@ export class H5Sim {
     if (this.mode === 9 && this.wanted && this.scan.spindle && this.progBlock() && this.cond(this.progCond(), kind, this.progBlock(), true)) return true;
     if (this.mode === 13) return this.tapRefused();
     if (this.limitRefused()) return true;
+    if (this.zeroRefused(kind)) return true;
+    if ((pass || this.mode === 9) && this.lim[0] === null && !this.chuckSaid) { this.cond('chuck', kind); if (!this.quiet()) this.chuckSaid = true; }
     if (this.cutoff && this.len === null) return no('How long is the part? Type it');
     if (this.mode === 3 && !(this.ratioSet && this.cone > 0)) return no('Which taper? Pick one first');
     if (this.pbpOn() && this.mode !== 7 && !this.once && this.pbpTake <= 0) return no(this.mode === 5 ? 'How much to take? Set the depth per pass' : 'How much to take? Set Ø per pass');
     return this.deepRefused() || this.backRefused();
+  }
+  // table B, "Ø and face touched" (kwZeroRefused): AUTO cycles and programs; SKIP is the operator's answer, MANUAL never asks
+  zeroRefused(kind) {
+    if (this.skip || !(passMode(this.mode) || this.mode === 9)) return false;
+    if (!this.zero.x) return this.cond('touched', kind, 'Touch the bar first');
+    if ((this.mode === 9 || this.mode !== 6 || this.cutoff) && !this.zero.z) return this.cond('touched', kind, 'Touch the face first');
+    return false;
   }
   progCond() { return !this.spAuto ? 'lever' : this.spLock ? 'lock' : this.permitRelay() ? '' : 'permit'; }
   // straight to the last step: passes and side are on the screen
@@ -1379,6 +1439,7 @@ export class H5Sim {
 
   tick(ms) {
     this.clock += ms;
+    this.latchTick();
     const dt = ms / 1000;
     if (this.kbd === 'pi' && this.clock - this.kbdAt > 30000) this.kbd = 'els';
     const was = { x: this.x, z: this.z };
@@ -1730,6 +1791,7 @@ export class H5Sim {
     if (this.note && this.note.spin && !spin) this.note = null;
     if (this.note && this.clock < this.note.until) p = { text: this.note.spin ? spin : this.note.text, kind: 2 };
     else if (this.scErr) p = { text: this.scErr, kind: 2 };
+    else if (!this.spAuto && this.power && (p.kind === 0 || !p.text)) p = { text: 'Spindle on BYPASS: the ELS does not control it', kind: 2 };      // the yellow band of table D
     if (this.kbd === 'pi') p = { text: p.text || 'Typing on the Pi screen', kind: 4 };
     return p;
   }
@@ -1788,7 +1850,7 @@ export class H5Sim {
       maxRpm: (this.mode === 7 || (this.manual() && this.mn.sel === 't' && this.mode < 2)) && this.pitch ? Math.min(9999, Math.floor(RAPID_MM_S * 60 / (Math.abs(this.pitch) * this.starts))) : 0, ratioSet: this.ratioSet && this.cone > 0,
       ...(this.sc.x.on || this.sc.z.on || this.sc.nut ? { sc: { x: this.sc.x.mm, z: this.sc.z.mm, xrev: this.sc.x.rev, zrev: this.sc.z.rev, sep: this.sc.sep, limit: this.sc.limit, wait: this.sc.wait, nut: this.sc.nut } } : {}),
       ...(alarm ? { alarm } : {}), stage: this.stage(), ...(this.startNo() ? { startNo: this.startNo() } : {}), ...(this.note && this.note.danger && this.clock < this.note.until ? { danger: this.note.text } : {}), ...(this.carLock ? { cl: true } : {}), ...(this.md ? { md: this.md, mdNow: this.mdNow } : {}), ...(this.manual() ? { man: this.manView() } : {}),
-      lim: { chuck: this.limShown(0), tail: this.limShown(1), xout: this.limShown(2), ok: this.limitsOk }, zero: { ...this.zero }, rough: this.rough ? 'steps' : 'along',
+      lim: { chuck: this.limShown(0), tail: this.limShown(1), xout: this.limShown(2), ok: this.limitsOk }, zero: { ...this.zero, skip: this.skip }, latch: this.latch ? { x: r4(this.latch.at - this.org.x), d: r4(-2 * (this.latch.at - this.org.x)) } : null, rough: this.rough ? 'steps' : 'along',
       cutoff: this.cutoff && this.mode === 6, blade: this.blade, peck: this.peck, len: this.len, edge: this.edgeTail ? 'tail' : 'chuck',
       passLim: { steel: this.passLim[0], alu: this.passLim[1] }, material: this.alu ? 'alu' : 'steel', still: this.stillNow(), deep: this.deepView(),
       prg: { spindle: !!prg, rpm: prg ? this.scan.rpm : 0 }, reset: !this.permitRelay(), tap: this.tapView(),

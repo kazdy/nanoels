@@ -21,7 +21,7 @@ s.setPower(false); s.setSpindleSwitch(1); reset(); assert.ok(spin() > 300, 'BYPA
 s.setPower(true); s.setSpindleAuto(true); assert.equal(spin(), 0, 'back to ELS stops it');
 
 // a program turns the chuck by itself; the knob scales speed and feed; nothing starts without START
-const load = (g) => { s.stopAll(); s.x = -20; s.z = 0; s.progs.set('tt', g); s.send('{"t":"select","name":"tt"}'); };
+const load = (g) => { s.zero = { x: true, z: true }; s.chuckSaid = true; s.stopAll(); s.x = -20; s.z = 0; s.progs.set('tt', g); s.send('{"t":"select","name":"tt"}'); };
 const speed = () => { const z = s.z; w(500); return Math.abs(s.z - z) / 0.5 * 60; };
 const go = (g) => { load(g); if (s.estop || !s.permitRelay()) reset(); s.panel(B.ON); assert.equal(s.on, false, 'the first START only asks'); assert.match(s.prompt().text, /^Run tt\?/); s.panel(B.ON); w(900); assert.ok(s.on && s.run, 'program runs'); };
 s.setSpindleSwitch(0); reset(); assert.equal(spin(), 0, 'permit only');

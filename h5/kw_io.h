@@ -19,7 +19,7 @@ struct KwIoRaw {
   uint16_t adc[4];       // SPEED, X, Z, Y: 0..4095
 };
 
-enum KwIoEventType { KW_EV_NONE = 0, KW_EV_KEY, KW_EV_START, KW_EV_CSTOP, KW_EV_PAUSE };
+enum KwIoEventType { KW_EV_NONE = 0, KW_EV_KEY, KW_EV_START, KW_EV_CSTOP, KW_EV_PAUSE, KW_EV_NOELS };
 struct KwIoEvent { uint8_t type; char key; bool press; };
 
 struct KwIoState {       // stan panelu po odfiltrowaniu drgan

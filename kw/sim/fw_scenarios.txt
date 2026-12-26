@@ -1020,6 +1020,8 @@ reset
 wait 600
 still 400
 expect prompt~Ended by E-STOP
+# the E-STOP lost the zeros: touched again
+zerook 1
 start
 expect prompt=Run paus?
 == program: only the comment of the pause is its text
@@ -3374,6 +3376,8 @@ wait 6000
 expect prompt=E-STOP: the way back is gone. Check X and Z
 reset
 wait 700
+# the E-STOP lost the zeros (no scale): the operator touches them again
+zerook 1
 start
 expect setup=3 ; prompt~To Ø40 Z0
 == away: E-STOP on the way out
@@ -5163,3 +5167,164 @@ wait 800
 expect startNo=null
 start
 expect setup>0
+
+# ------------------------------------------------------------------ 1h2: repairs of the matrix (the question about START belongs to the asking task, one sentence once, table D, table B zeros and chuck limit)
+== 1h2: a message of another task during the question "what would START say?" is said, the asker's own is not
+quietself The asker is quiet
+expect prompt!~asker is quiet
+quietsay Another task speaks
+expect prompt=Another task speaks
+== 1h2 D: the lever on BYPASS: a yellow line all the time, JOG and Spindle Lock say what to do, the C axis refuses
+auto 0
+reset
+ws {"t":"setup","mode":4,"pitch":0.2,"passes":3,"zr":0,"zl":20,"xo":-20,"xi":-15}
+wait 300
+expect prompt=Spindle on BYPASS: the ELS does not control it ; promptKind=2
+jog F
+expect prompt=Set SPINDLE to ELS
+jog 0
+wait 100
+== 1h2 D: Spindle Lock on BYPASS says Set SPINDLE to ELS
+auto 0
+reset
+wait 300
+lock
+expect prompt=Set SPINDLE to ELS
+== 1h2 D: the C axis on BYPASS is refused
+auto 0
+wait 300
+ws {"t":"czero","id":4}
+expect err=Set SPINDLE to ELS
+== 1h2 B5: AUTO cycle without the bar touched is refused, then without the face, then it starts; MANUAL does not ask
+go 40 1
+nx 327
+key 40#
+key 30#
+zerook 0
+start
+expect on=false ; promptKind=2 ; prompt=Touch the bar first
+zerook 1
+still 300
+start
+expect prompt!~Touch
+== 1h2 B5: SKIP is the operator's answer: both zeros are skipped until X is zeroed again
+go 40 1
+nx 327
+key 40#
+key 30#
+zerook 0
+nx 1305
+expect zero.skip=true
+start
+expect prompt!~Touch
+== 1h2 B5: no chuck limit never blocks START (it is only a yellow line once, under the next question)
+chuck 0
+go 40 1
+nx 327
+key 40#
+key 30#
+start
+nx 1264
+still 300
+start
+expect on=false ; setup=3 ; prompt~Way clear
+start
+expect on=true ; prompt!~chuck
+== 1h2 latch: SET HERE on the bar remembers X, then MEASURED counts the zero from that place (the bar is thinner than it looked)
+go 40 0
+nx 1306
+expect latch.d=40
+go 70 0
+expect d=70 ; latch.d=40
+key 38C
+expect latch=null ; d=68 ; zero.x=true
+== 1h2 latch: and the other sign, the bar is thicker than it looked
+go 40 0
+nx 1306
+go 70 0
+key 42C
+expect latch=null ; d=72
+== 1h2 latch: CANCEL and the Pi both forget the place
+go 40 0
+nx 1306
+expect latch.d=40
+nx 1307
+expect latch=null
+ws {"t":"latch"}
+expect latch.d=40
+ws {"t":"latch","on":false}
+expect latch=null
+== 1h2 latch: E-STOP drops it
+go 40 0
+nx 1306
+estop 1
+wait 300
+expect latch=null
+estop 0
+reset
+== 1h2 latch: another X zero drops it with the reason
+go 40 0
+nx 1306
+zero 40 0
+wait 200
+expect latch=null ; prompt~dropped
+== 1h2 latch: START of a cycle drops it
+go 40 1
+nx 327
+key 40#
+key 30#
+nx 1306
+start
+nx 1264
+still 300
+start
+still 300
+start
+expect on=true ; latch=null
+run
+expect on=false ; end=done
+still 500
+== 1h2 limits typed: the chuck limit is a Z, the tailstock a distance from the face, the X limit a Ø
+go 40 0
+key 52.4
+nx 1310
+expect lim.chuck=52.4
+key 30
+nx 1311
+expect lim.tail=-30
+key 80
+nx 1312
+expect lim.xout~40
+key 700
+nx 1310
+expect prompt=Z is outside the lathe ; lim.chuck=52.4
+== 1h2 tool away typed: first the Ø, then the distance in front of the face; bad numbers are said
+go 40 0
+key 90
+nx 1313
+key 30
+nx 1313
+expect away.park~90 ; away.park~-30
+nx 1293
+expect away.park=null
+key 300
+nx 1313
+expect prompt=That Ø is not possible ; away.park=null
+key 90
+nx 1313
+key 1
+nx 1313
+expect prompt=PARK has to be in front of the face, at least Z -2 ; away.park=null
+== 1h2 tool away from the Pi: numbers, here, clear, bad numbers
+go 40 0
+ws {"t":"park","id":2,"x":90,"z":-30}
+expect away.park~90 ; away.park~-30
+ws {"t":"park","id":3,"clear":true}
+expect away.park=null
+ws {"t":"park","id":4,"x":300,"z":-30}
+expect err~park
+ws {"t":"park","id":5,"x":90,"z":1}
+expect err~front of the face
+go 90 -30
+ws {"t":"park","id":6,"here":true}
+expect away.park~90 ; away.park~-30

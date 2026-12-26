@@ -6,7 +6,7 @@ const SHOTS = process.env.ZSHOTS || '';
 const ROWS = ['x', 'z', 'away', 'chuck', 'tail', 'xout'];
 const row = (page, k) => page.locator(`.side [data-z="${k}"]`), big = (page) => page.locator('.side .zs'), left = (page) => page.locator('.side .zt'), clr = (page) => page.locator('.side .zc'), say = (page) => page.locator('#line .t');
 const quiet = (page) => page.evaluate(() => { kwApp.sim.setSpindleSwitch(0); kwApp.sim.guide = null; });
-const open = (page, sel = null) => page.evaluate((s) => { kwApp.go('lathe', 'zeros'); kwApp.lathe.zeros(true, null, s); }, sel).then(() => expect(page.locator('.side .zp')).toBeVisible());
+const open = (page, sel = null) => page.evaluate((s) => { kwApp.sim.zero = { x: false, z: false }; kwApp.go('lathe', 'zeros'); kwApp.lathe.zeros(true, null, s); }, sel).then(() => expect(page.locator('.side .zp')).toBeVisible());
 const S = (page, f, ...a) => page.evaluate(([f, a]) => new Function('S', 'a', f)(kwApp.sim, a), [f, a]);
 const sim = (page) => page.evaluate(() => { const S = kwApp.sim; return { x: S.x, z: S.z, zero: { ...S.zero }, lim: [...S.lim], park: S.park }; });
 const typeNum = async (page, v) => { for (const k of String(v)) await page.locator(`#layer .np-key[data-k="${k === '-' ? '±' : k}"]`).click(); await page.locator('#layer .row.end button').last().click(); await expect(page.locator('#layer .np')).toHaveCount(0); };
