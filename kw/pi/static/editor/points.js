@@ -2,7 +2,7 @@
 // can be undone and what is chosen (P.sel). The geometry is in shape.js, what holds and what follows in solve.js.
 import { h, numpad, sheet, toast, undoToast, textInput, clear, holdable } from '../ui.js';
 import { num, short, dia } from '../views/lathe/model.js';
-import { shapeOf, faults, complete, diaAt, SAME_Z } from './shape.js';
+import { shapeOf, faults, leftOf, cleanMarks, complete, diaAt, SAME_Z } from './shape.js';
 import { setD, setZ, tidy, adopt, addPoint } from './solve.js';
 import { history } from './history.js';
 import { MAX_DIA } from '../threads.js';
@@ -27,7 +27,8 @@ export function pointList(app) {
   const moved = (p, d) => (p.z === null || p.z === undefined || p.z === '' || !Number.isFinite(Number(p.z)) ? p : { ...p, z: r3(Number(p.z) + d) });
   // a start of the bar that nobody gave: Z 0, or the first point when that lies further out. Not on a part that was cut
   const start = () => { part.reachTo(P.pts.filter(complete).map((p) => Number(p.z))); };
-  const store = () => { start(); save(KEY, P.pts); save(LINES, P.lines); save('kw-shape-name', P.name); P.savePart(true); P.shape = shapeOf(P.pts, part.d, part.face); }; start(); P.shape = shapeOf(P.pts, part.d, part.face);
+  // a mark LEAVE that does not sit on the lip of a dip any more goes away: a dip that comes later is asked about again
+  const store = () => { start(); P.shape = shapeOf(P.pts, part.d, part.face); P.pts = cleanMarks(P.shape, P.pts); save(KEY, P.pts); save(LINES, P.lines); save('kw-shape-name', P.name); P.savePart(true); }; start(); P.shape = shapeOf(P.pts, part.d, part.face); P.pts = cleanMarks(P.shape, P.pts);
   // the metal goes back only when nothing was cut since: undoing a point or the bar never brings metal back that the lathe has taken off
   const hold = () => ({ snap: part.snap(), cuts: part.cuts }), back = ({ snap: s, cuts }) => { if (part.cuts === cuts) part.restore(s); else if (s.gen === part.gen && (s.d !== part.d || s.face !== part.face || s.shape !== part.shape || s.bore !== part.bore)) part.setBar({ d: s.d, seen: s.seen, face: s.face, shape: s.shape, bore: s.bore }); };
   P.hist = history(() => ({ pts: P.pts, lines: P.lines, name: P.name, metal: hold() }), (q) => { P.pts = q.pts; P.lines = q.lines; P.name = q.name; P.sel = null; back(q.metal); store(); tell(); }); const keep = P.hist.keep;
@@ -38,6 +39,11 @@ export function pointList(app) {
   // everything that is wrong with the shape, in order along the part (shape.js faults). One list for every screen; worked out again only when something changed
   let fk = null, fl = [];
   P.faults = () => { const L = st() && st().lim, chuck = L && L.ok !== false && Number.isFinite(L.chuck) ? L.chuck : null, front = part.metalFront(), key = [P.shape, front, chuck, part.d]; if (fk && key.every((q, i) => q === fk[i])) return fl; fk = key; return fl = faults(P.shape, { points: P.pts, front, chuck }); };
+  // the dips that are left for a groove (shape.js leftOf), worked out again only when something changed
+  let lk = null, ll = []; P.left = () => { const key = [P.shape, P.pts]; if (lk && key.every((q, i) => q === lk[i])) return ll; lk = key; return ll = leftOf(P.shape, P.pts); };
+  // the fixes of a fault that change the points or the bar: each one is ONE step of UNDO (the metal comes back with it)
+  P.leave = (i, on = true) => P.change(P.pts.map((p, n) => { if (n !== i) return p; const { leave, ...q } = p; return on ? { ...q, leave: true } : q; }));
+  P.newBar = () => { keep(); part.fresh({ keepBar: true, keepFace: false }); const zs = P.pts.filter(complete).map((p) => Number(p.z)); part.setBar({ face: r3(Math.min(0, ...zs)) }); store(); tell(); };      // the new bar begins at Z 0, or at the first point when that lies further out: every point is in it
   // A change of the shape from solve.js: make(points) -> { pts } or { bad, text }. What is in the way is said and nothing changes; UNLOCK lets it go and does it.
   // live = a finger is pulling: the first step is remembered for UNDO, the others are the same change
   P.apply = (make, { live = null, text = '' } = {}) => {

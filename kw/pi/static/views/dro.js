@@ -74,7 +74,7 @@ export function mount(el, app) {
   // ---------------------------------------------------------------- painting
   function paintAlarm(s) { const t = !app.els.connected ? 'NO LINK' : s && (s.alarm || (s.estop ? 'E-STOP' : '')) || ''; if (t === alarmOn) return; alarmOn = t; clear(over); over.classList.toggle('on', !!t); if (t) alarm.paint(over, t); }
   function paint() {
-    if (!shown || !app.lathe) return; const s = st(), q = L(); numbers(); again.paint(s); barb.paint(s); paintAlarm(s); const t = app.tool(app.active.tool), wide = !O.list && !ed.measure.on && !P.sel && !ed.asking && !ed.adding, k = JSON.stringify([ed.key(), wide, O, auto, !free(s), P.pts.length > 0, t, app.theme]); if (ed.live) ed.live();
+    if (!shown || !app.lathe) return; const s = st(), q = L(); numbers(); again.paint(s); barb.paint(s); paintAlarm(s); const t = app.tool(app.active.tool), wide = !O.list && !ed.measure.on && !P.sel && !ed.asking && !ed.adding && ed.fixN() === null, k = JSON.stringify([ed.key(), wide, O, auto, !free(s), P.pts.length > 0, t, app.theme]); if (ed.live) ed.live();
     if (k !== sig) {
       sig = k; work.classList.toggle('wide', wide); if (wide) clear(side); else ed.paintIn(side); addBtn.disabled = !free(s); listBtn.classList.toggle('on', !wide && !ed.measure.on); for (const b of scaleBar.children) b.classList.toggle('on', b.dataset.s === O.scale); autoBtn.classList.toggle('on', auto); autoBtn.style.display = P.pts.length ? '' : 'none';
       toolName.textContent = t ? t.id : 'TOOL'; toolIcon(pic, t || { kind: 'turn' }, { pad: 2, live: t && isLive(t) ? t.live || 'radial' : null }); requestAnimationFrame(() => view.resize());

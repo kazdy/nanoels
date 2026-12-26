@@ -121,6 +121,107 @@ for (const where of ['points', 'dro']) test.describe(`points in ${where}`, () =>
     expect(await H.pts()).toEqual([[14, 0], [18, 12], [22, 32], [20, 22]]); const s = await list(page); expect(s.rows.map((r) => r.n)).toEqual(['P3', 'P4', 'P2', 'P1']); expect(s.rows[1].cls).toContain('fresh'); expect(await sel(page)).toEqual([]);
   });
 
+  // ---------------------------------------------------------------- W4: repairs with one tap. The same steps on the Lathe and on the DRO
+  const DIP = [[30, 0], [30, 10], [20, 10], [20, 20], [36, 30], [36, 40]];      // one dip at P2, it comes back on a slope at Z 26.25
+  const state = (page) => page.evaluate(() => { const P = kwApp.points, M = P.part; return { pts: JSON.stringify(P.pts), n: P.pts.length, hist: 0, bar: P.bar, face: P.face, r: [-70, -10, 5, 15].map((z) => M.rAt(z)), kinds: P.faults().map((f) => f.kind), texts: P.faults().map((f) => f.text), past: +P.hist.size.split('/')[0] }; });
+  const cutSome = (page, z0 = 4, z1 = 15, r = 3) => page.evaluate(([a, b, q]) => { const M = kwApp.points.part; M.cutCells(a, b, q); M.touched = true; M.applied++; }, [z0, z1, r]);
+  const place = async (H, n) => { await H.panel('faults').click(); for (let i = 0; i < n; i++) await H.panel('fixnext').click(); await expect(H.panel('fixof')).toContainText(`${n + 1} of`); };
+  const bads = (page) => page.evaluate(() => [...document.querySelectorAll('.view.on .lpt.bad i')].map((e) => e.textContent));
+
+  test('O21: the strip is a button; a tap opens the first place; ‹ 2 of 5 › walks through all five; rows, drawing and the sentence tell the same; ✕, a point or a row leaves it', async ({ app: page }, info) => {
+    const H = await open(page, O21, 25.516, 1.478); const F = await page.evaluate(() => kwApp.points.faults().map((f) => ({ k: f.kind, text: f.text, pts: f.points.map((i) => kwApp.points.pts[i].name).sort(), z0: f.z0, z1: f.z1 })));
+    await expect(H.panel('faults')).toHaveText(/! 5 places to repair/); await expect(H.panel('fix')).toHaveCount(0); expect(await bads(page)).toEqual([]); expect((await list(page)).area).toBe(where === 'dro' ? 0 : 152);
+    const V = (f) => page.evaluate(([w, f]) => { const v = w === 'dro' ? kwApp.views.dro.view : kwApp.lathe.view; v.draw(); return new Function('v', f)(v); }, [where, f]);
+    expect(await V('return v.s.bad.map((b) => b.open)')).toEqual([false, false, false, false, false]);                  // every fault is on the drawing, calm
+    await H.panel('faults').click(); const areaH = async () => (await list(page)).area; expect(await areaH()).toBe(152);
+    for (let n = 0; n < 5; n++) {
+      await expect(H.panel('fixof')).toHaveText(`${n + 1} of 5`); await expect(H.panel('faulttext')).toHaveText(F[n].text); await expect(H.panel('fix')).toHaveAttribute('data-kind', F[n].k);
+      expect((await bads(page)).sort()).toEqual(F[n].pts.sort((a, b) => a.localeCompare(b)).sort()); expect(await areaH()).toBe(152);
+      expect(await V('return v.s.bad.map((b) => b.open)')).toEqual([0, 1, 2, 3, 4].map((i) => i === n)); expect(await V('return v.s.marks.filter((m) => m.bad).length')).toBe(F[n].pts.length);
+      const z = await V(`const b = v.s.bad[${n}]; return [Math.min(...b.segs.flat().map((q) => q.z)), Math.max(...b.segs.flat().map((q) => q.z))]`); expect(z[0]).toBeCloseTo(F[n].z0, 2); expect(z[1]).toBeCloseTo(F[n].z1, 2);
+      const s = await list(page); const r = s.rows.filter((q) => q.cls.includes('bad')); expect(r.some((q) => q.whole), `a red row of place ${n + 1} is in view`).toBe(true);
+      if (n) await expect(H.panel('fixback')).toBeEnabled(); else await expect(H.panel('fixback')).toBeDisabled(); if (n < 4) await expect(H.panel('fixnext')).toBeEnabled(); else await expect(H.panel('fixnext')).toBeDisabled();
+      if (n === 1) await shot(page, info, 'fault-open'); if (n < 4) await H.panel('fixnext').click();
+    }
+    await H.panel('fixclose').click(); await expect(H.panel('fix')).toHaveCount(0); expect(await bads(page)).toEqual([]); expect(await V('return v.s.bad.map((b) => b.open)')).toEqual([false, false, false, false, false]); expect(await V('return v.s.marks.filter((m) => m.bad).length')).toBe(0);
+    await H.panel('faults').click(); await H.tap(11.607, 6.5); await expect(H.panel('fix')).toHaveCount(0); expect(await sel(page)).toEqual(['P2']);       // a tap on a point
+    await H.panel('faults').click(); await expect(H.panel('fix')).toHaveCount(1); expect(await sel(page)).toEqual([]); await tapRow(H, 'P3'); await expect(H.panel('fix')).toHaveCount(0); expect(await bads(page)).toEqual([]);      // a row
+    await tapRow(H, 'P4'); await expect(H.panel('pair')).toBeVisible(); await H.side.locator('button.nbad').click(); await expect(H.panel('fixof')).toHaveText('1 of 5'); expect(await sel(page)).toEqual([]);      // with two points chosen the same
+  });
+
+  const FIXES = [[0, 'delete'], [0, 'fresh'], [1, 'leave'], [1, 'delete'], [2, 'cap'], [2, 'delete'], [3, 'leave'], [3, 'delete'], [4, 'leave']];
+  for (const [n, id] of FIXES) test(`O21, place ${n + 1}: ${id} is ONE step, the next place shows, UNDO takes it back`, async ({ app: page }) => {
+    const H = await open(page, O21, 25.516, 1.478); await cutSome(page); const was = await state(page); expect(was.r[2]).toBe(3); expect(was.kinds).toEqual(['ahead', 'dip', 'big', 'dip', 'dip']);
+    await place(H, n); await H.panel('fix').locator(`[data-fix="${id}"]`).click(); await page.waitForTimeout(60); const now = await state(page); expect(now.past, 'one step of UNDO').toBe(was.past + 1); if (id === 'fresh') expect(now.kinds[0]).toBe('zero'); else expect(now.kinds.length).toBeLessThan(5);
+    if (id === 'fresh') { expect(now.pts).toBe(was.pts); expect(now.r[2]).toBeGreaterThan(12); expect(now.kinds).toEqual(['zero', 'dip', 'big', 'dip', 'dip']); expect(now.face).toBe(-81.734); } if (id === 'leave') expect(await page.evaluate(() => kwApp.points.pts.filter((p) => p.leave).length)).toBe(1);
+    if (id === 'cap') expect(await page.evaluate(() => kwApp.points.pts.slice(4, 10).map((p) => p.d))).toEqual([25.516, 25.516, 25.516, 25.516, 25.516, 25.516]); if (id === 'delete') expect(now.n).toBeLessThan(21);
+    if (now.kinds.length) await expect(H.panel('fixof')).toHaveText(`${Math.min(n, now.kinds.length - 1) + 1} of ${now.kinds.length}`); else await expect(H.panel('fix')).toHaveCount(0);      // the next one, or closed
+    await H.btn('UNDO').click(); await page.waitForTimeout(60); const back = await state(page); expect({ ...back, past: 0 }).toEqual({ ...was, past: 0 }); expect(back.past).toBe(was.past); expect(back.r[2]).toBe(3);      // the metal that was cut is back too
+  });
+
+  test('O21: BAR Ø and ZEROS & LIMITS lead to their sheets and change nothing; a locked point is never overridden by MAKE THEM', async ({ app: page }) => {
+    const H = await open(page, O21, 25.516, 1.478); const was = await state(page); await place(H, 2); await H.panel('fix').locator('[data-fix="bar"]').click(); await expect(page.locator('[data-k="barsheet"]')).toBeVisible(); await page.keyboard.press('Escape'); await page.locator('#layer .x').click().catch(() => null);
+    expect(await state(page)).toEqual(was); await page.evaluate(() => { const P = kwApp.points; P.change(P.pts.map((p, i) => (i === 6 ? { ...p, ld: true } : p))); }); const locked = await state(page);
+    await H.panel('fix').locator('[data-fix="cap"]').click(); await page.waitForTimeout(80); expect(await state(page), 'nothing changed silently').toEqual(locked); await expect(H.says).toContainText('locked'); await page.locator('#line').getByRole('button', { name: /UNLOCK/ }).first().click(); await page.waitForTimeout(80);
+    expect(await page.evaluate(() => kwApp.points.pts[6].d)).toBe(25.516);
+  });
+
+  test('a chuck limit that is passed: the place says it and ZEROS & LIMITS opens the limits', async ({ app: page }) => {
+    const H = await open(page, [[20, 5], [20, 40]], 25, 0); await page.evaluate(() => kwApp.els.limit('chuck', { pos: 35 })); await expect(H.panel('faults')).toHaveText(/! 1 place to repair/); await H.panel('faults').click(); await expect(H.panel('faulttext')).toHaveText('It ends 5 mm behind the chuck limit.');
+    await H.panel('fix').locator('[data-fix="limits"]').click(); await expect.poll(() => page.evaluate(() => !!kwApp.lathe.zerosOpen || kwApp.current === 'lathe' && !!document.querySelector('.zeros, [data-k="zeros"], .lzeros'))).toBe(true);
+  });
+
+  test('LEAVE: a dip with the mark is no fault, the strip is quiet and says so; GROOVE opens there when the metal is cut; TAKE BACK and UNDO', async ({ app: page }, info) => {
+    const H = await open(page, DIP, 40, 0); await expect(H.panel('faults')).toHaveText(/! 1 place to repair/); await H.panel('faults').click(); await expect(H.panel('faulttext')).toHaveText('Between P2 and P5 the Ø is smaller. A turning tool cannot get in.'); await expect(H.panel('fixof')).toHaveText('1 of 1'); await expect(H.panel('fixback')).toBeDisabled(); await expect(H.panel('fixnext')).toBeDisabled();
+    await expect(H.panel('fix').locator('[data-fix]')).toHaveText(['LEAVE IT FOR GROOVE', 'DELETE P3 and P4']); await expect(page.getByText('OPEN IN PART')).toHaveCount(0);
+    const was = await state(page); await H.panel('fix').locator('[data-fix="leave"]').click(); await expect(H.panel('fix')).toHaveCount(0); await expect(H.panel('faults')).toHaveCount(0); expect((await state(page)).past).toBe(was.past + 1); expect(await page.evaluate(() => kwApp.points.pts[1].leave)).toBe(true);
+    const q = H.panel('left'); await expect(q).toBeVisible(); await expect(q.locator('.leftgo')).toHaveText('Cut first, then GROOVE: P2 to P5›'); await shot(page, info, 'left-thick');
+    if (where === 'points') await expect(page.locator('.lathe .side .cutit')).toHaveClass(/\bgo\b/); await q.locator('.leftgo').click(); await expect(H.says).toContainText('Cut the shape first'); if (where === 'dro') await expect(page.locator('.dro')).toBeVisible(); else expect(await page.evaluate(() => kwApp.lathe.tab)).toBe('points');
+    await cutSome(page, 5, 28, 15); await expect(q.locator('.leftgo')).toHaveText('Left for GROOVE: P2 to P5›'); await shot(page, info, 'left');
+    await q.locator('.leftgo').click(); await expect(page.locator('.ltabs .on')).toHaveText('Groove'); await expect.poll(() => page.evaluate(() => [kwApp.els.st.mode, kwApp.els.st.x.stopA, kwApp.lathe.grooveAt && kwApp.lathe.grooveAt.z, kwApp.lathe.grooveAt && kwApp.lathe.grooveAt.name])).toEqual([6, -10, 10, 'P2 to P5']);
+    await page.evaluate(async () => { kwApp.go(kwApp.current === 'lathe' ? 'lathe' : 'dro'); await kwApp.lathe.openTab('points'); }); if (where === 'dro') await page.evaluate(() => kwApp.go('dro')); await page.waitForTimeout(150);
+    await H.panel('takeback').click(); await expect(H.panel('left')).toHaveCount(0); await expect(H.panel('faults')).toHaveText(/! 1 place/); expect(await page.evaluate(() => kwApp.points.pts[1].leave)).toBeUndefined();
+    await H.btn('UNDO').click(); await expect(H.panel('left')).toBeVisible(); expect(await page.evaluate(() => kwApp.points.pts[1].leave)).toBe(true); await H.btn('UNDO').click(); await expect(H.panel('faults')).toBeVisible(); expect(await page.evaluate(() => kwApp.points.pts[1].leave)).toBeUndefined();      // UNDO of LEAVE takes the mark
+  });
+
+  test('LEAVE: the mark is saved with the points, survives a reload; a lip that begins no dip any more loses it, and a dip that comes later is asked again', async ({ app: page }) => {
+    const H = await open(page, DIP, 40, 0); await place(H, 0); await H.panel('fix').locator('[data-fix="leave"]').click(); await expect(H.panel('left')).toBeVisible();
+    await page.reload(); await page.waitForFunction(() => !!(window.kwApp && kwApp.sim && kwApp.lathe && kwApp.lathe.st && kwApp.points.pts.length)); expect(await page.evaluate(() => [kwApp.points.pts[1].leave, kwApp.points.faults().length, kwApp.points.left().length])).toEqual([true, 0, 1]);
+    const prog = await page.evaluate(async () => { const m = await import('./editor/shape.js'); return m.programOf(kwApp.points.pts, 40).ops[0].points.map((p) => [p.d, p.z]); }); expect(prog).toEqual([[30, 0], [30, 10], [30, 26.25], [36, 30], [36, 40], [40, 40]]);
+    await page.evaluate(() => { const P = kwApp.points; P.change(P.pts.map((p, i) => (i === 2 || i === 3 ? { ...p, d: 30 } : p))); }); expect(await page.evaluate(() => [kwApp.points.pts[1].leave, kwApp.points.faults().length, kwApp.points.left().length])).toEqual([undefined, 0, 0]);
+    await page.evaluate(() => { const P = kwApp.points; P.change(P.pts.map((p, i) => (i === 2 || i === 3 ? { ...p, d: 20 } : p))); }); expect(await page.evaluate(() => [kwApp.points.pts[1].leave, kwApp.points.faults().map((f) => f.kind), kwApp.points.left().length])).toEqual([undefined, ['dip'], 0]);
+  });
+
+  test('O21 repaired one by one: after the fifth the area closes, CUT is green; the three dips are left and the strip lists them; the program stays over each dip', async ({ app: page }, info) => {
+    const H = await open(page, O21, 25.516, 1.478); await cutSome(page); await H.panel('faults').click(); await H.panel('fix').locator('[data-fix="fresh"]').click(); await expect(H.panel('faulttext')).toHaveText('The shape starts at Z −81.734. Touch its front with the tool and press Z = 0, the points go with it.');
+    // the generator takes no negative Z: not green before the new zero. The front is touched, the points go with it
+    if (where === 'points') await expect(page.locator('.lathe .side .cutit.go')).toHaveCount(0); await page.evaluate(() => { kwApp.sim.z = -81.734; }); await expect.poll(() => page.evaluate(() => kwApp.els.st.z.pos)).toBe(-81.734); await page.evaluate(() => kwApp.touchOff('z', 0, { scope: 'all' })); await expect.poll(() => page.evaluate(() => kwApp.points.faults().map((f) => f.kind))).toEqual(['dip', 'big', 'dip', 'dip']); await expect(H.panel('fixof')).toHaveText('1 of 4');
+    for (const [id, left] of [['leave', 3], ['cap', 2], ['leave', 1]]) { await H.panel('fix').locator(`[data-fix="${id}"]`).click(); await expect(H.panel('fixof')).toHaveText(`1 of ${left}`); }
+    await H.panel('fix').locator('[data-fix="leave"]').click(); await expect(H.panel('fix')).toHaveCount(0); await expect(H.panel('faults')).toHaveCount(0); expect(await page.evaluate(() => kwApp.points.faults())).toEqual([]);
+    await expect(H.panel('left').locator('.leftgo')).toContainText('P17 to P11'); await expect(H.panel('leftnext')).toHaveText('1/3'); await H.panel('leftnext').click(); await expect(H.panel('leftnext')).toHaveText('2/3'); await expect(H.panel('left').locator('.leftgo')).toContainText('P'); await shot(page, info, 'repaired');
+    if (where === 'points') { const cut = page.locator('.lathe .side .cutit'); await expect(cut).toHaveClass(/\bgo\b/); }
+    expect(await page.evaluate(async () => { const m = await import('./editor/shape.js'), g = await import('./gen.js'), P = kwApp.points; return g.generate(m.programOf(P.pts, P.bar), kwApp.ctx()).errors; }), 'green = the program can be made').toEqual([]);
+    const low = await page.evaluate(async () => { const m = await import('./editor/shape.js'), P = kwApp.points, L = m.leftOf(P.shape, P.pts), pts = m.programOf(P.pts, 25.516).ops[0].points; return L.map((q) => ({ D: q.d, min: Math.min(...pts.filter((p) => p.z > q.z0 + 1e-6 && p.z < q.z1 - 1e-6).map((p) => p.d), 1e9), at: pts.filter((p) => p.z > q.z0 + 1e-6 && p.z < q.z1 - 1e-6).length })); });
+    expect(low.length).toBe(3); for (const q of low) expect(q.min).toBeGreaterThanOrEqual(q.D - 1e-6);
+  });
+
+  test('the fault and the drawing: calm red stretches on the Points drawing, none on a cycle tab, none without a shape', async ({ app: page }) => {
+    test.skip(where !== 'points', 'cycle tabs are in the Lathe');
+    const H = await open(page, O21, 25.516, 1.478); expect(await page.evaluate(() => { const v = kwApp.lathe.view; v.draw(); return v.s.bad.length; })).toBe(5);
+    await page.evaluate(() => kwApp.lathe.openTab('turn')); await page.waitForTimeout(150); expect(await page.evaluate(() => { const v = kwApp.lathe.view; v.draw(); return !!(v.s.bad && v.s.bad.length); })).toBe(false);
+  });
+
+  test('4 points without a fault: no strip, no area of repairs, CUT green; a bar that is too thin turns them into faults', async ({ app: page }, info) => {
+    const H = await open(page, [[14, 0], [14, 20], [22, 20], [22, 40]], 25, 0); await expect(H.panel('faults')).toHaveCount(0); await expect(H.panel('left')).toHaveCount(0); await expect(H.panel('fix')).toHaveCount(0); if (where === 'points') await expect(page.locator('.lathe .side .cutit')).toHaveClass(/\bgo\b/); await shot(page, info, 'four');
+    await page.evaluate(() => { const P = kwApp.points; P.change(P.pts, '', 18, 0); }); await expect(H.panel('faults')).toHaveText(/! 1 place to repair/); if (where === 'points') await expect(page.locator('.lathe .side .cutit')).not.toHaveClass(/\bgo\b/);
+  });
+
+  test('60 points with faults: the strip and the area stay where they are, nothing is cut off', async ({ app: page }, info) => {
+    const set = Array.from({ length: 60 }, (_, i) => [i % 7 === 3 ? 12 : 24 + (i % 5), 2 + 3 * i]); const H = await open(page, set, 40, 0); const n = await page.evaluate(() => kwApp.points.faults().length); expect(n).toBeGreaterThan(2);
+    const a = await list(page); await H.panel('faults').click(); const b = await list(page); expect(b.area).toBe(152); if (where === 'points') expect(b.h).toBeCloseTo(a.h, 0); await shot(page, info, 'sixty');
+    await H.panel('fixnext').click(); await expect(H.panel('fixof')).toHaveText(`2 of ${n}`); expect((await list(page)).h).toBeCloseTo(b.h, 0);
+  });
+
   test('while the machine runs: choosing and reading, no change', async ({ app: page }, info) => {
     test.skip(where !== 'dro', 'the Lathe shows the running cut there, not the points');
     const H = await open(page, O21.slice(5).map(([d, z]) => [d, z + 90]), 32); await page.evaluate(() => { const S = kwApp.sim; S.setSpindleSwitch(0); S.x = -13; S.z = -2; return kwApp.els.setup({ mode: 4, aux: true, zr: -2, zl: 30, xo: -12.5, xi: -11 }).then(() => { S.setSpindleSwitch(1); S.setPot(0.5); S.perm = true; S.handRun = true; S.spDir = 1; }); }); await expect.poll(() => page.evaluate(() => { const S = kwApp.sim; if (!S.on) S.start(); return S.on && kwApp.els.st.on; })).toBeTruthy(); await page.evaluate(() => kwApp.go('dro')); await page.waitForTimeout(150);

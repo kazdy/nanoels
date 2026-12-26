@@ -232,7 +232,7 @@ test('a part that was cut never gets metal by itself: the pin Ø6.5 turned by dr
   await addPts(page, [O21[5]]); expect(await metal(page)).toEqual(m0);                    // P6 at Z −3.56: the metal still begins at Z 1.478
   await addPts(page, O21.slice(6)); expect(await metal(page)).toEqual(m0);               // and after all 21 points
   await expect(page.locator('.lathe .barbtn')).toContainText('from Z 1.478');
-  await expect(page.locator('.lathe .side [data-k="faults"]')).toContainText(FIRST);
+  await expect(page.locator('.lathe .side [data-k="faults"]')).toContainText('5 places to repair');      // W4: the strip is a button, the sentence stands in the open place
   await testInfo.attach('pin-21', { body: await page.screenshot(), contentType: 'image/png' });
   await page.evaluate(() => { kwApp.points.undo(); }); expect(await metal(page)).toEqual(m0);       // UNDO of the last point
   await page.evaluate(() => { kwApp.points.undo(); kwApp.points.undo(); }); expect((await metal(page)).faced).toBeCloseTo(1.478, 2);
@@ -243,15 +243,16 @@ for (const where of ['lathe', 'dro']) test(`the 21 points on bar Ø25.516: one l
   await quiet(page); await page.evaluate((o) => { const P = kwApp.points; P.part.fresh(); P.change(o.map(([d, z], i) => ({ name: `P${i + 1}`, d, z })), '', 25.516, 1.478, { lines: [] }); }, O21);      // the start of the bar 1.478: as the metal of the pin
   const kinds = await page.evaluate(() => kwApp.points.faults().map((f) => f.kind)); expect(kinds).toEqual(['ahead', 'dip', 'big', 'dip', 'dip']);
   if (where === 'dro') { await page.getByRole('button', { name: 'DRO', exact: true }).click(); } else await page.getByRole('button', { name: 'Points', exact: true }).click();
-  const bad = page.locator(`.${where} [data-k="faults"]`); await expect(bad).toContainText(FIRST); await expect(bad).toContainText('1 of 5');
+  const bad = page.locator(`.${where} [data-k="faults"]`); await expect(bad).toContainText('! 5 places to repair'); await expect(bad).toBeEnabled();
   expect(await page.evaluate(() => window.clipped ? window.clipped() : [])).toEqual([]);
   const full = await bad.evaluate((e) => ({ fits: e.scrollHeight <= e.clientHeight + 1 && e.scrollWidth <= e.clientWidth + 1, right: e.getBoundingClientRect().right <= innerWidth, bottom: e.getBoundingClientRect().bottom <= innerHeight })); expect(full).toEqual({ fits: true, right: true, bottom: true });
   if (where === 'lathe') {
     const cut = page.locator('.lathe .side .cutit'); await expect(cut).toBeEnabled(); await expect(cut).not.toHaveClass(/\bgo\b/);
-    await cut.click(); await expect(page.locator('[data-k="faulttext"]')).toHaveText(FIRST); await expect(page.getByRole('button', { name: 'THE BAR' })).toBeVisible();
+    await cut.click(); await expect(page.locator('[data-k="faulttext"]')).toHaveText(FIRST); await expect(page.getByText('This shape cannot be cut')).toHaveCount(0); await expect(page.locator('#layer .sheet, #layer .np')).toHaveCount(0); await page.locator('.lathe [data-k="fixclose"]').click(); await expect(page.locator('[data-k="fix"]')).toHaveCount(0);      // W4: no sheet "This shape cannot be cut like this": CUT opens the first place under the list
   }
-  // the red lines of the drawing are the falling lines of the three dips, no others
-  const red = await page.evaluate(() => kwApp.points.faults().filter((f) => f.kind === 'dip').map((f) => f.red.length)); expect(red).toEqual([1, 2, 1]);
+  await bad.click(); await expect(page.locator(`.${where} [data-k="faulttext"]`)).toHaveText(FIRST); await expect(page.locator(`.${where} [data-k="fixof"]`)).toHaveText('1 of 5');
+  // the red stretches of the drawing are the five faults, no others; the open one is stronger
+  const red = await page.evaluate((w) => { const v = w === 'dro' ? kwApp.views.dro.view : kwApp.lathe.view; v.draw(); return v.s.bad.map((b) => b.open); }, where); expect(red.length).toBe(5); expect(red.filter(Boolean).length).toBe(1);
   await testInfo.attach(`faults-${where}`, { body: await page.screenshot(), contentType: 'image/png' });
 });
 

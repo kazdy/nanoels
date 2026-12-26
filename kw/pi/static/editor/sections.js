@@ -75,7 +75,7 @@ export async function cut(app, key, s) {
   else if (tab === 'thread') {
     const out = key === 'thread', of = (q) => (out ? q.dia : boreDia(q)), p = METRIC.filter((q) => Math.abs(of(q) - s.d0) <= 0.3).sort((a, b) => Math.abs(of(a) - s.d0) - Math.abs(of(b) - s.d0) || b.pitch - a.pitch)[0]; L.askWay = false;
     if (p) await E.setup({ ...threadSetup(p, { aux: out }), zr: s.z0 - Math.max(2, 2 * p.pitch), ...(s.z1 === null ? {} : { zl: s.z1 }) }); else toast(`Ø${short(s.d0)}: no usual metric thread has this ${out ? 'Ø' : 'hole'}. Pick one`, 'warn', 6000);
-  } else if (key === 'groove') { L.grooveAt = s.z0 !== null && s.z0 === s.z1 ? { z: s.z0, name: s.name || `Z ${short(s.z0)}` } : null; const w = (L.st && L.st.blade) || 2, a = s.z0 ?? f0, b = s.z1 ?? a; await E.setup({ mode: MODE.CUT, aux: true, xo: -Math.max(s.d0, s.d1, P.part.max(a - w, b + w)) / 2 }); }      // the blade starts outside the metal that is there now, not on the planned Ø
+  } else if (key === 'groove') { L.grooveAt = s.groove || (s.z0 !== null && s.z0 === s.z1 ? { z: s.z0, name: s.name || `Z ${short(s.z0)}` } : null); const w = (L.st && L.st.blade) || 2, a = s.z0 ?? f0, b = s.z1 ?? a; await E.setup({ mode: MODE.CUT, aux: true, xo: -Math.max(s.d0, s.d1, P.part.max(a - w, b + w)) / 2, ...(s.bottom ? { xi: -s.bottom / 2 } : {}) }); }      // the blade starts outside the metal that is there now, not on the planned Ø
   else if (key === 'cutoff') await E.setup({ mode: MODE.CUT, cutoff: true, len: s.z1 ?? s.z0, xo: -Math.max(s.d1, bar) / 2, xi: 0 });
   else if (tab === 'chamfer') await L.panels.chamfer.put({ out: key === 'chamfer', d: s.d0, z: s.z0, c: s.c ?? null });
   L.repaint(); L.draw();

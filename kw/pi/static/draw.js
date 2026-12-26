@@ -24,7 +24,7 @@
 //   limits:{chuck,tail,xout,ok}  the tool may not go behind chuck (z), beyond tail (z) or outside xout (r): red hatched zones; ok:false = not confirmed
 //   room:{z0,z1,r}               this much must be visible (z0 right, z1 left), zeroMark, scales, title, time, view:'side'|'3d'
 //   front:true                   the contour, the points and their names stay above the tool, which turns see-through
-//   signs:[{z,r,text,span}]      what holds a line of the shape: ═ ⊥ 45°; bad:[[{z,r},{z,r}]] lines that a turning tool cannot reach
+//   signs:[{z,r,text,span}]      what holds a line of the shape: ═ ⊥ 45°; bad:[{segs,at,open}] the faults of the shape (scene.js badOf)
 //   helpers:[{id,z|r,label,on}]  helper lines: they cut nothing, a chip with the size and ✕ on each
 //   lit:{z0,z1,d0,d1,kind,read}  the chosen section or stretch with its sizes on it, edge:{z,r,lo} the chosen edge, hot:{pts,label,stop} what a finger holds
 //   scale: px per mm             fixed scale around the tool instead of the whole part; pad: px kept free at the bottom (buttons)
@@ -460,7 +460,7 @@ export class PartView {
     const P = marks.map((m, i) => ({ m, i, x: this.X(m.z), y: this.Y(m.r), w: m.label ? c.measureText(m.label).width + 8 : 0 })).filter((q) => q.x >= 0 && q.x <= W);
     // crowd: the dots get smaller as the nearest neighbour comes closer than 16 px, a cross closer than 34 (the middle one of all decides, so a few close ones change nothing)
     const nn = P.map((q) => Math.min(...P.filter((p) => p !== q).map((p) => Math.hypot(p.x - q.x, p.y - q.y)))).sort((a, b) => a - b), sc = P.length > 2 ? Math.max(0.5, Math.min(1, nn[nn.length >> 1] / (cross ? 34 : 16))) : 1;
-    this.dotScale = sc; const rad = (m) => (m.on ? (sc < 1 ? 7 : 10) : 5 * sc);
+    this.dotScale = sc; const rad = (m) => (m.on ? (sc < 1 ? 7 : 10) : (m.bad ? 7 : 5) * sc);
     const reach = (m) => (cross ? (m.on ? 26 : 17 * sc) : rad(m));
     const used = [...(this.lines || []), ...this.tags.map((t) => [t.x, t.y, t.w, t.h]), ...P.map((q) => [q.x - reach(q.m) - 2, q.y - reach(q.m) - 2, 2 * reach(q.m) + 4, 2 * reach(q.m) + 4]), ...(this.s.signs || []).filter((q) => q.at).map((q) => [q.at[0] - q.w / 2, q.at[1] - 14, q.w, 28]), ...tbox], F = this.s.final || [];
     for (let i = 1; i < F.length; i++) { const x0 = this.X(F[i - 1].z), y0 = this.Y(F[i - 1].r), x1 = this.X(F[i].z), y1 = this.Y(F[i].r), n = Math.min(80, Math.ceil(Math.hypot(x1 - x0, y1 - y0) / 6)); for (let k = 0; k <= n; k++) used.push([x0 + (x1 - x0) * k / n - 1, y0 + (y1 - y0) * k / n - 1, 2, 2]); }
@@ -468,8 +468,8 @@ export class PartView {
     const hit = (U, a, b, w, h) => 40 * solid.filter(([u, v, uw, uh]) => a < u + uw && a + w > u && b < v + uh && b + h > v).length + U.reduce((n, [u, v, uw, uh]) => n + (a < u + uw && a + w > u && b < v + uh && b + h > v), 0) + (b < this.oy || a < 2 || a + w > W || b + h > H ? 9 : 0);
     const dot = (m, x, y) => {
       const r = rad(m);
-      if (cross) { c.strokeStyle = m.on ? this.P.go : this.P.txt; c.lineWidth = m.on ? 3 : sc < 1 ? 1.2 : 1.8; c.beginPath(); c.arc(x, y, m.on ? 13 : 9 * sc, 0, 7); const q = m.on ? 26 : 17 * sc; c.moveTo(x - q, y); c.lineTo(x + q, y); c.moveTo(x, y - q); c.lineTo(x, y + q); c.stroke(); }
-      else { c.beginPath(); c.arc(x, y, r, 0, 7); c.fillStyle = m.on ? 'rgba(82,174,255,.25)' : this.P.bg; c.fill(); c.strokeStyle = m.on ? this.P.ask : this.P.rim; c.lineWidth = sc < 1 ? 1.6 : 2.5; c.stroke(); }
+      if (cross) { c.strokeStyle = m.bad ? '#FF5C54' : m.on ? this.P.go : this.P.txt; c.lineWidth = m.on ? 3 : sc < 1 ? 1.2 : 1.8; c.beginPath(); c.arc(x, y, m.on ? 13 : 9 * sc, 0, 7); const q = m.on ? 26 : 17 * sc; c.moveTo(x - q, y); c.lineTo(x + q, y); c.moveTo(x, y - q); c.lineTo(x, y + q); c.stroke(); }
+      else { c.beginPath(); c.arc(x, y, r, 0, 7); c.fillStyle = m.bad ? 'rgba(255,92,84,.35)' : m.on ? 'rgba(82,174,255,.25)' : this.P.bg; c.fill(); c.strokeStyle = m.bad ? '#FF5C54' : m.on ? this.P.ask : this.P.rim; c.lineWidth = sc < 1 ? 1.6 : 2.5; c.stroke(); }
     };
     const tag = (m, lx, ly, w) => { c.fillStyle = 'rgba(8,12,16,.72)'; c.fillRect(lx, ly, w, 24); c.fillStyle = m.on ? '#9CD0FF' : '#F7FBFF'; c.fillText(m.label, lx + 4, ly + 13); };
     // the places beside a point, the best first. A chosen name may be pushed in from the edge (clamp)
@@ -495,7 +495,14 @@ export class PartView {
     const P = this.P; c.font = `600 19px ${FONT}`; c.textAlign = 'center'; c.textBaseline = 'middle';
     for (const q of signs) { q.at = null; if (q.span * this.k < 26) continue; const x = this.X(q.z), y = this.Y(q.r), w = q.w = Math.max(28, c.measureText(q.text).width + 14); if (x < w / 2 || x > this.w - this.right - w / 2 || this.tags.some((t) => /^sec/.test(t.id) && x + w / 2 > t.x && x - w / 2 < t.x + t.w && y + 13 > t.y && y - 13 < t.y + t.h)) continue; q.at = [x, y]; c.beginPath(); c.roundRect(x - w / 2, y - 13, w, 26, 13); c.fillStyle = P.touch; c.fill(); c.strokeStyle = P.contour; c.lineWidth = 1.8; c.stroke(); c.fillStyle = P.txt; c.fillText(q.text, x, y + 1); }
   }
-  drawBad(c, bad) { c.strokeStyle = '#FF5C54'; c.lineWidth = 5; c.lineCap = 'round'; for (const [a, b] of bad) { c.beginPath(); c.moveTo(this.X(a.z), this.Y(a.r)); c.lineTo(this.X(b.z), this.Y(b.r)); c.stroke(); } c.lineCap = 'butt'; }
+  // the faults of the shape: a calm red stretch and a small circle on each, the open one stronger. bad = [{ segs:[[{z,r},{z,r}]], at:{z,r}, open }]
+  drawBad(c, bad) {
+    c.lineCap = 'round'; c.strokeStyle = '#FF5C54'; for (const f of [...bad].sort((a, b) => !!a.open - !!b.open)) {
+      c.globalAlpha = f.open ? 1 : 0.65; c.lineWidth = f.open ? 7 : 3.5; for (const [a, b] of f.segs) { c.beginPath(); c.moveTo(this.X(a.z), this.Y(a.r)); c.lineTo(this.X(b.z), this.Y(b.r)); c.stroke(); }
+      c.beginPath(); c.arc(this.X(f.at.z), this.Y(f.at.r), f.open ? 15 : 9, 0, 7); c.lineWidth = f.open ? 4 : 2.5; if (f.open) { c.fillStyle = 'rgba(255,92,84,.25)'; c.fill(); } c.stroke();
+    }
+    c.globalAlpha = 1; c.lineCap = 'butt';
+  }
   drawEdge(c, q) { const x = this.X(q.z); c.strokeStyle = this.P.ask; c.lineWidth = 7; c.lineCap = 'round'; c.beginPath(); c.moveTo(x, this.Y(Math.min(q.lo, q.r - 6 / this.k))); c.lineTo(x, this.Y(q.r)); c.stroke(); c.lineCap = 'butt'; }
   // helper lines: another colour, they cut nothing. Each one has a chip: its size (type or pull it) and ✕
   // the distance of a tool that stands outside the picture: a pill beside the arrow that keeps off every size and mark (they are drawn first)
