@@ -80,15 +80,15 @@ export function startOver(app) {
 // ---------------------------------------------------------------- what a tab does, shown while nothing is set in it
 export const HELP = {
   points: 'Remembers places on the part. Drive to a corner and add the point. Tap a point later: change it, or GO THERE and the readouts lead you back to it.',
-  turn: 'Makes the bar thinner. Give start Z, end Z and the end Ø: tap a number to type it or pull it, HERE takes the place of the tool. START cuts it in passes.',
-  bore: 'Makes a hole bigger. Give start Z, end Z, the hole Ø and the end Ø: tap a number to type it or pull it, HERE takes the place of the tool. START cuts it in passes.',
+  turn: 'Makes the bar thinner. Give start Z, end Z and the end Ø: tap a number to type it or pull it, SET HERE takes the tool\'s place. START cuts it in passes.',
+  bore: 'Makes a hole bigger. Give start Z, end Z, the hole Ø and the end Ø: tap a number to type it or pull it, SET HERE takes the tool\'s place. START cuts it in passes.',
   face: 'Makes the end of the bar flat. Give where it starts and ends in Z, and the Ø it goes to (0 = the centre). Tap a number to type it or pull it.',
   groove: 'Cuts one groove, as wide as the blade. Drive the blade to its place, give the start Ø and the bottom Ø. Tap a number to type it or pull it.',
-  cutoff: 'Cuts the finished part off the bar. Give the bar Ø and the part length (tap a number, or HERE where the part ends). START drives the blade there.',
+  cutoff: 'Cuts the finished part off the bar. Give the bar Ø and the part length (tap a number, or SET HERE where the part ends). START drives the blade there.',
   thread: 'Cuts a thread with the thread tool, in many light passes. Turn the bar to size first. Then pick the thread and give its start Z and end Z.',
   tap: 'Cuts a thread with a tap or a die in the tailstock. The chuck turns forward and a little back by itself, you follow with the tailstock.',
   taper: 'Cuts a cone. Give three of the four numbers: small end, big end, length, angle. The fourth is worked out. Tap calc to choose which.',
-  chamfer: 'Takes the sharp edge off, at 45°. Give the Ø at the edge (HERE takes it from the tool), then tap how big.',
+  chamfer: 'Takes the sharp edge off, at 45°. Give the Ø at the edge (SET HERE takes it from the tool), then tap how big.',
   feed: 'Moves the tool evenly while the bar turns. Choose the feed and the direction. START goes until STOP or until a limit.',
   program: 'Cuts a whole part by itself. Make it in Part or take a ready one from Library and send it to the lathe, then START.',
 };

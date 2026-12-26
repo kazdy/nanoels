@@ -33,7 +33,7 @@ export function sizeOf(ed, id) {
 export const fromChip = (v) => (typeof v === 'string' && v[0] === 't' ? Math.atan(Number(v.slice(1)) / 2) * 180 / Math.PI : v);
 
 export async function askSize(ed, id) {
-  const { P, app } = ed, N = sizeOf(ed, id); if (!N) return false; const here = { d: { label: 'Ø HERE', pos: () => `Ø${num(dia(app.els.st.x.pos))}` }, z: { label: 'Z HERE', pos: () => `Z ${num(app.els.st.z.pos)}` } }[N.here] || null;
+  const { P, app } = ed, N = sizeOf(ed, id); if (!N) return false; const here = { d: { label: 'SET HERE', pos: () => `Ø${num(dia(app.els.st.x.pos))}` }, z: { label: 'SET HERE', pos: () => `Z ${num(app.els.st.z.pos)}` } }[N.here] || null;
   let v = await numpad({ title: N.title, unit: N.unit || 'mm', value: N.value === null ? '' : short(N.value, 3).replace('−', '-'), hint: N.hint || '', allowNeg: !!N.neg, chips: N.chips || [], check: N.check, here }); if (v === null || v === undefined) return false;
   v = v === 'here' ? r3(N.here === 'd' ? dia(app.els.st.x.pos) : app.els.st.z.pos) : fromChip(v); if (typeof v !== 'number' || !Number.isFinite(v)) return false; if (N.put) { N.put(v); return true; } return P.apply((q) => N.make(q, v, true));
 }

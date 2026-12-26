@@ -9,7 +9,7 @@ const OVER = ['A new bar, or clear the sizes and begin again', /START OVER/];
 const cut = (what, ...steps) => ({ what, steps: [...steps, PRESS, BAR, OVER] });
 export const HELP = {
   dro: { title: 'DRO', what: 'Turn by hand and see where you are. The lathe does nothing by itself here.', steps: [
-    ['Touch the bar with the tool, measure it, type its Ø', /^MEASURED/], ['Touch the end of the bar: that is Z 0', /^Z = 0/], ['Add the corners of your part: drive there and press, or type them', /^POINT/], ['Your part and the tool. The metal disappears where the tool cuts', PIC], ['How much is left to the line of the part', '.dval'], ['Where the bar starts and how thick it is', '.barbtn'], ['More: measure an angle, sound, saved shapes', /^MORE/], ['A new bar, or clear the points', /START OVER/]] },
+    ['Touch the bar with the tool, measure it, type its Ø', /^SET Ø/], ['Touch the end of the bar: that is Z 0', /^SET Z/], ['Add the corners of your part: drive there and press, or type them', /^POINT/], ['Your part and the tool. The metal disappears where the tool cuts', PIC], ['How much is left to the line of the part', '.dval'], ['Where the bar starts and how thick it is', '.barbtn'], ['More: measure an angle, sound, saved shapes', /^MORE/], ['A new bar, or clear the points', /START OVER/]] },
   points: { title: 'Lathe: Points', what: 'Draw a simple part from its corners, then let the lathe cut it.', steps: [
     ['Drive to a corner and press, or type it. The points join by themselves', MAIN], ['Your part. Tap a line or a point to change it, or pull it', PIC], ['Where the bar starts and how thick it is', '.barbtn'], ['The lathe cuts the shape in passes', /^CUT THIS/], ['A new bar, or start again with no points', /START OVER/]] },
   turn: { title: 'Lathe: Turn', ...cut('Makes the bar thinner.', ['Drive to the start corner: on the Ø, at the end of the bar. Press the blue button', MAIN], ['Do the same for the end of the cut, or tap a size on the drawing and type it', PIC], ['Then type the Ø you want', PIC], ['How much comes off the Ø in one pass. The number of passes follows', /^depth per pass/i]) },
@@ -20,7 +20,7 @@ export const HELP = {
   thread: { title: 'Lathe: Thread', ...cut('Cuts a thread with a threading tool.', ['Choose the thread. Pitch, both Ø and the passes are set', MAIN], ['Turn the bar to this Ø first', /^first/i], ['Drive off the face for the start, then set the end', PIC]) },
   way: { title: 'Lathe: Thread', what: 'Two ways to make a thread. Tap the Thread tab again to come back here.', steps: [
     ['With the threading tool: every size, and the part stays straight', '[data-way=tool]'], ['With a tap in a hole or a die on a bar, from the tailstock. Quick, M3 to M12', '[data-way=tap]']] },
-  tap: { title: 'Lathe: Tap or die', ...cut('The chuck turns forward and a little back. You follow with the tailstock.', ['Which tap or die is in the tailstock?', '[data-k=tapdie]'], ['Forward, then a little back to break the chip', /^turns forward/], ['How deep. There it backs out by itself', /^thread (depth|length)/], ['Drill the hole, or turn the bar, to this Ø first', '.lsay']) },
+  tap: { title: 'Lathe: Tap or die', ...cut('The chuck turns forward and a little back. You follow with the tailstock.', ['Which tap or die is in the tailstock?', '[data-size=tapdie]'], ['Forward, then a little back to break the chip', /^turns forward/], ['How deep. There it backs out by itself', /^thread (depth|length)/], ['Drill the hole, or turn the bar, to this Ø first', '.lsay']) },
   taper: { title: 'Lathe: Taper', ...cut('Turns a cone.', ['Choose the taper or type the angle', /^taper/i], ['Set the start corner, the small end Ø (0 = a point) and the big end Ø. The length comes out by itself', PIC], ['From a bar it cuts steps first, then the cone', /^from a|already/i]) },
   chamfer: { title: 'Lathe: Chamfer', ...cut('Breaks an edge at 45°.', ['Set the edge and the size', PIC]) },
   feed: { title: 'Lathe: Feed', ...cut('Moves the carriage while the chuck turns, like the old gearbox.', ['The feed for one turn', /^feed/i], ['Limits, if it should stop by itself', PIC]) },
@@ -41,7 +41,7 @@ export const HELP = {
   settings: { title: 'Settings', what: 'Facts about your lathe. Set them once.', steps: [
     ['Speeds, power and sizes', /^Lathe/], ['Chucks', /^Holding/], ['Light or dark screen', /^Screens/], ['What this lathe control cannot do', /^Known limits/]] },
   zeros: { title: 'Zeros and limits', what: 'Do this once for each bar. Then the tool can never run into the chuck.', steps: [
-    ['Touch the bar and type its Ø', /^TYPE THE/], ['Touch the end of the bar', /^Z = 0 HERE/], ['Drive close to the jaws and press. Nothing passes this place', /CHUCK LIMIT/]] },
+    ['Choose the bar Ø, touch the bar with the tool, press SET HERE, then type what you measured', '[data-z=x]'], ['Choose Face, touch the end of the bar, press SET HERE', '[data-z=z]'], ['Limits are optional: drive close to the jaws and press SET HERE. Nothing passes this place', /^SET HERE/]] },
 };
 export const ORDER = [['dro', 'DRO', 'turn by hand'], ['lathe', 'Lathe', 'one cut now'], ['part', 'Part', 'the whole part'], ['library', 'Library', 'saved and ready parts'], ['tools', 'Tools', 'what is in the holder']];
 

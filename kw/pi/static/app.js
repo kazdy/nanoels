@@ -199,7 +199,7 @@ function paintTop(st = app.els.st) {
   const u = app.ui, ok = app.els.connected, d = topLine(st, ok);
   if (ok && !st) { u.state.textContent = '…'; u.state.className = 'idle'; u.line.set('Waiting for the lathe control', ''); return; }
   if (u.state.textContent !== d.state) u.state.textContent = d.state;
-  u.state.className = d.cls; u.line.set(d.line, d.kind);
+  u.state.className = d.cls + (String(d.state).length > 11 ? ' long' : ''); u.line.set(d.line, d.kind);
   u.stop.classList.toggle('live', !!(ok && st && (st.on || st.paused))); u.stop.disabled = !ok;
   u.stop.firstChild.textContent = ok ? 'STOP CYCLE' : 'NO LINK'; u.stop.lastChild.textContent = !ok ? 'use STOP on the panel' : st.tap && st.tap.phase && (st.on || st.paused) ? 'stops the chuck' : st.rpm > 0 ? 'the spindle keeps turning' : st.on || st.paused ? (st.gc ? 'ends the program' : 'ends the cycle') : 'nothing is running';
   if (!ok) { u.rpm.textContent = '—'; u.dir.textContent = 'rpm'; u.sp.className = ''; return; }

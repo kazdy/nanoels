@@ -29,17 +29,17 @@ export function passPanel(L) {
   function model(st) {
     const m = st.mode, r = roles(st), step = jobStep(st), o = outside(st), pk = pickOf(st), known = !step || step.k !== 'thread';
     let numbers; const more = [];
-    if (m === MODE.CUT) numbers = [stopNumber(st, 2), stopNumber(st, 3), bladeZ(st)];
+    if (m === MODE.CUT) numbers = [bladeZ(st), stopNumber(st, 2), stopNumber(st, 3)];
     else if (m === MODE.THREAD) {      // the thread sets both Ø: they only stand in the column while one is missing, otherwise under MORE
       const dd = [2, 3].map((i) => stopNumber(st, i)), gap = [2, 3].some((i) => stopOf(st, r[i]) === null);
-      numbers = [{ k: 'thread', label: 'thread', value: known ? threadName(st) : null, edit: !busy(st), tap: () => pickThread(L) }, stopNumber(st, 0), stopNumber(st, 1), ...(gap ? dd : [])]; if (!gap) more.push(...dd);
+      numbers = [{ k: 'thread', label: 'thread', value: known ? threadName(st) : null, edit: !busy(st), tap: () => pickThread(L) }, stopNumber(st, 0), stopNumber(st, 1), ...(gap && known ? dd : [])]; if (!gap) more.push(...dd);      // before a thread is chosen the two Ø are only blanks: the thread brings them
     }
     else numbers = [0, 1, 2, 3].map((i) => stopNumber(st, i));
     if (m !== MODE.THREAD && m !== MODE.CUT) more.push({ k: 'last', label: 'last pass', value: st.finish > 0 ? (m === MODE.FACE ? short(st.finish) : `Ø ${short(2 * st.finish)}`) : 'none', edit: !busy(st), tap: () => pickFinish(L) });
     if (m === MODE.CUT) { const t = app.tool(app.active.tool); more.push({ k: 'blade', label: 'blade', value: `${short(t && t.width ? Number(t.width) : 2)} mm`, edit: !busy(st), tap: () => pickTool(L) }); }
     if (m === MODE.THREAD && pk) more.push({ k: 'prep', label: o ? 'first: bar Ø' : 'first: hole Ø', value: short(prepDia(pk, o), 2), edit: !busy(st), tap: () => { L.thread(pk); toast(`Turn the ${o ? 'bar' : 'hole'} to size first. ${pk.label} stays remembered`, 'ok', 5000); } });
     if (m === MODE.THREAD) more.push(L.panels.tap.wayTile('tap'));
-    const ask = r.map((k, i) => [k, i]).filter(([k, i]) => (m === MODE.CUT ? i >= 2 : true) && stopOf(st, k) === null).map(([, i]) => names(st)[i]);
+    const ask = r.map((k, i) => [k, i]).filter(([k, i]) => (m === MODE.CUT ? i >= 2 : true) && !(m === MODE.THREAD && !known && i >= 2) && stopOf(st, k) === null).map(([, i]) => names(st)[i]);
     const miss = m === MODE.THREAD && !known ? ['thread', ...ask] : ask;
     const tell = miss.length ? `Set ${miss.length === 1 ? miss[0] : `${miss.slice(0, -1).join(', ')} and ${miss[miss.length - 1]}`}` : '';
     return { numbers, more, miss, tell, o, pl: place(st) };
@@ -59,7 +59,7 @@ export function passPanel(L) {
       const take = st.pbp && !(st.pbp.take > 0) && st.mode !== MODE.THREAD;
       const end = roles(st)[st.mode === MODE.FACE ? 1 : 3], endTxt = stopOf(st, end) === null ? '' : st.mode === MODE.FACE ? `Z ${short(stopOf(st, end))}` : `Ø${short(dia(stopOf(st, end)))}`;
       const goTo = () => (M.pl ? main(`GO TO Z ${short(M.pl.z)}`, M.pl.sub || 'the shoulder', () => L.goTo({ z: M.pl.z, one: true }), '.two') : main('GO TO Z', 'type where the groove is', () => L.askGo('z'), '.two'));
-      const big = !rd ? cap('white', 'SET THE NUMBERS', why) : take ? cap('white', 'NEXT PASS', 'how much off? tap the depth') : awayCap(st) || (no ? (st.mode === MODE.CUT ? goTo() : main(`CHANGE END ${st.mode === MODE.FACE ? 'Z' : 'Ø'}`, endTxt, () => L.typeSize(end))) : P.deepButton(st) || startCap(st));
+      const big = !rd ? cap('white', 'SET THE NUMBERS', why) : take ? cap('white', 'NEXT PASS', 'tap the depth') : awayCap(st) || (no ? (st.mode === MODE.CUT ? goTo() : main(`CHANGE END ${st.mode === MODE.FACE ? 'Z' : 'Ø'}`, endTxt, () => L.typeSize(end))) : P.deepButton(st) || startCap(st));
       // a groove asked for at a point, an edge or a shoulder: the blade is driven beside it, on the chuck side
       const acts = M.pl && st.mode === MODE.CUT && !busy(st) ? [h('button.cutgo', { 'data-k': 'goplace', onclick: () => L.goTo({ z: M.pl.z, one: true }) }, h('b', {}, M.pl.what ? `GO TO ${M.pl.what}` : `GO TO Z ${short(M.pl.z)}`), h('span', {}, M.pl.what ? `${M.pl.sub}, Z ${short(M.pl.z)}` : 'the shoulder: drive Z, it stops there'))] : [];
       paintCut(L.ed, side, { id: NAME(st).toLowerCase(), actions: acts, name: `${NAME(st)}${st.mode === MODE.THREAD ? ` ${M.o ? 'outside' : 'inside'}` : ''}`, info: { warn: false }, numbers: M.numbers, bar: runButtons(L, st), more: M.more, settings: settingsOf(L, st),

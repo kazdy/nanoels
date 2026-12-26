@@ -37,12 +37,12 @@ export function hint(L, st) {
   if (m === MODE.THREAD && out && bd > 0) { const major = dia(Math.max(Math.abs(stopOf(st, r[2]) ?? 0), Math.abs(stopOf(st, r[3]) ?? 0))), pk = pickOf(st); if (major > 0 && bd > major + 0.05) return `The bar is Ø${short(bd)}. Turn it to Ø${short(pk ? prepDia(pk, true) : major, 2)} first`; }
   if (m === MODE.TURN && out && bd > 0 && stopOf(st, r[2]) !== null && bd > dia(stopOf(st, r[2])) + 0.05) return `The bar is Ø${short(bd)}: the first pass takes ${short((bd - dia(stopOf(st, r[2]))) / 2, 2)} mm more`;
   if (air) return air;
-  if (m === MODE.THREAD && st.maxRpm > 0 && st.rpm > st.maxRpm) return `Turn SPEED below ${st.maxRpm} rpm for this pitch`;
+  if (m === MODE.THREAD && st.maxRpm > 0 && st.rpm > st.maxRpm) return `SPEED below ${st.maxRpm} rpm for this pitch`;
   if (m === MODE.FACE && tail && /centre$/.test(tail.kind) && stopOf(st, r[3]) !== null && dia(stopOf(st, r[3])) < 14) return 'There is a centre in the tailstock: stop at Ø14 or take it out';
   if (m === MODE.FACE && D > 15) return `${short(D, 1)} mm off the face? Check end Z`;
   if (a && a.ap && deep && !st.pbp && !(plan && plan.once) && m !== MODE.THREAD && m !== MODE.CUT && deep > a.ap * 1.6) return `${m === MODE.FACE ? '' : 'Ø '}${short(deep * (m === MODE.FACE ? 1 : 2), 2)} per pass is a lot for ${a.name}: better ${short(a.ap * (m === MODE.FACE ? 1 : 2), 1)}`;
-  if (a && st.rpm > 0 && m !== MODE.THREAD && Math.abs(st.rpm - a.rpm) > 0.4 * a.rpm) return `${a.name} at Ø${short(a.d, 0)}: SPEED to about ${a.rpm} rpm`;
-  if (a && st.rpm > 0 && m === MODE.THREAD && st.rpm > a.rpm * 1.3) return `Slower is safer here: about ${a.rpm} rpm`;
+  if (a && st.rpm > 0 && m !== MODE.THREAD && Math.abs(st.rpm - a.rpm) > 0.4 * a.rpm) return `Set SPEED to ${a.rpm} rpm`;
+  if (a && st.rpm > 0 && m === MODE.THREAD && st.rpm > a.rpm * 1.3) return `Slower is safer: ${a.rpm} rpm`;
   if (plan && plan.hint.why && !plan.typed && !st.pbp && !jobStep(st)) return `Lighter passes: ${plan.hint.why}`;
   return '';
 }
@@ -85,13 +85,13 @@ export function runPanel(L) {
     paint(side, st) {
       const thr = st.mode === MODE.THREAD, face = st.mode === MODE.FACE, D = depthOf(st) || 0, r = roles(st), [zs, ze, xs, xe] = r.map((k) => stopOf(st, k)), R = [];
       const a = row(face ? 'this pass Z' : st.mode === MODE.TAPER || st.cutoff ? 'now Ø' : 'this pass Ø'), b = row(face ? names(st)[1] : thr ? names(st)[3] : names(st)[3]), c = row(face || st.mode === MODE.CUT ? 'Ø to go' : 'Z to go'), d = row('time left'); R.push(a, b, c, d);
-      b.b.replaceChildren(...zeros(face ? num(ze) : num(dia(xe)))); side.append(h('div.lrows', {}, R.map((q) => q.el)));
+      b.b.replaceChildren(...zeros(face ? num(ze) : num(dia(xe)))); side.append(h('div.lrows.tight', {}, R.map((q) => q.el)));
       L.live((s) => { const k = leftAfter(s, Math.max(1, s.op), D); a.b.textContent = s.mode === MODE.TAPER || s.cutoff ? num(dia(s.x.pos)) : face ? num(ze + (zs - ze) * k) : num(dia(xe + (xs - xe) * k)); const q = L.runs; c.b.textContent = q ? num(face || s.mode === MODE.CUT ? 2 * q.toGo : q.toGo) : ''; d.b.textContent = q && q.left !== null && q.left !== undefined && q.rpm ? clock(q.left) : '…'; });
       if (st.paused || st.hold === 2) { const w = st.sp && st.sp.wait; side.append(h('div.lpause', {}, h('b', {}, w ? 'The spindle is off' : `Paused in pass ${st.op}`), h('span', {}, w ? 'RESET on the panel starts it, then START goes on' : 'START on the panel goes on. STOP CYCLE ends it')), h('div.lact', {}, w ? cap('white', 'RESET, then START', 'on the panel') : cap('green', 'START on the panel', 'goes on where it stopped'))); return; }
       side.append(h('div.cutbar', {}, runButtons(L, st)));
       if (thr) side.append(h('div.lsay', {}, h('b', {}, threadName(st)), h('i', {}, 'PAUSE waits until the tool is out')));
       else { const f = h('b', {}, num(Math.abs(st.pitch), 2)); side.append(h('div.lfeed', {}, h('button', { 'aria-label': 'less feed', onclick: () => app.els.tap(B.MINUS).catch(L.err) }, '−'), h('div', {}, h('span', {}, 'feed, mm per turn'), f), h('button', { 'aria-label': 'more feed', onclick: () => app.els.tap(B.PLUS).catch(L.err) }, '+'))); }
-      side.append(h('div.lact', {}, h('div.lcap', {}, h('div.knob.yellow'), h('div.knob.black'), h('div', {}, h('b', {}, 'PAUSE and STOP'), h('span', {}, 'are on the panel')))));
+      side.append(h('div.lact.slim', {}, h('div.lcap', {}, h('div.knob.yellow'), h('div.knob.black'), h('div', {}, h('b', {}, 'PAUSE and STOP'), h('span', {}, 'are on the panel')))));
     },
     scene: (st) => (st.cutoff ? L.panels.cutoff.scene(st) : st.mode === MODE.TAPER ? L.panels.taper.scene(st) : L.cycleScene(st)),
   };

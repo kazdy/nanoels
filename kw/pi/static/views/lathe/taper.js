@@ -10,6 +10,7 @@ import { fromChip } from '../../editor/sizes.js';
 import { advice, pickTaper, sameAngle, pickRough, pickFinish } from './pickers.js';
 import { cap, main, hint, startCap } from './cycle.js';
 import { settingsOf } from './settings.js';
+import { runButtons, awayCap } from './runbits.js';
 
 const r3 = (v) => Math.round(v * 1000) / 1000;
 export function taperPanel(L) {
@@ -56,7 +57,7 @@ export function taperPanel(L) {
   const spec = (st, k) => {
     const o = outside(st), N = NAMES(o), { bar } = ctx(st), here = () => `Ø${num(dia(L.st.x.pos))}`;
     if (k === 'len') return { title: 'How long is the taper?', unit: 'mm', hint: 'from the start Z along the part', min: 0.1, max: MAX_Z, step: 0.1, check: (q) => (q > 0.01 && q <= MAX_Z ? null : `Between 0.01 and ${MAX_Z}`) };
-    return { title: N[k], unit: 'mm', hint: k === 'far' ? 'the length follows from the angle' : 'the Ø at the start Z', min: 0.1, max: MAX_DIA, step: 0.1, check: (q) => (q > 0 && q <= MAX_DIA ? null : `Between 0 and ${MAX_DIA}`), here: { label: 'Ø HERE', pos: here }, chips: k === 'far' && bar > 0 ? [{ label: `${o ? 'up to the bar' : 'down to the hole'}, Ø${short(bar)}`, value: bar }] : [] };
+    return { title: N[k], unit: 'mm', hint: k === 'far' ? 'the length follows from the angle' : 'the Ø at the start Z', min: 0.1, max: MAX_DIA, step: 0.1, check: (q) => (q > 0 && q <= MAX_DIA ? null : `Between 0 and ${MAX_DIA}`), here: { label: 'SET HERE', pos: here }, chips: k === 'far' && bar > 0 ? [{ label: `${o ? 'up to the bar' : 'down to the hole'}, Ø${short(bar)}`, value: bar }] : [] };
   };
   const type = async (k) => {
     const st = L.st; if (!st || st.on || st.paused) return;
@@ -80,12 +81,12 @@ export function taperPanel(L) {
     const o = outside(st), N = NAMES(o), K = keys(st), c = ctx(st), bad = problem(st), all = given(S).length === 4 && !S.bad, t = L.bar().part && L.bar().part.taper(!o);
     const numTile = (k) => ({ k, label: N[k], value: S.v[k] === null ? null : k === 'ratio' ? `${num(deg(S.v[k]))}°` : num(S.v[k]), sub: k === 'ratio' && S.v.ratio !== null ? taperName(S.v.ratio) : '', calc: S.calc === k && all, edit: !st.on && !st.paused, tap: () => type(k), pull: pull(k), make: all && S.calc !== k && !st.on ? () => follow(k) : null });
     const numbers = ['near', 'far', 'len', 'ratio'].map(numTile), ask = [K.zs, K.bar].filter((k) => stopOf(st, k) === null), tail = [stopNumber(st, K.zs, 'start Z', (v) => v), stopNumber(st, K.bar, o ? 'bar Ø' : 'hole Ø', dia)];
-    const tell = S.bad ? S.bad : bad ? bad : given(S).length < 3 ? `give ${3 - given(S).length} more numbers, the fourth follows` : ask.length ? `Set the ${ask.length === 2 ? 'start Z and the bar Ø' : ask[0] === K.zs ? 'start Z' : o ? 'bar Ø' : 'hole Ø'}` : '';
+    const tell = S.bad ? S.bad : bad ? bad : given(S).length < 3 ? `give ${3 - given(S).length} more number${given(S).length === 2 ? '' : 's'}, the fourth follows` : ask.length ? `Set the ${ask.length === 2 ? 'start Z and the bar Ø' : ask[0] === K.zs ? 'start Z' : o ? 'bar Ø' : 'hole Ø'}` : '';
     const more = [...(ask.length ? [] : tail), ...(st.rough ? [{ k: 'rough', label: 'cut from', value: st.rough === 'steps' ? 'a bar' : 'roughed', edit: true, tap: () => pickRough(L) }] : []), { k: 'last', label: 'last pass', value: st.finish > 0 ? `Ø ${short(2 * st.finish)}` : 'none', edit: true, tap: () => pickFinish(L) },
       { k: 'side', label: 'taper on', value: o ? 'outside' : 'inside', edit: true, tap: () => app.els.setup({ mode: MODE.TAPER, aux: !o, ...(S.v.ratio !== null ? { cone: S.v.ratio } : {}) }).catch(L.err) }];
     return { o, K, c, bad, all, t, ask, numbers: [...numbers, ...(ask.length ? tail.filter((q) => stopOf(st, q.k) === null) : [])], more, tell };
   }
-  const dataOf = (st, M) => ({ S: { v: S.v, calc: S.calc, bad: S.bad }, tell: M.tell, o: M.o, on: !!(st.on || st.paused), t: M.t ? [M.t.n, M.t.d0, M.t.d1] : null, sel: [stopOf(st, M.K.zs), stopOf(st, M.K.bar)], done: st.done, take: st.take, deep: st.deep && [st.deep.need, st.deep.peck, st.deep.once, st.deep.limit, st.deep.ask], wait: st.sp && st.sp.wait, setup: st.setup, end: st.end, finish: st.finish, rough: st.rough, passes: st.passes, pitch: st.pitch, rpm: Math.round((st.rpm || 0) / 25), a: app.active, mat: app.workMaterial, plan: (L.auto.plan(st) || {}).doc, no: L.noMetal(st), hint: hint(L, st), fit: M.c.room, lim: st.lim && st.lim.ok, ready: jobStep(st) === null });
+  const dataOf = (st, M) => ({ S: { v: S.v, calc: S.calc, bad: S.bad }, tell: M.tell, o: M.o, on: !!(st.on || st.paused), t: M.t ? [M.t.n, M.t.d0, M.t.d1] : null, sel: [stopOf(st, M.K.zs), stopOf(st, M.K.bar)], done: st.done, take: st.take, deep: st.deep && [st.deep.need, st.deep.peck, st.deep.once, st.deep.limit, st.deep.ask], wait: st.sp && st.sp.wait, setup: st.setup, end: st.end, finish: st.finish, rough: st.rough, passes: st.passes, pitch: st.pitch, rpm: Math.round((st.rpm || 0) / 25), away: st.away, state: st.state, a: app.active, mat: app.workMaterial, plan: (L.auto.plan(st) || {}).doc, no: L.noMetal(st), hint: hint(L, st), fit: M.c.room, lim: st.lim && st.lim.ok, ready: jobStep(st) === null });
 
   return {
     key(st) { sync(st); return JSON.stringify(dataOf(st, model(st))); },
@@ -96,9 +97,9 @@ export function taperPanel(L) {
       const no = L.noMetal(st), w = no || (jobStep(st) && M.tell ? '' : hint(L, st)), ti = cycleMinutes(st, st.rpm || (advice(app, st) || {}).rpm), stopped = ['stopped', 'estop', 'error'].includes(st.end), ready = jobStep(st) === null && M.all && !M.bad, long = ready && !no && ti > LONG;
       const say = ti && !no && ready || w || stopped && ready ? h('div.lsay', {}, h('b.time', {}, ti && !no && ready ? minutes(ti) : ''), stopped && !no && ready ? h('i.warn', {}, 'Stopped. All passes begin again') : long ? h('i.warn', {}, 'Long: deeper pass or bigger feed') : w ? h('i.warn', {}, w) : null) : null;
       const why = S.bad ? 'check the numbers' : M.bad ? (/fit|more than/.test(M.bad) ? 'does not fit' : 'check the numbers') : given(S).length < 3 ? `${3 - given(S).length} more` : M.ask.length ? (M.ask.length === 2 ? 'start Z, bar Ø' : 'start Z or bar Ø') : '';
-      const big = ready ? (no ? main('CHANGE THE END Ø', `Ø${short(S.v.near)}`, () => type('near')) : P.deepButton(st) || startCap(st)) : cap('white', 'SET THE NUMBERS', why);
-      const acts = M.t ? [h('button.primary.same', { 'data-k': 'same', onclick: () => sameAngle(L) }, h('b', {}, 'SAME ANGLE'), h('span', {}, ` as the part, 1 : ${short(M.t.n, 2)}`))] : [];
-      paintCut(L.ed, side, { id: 'taper', name: `Taper ${M.o ? 'outside' : 'inside'}`, info: { warn: !!(M.bad || S.bad) }, numbers: M.numbers, actions: acts, more: M.more, settings: settingsOf(L, st),
+      const big = ready ? awayCap(st) || (no ? main('CHANGE THE END Ø', `Ø${short(S.v.near)}`, () => type('near')) : P.deepButton(st) || startCap(st)) : cap('white', 'SET THE NUMBERS', why);
+      const acts = [], same = M.t ? [h('button.cutact.same', { 'data-k': 'same', onclick: () => sameAngle(L) }, 'SAME ANGLE', h('span', {}, `1 : ${short(M.t.n, 2)}`))] : [];
+      paintCut(L.ed, side, { id: 'taper', name: `Taper ${M.o ? 'outside' : 'inside'}`, info: { warn: !!(M.bad || S.bad) }, numbers: M.numbers, actions: acts, bar: [...same, ...runButtons(L, st)], more: M.more, settings: settingsOf(L, st),
         foot: [...(say ? [say] : []), h('div.lact', {}, h('button.ltype', { onclick: () => { L.clearSizes(); } }, 'CLEAR', h('span', {}, 'sizes')), big)] });
     },
     scene(st) {

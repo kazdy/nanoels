@@ -13,7 +13,7 @@ import { contourAt } from '../../draw.js';
 
 export function cutoffPanel(L) {
   const { app } = L, set = (o) => app.els.setup({ mode: MODE.CUT, cutoff: true, ...o }).catch(L.err), blade = (st) => st.blade || 2;
-  const askLen = async () => { const st = L.st, v = await numpad({ title: 'How long is the part?', unit: 'mm', value: st.len ?? '', hint: 'from the face to the cut', check: (q) => (q <= 0 ? 'More than 0, please' : st.lim && st.lim.chuck != null && q + blade(st) > st.lim.chuck ? `Too near to the chuck: ${short(st.lim.chuck - blade(st))} at most` : q > 550 ? 'Longer than the lathe' : null), here: { label: 'THE PART ENDS HERE', pos: () => `Z ${num(L.st.z.pos)}` } }); if (v === 'here') app.els.code(322).catch(L.err); else if (v > 0) set({ len: v }); };
+  const askLen = async () => { const st = L.st, v = await numpad({ title: 'How long is the part?', unit: 'mm', value: st.len ?? '', hint: 'from the face to the cut', check: (q) => (q <= 0 ? 'More than 0, please' : st.lim && st.lim.chuck != null && q + blade(st) > st.lim.chuck ? `Too near to the chuck: ${short(st.lim.chuck - blade(st))} at most` : q > 550 ? 'Longer than the lathe' : null), here: { label: 'SET HERE', pos: () => `Z ${num(L.st.z.pos)}` } }); if (v === 'here') app.els.code(322).catch(L.err); else if (v > 0) set({ len: v }); };
   const askBlade = async () => { const v = await numpad({ title: 'How wide is the blade?', unit: 'mm', value: blade(L.st), chips: [1.5, 2, 2.5, 3], check: (q) => (q > 8 ? 'Wider than 8 mm is not a parting blade' : null) }); if (v > 0) set({ blade: v }); };
   const askPeck = async () => { const v = await numpad({ title: 'Back out to break the chip?', unit: 'mm', value: L.st.peck || '', hint: 'it goes back a little after every n mm', chips: [{ label: 'no', value: 0 }, 0.5, 1, 2, 3] }); if (typeof v === 'number') set({ peck: v }); };
   const ends = (st) => { const r = roles(st); return [stopOf(st, r[2]), stopOf(st, r[3])]; };
@@ -24,17 +24,19 @@ export function cutoffPanel(L) {
     const pl = planTurned(st); if (pl) return pl;
     if (st.len != null && D && st.len + blade(st) > 3 * D) return `${short((st.len + blade(st)) / D, 1)} times the Ø out of the chuck: it will chatter. Part nearer to the chuck`;
     if (t && t.kind === 'groove' && t.reach && D && D / 2 > Number(t.reach)) return `This blade reaches ${short(Number(t.reach))} mm, the bar needs ${short(D / 2)}`;
-    if (a && st.rpm > 0 && Math.abs(st.rpm - Math.min(a.rpm, 800)) > 0.4 * Math.min(a.rpm, 800)) return `${a.name}, ${t && t.material === 'hss' ? 'HSS' : 'carbide'}: SPEED to about ${Math.min(a.rpm, 800)} rpm`;
+    if (a && st.rpm > 0 && Math.abs(st.rpm - Math.min(a.rpm, 800)) > 0.4 * Math.min(a.rpm, 800)) return `Set SPEED to ${Math.min(a.rpm, 800)} rpm`;
     return '';
   }
   const busy = (st) => st.on || st.paused;
+  // the blade and the chip break take the two places that a cut with passes uses for depth and passes
+  const extra = (st) => ({ blade: { label: 'blade', value: short(blade(st)), sub: 'mm wide', tap: busy(st) ? null : askBlade }, peck: { label: 'chip break', value: st.peck > 0 ? short(st.peck) : 'no', sub: st.peck > 0 ? 'mm, then back' : 'cuts straight', tap: busy(st) ? null : askPeck } });
   const lenNumber = (st) => ({ k: 'len', label: 'part length', value: st.len == null ? null : num(st.len), edit: !busy(st), tap: askLen, pull: () => (busy(L.st) || L.st.len == null ? null : { value: L.st.len, step: 0.1, min: 0.1, max: 550, set: (q) => { const s = L.st; if (s.lim && s.lim.chuck != null && q + blade(s) > s.lim.chuck) return false; set({ len: q }); return true; } }) });
   const stopNumber = (st, i) => {
     const k = roles(st)[i], v = stopOf(st, k), val = v === null ? null : dia(v);
     return { k, label: i === 2 ? 'bar Ø' : 'end Ø', value: val === null ? null : num(val), sub: i === 3 && val === 0 ? 'the centre' : '', edit: !busy(st), tap: () => L.typeSize(k), pull: () => (busy(L.st) || val === null ? null : { value: val, step: 0.1, min: i === 3 ? 0 : 0.1, max: MAX_DIA, set: (q) => { if (check(L.st, k, q)) return false; L.set(k, -q / 2); return true; } }) };
   };
-  const model = (st) => { const numbers = [stopNumber(st, 2), lenNumber(st), stopNumber(st, 3)], miss = [['bar Ø', stopOf(st, roles(st)[2]) === null], ['part length', st.len == null], ['end Ø', stopOf(st, roles(st)[3]) === null]].filter((q) => q[1]).map((q) => q[0]);
-    const more = [{ k: 'blade', label: 'blade', value: `${short(blade(st))} mm`, edit: !busy(st), tap: askBlade }, { k: 'peck', label: 'chip break', value: st.peck > 0 ? `${short(st.peck)} mm` : 'no', edit: !busy(st), tap: askPeck }, ...(st.edge === 'tail' ? [{ k: 'edge', label: 'face touched with', value: 'right edge', edit: !busy(st), tap: () => app.els.code(384).catch(L.err) }] : [])];
+  const model = (st) => { const numbers = [lenNumber(st), stopNumber(st, 2), stopNumber(st, 3)], miss = [['bar Ø', stopOf(st, roles(st)[2]) === null], ['part length', st.len == null], ['end Ø', stopOf(st, roles(st)[3]) === null]].filter((q) => q[1]).map((q) => q[0]);
+    const more = st.edge === 'tail' ? [{ k: 'edge', label: 'face touched with', value: 'right edge', edit: !busy(st), tap: () => app.els.code(384).catch(L.err) }] : [];
     return { numbers, more, miss, tell: miss.length ? `Set ${miss.length === 1 ? miss[0] : `${miss.slice(0, -1).join(', ')} and ${miss[miss.length - 1]}`}` : '' }; };
   return {
     key: (st) => JSON.stringify([planTurned(st), st.pitch, st.x.stopA, st.x.stopB, st.len, st.blade, st.peck, st.edge, st.setup, st.done, st.end, st.sp && st.sp.wait, app.active, app.workMaterial, Math.round((st.rpm || 0) / 25), st.lim && st.lim.ok, L.noMetal(st), st.away, st.state, st.deep && [st.deep.need, st.deep.peck, st.deep.once, st.deep.limit, st.deep.ask]]),
@@ -43,7 +45,7 @@ export function cutoffPanel(L) {
       if (rd && st.done > 0) { side.append(h('div.lhead', {}, h('b.secname', {}, 'Cutoff')), h('div.lsay.done', {}, h('b', {}, 'Done.'), h('i', {}, 'The next one: pull the bar out, touch the face')), h('div.lact', {}, main('NEXT PART', 'the same length', () => app.els.code(342).then(() => { if (app.points) app.points.fresh(true); }).catch(L.err), '.two'))); return; }
       const say = w || rd && !no ? h('div.lsay', {}, h('b', {}, rd ? `Part ${num(st.len)} long` : ''), w ? h('i.warn', {}, w) : h('i', {}, 'Catch the part. Keep your fingers away')) : null;
       const big = !rd ? cap('white', 'SET THE NUMBERS', M.miss.length > 2 ? `${M.miss.length} more` : M.miss.join(', ')) : awayCap(st) || (no ? main('CHANGE THE LENGTH', `${short(st.len)} mm`, askLen) : L.panels.cycle.deepButton(st) || startCap(st));
-      paintCut(L.ed, side, { id: 'cutoff', name: 'Cutoff', info: { warn: false }, numbers: M.numbers, bar: runButtons(L, st), more: M.more, settings: settingsOf(L, st),
+      paintCut(L.ed, side, { id: 'cutoff', name: 'Cutoff', info: { warn: false }, numbers: M.numbers, bar: runButtons(L, st), more: M.more, settings: settingsOf(L, st, extra(st)),
         foot: [...(say ? [say] : []), h('div.lact', {}, h('button.ltype', { onclick: () => L.clearSizes().then(() => set({ len: null })).catch(() => {}) }, 'CLEAR', h('span', {}, 'sizes')), big)] });
     },
     scene(st) {

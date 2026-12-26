@@ -201,3 +201,12 @@ for (const where of ['points', 'dro']) test(`how far the bar stands out shows on
   await page.evaluate(() => { kwApp.sim.limitsOk = false; }); await expect.poll(stick).toBeNull(); await page.evaluate(() => { kwApp.sim.limitsOk = true; if (kwApp.lathe.zerosOpen) kwApp.lathe.zeros(false); }); await expect.poll(stick).toBe(45);      // Lathe asks by itself whether the limits still fit
   await page.evaluate(() => kwApp.els.limit('chuck', { clear: true })); await expect.poll(stick).toBeNull();
 });
+
+test('Points: CUT THIS SHAPE is the last button and green once there is a shape; TYPE and ADD POINT HERE stand above it', async ({ app: page }, testInfo) => {
+  await quiet(page); await page.getByRole('button', { name: 'Points', exact: true }).click(); const cut = page.locator('.lathe .side .cutit'), add = page.getByRole('button', { name: /ADD POINT HERE/ }), type = page.locator('.lathe .side .ltype');
+  await expect(cut).toBeDisabled(); await expect(cut).not.toHaveClass(/\bgo\b/); await testInfo.attach('points-foot-empty', { body: await page.screenshot(), contentType: 'image/png' });
+  await page.evaluate(() => kwApp.points.change([{ d: 6.5, z: 21.071 }, { d: 6.5, z: 11.607 }, { d: 0, z: 1.478 }, { d: 6.5, z: 7.107 }], '', 25.516, null));
+  await expect(cut).toBeEnabled(); await expect(cut).toHaveClass(/\bgo\b/); const c = await cut.boundingBox(), a = await add.boundingBox(), t = await type.boundingBox();
+  expect(a.y + a.height).toBeLessThanOrEqual(c.y); expect(t.y + t.height).toBeLessThanOrEqual(c.y); expect(c.height).toBeGreaterThan(80); expect(c.y + c.height).toBeLessThanOrEqual(720); expect(await page.evaluate(() => window.clipped ? window.clipped() : [])).toEqual([]);
+  await testInfo.attach('points-foot', { body: await page.screenshot(), contentType: 'image/png' });
+});
