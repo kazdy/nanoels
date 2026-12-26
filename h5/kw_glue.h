@@ -244,6 +244,21 @@ static void kwFlush() { for (unsigned long t = millis(); kwNextPending() && mill
 static volatile bool kwGuideOn[2] = {false, false};
 static volatile long kwGuideSteps[2] = {0, 0};
 static volatile int kwGuideStop[2] = {0, 0};
+int getJoystickManualDirection(Axis* a);
+static bool kwJoyHeld() { return buttonLeftPressed || buttonRightPressed || buttonUpPressed || buttonDownPressed || getJoystickManualDirection(&x) != 0 || getJoystickManualDirection(&z) != 0; }
+// Cel znika albo sie zmienia, a joystick wciaz trzyma na nim noz: os stoi, dopoki joystick nie wroci na srodek (jak przy limitach).
+// i = -1: bez celu; ten sam cel jeszcze raz niczego nie zmienia
+static void kwGuideSet(int i, long steps) {
+  if (i >= 0 && kwGuideOn[i] && kwGuideSteps[i] == steps) return;
+  if ((kwGuideOn[0] && kwGuideStop[0] || kwGuideOn[1] && kwGuideStop[1]) && kwJoyHeld()) kwJogStopped = true;
+  if (i != 0) kwGuideOn[0] = false;
+  if (i != 1) kwGuideOn[1] = false;
+  if (i < 0) return;
+  kwGuideSteps[i] = steps;
+  kwGuideStop[i] = 0;
+  kwGuideOn[i] = true;
+}
+static void kwGuideDrop() { kwGuideSet(-1, 0); }
 
 class KwNextionSink : public KwUiSink {
  public:
@@ -1686,7 +1701,7 @@ static void kwModeSync() {
   if (want == kwMdNow || kwLocked() || kwNextPending()) return;
   bool first = kwMdNow == 0;
   kwMdNow = want;
-  kwGuideOn[0] = kwGuideOn[1] = false;
+  kwGuideDrop();
   kwNumClose();
   kwMdMove = true;
   if (want == 1) {
@@ -2474,7 +2489,7 @@ static void kwSetupApply() {
   if (u.mode && u.modeV != mode && kwModeDenied(u.modeV)) { kwSetupPending = false; return; }
   kwNumClose();
   setupIndex = 0;
-  kwGuideOn[0] = kwGuideOn[1] = false;
+  kwGuideDrop();
   kwFlush();
   int m = u.mode ? u.modeV : mode;
   bool inside = !kwTwoSides(m) ? false : m == MODE_CUT ? (u.pitch ? u.pitchDu < 0 : m == mode && kwInsideNow()) : u.aux ? !u.auxV : m == mode ? !auxForward : m != MODE_TURN && kwLastIn[m];
@@ -2663,7 +2678,7 @@ bool kwReadAction(int* code, bool* press) {
       case KW_UI_CLASSIC: kwSetActive(false); continue;
       case KW_UI_KW: kwSetActive(true); continue;
       case KW_THEME: kwSavePref(KW_PREF_LIGHT, kwUi.light()); continue;
-      case KW_GUIDE_CLEAR: kwGuideOn[0] = kwGuideOn[1] = false; continue;
+      case KW_GUIDE_CLEAR: kwGuideDrop(); continue;
       case KW_SET_NUM: {
         if (isOn) { beep(); continue; }
         long raw = kwPendingNumRaw;
@@ -2831,7 +2846,7 @@ void kwAxisMarked(Axis* a, long pos) { int i = kwAxisIndex(a); if (i >= 0) kwGui
 
 void kwGuideIdle(Axis* a) {
   int i = kwAxisIndex(a);
-  if (kwJogStopped && !buttonLeftPressed && !buttonRightPressed && !buttonUpPressed && !buttonDownPressed && getJoystickManualDirection(&x) == 0 && getJoystickManualDirection(&z) == 0) kwJogStopped = false;
+  if (kwJogStopped && !kwJoyHeld()) kwJogStopped = false;
   if (i >= 0 && getJoystickManualDirection(a) == 0) kwGuideStop[i] = 0;   // miedzy impulsami joysticka cel dalej trzyma
 }
 
@@ -3616,7 +3631,7 @@ bool kwHandleWsText(uint8_t num, uint8_t* payload, size_t length) {
     else { kwSelectName = j.name; kwPushAction(KW_SELECT_PROG, true); kwReply(num, j.id, NULL); }
   } else if (j.t == "guide") {
     if (j.axisNull || j.axis == "") {
-      kwGuideOn[0] = kwGuideOn[1] = false;
+      kwGuideDrop();
       kwReply(num, j.id, NULL);
     } else if (kwLocked()) {
       kwReply(num, j.id, "mode is on");
@@ -3629,17 +3644,11 @@ bool kwHandleWsText(uint8_t num, uint8_t* payload, size_t length) {
       } else {
         du = (long) (j.pos * 10000 + (j.pos >= 0 ? 0.5 : -0.5));
       }
-      kwGuideSteps[0] = duToSteps(&x, du) - x.originPos;
-      kwGuideOn[1] = false;
-      kwGuideStop[0] = 0;
-      kwGuideOn[0] = true;
+      kwGuideSet(0, duToSteps(&x, du) - x.originPos);
       kwReply(num, j.id, NULL);
     } else if (j.axis == "z" && j.hasPos) {
       long du = (long) (j.pos * 10000 + (j.pos >= 0 ? 0.5 : -0.5));
-      kwGuideSteps[1] = duToSteps(&z, du) - z.originPos;
-      kwGuideOn[0] = false;
-      kwGuideStop[1] = 0;
-      kwGuideOn[1] = true;
+      kwGuideSet(1, duToSteps(&z, du) - z.originPos);
       kwReply(num, j.id, NULL);
     } else {
       kwReply(num, j.id, "guide: axis x (dia|pos) or z (pos)");

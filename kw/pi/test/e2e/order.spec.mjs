@@ -57,3 +57,14 @@ for (const where of ['points', 'dro']) test.describe(`own order in ${where}`, ()
     await place(page, 30, -5); await page.evaluate(() => { const S = kwApp.sim; S.setSpindleSwitch(1); S.setPot(0.5); S.perm = true; S.handRun = true; S.spDir = 1; }); await expect.poll(() => page.evaluate(() => kwApp.els.st.rpm)).toBeGreaterThan(100); await jog(); expect(await at()).toBeCloseTo(20, 1);
   });
 });
+
+// Image 74: AUTO was switched off, but its point and its stop stayed until CANCEL
+for (const [how, own] of [['the nearest point', false], ['his own order', true]]) test(`AUTO of the DRO, ${how}: a second tap takes away all that it switched on; so does another screen`, async ({ app: page }) => {
+  const H = hands(page, 'dro'), auto = page.locator('.dauto'), state = () => page.evaluate(() => [kwApp.points.picked() >= 0, !!kwApp.lathe.go, !!kwApp.sim.guide]); await H.open(O4, 25, 0); if (own) await page.evaluate(() => kwApp.points.reorder(3, 0));
+  const off = async () => { await expect.poll(state).toEqual([false, false, false]); for (const k of ['x', 'z']) await expect(page.locator(`.dro [data-axis="${k}"] .kgo`)).toHaveText('GO TO'); };
+  await auto.click(); await expect(auto).toHaveClass(/on/); await expect.poll(state).toEqual([true, true, true]); await auto.click(); await expect(auto).not.toHaveClass(/on/); await off();
+  await page.waitForTimeout(500); expect(await state(), 'it does not come back').toEqual([false, false, false]);
+  await auto.click(); await expect.poll(state).toEqual([true, true, true]); await page.evaluate(() => kwApp.go('lathe')); await expect.poll(state).toEqual([false, false, false]); await page.evaluate(() => kwApp.go('dro')); await expect(auto).not.toHaveClass(/on/); await off();
+  // a point chosen by hand is his: AUTO ends, the point stays
+  await auto.click(); await expect.poll(state).toEqual([true, true, true]); await page.evaluate(() => kwApp.points.choose({ edge: { pt: (kwApp.points.picked() + 1) % 4 } })); await expect(auto).not.toHaveClass(/on/); await expect.poll(state).toEqual([true, false, false]);
+});

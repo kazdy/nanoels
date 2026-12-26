@@ -40,7 +40,7 @@ export function mount(el, app) {
 
   // ---------------------------------------------------------------- workspace
   const pic = h('canvas'), toolName = h('span', {}, 'TOOL'), side = h('div.dlist'), over = h('div.lover.full'), B = (ic, label, fn, cls = '') => h('button' + cls, { onclick: fn }, icon(ic), h('span', {}, label));
-  const scaleBar = h('div.dscale', {}, SCALES.map(([l]) => h('button', { 'data-s': l, onclick: () => { O.scale = l; view.whole(); store(); paint(); } }, l))), autoBtn = h('button.dauto', { onclick: () => setAuto(!auto) }, 'AUTO');
+  const scaleBar = h('div.dscale', {}, SCALES.map(([l]) => h('button', { 'data-s': l, onclick: () => { O.scale = l; view.whole(); store(); paint(); } }, l))), autoBtn = h('button.dauto', { onclick: () => (auto ? endAuto() : setAuto(true)) }, 'AUTO');
   const again = overButton(app), barb = barButton(app), stage = h('div.stage', {}, autoBtn, scaleBar, barb.el, again.el), listBtn = B('list', 'POINTS', () => { O.list = !O.list || ed.measure.on || !!P.sel; if (ed.measure.on) ed.measure.close(); if (P.sel) P.choose(null); store(); paint(); }), moreBtn = B('more', 'MORE', () => more());
   const addBtn = h('button.dadd.primary', { onclick: () => P.addHere() }, icon('plus'), h('span', {}, 'POINT'), h('span', {}, 'HERE')), col = h('div.dcol', {}, addBtn, h('button.dtool', { onclick: () => pickTool(L()) }, pic, toolName), listBtn, moreBtn);
   const work = h('div.dwork', {}, stage, side, col), root = h('div.dro', {}, h('div.dtop', {}, ax.x.root, ax.z.root), work, over); el.append(root);
@@ -51,6 +51,7 @@ export function mount(el, app) {
   // ---------------------------------------------------------------- targets
   function target(i) { setAuto(false); if (free(st())) L().goThere(i); paint(); }
   function setAuto(v) { if (v && !P.pts.length) { toast('Add a point first', 'warn'); return; } auto = v; L().follows = v; passed = new Set(); hitAt = 0; if (v) { follow(st()); toast(P.route() ? 'The next point of your order is the target by itself' : 'The nearest point is the target by itself', 'info'); } paint(); }
+  function endAuto() { if (!auto) return; setAuto(false); if (app.lathe) app.lathe.cancelGo(); }      // what AUTO has switched on goes with it: the chosen point and the stop
   function follow(s) {                                                         // AUTO: the nearest point is the chosen one; with STOP THERE the ELS stops at it as well
     if (!auto || !free(s)) return; const q = L(), cur = q.picked(), ks = ['x', 'z'].filter((k) => q.goal(k)); if (P.sel && cur < 0) return;
     if (cur >= 0 && ks.length && ks.every((k) => q.read(k).hit)) { const now = performance.now(); hitAt = hitAt || now; if (now - hitAt < 600) return; passed.add(cur); } else hitAt = 0;
@@ -89,7 +90,7 @@ export function mount(el, app) {
   P.on(() => { if (P.sel !== sel) { sel = P.sel; if (!mine) auto = L().follows = false; } if (shown) paint(); });      // whoever chooses by hand, or lets go, has ended AUTO
   return {
     status, conn() { was = feedAt = null; if (shown) paint(); },
-    show() { shown = true; sig = ''; requestAnimationFrame(() => { view.resize(); paint(); }); }, hide() { shown = false; auto = false; if (app.lathe) app.lathe.follows = false; }, theme() { view.touch(); },
+    show() { shown = true; sig = ''; requestAnimationFrame(() => { view.resize(); paint(); }); }, hide() { endAuto(); shown = false; }, theme() { view.touch(); },
     active() { sig = ''; paint(); },
     line(s) {
       const O2 = (line, kind = '') => ({ state: 'IDLE', cls: 'idle', line, kind }), d = dia(s.x.pos); if (askLimits(s, app.mode !== 'manual')) return O2('Is the chuck limit still right? MORE, then ZEROS & LIMITS', 'warn'); if (s.promptKind === 2 && s.prompt && /limit|jaws|target|guide/i.test(s.prompt)) return O2(s.prompt, 'warn');

@@ -1154,6 +1154,66 @@ joy out 300
 expect d>44.2
 nx 304
 expect guide=null
+== Pi: at the target with the joystick held, the target goes: the tool stays until the joystick was in the middle
+go 40 1
+ws {"t":"guide","axis":"x","dia":44}
+joy out 1500 keep
+expect d=44
+ws {"t":"guide"}
+wait 800
+expect guide=null ; d=44
+joy0
+wait 100
+joy out 300
+expect d>44.2
+== Pi: at the target with the joystick held, a farther target comes: first the middle, then on to it
+go 40 1
+ws {"t":"guide","axis":"x","dia":44}
+joy out 1500 keep
+expect d=44
+ws {"t":"guide","axis":"x","dia":48}
+wait 800
+expect guide.target=-24 ; d=44
+joy0
+wait 100
+joy out 1500
+expect d=48
+== Pi: at the target with the joystick held, the same target once more or CLEAR THE TARGET: the tool stays
+go 40 1
+ws {"t":"guide","axis":"z","pos":4}
+joy left 1500 keep
+expect z=4
+ws {"t":"guide","axis":"z","pos":4}
+wait 800
+expect z=4
+nx 304
+wait 800
+expect guide=null ; z=4
+joy0
+wait 100
+joy left 300
+expect z>4.1
+== Pi: at the target in X with the joystick held, a target in Z comes: X stays, Z goes to its own after the middle
+go 40 1
+ws {"t":"guide","axis":"x","dia":44}
+joy out 1500 keep
+ws {"t":"guide","axis":"z","pos":4}
+wait 800
+expect d=44 ; z=1
+joy0
+wait 100
+joy left 1500
+expect z=4 ; d=44
+== Pi: a target that comes or goes while the joystick is on its way does not stop it
+go 40 1
+joy out 200 keep
+ws {"t":"guide","axis":"x","dia":60}
+wait 300
+expect d>41
+ws {"t":"guide"}
+wait 3000
+expect d>60.2
+joy0
 == Pi: keypad capture, renewal and D
 ws {"t":"kbd","capture":true}
 expect kbd=pi

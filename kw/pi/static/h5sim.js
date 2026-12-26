@@ -123,7 +123,7 @@ export class H5Sim {
   }
   setPower(on) {                                 // the ELS dies / comes back; BYPASS keeps turning
     this.power = on;
-    if (!on) { if (this.spAuto) this.handRun = false; this.stopAll(); this.guide = null; this.num = null; this.kbd = 'els'; } else { this.mn.hx = null; this.zero = { x: false, z: false }; this.limitsOk = this.lim.every((l) => l === null); this.scaleFresh('x'); this.scaleFresh('z'); }
+    if (!on) { if (this.spAuto) this.handRun = false; this.stopAll(); this.setGuide(null); this.num = null; this.kbd = 'els'; } else { this.mn.hx = null; this.zero = { x: false, z: false }; this.limitsOk = this.lim.every((l) => l === null); this.scaleFresh('x'); this.scaleFresh('z'); }
     this.lastStatus = '';
   }
   setSpindleJog(v) { if (v && !this.spAuto && this.power) this.say('Set SPINDLE to ELS'); this.spJog = this.permit() && !this.spRun && !this.taken ? Math.sign(v) : 0; }   // own spring-return switch: 1 F, -1 R, 0
@@ -131,7 +131,7 @@ export class H5Sim {
   // null = a panel without the lever (the firmware does not send it yet)
   setMode(v) { this.md = v === 'manual' || v === 'auto' ? v : null; if (!this.md) this.mdNow = null; this.modeSync(); this.lastStatus = ''; }
   modeSync() {
-    if (!this.md || this.md === this.mdNow || this.locked) return; const first = !this.mdNow; this.mdNow = this.md; this.guide = null; this.num = null; this.mdMove = true;
+    if (!this.md || this.md === this.mdNow || this.locked) return; const first = !this.mdNow; this.mdNow = this.md; this.setGuide(null); this.num = null; this.mdMove = true;
     if (this.md === 'manual') { this.mdJob = [this.mode, this.inside, this.cutoff]; this.mn.seen = -1; if (this.mode > 1) this.goJob(0, false); }
     else if (!first && this.mode < 2) { const [m, inside, cut] = this.mdJob && this.mdJob[0] > 1 ? this.mdJob : [4, false, false]; this.goJob(m, inside, false, cut); }
     this.mdMove = false;
@@ -254,12 +254,12 @@ export class H5Sim {
         if (!this.progs.has(j.name)) return err('no such program');
         this.hush(); this.choose(j.name); return ok();
       case 'guide':
-        if (!j.axis) { this.guide = null; return ok(); }
+        if (!j.axis) { this.setGuide(null); return ok(); }
         if (this.locked) return err(busy);
-        if (j.axis === 'x' && (j.dia !== undefined || j.pos !== undefined)) this.guide = { axis: 'x', target: j.dia !== undefined ? (this.x <= 0 ? -1 : 1) * Math.abs(j.dia) / 2 : j.pos };
-        else if (j.axis === 'z' && j.pos !== undefined) this.guide = { axis: 'z', target: j.pos };
+        if (j.axis === 'x' && (j.dia !== undefined || j.pos !== undefined)) this.setGuide({ axis: 'x', target: j.dia !== undefined ? (this.x <= 0 ? -1 : 1) * Math.abs(j.dia) / 2 : j.pos });
+        else if (j.axis === 'z' && j.pos !== undefined) this.setGuide({ axis: 'z', target: j.pos });
         else return err('guide: axis x (dia|pos) or z (pos)');
-        this.guideHit = 0; return ok();
+        return ok();
       case 'pos':                                                    // this place has this position (X: radius with sign); also in an M0 pause
         if (!['x', 'z'].includes(j.axis) || typeof j.pos !== 'number') return err('pos: axis x|z and pos');
         if (this.on || this.num) return err(this.on ? busy : 'busy, try again');
@@ -344,7 +344,7 @@ export class H5Sim {
     if ('material' in j && j.material && !['steel', 'alu', 'aluminium', 'aluminum'].includes(j.material)) return err('material: steel or alu');
     if ('still' in j && !(j.still >= 0.05 && j.still <= 250)) return err('still: 0.05 to 250');
     if ('still' in j && ![3, 4].includes(has('mode') ? j.mode : this.mode)) return err('still: Taper and Turn only');
-    this.hush(); this.still = 0; this.setup = 0; this.guide = null;
+    this.hush(); this.still = 0; this.setup = 0; this.setGuide(null);
     const m = has('mode') ? j.mode : this.mode, sameMode = m === this.mode, aux = typeof j.aux === 'boolean' ? j.aux : null;
     const inside = !TWO_SIDES.includes(m) ? false : m === 6 ? (has('pitch') ? j.pitch < 0 : sameMode && this.inside) : aux !== null ? !aux : sameMode ? !this.aux : m !== 4 && !!this.lastIn[m];
     const sizes = KEYS.some(has), cutoff = typeof j.cutoff === 'boolean' ? j.cutoff && m === 6 : sameMode && !has('mode') && this.cutoff;
@@ -397,7 +397,7 @@ export class H5Sim {
     return ok();
   }
 
-  idle() { return !this.locked && !(this.held && !this.jogStopped && !this.offHeld) && !this.moveTo; }   // same rule as kwIdle() in the firmware
+  idle() { return !this.locked && !(this.held && !this.jogStopped && !this.offHeld && !(this.guide && this.guideHit)) && !this.moveTo; }   // same rule as kwIdle() in the firmware; held at the target = it stands
   names() { return [...this.progs.keys()].sort((a, b) => (a < b ? -1 : 1)); }
   get progIndex() { return Math.max(0, this.names().indexOf(this.wanted)); }
   set progIndex(i) { const n = this.names()[i]; if (n) { this.wanted = n; this.scan = scanProgram(this.progs.get(n)); } }
@@ -671,7 +671,7 @@ export class H5Sim {
     if (manCode(code)) return this.manAction(code);
     if (this.mdNow === 'manual' && ((code >= 400 && code < 600) || code === 340)) { if (code === 340) this.manInside(!this.mn.inside); else this.manPick((code - 400) % 100, code >= 500); return; }
     if (code === 301) { this.num = null; this.parkStage = 0; return; }
-    if (code === 304) { this.guide = null; return; }
+    if (code === 304) { this.setGuide(null); return; }
     if (code === 341) { if (this.on) return; const n = this.num; this.num = !n ? { d: '', f: 0 } : n.f < 0 ? { d: n.d, f: 0 } : n; this.numSync(); return; }
     if (code === 347) { if (!this.on && this.num) { this.setup = 0; this.shiftOrigin('z', this.takeNum().value); } return; }
     if (code === 348) return void this.measured();
@@ -1417,6 +1417,11 @@ export class H5Sim {
   }
 
   // ---------------------------------------------------------------- physics
+  // the target goes or changes while the joystick still holds the tool at it: the axis stays until the joystick was in the middle. The same target again changes nothing
+  setGuide(g) {
+    const was = this.guide; if (g && was && g.axis === was.axis && same(g.target, was.target)) return;
+    if (was && this.guideHit && this.held) this.jogStopped = true; this.guide = g; this.guideHit = 0;
+  }
   clampJog(ax, cur, nxt, sign) {
     if (this.jogStopped || this.offHeld) return cur;
     if (ax === 'z' && this.carLock && nxt !== cur) { if (this.limNoted !== 3 || this.clock - (this.limAt || -1e9) > 2000) { this.say(CL_START); this.limAt = this.clock; this.limNoted = 3; } return cur; }
