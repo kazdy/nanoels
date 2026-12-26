@@ -170,23 +170,38 @@ export function pick({ title, items, value }) {
   });
 }
 
+// Held for a moment = what can be done with this one, like on a phone. box: where to listen, pick: selector of the things (null = box itself), fn(el). A pull or a scroll is no hold,
+// and the click that follows a hold means nothing
+export const HOLD = 480;
+export const eatClick = () => { const stop = (c) => { c.stopPropagation(); c.preventDefault(); }; addEventListener('click', stop, { capture: true, once: true }); setTimeout(() => removeEventListener('click', stop, { capture: true }), 80); };
+export function holdable(box, pick, fn) {
+  box.addEventListener('contextmenu', (e) => e.preventDefault());
+  box.addEventListener('pointerdown', (e) => {
+    const el = pick ? e.target.closest(pick) : box; if (!el || e.button || e.target.closest('[data-nohold]')) return; const x0 = e.clientX, y0 = e.clientY; let fired = false;
+    const t = setTimeout(() => { fired = true; el.classList.remove('holding'); if (navigator.vibrate) navigator.vibrate(15); fn(el); }, HOLD), soon = setTimeout(() => el.classList.add('holding'), 160);
+    const end = () => { clearTimeout(t); clearTimeout(soon); el.classList.remove('holding'); removeEventListener('pointermove', move); removeEventListener('pointerup', up); removeEventListener('pointercancel', end); box.removeEventListener('scroll', end); }, move = (m) => { if (Math.hypot(m.clientX - x0, m.clientY - y0) > 8) end(); }, up = () => { end(); if (fired) eatClick(); };
+    addEventListener('pointermove', move); addEventListener('pointerup', up); addEventListener('pointercancel', end); box.addEventListener('scroll', end);
+  }); return box;
+}
+
 // Blocks that a finger puts into another order, like on a phone: hold a block a moment (or pull it at once when the list does not scroll), it lifts, the
-// others make room, let go. A short tap stays a tap. box: the list, pick: selector of its blocks, onMove(from, to). dir 'y' or 'x'.
-export function sortable(box, pick, onMove, dir = 'y') {
+// others make room, let go. A short tap stays a tap. box: the list, pick: selector of its blocks, onMove(from, to). dir 'y' or 'x'. onHold(el): held and let go of without a pull
+export function sortable(box, pick, onMove, dir = 'y', onHold = null) {
+  if (onHold) box.addEventListener('contextmenu', (e) => e.preventDefault());
   const X = dir === 'x', pos = (e) => (X ? e.clientX : e.clientY), size = (r) => (X ? r.width : r.height), start = (r) => (X ? r.left : r.top), shift = (el, v) => { el.style.transform = v ? `translate${X ? 'X' : 'Y'}(${v}px)` : ''; };
   box.addEventListener('pointerdown', (e) => {
     const el = e.target.closest(pick); if (!el || !box.contains(el) || e.button || e.target.closest('[data-nodrag]')) return;
-    const all = [...box.querySelectorAll(pick)], from = all.indexOf(el), R = all.map((q) => q.getBoundingClientRect()), scrolls = X ? box.scrollWidth > box.clientWidth + 2 : box.scrollHeight > box.clientHeight + 2, p0 = pos(e), other0 = X ? e.clientY : e.clientX, scale = el.offsetWidth ? el.getBoundingClientRect().width / el.offsetWidth : 1; if (all.length < 2) return;
+    const all = [...box.querySelectorAll(pick)], from = all.indexOf(el), R = all.map((q) => q.getBoundingClientRect()), scrolls = X ? box.scrollWidth > box.clientWidth + 2 : box.scrollHeight > box.clientHeight + 2, p0 = pos(e), other0 = X ? e.clientY : e.clientX, scale = el.offsetWidth ? el.getBoundingClientRect().width / el.offsetWidth : 1, t0 = performance.now(); let far = 0; if (all.length < 2 && !onHold) return;
     let on = false, to = from, last = p0; const gap = all.length > 1 ? Math.max(0, start(R[1]) - start(R[0]) - size(R[0])) : 0;
     const lift = () => { on = true; el.classList.add('lifted'); box.classList.add('sorting'); try { box.setPointerCapture(e.pointerId); } catch { /* the finger is gone */ } if (navigator.vibrate) navigator.vibrate(15); };
     const hold = setTimeout(lift, 260);
     const move = (m) => {
-      last = pos(m); const d = last - p0; if (!on) { if (Math.hypot(d, (X ? m.clientY : m.clientX) - other0) < 8) return; if (scrolls) { end(); return; } clearTimeout(hold); lift(); }
+      last = pos(m); const d = last - p0; far = Math.max(far, Math.abs(d)); if (!on) { if (Math.hypot(d, (X ? m.clientY : m.clientX) - other0) < 8) return; if (scrolls) { end(); return; } clearTimeout(hold); lift(); }
       m.preventDefault(); shift(el, d / scale); const mid = start(R[from]) + size(R[from]) / 2 + d; to = from; R.forEach((r, i) => { const c = start(r) + size(r) / 2; if (i < from && mid < c + 2) to = Math.min(to, i); if (i > from && mid > c - 2) to = Math.max(to, i); });
       all.forEach((q, i) => { if (q !== el) shift(q, (i > from && i <= to ? -(size(R[from]) + gap) : i < from && i >= to ? size(R[from]) + gap : 0) / scale); });
     };
     const end = () => { clearTimeout(hold); removeEventListener('pointermove', move); removeEventListener('pointerup', up); removeEventListener('pointercancel', cancel); box.classList.remove('sorting'); el.classList.remove('lifted'); all.forEach((q) => shift(q, 0)); };
-    const up = () => { const was = on; end(); if (!was) return; const stop = (c) => { c.stopPropagation(); c.preventDefault(); }; addEventListener('click', stop, { capture: true, once: true }); setTimeout(() => removeEventListener('click', stop, { capture: true }), 50); if (to !== from) onMove(from, to); };
+    const up = () => { const was = on; end(); if (!was) return; const stop = (c) => { c.stopPropagation(); c.preventDefault(); }; addEventListener('click', stop, { capture: true, once: true }); setTimeout(() => removeEventListener('click', stop, { capture: true }), 50); if (to !== from) onMove(from, to); else if (onHold && far < 8 && performance.now() - t0 > HOLD - 100) onHold(el); };
     const cancel = () => end();
     addEventListener('pointermove', move, { passive: false }); addEventListener('pointerup', up); addEventListener('pointercancel', cancel);
   });

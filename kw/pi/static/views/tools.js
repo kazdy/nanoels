@@ -1,7 +1,7 @@
 // TOOLS: the lathe with its tools the way they stand in front of the operator. Chuck left, tool post tools below the bar,
 // tailstock right with its own magazine. Tap a tool: it is in use. Touch off with two plain questions. One table of offsets
 // (tool.offX / offZ), written only through app.touchOff (app.js) and used by Lathe and by the programs.
-import { h, clear, fmt, textInput, sheet, toast, undoToast, sortable } from '../ui.js';
+import { h, clear, fmt, textInput, sheet, toast, undoToast, sortable, holdable } from '../ui.js';
 import { drawTool, toolIcon, isTail, isLive, TAIL_NAMES } from '../tooldraw.js';
 import { isTapDie, labelOf, drillFor, barFor, tapRpm, tapTool, dieSize, DIE_OD } from '../tapdie.js';
 import { pickThreadTool } from './threadpick.js';
@@ -25,7 +25,10 @@ export function mount(el, app) {
   const posts = () => app.tools.filter((t) => t.slot !== 'tail'), tails = () => app.tools.filter((t) => t.slot === 'tail'), cur = () => app.tool(focus === 'post' ? sel ?? app.active.tool : app.active.tail);
   const save = async () => { try { await app.saveTools(app.tools); } catch (e) { toast(e.message, 'err'); } };
   // the tools stand in the order the operator wants: pull one to another place
-  sortable(row, '.t-tool:not(.add)', (a, b) => { const was = [...app.tools], q = posts(); q.splice(b, 0, q.splice(a, 1)[0]); app.tools = [...q, ...tails()]; save(); paint(); undoToast(`${q[b].name} has a new place`, () => { app.tools = was; save(); paint(); }); }, 'x');
+  sortable(row, '.t-tool:not(.add)', (a, b) => { const was = [...app.tools], q = posts(); q.splice(b, 0, q.splice(a, 1)[0]); app.tools = [...q, ...tails()]; save(); paint(); undoToast(`${q[b].name} has a new place`, () => { app.tools = was; save(); paint(); }); }, 'x', (el) => held(app.tool(el.dataset.id)));
+  holdable(info, '.t-mag .t-tool[data-id]', (el) => held(app.tool(el.dataset.id)));
+  // a tool held for a moment: what can be done with it, without putting it into the holder
+  function held(t) { if (!t) return; const act = (f) => () => { close(); f(); }, close = sheet({ title: t.name, sub: t.id, width: 480, body: () => h('div.p-col', {}, h('button.big', { onclick: act(async () => { const v = await textInput({ title: 'Name of the tool', value: t.name }); if (v) change(t, { name: v }); }) }, 'RENAME'), h('button.big', { onclick: act(() => edit(t)) }, 'EDIT'), h('button.big', { onclick: act(() => copy(t)) }, 'COPY'), h('button.big.danger', { style: { marginTop: '28px' }, onclick: act(() => del(t)) }, 'DELETE')) }); }
   const newId = (slot) => { let n = slot === 'tail' ? 20 : 1; while (app.tool(`T${n}`)) n++; return `T${n}`; };
   const change = (t, patch, text) => { const was = clean(t); Object.assign(t, patch); for (const [k, v] of Object.entries(patch)) if (v === undefined) delete t[k]; delete t.example; save(); paint(); if (text) undoToast(text, () => { for (const k of Object.keys(t)) delete t[k]; Object.assign(t, was); save(); paint(); }); };
 
@@ -74,7 +77,7 @@ export function mount(el, app) {
     info.append(h('div.t-fields', {}, tile, own.filter((q) => !(tile && q === tip)).slice(0, room), wear)); return;
   }
   function magazine() {
-    const now = app.active.tail, t = app.tool(now), strip = h('div.t-mag.scroll', {}, h('button.t-tool.low' + (!t ? '.on' : ''), { onclick: () => useTail(null) }, h('div.t-none'), h('b', {}, 'Empty')), tails().map((q) => h('button.t-tool.low' + (q.id === now ? '.on' : ''), { onclick: () => useTail(q.id), title: q.name }, toolCanvas(q, 124, 62, { pad: 4 }), h('b', {}, q.name))), h('button.t-tool.low.add', { onclick: () => add('tail') }, h('b', {}, '+'), h('span', {}, 'ADD')));
+    const now = app.active.tail, t = app.tool(now), strip = h('div.t-mag.scroll', {}, h('button.t-tool.low' + (!t ? '.on' : ''), { onclick: () => useTail(null) }, h('div.t-none'), h('b', {}, 'Empty')), tails().map((q) => h('button.t-tool.low' + (q.id === now ? '.on' : ''), { 'data-id': q.id, onclick: () => useTail(q.id), title: q.name }, toolCanvas(q, 124, 62, { pad: 4 }), h('b', {}, q.name))), h('button.t-tool.low.add', { onclick: () => add('tail') }, h('b', {}, '+'), h('span', {}, 'ADD')));
     const mat = app.material(app.workMaterial || (app.program && app.program.material) || 'c45'), kind = t && { drill: 'drill', reamer: 'ream', centredrill: 'centredrill' }[t.kind], cd = kind && mat ? cutting({ material: mat, toolMat: t.material === 'hss' ? 'hss' : 'carbide', kind, dia: t.d, toolDia: t.d, machine: app.machine }) : null;
     info.append(h('div.t-magbox', {}, h('div.t-maghead', {}, h('div.label', {}, 'What is in the tailstock?'), t ? h('div.t-hint', {}, cd ? `${cd.rpm} rpm in ${matName(mat)}` : isTapDie(t) ? `${t.kind === 'die' ? `bar Ø${fmt(barFor(t.d, t.pitch || 1.25))}` : `drill Ø${fmt(drillFor(t.d, t.pitch || 1.25))}`}, ${tapRpm(t.d, mat)} rpm in ${matName(mat)}, oil` : /centre$/.test(t.kind) ? 'The part must have a centre hole' : '') : null), strip,
       t ? h('div.t-tailinfo', {}, h('div.t-who', {}, h('button.t-name', { onclick: async () => { const v = await textInput({ title: 'Name of the tool', value: t.name }); if (v) change(t, { name: v }); } }, h('i', {}, t.id), h('b', {}, t.name))), isTapDie(t) ? threadField(t) : null, ...fieldsOf(t).slice(0, isTapDie(t) ? 2 : 3).map((f) => field(f[1], fmt(t[f[0]]), () => num(t, f))), h('button', { onclick: () => edit(t) }, 'EDIT'), h('button', { onclick: () => copy(t) }, 'COPY'), h('button.danger', { onclick: () => del(t) }, 'DELETE')) : h('div.t-ask', {}, 'Empty and moved away. Tap a tool when you put it in: the drawings, the check and the speed follow it.')));

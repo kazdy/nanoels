@@ -4,6 +4,7 @@ import { num, short } from '../views/lathe/model.js';
 import { complete } from './shape.js';
 import { lineOf, lineMark, tieOf } from './solve.js';
 import { stickOut } from './points.js';
+import { stairScene } from './handsteps.js';
 import { sectionsOf, stretchOf, edgeOf } from './sections.js';
 
 // the chosen place in the form of a section, or null
@@ -12,9 +13,9 @@ export const pairOf = (P) => { const q = P.sel; return q && q.edges && !q.open &
 export const litOf = (P) => { const q = P.sel; return !q ? null : q.sec !== undefined ? sectionsOf(P)[q.sec] || null : q.edges ? stretchOf(P, q.edges, q.dia ?? null) : null; };
 
 // sizes: 'face' = Ø and Z of every point, 'chain' = Ø and the lengths one after the other, 'off' (the usual: only what is chosen has its size)
-export function sceneOf(P, base, st, { target = -1, sizes = 'off', names = true, line = true, held = null }) {
+export function sceneOf(P, base, st, { target = -1, sizes = 'off', names = true, line = true, held = null, hand = false }) {
   const S = P.shape, pts = P.pts, lit = held && held.moved ? null : litOf(P), e = P.sel && P.sel.edge ? edgeOf(P, P.sel.edge) : null, on = P.sel ? (P.sel.edge ? [P.sel.edge] : P.sel.joined ? [] : P.sel.edges || []).map((q) => q.pt).filter((i) => i !== undefined) : [];
-  const s = { ...base, front: true, rays: null, bad: null, signs: null, final: null, hot: held && held.moved ? held.hot : null, lit: lit && { ...lit, read: !!lit.real }, stick: stickOut(st, P.faceZ()), edge: e && e.z !== null && !e.line ? { z: e.z, r: e.d / 2, lo: Math.min(e.lo, e.d) / 2 } : null };
+  const s = { ...base, front: true, stairs: null, rays: null, bad: null, signs: null, final: null, hot: held && held.moved ? held.hot : null, lit: lit && { ...lit, read: !!lit.real }, stick: stickOut(st, P.faceZ()), edge: e && e.z !== null && !e.line ? { z: e.z, r: e.d / 2, lo: Math.min(e.lo, e.d) / 2 } : null };
   P.shown = pts.map((p, i) => i).filter((i) => complete(pts[i])); s.helpers = P.lines.length ? P.lines.map((l) => ({ id: l.id, ...(l.z !== undefined ? { z: l.z, label: `Z ${short(l.z)}` } : { r: l.d / 2, label: `Ø${short(l.d)}` }), on: !!(e && e.line === l) })) : null;
   const f0 = P.faceZ(), zs = [...P.shown.map((i) => Number(pts[i].z)), ...P.lines.filter((l) => l.z !== undefined).map((l) => l.z)], tz = base.tool ? [base.tool.at ?? base.tool.z] : [], rs = [...P.shown.map((i) => Number(pts[i].d) / 2), ...P.lines.filter((l) => l.d !== undefined).map((l) => l.d / 2)];
   s.marks = P.shown.map((i) => ({ z: Number(pts[i].z), r: Number(pts[i].d) / 2, label: names || i === target || on.includes(i) ? pts[i].name : '', on: i === target || on.includes(i), id: i }));
@@ -24,7 +25,7 @@ export function sceneOf(P, base, st, { target = -1, sizes = 'off', names = true,
   s.room = { z0: Math.min(-2, br.z0 ?? -2, lo - 2), z1: Math.max(br.z1 ?? 0, hi + 3), r: Math.max(br.r || 0, s.bar.d / 2) };
   if (!S.nodes.length || !line) return s;
   s.final = S.outline; s.room = { z0: Math.min(-2, lo - 2), z1: Math.max(far, Math.min(br.z1 ?? 0, (S.end || 0) * 1.6), hi + 3), r: s.bar.d / 2 };
-  s.signs = signsOf(P); s.bad = P.faults().flatMap((f) => f.red || []);
+  s.stairs = hand ? stairScene(P) : null; s.signs = signsOf(P); s.bad = P.faults().flatMap((f) => f.red || []);
   s.dims = sizes === 'off' ? [] : tags(P, target >= 0 ? target : on[on.length - 1] ?? -1, sizes === 'chain'); return s;
 }
 // the lines that are held, each with its mark

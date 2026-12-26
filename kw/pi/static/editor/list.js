@@ -3,12 +3,13 @@
 // It is ONE element that stays: a refresh changes what is different in it and never scrolls it. It scrolls by itself only to show something that is new to the eye:
 //   a point chosen on the drawing (with its neighbours above and below), a new point (lit for a moment), what UNDO brought back. A tap on a row moves only the
 //   part of that row that was cut off. Letting go moves nothing, not even when the column gets taller: then an empty tail keeps the rows where they are.
-import { h } from '../ui.js';
+import { h, holdable } from '../ui.js';
+import { pointSheet } from './pointsheet.js';
 import { swipe, reorder } from './gestures.js';
 
 const LIT = 1600;
 export function pointRows(ed, gone) {
-  const { P } = ed, root = h('div.lpts.scroll'), tail = h('div.ltail'), E = new Map(); root.append(tail);
+  const { P } = ed, root = h('div.lpts.scroll'), tail = h('div.ltail'), E = new Map(); root.append(tail); holdable(root, '.pgo', (el) => { const e = el.closest('.lpt'); if (e && ed.may()) pointSheet(ed, e.i); });
   let R = [], top = 0, seen = null, todo = null, due = false, tailOk = false, byRow = false;
   const add = (e, k, off) => h('button.add', { 'data-noswipe': 1, disabled: off ? true : null, onclick: () => P.askInto(e.i, k) }, `add ${k === 'd' ? 'Ø' : 'Z'}`);
   const make = () => { const e = h('div.lpt'); reorder(root, e, '.grip', { may: () => ed.may(), rows: () => R.filter((r) => r.ok).map((r) => E.get(r.key)), put: (k) => P.reorder(e.i, k) }); swipe(e, () => { if (!ed.may()) return; gone(); P.remove(e.i); }); return e; };

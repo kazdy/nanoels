@@ -139,6 +139,7 @@ export class PartView {
     if (s.guide) this.drawGuide(c, s.guide);
     this.badge = null; this.badgeBox = null; if (s.ghost) this.drawGhost(c, s.ghost); if (s.tool) this.drawToolAt(c, s.tool);
     if (s.front && s.final && s.final.length) this.contour(c, s.final);
+    if (s.stairs) for (const q of s.stairs) this.drawStairs(c, q);
     if (s.bad) this.drawBad(c, s.bad); if (s.edge) this.drawEdge(c, s.edge);
     this.lines = []; this.drawDims(c, s.dims || []); if (s.helpers) this.drawHelpers(c, s.helpers); if (s.lit) this.drawLitSizes(c); if (s.stick) this.drawStick(c, s.stick);
     if (s.signs) this.drawSigns(c, s.signs);
@@ -514,6 +515,13 @@ export class PartView {
     }
     if (plan.helpers && plan.helpers.length) { c.save(); c.globalAlpha = 0.7; this.drawHelpers(c, plan.helpers); c.restore(); }
     if (plan.marks && plan.marks.length) { c.save(); c.globalAlpha = 0.95; this.drawMarks(c, plan.marks); c.restore(); }
+  }
+  // stairs for driving by hand (editor/handsteps.js): what they leave, a dot at every corner, the next one with a ring, the ones that are cut green
+  drawStairs(c, { path, corners, next }) {
+    const line = (w, col) => { c.strokeStyle = col; c.lineWidth = w; c.beginPath(); path.forEach((p, i) => (i ? c.lineTo(this.X(p.z), this.Y(p.r)) : c.moveTo(this.X(p.z), this.Y(p.r)))); c.stroke(); };
+    c.save(); c.setLineDash([]); c.lineJoin = 'miter'; line(4.5, 'rgba(8,12,18,.8)'); line(2, '#9CD0FF');
+    corners.forEach((q, i) => { const x = this.X(q.z), y = this.Y(q.r), on = i === next; c.beginPath(); c.arc(x, y, on ? 7 : 4, 0, 7); c.fillStyle = q.done ? this.P.go : on ? this.P.ask : '#F7FBFF'; c.fill(); c.strokeStyle = 'rgba(8,12,18,.9)'; c.lineWidth = 1.5; c.stroke(); if (on) { c.beginPath(); c.arc(x, y, 13, 0, 7); c.strokeStyle = this.P.ask; c.lineWidth = 3; c.stroke(); } });
+    c.restore();
   }
   drawHelpers(c, H) {
     const col = '#BC8CFF', W = this.w - this.right, bot = this.h - this.botBand; let row = 0;

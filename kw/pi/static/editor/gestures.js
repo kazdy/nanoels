@@ -1,17 +1,19 @@
 // What a finger does, the same on every drawing and on every number: tap, pull, two fingers = bigger and moved, two taps = the whole part, a row pulled
 // aside = gone. Nothing here knows what a part is, and nothing here can move the machine.
+import { HOLD } from '../ui.js';
 const SLOP = 8, TWICE = 320, PX = 9;                               // px before a tap is a pull, ms for two taps, px for one step of a number
 
 // on: { size(id) tap on a size, number(id) -> what pullNumber() wants, or null, grab(place) -> { move({dz, dr}, place), end(moved), tap() } or null,
-//       tap(place), twice() after two taps (the first one was a tap already) }. place = { z, r, px, py }
+//       hold(place) -> true when something was held for a moment (it opens), tap(place), twice() after two taps (the first one was a tap already) }. place = { z, r, px, py }
 export function gestures(view, on = {}) {
-  const cv = view.cv, F = new Map(); let one = null, two = null, last = null; cv.style.touchAction = 'none';
+  const cv = view.cv, F = new Map(); let one = null, two = null, last = null, wait = 0; cv.style.touchAction = 'none';
   const at = (e) => { const q = cv.getBoundingClientRect(); return [(e.clientX - q.left) * view.w / q.width, (e.clientY - q.top) * view.h / q.height]; }, place = (x, y) => ({ z: view.toZ(x), r: view.toR(y), px: x, py: y });
-  const drop = (moved) => { const q = one; one = null; view.still = false; if (q && q.held && q.held.end) q.held.end(moved); if (q && q.num) q.num.end(moved); if (q) view.touch(); };
+  const drop = (moved) => { const q = one; clearTimeout(wait); one = null; view.still = false; if (q && q.held && q.held.end) q.held.end(moved); if (q && q.num) q.num.end(moved); if (q) view.touch(); };
   cv.addEventListener('pointerdown', (e) => {
     if (e.button || view.s.view === '3d') return; const [x, y] = at(e); F.set(e.pointerId, [x, y]); try { cv.setPointerCapture(e.pointerId); } catch { /* the finger is already gone */ }
     if (F.size === 2) { drop(!!(one && one.moved)); const [a, b] = [...F.values()]; two = { d: Math.hypot(a[0] - b[0], a[1] - b[1]), x: (a[0] + b[0]) / 2, y: (a[1] + b[1]) / 2 }; last = null; return; } if (F.size > 2) return;
     const tag = view.tagAt(x, y); one = { id: e.pointerId, x, y, moved: false, tag, q: place(x, y), num: null, held: null }; if (!tag && on.grab && y > view.oy - 24 && y < view.h - view.botBand + 12) one.held = on.grab(one.q); if (!tag) one.tag = view.tagAt(x, y, 8);      // beside a size: a pull takes the line, a tap is meant for the size
+    if (on.hold && !tag) wait = setTimeout(() => { const q = one; if (q && !q.moved && on.hold(q.q)) { drop(false); last = null; if (navigator.vibrate) navigator.vibrate(15); } }, HOLD);
   });
   cv.addEventListener('pointermove', (e) => {
     if (!F.has(e.pointerId)) return; const [x, y] = at(e); F.set(e.pointerId, [x, y]);

@@ -1,5 +1,5 @@
 // LIBRARY: My parts, Ready made, USB / CAM, On the lathe. Every part is shown as it will look. Nothing is replaced without asking.
-import { h, clear, sheet, textInput, toast, undoToast, confirmBox, fmt } from '../ui.js';
+import { h, clear, sheet, textInput, toast, undoToast, confirmBox, fmt, holdable } from '../ui.js';
 import { icon } from '../icons.js';
 import { TEMPLATES, fromTemplate } from '../templates.js';
 import { generate } from '../gen.js';
@@ -31,7 +31,7 @@ export function mount(el, app) {
 
   function open(k) { tab = k; for (const b of tabs.children) b.classList.toggle('on', b.dataset.k === k); usbBox.hidden = k !== 'usb'; body.hidden = k === 'usb'; clear(side); if (k === 'mine') mine(); else if (k === 'ready') ready(); else if (k === 'lathe') lathe(); else { clear(body); side.append(...U.buttons); U.show(); } }
   const matName = (id) => { const m = app.material(id); return m ? nameOf(m) : ''; };
-  const card = (p, title, sub, fn, more) => h('div.l-card', {}, h('button.l-main', { onclick: fn, title }, picture(app, p), h('b', {}, title), h('span', {}, sub)), more ? h('button.l-more', { 'aria-label': `More for ${title}`, onclick: more }, '⋯') : null);
+  const card = (p, title, sub, fn, more) => held(h('div.l-card', {}, h('button.l-main', { onclick: fn, title }, picture(app, p), h('b', {}, title), h('span', {}, sub)), more ? h('button.l-more', { 'aria-label': `More for ${title}`, onclick: more }, '⋯') : null), more), held = (el, more) => (more ? holdable(el, '.l-main', () => more()) : el);
 
   async function mine() {
     clear(body); side.append(h('button.big', { onclick: async () => { const { newProgram } = await import('./create.js'); app.setProgram(newProgram('c45', app.tools)); } }, 'NEW PART'));
@@ -73,7 +73,7 @@ export function mount(el, app) {
     for (const p of r.list) {
       const slot = h('div.l-card'); grid.append(slot); const src = await app.programOf(p.name).catch(() => null), title = src && src.program ? src.program.title : p.name;
       const choose = async () => { try { await app.els.select(p.name); toast(`${title} is chosen`, 'ok'); app.go('lathe', 'program'); } catch (e) { toast(e.message, 'err'); } };
-      const c = src ? card({ gcode: src.text }, title, `${fmt(p.size / 1024, 1)} kB${p.name === now ? ' · chosen' : ''}`, choose, () => more()) : h('div.l-card', {}, h('button.l-main', { onclick: choose }, h('div.l-pic', {}, h('span', {}, 'no drawing: it was not sent from this screen')), h('b', {}, p.name), h('span', {}, `${fmt(p.size / 1024, 1)} kB`)), h('button.l-more', { 'aria-label': 'More', onclick: () => more() }, '⋯'));
+      const c = src ? card({ gcode: src.text }, title, `${fmt(p.size / 1024, 1)} kB${p.name === now ? ' · chosen' : ''}`, choose, () => more()) : held(h('div.l-card', {}, h('button.l-main', { onclick: choose }, h('div.l-pic', {}, h('span', {}, 'no drawing: it was not sent from this screen')), h('b', {}, p.name), h('span', {}, `${fmt(p.size / 1024, 1)} kB`)), h('button.l-more', { 'aria-label': 'More', onclick: () => more() }, '⋯')), () => more());
       const more = () => { const close = sheet({ title, width: 560, body: () => h('div.p-col', {}, h('button.big.primary', { onclick: () => { close(); choose(); } }, 'CHOOSE FOR START'), src ? h('button.big', { onclick: () => { close(); if (src.program) app.setProgram(clean(src.program)); else app.dryrun({ name: p.name, title, gcode: src.text }); } }, src.program ? 'OPEN IN PART' : 'CHECK') : null, h('button.big.danger', { style: { marginTop: '28px' }, onclick: async () => { close(); if (!(await confirmBox({ title: `Delete ${title} from the lathe?`, text: src ? 'You can send it again from here.' : 'This screen has no copy of it.', ok: 'DELETE', danger: true }))) return; await app.els.progDel(p.name).catch((e) => toast(e.message, 'err')); open('lathe'); } }, 'DELETE FROM THE LATHE')) }); };
       if (p.name === now) c.classList.add('now'); slot.replaceWith(c);
     }

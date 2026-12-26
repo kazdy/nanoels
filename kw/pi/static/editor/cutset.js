@@ -1,6 +1,6 @@
 // The settings of a cut that the ELS makes by itself, the same before "ELS cuts it" and before START of a stored program: three ready levels, and every number of them can be
 // typed. They belong to the program (program.cut), so the next run has them too. make(program) -> what gen.js gives; changed(program) is called with the new one.
-import { h, clear, numpad, textInput, toast } from '../ui.js';
+import { h, clear, numpad, textInput, toast, sheet, undoToast, holdable } from '../ui.js';
 import { short } from '../views/lathe/model.js';
 import { pickTool, pickMaterial } from '../views/lathe/pickers.js';
 import { deepestPass, LEVELS } from '../views/lathe/depth.js';
@@ -28,6 +28,12 @@ export function cutSettings({ app, get, gcode, changed, tool = null, guess = fal
   const put = (o) => { const p = get(), cut = { ...(p.cut || {}), name: '', ...o }; for (const k of Object.keys(cut)) if (!cut[k] || cut[k] === 'NORMAL') delete cut[k]; const q = { ...p, cut }; if (!Object.keys(cut).length) delete q.cut; changed(q); };
   // the choice of a tool or a material opens over this one; after it the numbers are worked out again
   const after = (open, then) => { open(); const n = document.querySelectorAll('#layer .overlay').length, t = setInterval(() => { if (!box.isConnected) { clearInterval(t); return; } if (document.querySelectorAll('#layer .overlay').length < n) { clearInterval(t); then(); } }, 120); };
+  // an own set held for a moment
+  holdable(box, '[data-preset]', (el) => {
+    const q = presetsOf(app).find((x) => x.name === el.dataset.preset); if (!q) return; const store = async (l) => { try { await savePresets(app, l); } catch (e) { toast(e.message, 'err'); } }, act = (f) => () => { close(); f(); }, mine = () => (get().cut || {}).name === q.name;
+    const close = sheet({ title: q.name, sub: presetText(q), width: 480, body: () => h('div.col', {}, h('button.big', { onclick: act(async () => { const n = await askPresetName(app, q.name); if (!n) return; const on = mine(); await store(presetsOf(app).map((x) => (x === q ? { ...q, name: n } : x))); if (on) put({ name: n }); else paint(); }) }, 'RENAME'),
+      h('button.big.danger', { onclick: act(async () => { const was = presetsOf(app), on = mine(); await store(was.filter((x) => x !== q)); if (on) put({}); else paint(); undoToast(`${q.name} is deleted`, async () => { await store(was); paint(); }); }) }, 'DELETE')) });
+  });
   const paint = () => {
     const p = get(), c = p.cut || {}, at = levelOf(p), N = numbersOf(p), m = app.material(p.material), t = tool && tool(), own = (k) => (c[k] > 0 ? 'typed' : 'auto'), most = deepestPass(m, 'turn', app.els.st && app.els.st.passLim), v = rangeText(speedsOf(gcode()), app.machine.spindle.maxRpm);
     const ask = async (k, o, mul = 1) => { const q = await numpad({ unit: 'mm', clearLabel: c[k] > 0 ? 'auto' : '', ...o }); if (q === null) return; put({ [k]: q === 'clear' ? 0 : q * mul }); };

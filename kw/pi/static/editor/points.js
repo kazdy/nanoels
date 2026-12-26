@@ -1,6 +1,6 @@
 // The points, the helper lines and the bar, one set for the whole app: every editor shows and changes the same one. It keeps them, asks for numbers, knows what
 // can be undone and what is chosen (P.sel). The geometry is in shape.js, what holds and what follows in solve.js.
-import { h, numpad, sheet, toast, undoToast, textInput, clear } from '../ui.js';
+import { h, numpad, sheet, toast, undoToast, textInput, clear, holdable } from '../ui.js';
 import { num, short, dia } from '../views/lathe/model.js';
 import { shapeOf, faults, complete, diaAt, SAME_Z } from './shape.js';
 import { setD, setZ, tidy, adopt, addPoint } from './solve.js';
@@ -62,6 +62,12 @@ export function pointList(app) {
   // NEW PART and START OVER, the only things that clear the metal: a new bar of the same Ø. face = where it starts is not known any more
   P.fresh = (face = true) => { const was = hold(); part.fresh({ keepBar: true, keepFace: !face }); store(); tell(); return () => { back(was); store(); tell(); }; };
   const name = () => { let n = 1; while (P.pts.some((p) => p.name === `P${n}`)) n++; return `P${n}`; };
+  // a new name goes along to every line and distance that is held to it. Returns '' or why not
+  P.rename = (i, to) => {
+    const was = P.pts[i] && (P.pts[i].name || `P${i + 1}`), n = String(to || '').trim().slice(0, 10); if (!n || !was || n === was) return ''; if (P.pts.some((p, k) => k !== i && (p.name || `P${k + 1}`).toLowerCase() === n.toLowerCase())) return `${n} is there already`;
+    if (P.stairAt && P.stairAt[was]) P.stairAt = { ...P.stairAt, [n]: P.stairAt[was] }; const as = (q) => (q === was ? n : q);
+    P.change(P.pts.map((p, k) => ({ ...p, ...(k === i ? { name: n } : {}), ...(p.k ? { k: { ...p.k, to: as(p.k.to) } } : {}), ...(p.t ? { t: p.t.map((t) => ({ ...t, to: as(t.to) })) } : {}) }))); return '';
+  };
   P.canUndo = P.hist.canUndo;
   P.addHere = () => { if (st()) P.change(addPoint(P.pts, { name: name(), d: +hereD().toFixed(3), z: +hereZ().toFixed(3) })); };
   P.askD = (v = '', extra = {}) => numpad({ title: 'Ø of the point', unit: 'mm', value: v ?? '', check: (q) => (q > MAX_DIA ? `The lathe swings ${MAX_DIA} mm at most` : q <= 0 ? 'More than 0, please' : null), here: { label: 'SET HERE', pos: () => `Ø${num(hereD())}` }, ...extra }).then((q) => val(q, hereD()));
@@ -115,8 +121,11 @@ export function pointList(app) {
   // shapes with a name: points and bar together
   P.shapes = () => {
     const box = h('div.col'); let close; const all = () => load(SAVED, {});
-    const paint = () => { const A = all(), names = Object.keys(A).sort((a, b) => A[b].at - A[a].at); clear(box).append(h('div.pick-list', { style: { maxHeight: '360px' } }, names.length ? names.map((n) => h('div.row', {}, h('button.pick-item.grow' + (n === P.name ? '.on' : ''), { onclick: () => { close(); keep(); P.name = n; P.sel = null; P.pts = A[n].pts; if (A[n].bar || A[n].face != null) part.setBar({ ...(A[n].bar ? { d: A[n].bar } : {}), ...(A[n].face != null ? { face: A[n].face } : {}) }); store(); tell(); undoToast(`${n} is here`, P.undo); } }, h('div', {}, n), h('div.dim.small', {}, `${A[n].pts.length} points${A[n].bar ? `, bar Ø${short(A[n].bar)}` : ''}${A[n].face != null ? `, from Z ${num(A[n].face)}` : ''}`)), h('button.big.ghost.danger', { 'aria-label': `Delete ${n}`, onclick: () => { const q = all(), old = q[n]; delete q[n]; save(SAVED, q); paint(); undoToast(`${n} is deleted`, () => { const r = all(); r[n] = old; save(SAVED, r); if (box.isConnected) paint(); }); } }, '✕'))) : h('div.lempty', {}, h('b', {}, 'No saved shapes yet.'), h('span', {}, 'A shape keeps its points and the bar.'))),
+    const paint = () => { const A = all(), names = Object.keys(A).sort((a, b) => A[b].at - A[a].at); clear(box).append(h('div.pick-list', { style: { maxHeight: '360px' } }, names.length ? names.map((n) => h('div.row', {}, h('button.pick-item.grow' + (n === P.name ? '.on' : ''), { 'data-n': n, onclick: () => { close(); keep(); P.name = n; P.sel = null; P.pts = A[n].pts; if (A[n].bar || A[n].face != null) part.setBar({ ...(A[n].bar ? { d: A[n].bar } : {}), ...(A[n].face != null ? { face: A[n].face } : {}) }); store(); tell(); undoToast(`${n} is here`, P.undo); } }, h('div', {}, n), h('div.dim.small', {}, `${A[n].pts.length} points${A[n].bar ? `, bar Ø${short(A[n].bar)}` : ''}${A[n].face != null ? `, from Z ${num(A[n].face)}` : ''}`)), h('button.big.ghost.danger', { 'aria-label': `Delete ${n}`, onclick: () => { const q = all(), old = q[n]; delete q[n]; save(SAVED, q); paint(); undoToast(`${n} is deleted`, () => { const r = all(); r[n] = old; save(SAVED, r); if (box.isConnected) paint(); }); } }, '✕'))) : h('div.lempty', {}, h('b', {}, 'No saved shapes yet.'), h('span', {}, 'A shape keeps its points and the bar.'))),
       h('div.row.end', {}, h('button.big.primary', { disabled: P.pts.length ? null : true, onclick: async () => { const n = await textInput({ title: 'Name of the shape', value: P.name || '', placeholder: 'bearing seat' }); if (!n) return; const q = all(); q[n] = { pts: P.pts, bar: P.bar, face: P.face, at: Date.now() }; save(SAVED, q); P.name = n; store(); tell(); if (box.isConnected) paint(); toast(`${n} is saved`, 'ok'); } }, 'SAVE THIS SHAPE'))); };
+    holdable(box, '.pick-item', (el) => { const n = el.dataset.n, act = (f) => () => { shut(); f(); }, shut = sheet({ title: n, width: 480, body: () => h('div.col', {},
+      h('button.big', { onclick: act(async () => { const to = ((await textInput({ title: 'Name of the shape', value: n })) || '').trim(), q = all(); if (!to || to === n) return; if (q[to]) { toast(`${to} is there already`, 'warn'); return; } q[to] = q[n]; delete q[n]; save(SAVED, q); if (P.name === n) { P.name = to; store(); tell(); } paint(); }) }, 'RENAME'),
+      h('button.big.danger', { onclick: act(() => { const q = all(), old = q[n]; delete q[n]; save(SAVED, q); paint(); undoToast(`${n} is deleted`, () => { const w = all(); w[n] = old; save(SAVED, w); if (box.isConnected) paint(); }); }) }, 'DELETE')) }); });
     close = sheet({ title: 'My shapes', width: 760, body: (done) => { close = done; paint(); return box; } });
   };
 

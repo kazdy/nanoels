@@ -6,6 +6,7 @@
 //     big     big X and Z stand above it (DRO): cross at the tool, distance axes, no sizes until something is chosen
 //     who     'els' = the ELS cuts it (CUT THIS SHAPE), 'hand' = the operator drives
 //     one()   the one cut that is set now { onDim(id), number(id) }: a tap on a size goes to it, a pull on it changes it (number = what pullNumber wants), the shape is not touched. null = the shape is edited
+//     goStep()  the same for the next step of the stairs on the chosen slope (handsteps.js)
 //     go(i)   the point becomes the target of the readouts. Nothing moves by itself
 //     may()   false while the machine runs; locked(): true = pulling is off, tapping works; line(): false = the line of the part is hidden; names(): beside the points
 //     head(b), foot(model), hint     what the screen adds above the list, and what stands in the place under it while nothing is chosen (none = the list is that much taller); more(id) = sizes that are not of the shape ('stick')
@@ -23,6 +24,7 @@ import { pullLine, pullPoint, nameOf } from './solve.js';
 import { askSize, pullSize } from './sizes.js';
 import { panelModel, paintPanel, letStop } from './panel.js';
 import { pointRows } from './list.js';
+import { pointSheet } from './pointsheet.js';
 import { measure } from './measure.js';
 import { complete } from './shape.js';
 
@@ -115,12 +117,12 @@ export function editor(place, S = {}) {
     if (id.startsWith('lx-')) { P.dropLine(+id.slice(3)); return; } if (id.startsWith('ln-') && !(P.sel && P.sel.edge && P.sel.edge.ln === +id.slice(3))) P.choose({ edge: { ln: +id.slice(3) } });
     const s = litOf(P); if (id === 'sec-d0' && s && s.kind === 'bar') { P.barSheet(); return; } askSize(ed, id).catch(err);
   };
-  gestures(view, { size, number: (id) => (one() ? (one().number ? one().number(id) : null) : !may() || id.startsWith('lx-') ? null : pullSize(ed, id)), grab, tap, twice() { if (P.sel || before) { P.choose(before); before = null; } if (S.whole) S.whole(); } });
+  gestures(view, { size, number: (id) => (one() ? (one().number ? one().number(id) : null) : !may() || id.startsWith('lx-') ? null : pullSize(ed, id)), grab, tap, hold(q) { if (one() || !shows() || !may() || ed.measure.on) return false; const i = near(q).find((o) => o.sel.edge.pt !== undefined); if (!i) return false; pointSheet(ed, i.sel.edge.pt); return true; }, twice() { if (P.sel || before) { P.choose(before); before = null; } if (S.whole) S.whole(); } });
 
   // ---------------------------------------------------------------- for the screen
   ed.key = () => JSON.stringify([panelModel(ed), P.name]);
   ed.paintIn = (side) => { ed.live = null; paintPanel(ed, side, panelModel(ed)); if (ed.measure.on) ed.live = () => ed.measure.live && ed.measure.live(); };
-  ed.scene = (base) => sceneOf(P, base, app.els.st, { sizes, names: !S.names || S.names(), line: shows(), held });
+  ed.scene = (base) => sceneOf(P, base, app.els.st, { sizes, names: !S.names || S.names(), line: shows(), held, hand: S.who === 'hand' });
   // what is not needed all the time: [icon, name, what it does, function, off]
   ed.acts = () => [['trash', P.picked() < 0 ? 'DELETE' : `DELETE ${nameOf(P.pts, P.picked())}`, P.picked() < 0 ? 'tap a point first' : 'or pull its row aside', () => { letStop(app); P.remove(P.picked()); }, P.picked() < 0 || !may()], ['rows', 'ORDER', P.route() ? 'as on the drawing again' : 'pull a row by its left end', P.asDrawn, !P.route() || !may()], ['measure', 'MEASURE', 'distance, angle, taper', () => { ed.asking = null; ed.adding = false; P.choose(null); ed.measure.open(); }], ['library', 'MY SHAPES', P.name || 'save and load', P.shapes, !may()], ['list', 'SIZES', SAYS[sizes], () => { sizes = SIZES[(SIZES.indexOf(sizes) + 1) % SIZES.length]; try { localStorage.setItem(KEY, sizes); } catch { /* sandboxed page */ } toast(`Sizes on the drawing: ${SAYS[sizes]}`, 'info'); ed.paint(); }, false, 'stay'], ['erase', 'CLEAR ALL', 'points and helper lines', () => { if (app.lathe && app.lathe.point >= 0) app.lathe.cancelGo(); P.sel = null; P.clear(); }, !may() || !P.pts.length && !P.lines.length]];
   return ed;

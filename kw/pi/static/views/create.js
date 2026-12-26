@@ -63,7 +63,7 @@ export function mount(el, app, part) {
   let sel = 0, step = 0, more = false, view = 'cut', result = null, rd = null, snaps = [], ask = null;
   const prog = () => part.prog;
 
-  const list = h('div.p-ops.scroll'); sortable(list, '.p-opw', (a, b) => moveOp(a, b)); const addBtn = h('button.big.p-add', { onclick: palette }, '+ ADD');
+  const list = h('div.p-ops.scroll'); sortable(list, '.p-opw', (a, b) => moveOp(a, b), 'y', (el) => { const i = [...list.querySelectorAll('.p-opw')].indexOf(el); if (i < 0) return; if (i !== sel) { sel = i; step = 0; paint(); } menu(); }); const addBtn = h('button.big.p-add', { onclick: palette }, '+ ADD');
   const undoRow = h('div.p-undo');
   const left = h('div.p-left', {}, undoRow, list, addBtn);
   const cv = h('canvas'), pv = new PartView(cv); gestures(pv, { size: (id) => edit(id) });

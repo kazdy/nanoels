@@ -1,6 +1,7 @@
 // LATHE: one screen for all work at the machine. X and Z always on top, below them the job tabs and the drawing with the sizes on
 // it, on the right what belongs to the job and the one big button. While something runs, only what works stays touchable.
 // Panels live in lathe/*.js; each one is { key(st), paint(side), scene(st), onDim(id), live(st) }.
+import { aimOf, stepTo } from '../editor/handsteps.js';
 import { h, clear, numpad, toast, undoToast } from '../ui.js';
 import { B } from '../els.js';
 import { MAX_DIA, METRIC, checkSize } from '../threads.js';
@@ -70,8 +71,12 @@ export function mount(el, app) {
   const ok = (v) => v !== null && v !== undefined && v !== '' && Number.isFinite(Number(v));
   L.picked = () => app.points.picked();                                  // the last point that was tapped: of two the second one
   L.chosen = () => (app.current === 'dro' || L.tab === 'points' ? L.picked() : -1);                // a point chosen for a cycle's drawing is no target of the readouts
+  // the stairs on the chosen slope (editor/handsteps.js), only while driving by hand in the DRO: their next step is the target, GO THERE adds the stop
+  L.stair = () => (app.current === 'dro' && app.points ? aimOf(app.points) : null);
+  L.goStep = () => { if (L.go && L.go.sub) { dropGo(); return; } const q = L.stair(); if (q && q.to && L.st && !L.st.on) L.goTo({ x: q.to.d, z: q.to.z, sub: true, name: q.name }); };
   L.goal = (k) => {                                                    // { v, name } where axis k is to go, or null; a typed GO TO wins over the point
-    const g = L.go; if (g && g[k] !== undefined) return { v: g[k], name: g.pt !== undefined && app.points.pts[g.pt] ? app.points.pts[g.pt].name : null };
+    const g = L.go; if (g && g[k] !== undefined) return { v: g[k], name: g.pt !== undefined && app.points.pts[g.pt] ? app.points.pts[g.pt].name : g.sub ? g.name : null };
+    const q = L.stair(); if (q) { const s = L.st; return q.to && s && !s.on && !s.paused ? { v: k === 'x' ? q.to.d : q.to.z, name: q.name } : null; }
     const p = app.points.pts[L.chosen()], s = L.st, v = p && (k === 'x' ? p.d : p.z); return p && s && !s.on && !s.paused && ok(v) ? { v: Number(v), name: p.name } : null;
   };
   L.goTo = (t) => { L.go = t; L.from = {}; L.arrived = 0; const k = t.x !== undefined && (t.z === undefined || Math.abs(toGo('x')) > ARRIVE * 2) ? 'x' : 'z'; guard(k); numbers(); draw(); };
@@ -83,8 +88,8 @@ export function mount(el, app) {
   L.arm = (i, o = {}) => { const p = app.points.pts[i]; L.goTo({ ...(ok(p.d) ? { x: Number(p.d) } : {}), ...(ok(p.z) ? { z: Number(p.z) } : {}), pt: i, ...o }); };
   // CANCEL: a typed GO TO goes; a point is let go of (then the stop goes with it, see below). Everything shows plain positions again
   L.cancelGo = (k) => {
-    const own = !!L.go && L.go.pt === undefined && (k === undefined || L.go[k] !== undefined); if (own) dropGo();
-    if (k === undefined || !own) { if (L.go) dropGo(); if (L.picked() >= 0) app.points.choose(null); }
+    const own = !!L.go && L.go.pt === undefined && !L.go.sub && (k === undefined || L.go[k] !== undefined); if (own) dropGo();
+    if (k === undefined || !own) { if (L.go) dropGo(); if (L.picked() >= 0 || L.stair()) app.points.choose(null); }
     L.repaint();
   };
   L.disarm = () => dropGo();
@@ -271,6 +276,17 @@ export function mount(el, app) {
 
   // The owner's own order of the points (points.js: P.route): driven to the chosen point, the readouts go on to the next one. Not when the tool stood there already (the point
   // is being changed), and not with GO THERE: going on would take the stop away under a joystick that is still held. AUTO of the DRO does it itself
+  let foot = null;
+  setInterval(() => climb(L.st), 150);
+  // One step is reached: the next one. With GO THERE only when the tool has been driven back past the next corner: else the stop would go away under a joystick that is still held,
+  // or stop the way back
+  function climb(st) {
+    const P = app.points, q = L.stair(), g = L.go, held = g && g.sub; if (held && (!q || !q.to)) { dropGo(); return; } if (!q || !q.to || !st || st.on || st.paused || g && !held) { foot = null; return; }
+    if (held && (g.x !== q.to.d || g.z !== q.to.z)) { L.goTo({ x: q.to.d, z: q.to.z, sub: true, name: q.name }); foot = null; return; }
+    const key = `${q.a}/${q.n}/${q.to.d}/${q.to.z}`, now = performance.now(); if (!foot || foot.key !== key) foot = { key, at: 0, here: false }; const hit = ['x', 'z'].every((k) => L.read(k).hit); if (hit) { foot.here = true; foot.at = foot.at || now; } else foot.at = 0;
+    const next = q.list[q.n + 1], z = next ? next.z : q.to.z, way2 = Math.sign((next || (q.p.d < q.q.d ? q.p : q.q)).z - q.to.z);
+    if (held ? foot.here && (st.z.pos - z) * way2 > 0.3 : hit && now - foot.at > 600) stepTo(P, q, q.n + 1);
+  }
   let way = null;
   setInterval(() => goOn(L.st), 150);      // not with the state: a lathe that stands sends nothing new
   function goOn(st) {

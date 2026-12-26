@@ -8,6 +8,7 @@ import { locksOf, tieOf, setLine, setLock, lockPoint, angleOf, nextOf, nameOf, m
 import { sectionName, cutsFor, edgeCuts, edgeOf, cut } from './sections.js';
 import { litOf, pairOf } from './scene.js';
 import { sizeOf, askSize, pullSize } from './sizes.js';
+import { slopeOf, setStairs, stepTo, sizeText, autoSize } from './handsteps.js';
 import { pullNumber } from './gestures.js';
 
 const deg = (a) => `${short(a, a < 10 ? 2 : 1)}°`, val = (v) => (v === null || v === undefined ? 'add' : num(Number(v)));
@@ -41,8 +42,11 @@ function sectionModel(ed, s, st) {
   const ends = two ? s.pts : s.real || O.z0 === null || O.z1 === null || O.z0 === undefined || O.z1 === undefined ? null : [O.z0, O.z1];
   const over = L && L.ok !== false && Number.isFinite(L.chuck) && s.z1 !== null && s.z1 > L.chuck + 0.005 ? `Does not fit: ${short(s.z1 - L.chuck, 2)} mm too long` : '', big = !s.real && s.kind !== 'bar' && !s.inside && P.bar && Math.max(s.d0, s.d1) > P.bar + 1e-6 ? `More than the bar, Ø${short(P.bar)}` : '';
   const info = s.z1 === null ? (L && Number.isFinite(L.chuck) && L.ok !== false ? `from Z ${num(s.z0)}, ${short(L.chuck - s.z0, 2)} to the chuck limit` : `from Z ${num(s.z0)} ${s.inside ? 'inwards' : 'to the chuck'}`) : slope ? `${deg(a)} to the axis, whole cone ${deg(2 * a)}` : `Z ${num(s.z0)} to ${num(s.z1)}, ${short(len)} long`;
-  return { name: s.stretch ? inOrder(s.names).join(' to ') : s.thread ? `Thread Ø${short(s.d0)}` : sectionName(s), info, warn: over || big || (slope && !s.inside && !s.real && s.d1 < s.d0 - 0.1 && !s.stretch ? 'Red: no turning tool gets in here' : ''), sizes, ends: line ? [s.a, s.b] : two ? s.pts : null, between: ends && len > 0.2 ? ends : null, tie: !!two, flat: !slope, own: O, strip: s.real || s.stretch || s.inside ? null : stripOf(P, s.a, s.step), swap: ed.swap && line && ed.swap.after === P.pts && ed.swap.a === s.a ? { other: ed.swap.other } : null, s: { ...s, own: undefined }, cuts: cutsFor(s, P) };
+  return { name: s.stretch ? inOrder(s.names).join(' to ') : s.thread ? `Thread Ø${short(s.d0)}` : sectionName(s), info, warn: over || big || (slope && !s.inside && !s.real && s.d1 < s.d0 - 0.1 && !s.stretch ? 'Red: no turning tool gets in here' : ''), sizes, ends: line ? [s.a, s.b] : two ? s.pts : null, between: ends && len > 0.2 ? ends : null, tie: !!two, flat: !slope, own: O, strip: s.real || s.stretch || s.inside ? null : stripOf(P, s.a, s.step), swap: ed.swap && line && ed.swap.after === P.pts && ed.swap.a === s.a ? { other: ed.swap.other } : null, s: { ...s, own: undefined }, cuts: cutsFor(s, P), stair: ed.S.who === 'hand' ? stairModel(ed) : null };
 }
+
+// the stairs of a slope for driving by hand
+function stairModel({ P, app }) { const q = slopeOf(P); if (!q) return null; const o = q.on, L = app.lathe; return { a: q.a, dd: q.dd, on: !!o, ...(o ? { n: o.n, of: o.list.length, size: o.size, auto: o.auto, at: o.list[o.n] ? `Ø${num(o.list[o.n].d)}   Z ${num(o.list[o.n].z)}` : '', go: !!(L && L.go && L.go.sub) } : {}) }; }
 
 // ---------------------------------------------------------------- on the screen
 const lockIcon = (on) => { const e = h('i.lk' + (on ? '.on' : '')); e.innerHTML = `<svg viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="${on ? 'M8 11V8a4 4 0 0 1 8 0v3' : 'M8 11V7a4 4 0 0 1 7.6-1.7'}"/></svg>`; return e; };
@@ -61,6 +65,14 @@ function strip(ed, q, more) {
   const { P } = ed, put = (how) => { P.apply((p) => setLine(p, q.a, how)); ed.paint(); }, pic = (k) => { const e = h('i.shp'); e.innerHTML = `<svg viewBox="0 0 28 26"><path d="${SHAPES[k]}"${q.falls ? ' transform="matrix(1 0 0 -1 0 27)"' : ''}/></svg>`; return e; };
   return h('div.strip', { 'data-k': 'strip' }, h('button' + (q.now !== 'slope' ? '.on' : ''), { 'data-line': 'step', 'data-wall': q.now === 'step' ? 'b' : 'a', onclick: () => put(q.now === 'here' ? 'step' : 'here') }, pic(q.now === 'step' ? 'step' : 'here'), 'STEP'),
     h('button' + (q.now === 'slope' ? '.on' : ''), { 'data-line': 'slope', onclick: () => { if (q.now !== 'slope') put('free'); } }, pic('slope'), 'SLOPE'), more);
+}
+function stairArea(ed, q, M) {
+  const { P, S } = ed, again = () => slopeOf(P).on;
+  if (!q.on) return h('button.stairs', { 'data-k': 'stairs', onclick: () => { setStairs(P, q.a, true); if (!again().list.length) { setStairs(P, q.a, false); toast('The slope is too small for stairs', 'warn'); } } }, h('b', {}, 'STAIRS BY HAND'), h('span', {}, 'where to drive to, step by step'));
+  const size = async () => { const v = await numpad({ title: 'How high is one step, on the Ø?', unit: 'mm', value: q.auto ? '' : q.size, chips: [0.5, 1, 2, 3].filter((x) => x < q.dd), clearLabel: `auto ${short(autoSize(q.dd), 2)}`, check: (x) => (x >= 0.05 && x < q.dd ? null : `Between 0.05 and ${short(q.dd, 2)}`) }); if (v === 'clear') setStairs(P, q.a, true); else if (typeof v === 'number') setStairs(P, q.a, v); };
+  const end = q.n >= q.of; return h('div.stairbox', { 'data-k': 'stairs' }, h('div.stairhead', {}, h('b', {}, end ? `All ${q.of} steps are done` : `Step ${q.n + 1} of ${q.of}`), h('span', {}, end ? 'now the slope itself' : q.at)),
+    h('div.stairrow', {}, h('button', { 'aria-label': 'The step before', 'data-k': 'stepback', disabled: q.n ? null : true, onclick: () => stepTo(P, again(), q.n - 1) }, '‹'), end ? cutButtons(ed, M.s, M.cuts.filter((c) => c[0] === 'taper' && !c[2])) : h('button' + (q.go ? '.on' : '.primary'), { 'data-k': 'stepgo', onclick: () => S.goStep() }, q.go ? 'CANCEL' : 'GO THERE'), h('button', { 'aria-label': 'The next step', 'data-k': 'stepnext', disabled: end ? true : null, onclick: () => stepTo(P, again(), q.n + 1) }, '›')),
+    h('div.stairrow.two', {}, h('button', { 'data-k': 'stepsize', onclick: size }, sizeText(q)), h('button', { 'data-k': 'stairsoff', onclick: () => setStairs(P, q.a, false) }, 'NO STAIRS')));
 }
 const between = (ed, q) => (q ? h('button', { 'data-k': 'addbetween', onclick: () => ed.P.addBetween(q[0], q[1]) }, 'ADD BETWEEN') : null);
 
@@ -84,7 +96,7 @@ function paintOther(ed, side, M) {
   if (M.is === 'section') {
     const lock = (t) => () => { const [a, b] = M.ends || []; if (t.k === 'dd') { P.apply((q) => lockTie(q, a, b, 'd', !t.lock)); return; } if (M.flat && !M.tie && t.k === 'd0') { P.apply((q) => lockPoint(q, [...new Set([M.own.d0 ?? a, M.own.d1 ?? b])], 'ld', !t.lock)); return; } if (!M.ends) { P.apply((q) => lockPoint(q, [M.own.z1], 'lz', !t.lock)); return; } P.apply((q) => (M.tie && t.k === 'len' ? lockTie(q, a, b, 'z', !t.lock) : setLock(q, a, b, t.k, !t.lock))); };
     side.append(h('div.secpanel', { 'data-k': 'section' }, h('div.lhead', {}, h('b.secname', {}, M.name), h('div.sp'), closeBtn()), h('div.secinfo' + (M.warn ? '.warn' : ''), {}, M.warn || M.info), h('div.secsizes', {}, M.sizes.map((t) => sizeTile(ed, `sec-${t.k}`, t, lock(t)))), M.strip ? strip(ed, M.strip, between(ed, M.between)) : M.between ? h('div.strip', {}, between(ed, M.between)) : null,
-      M.swap ? h('button.swap', { onclick: () => { const w = ed.swap, other = !w.other, r = setLine(w.was, w.a, w.how, { other, name: w.name }); if (P.apply(() => r, { text: r.pts ? movedText(w.was, r.pts) : '' })) ed.swap = { ...w, other, after: P.pts }; ed.paint(); } }, 'OTHER END STAYS') : null, cutGrid(ed, M.s, M.swap ? M.cuts.filter((q) => !q[2]) : M.cuts, '.three'))); return;
+      M.swap ? h('button.swap', { onclick: () => { const w = ed.swap, other = !w.other, r = setLine(w.was, w.a, w.how, { other, name: w.name }); if (P.apply(() => r, { text: r.pts ? movedText(w.was, r.pts) : '' })) ed.swap = { ...w, other, after: P.pts }; ed.paint(); } }, 'OTHER END STAYS') : null, M.stair && M.stair.on ? h('div.sp') : cutGrid(ed, M.s, M.swap || M.stair ? M.cuts.filter((q) => !q[2]) : M.cuts, '.three'), M.stair ? stairArea(ed, M.stair, M) : null)); return;
   }
 }
 
