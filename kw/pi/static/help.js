@@ -4,6 +4,7 @@ import { h, clear } from './ui.js';
 
 const MAIN = '.lmain', PIC = 'canvas';
 const PRESS = ['Press START on the panel: once to check, again to cut', '#line'];
+const PROG = ['Press START on the panel. The line at the top says what it does: goes to the pause for the tool, or cuts at once when the tool is in and touched', '#line'];
 const BAR = ['Where the bar starts and how thick it is. Tap BAR when the drawing is wrong', '.barbtn'];
 const OVER = ['A new bar, or clear the sizes and begin again', /START OVER/];
 const cut = (what, ...steps) => ({ what, steps: [...steps, PRESS, BAR, OVER] });
@@ -25,7 +26,7 @@ export const HELP = {
   chamfer: { title: 'Lathe: Chamfer', ...cut('Breaks an edge at 45°.', ['Set the edge and the size', PIC]) },
   feed: { title: 'Lathe: Feed', ...cut('Moves the carriage while the chuck turns, like the old gearbox.', ['The feed for one turn', /^feed/i], ['Limits, if it should stop by itself', PIC]) },
   program: { title: 'Lathe: Program', what: 'Runs a whole part. The program switches the spindle on and off.', steps: [
-    ['Choose the program', /^CHOOSE|another/i], ['The part, drawn live while it runs', PIC], ['Tap a cut to run it again, for example 0.01 smaller', '.lop'], PRESS, OVER] },
+    ['Choose the program', /^CHOOSE|another/i], ['The part, drawn live while it runs', PIC], ['Tap a cut to run it again, for example 0.01 smaller', '.lop'], PROG, OVER] },
   start: { title: 'Part', what: 'Make a whole part from several cuts. The lathe does them one after another.', steps: [
     ['Start with a bar and add cuts', /^New part/], ['Or take a ready one and change its sizes', /^Ready made/], ['What you saved before', /^My parts/], ['The shape you drew with points', /^From my/]] },
   shape: { title: 'Part, step 1: Shape', what: 'Say what the part looks like. Nothing moves yet.', steps: [

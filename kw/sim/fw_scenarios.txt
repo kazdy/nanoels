@@ -5393,7 +5393,6 @@ prog leave G21 G90 G18\nM5\nM0 (touch off)\nG29.1 P1 Q1\nG95\nG0 X-16 Z-2\nG97 S
 ws {"t":"select","name":"leave"}
 go 40 -9
 start
-start
 run
 expect paused=true
 go 30 8
@@ -5406,7 +5405,6 @@ ws {"t":"limit","id":2,"which":"xout","pos":-16}
 prog near G21 G90 G18\nM0 (touch off)\nG29.1 P1 Q1\nM0 (look)\nM2
 ws {"t":"select","name":"near"}
 go 31 -2
-start
 start
 run
 expect paused=true
@@ -5436,3 +5434,329 @@ start
 start
 run
 expect end=error ; d=30 ; z=5
+
+# ------------------------------------------------------------------ the number of STARTs of a program (plan: "Start programu po dotknieciu materialu")
+# A program that begins with M0 (no move, no M3/M4, no live tool, no C move, no G84.1 before it): the first START goes to the pause at once, the second cuts.
+# Any other program asks first, the second START runs it. The tool of the first pause is in (the app said so, the ELS checked it): one START cuts.
+== start count: a pause first, one START goes to the pause without the question, the second cuts
+prog fp G21 G90 G18\n(@pause tool id=T1 kind=turn)\nM0 (Mount T1. Touch the Ø and the face, then START)\nG97 S600 M3\nG0 X-14 Z-2\nG1 Z4 F300\nM5\nM2
+ws {"t":"select","name":"fp"}
+expect prg.pause=true ; prg.id=T1 ; prg.toolIn=false ; prg.chuck=false ; prg.spindle=true ; prg.rpm=600 ; setup=0 ; prompt=START asks for T1, the chuck stays off
+start
+run
+expect paused=true ; prompt~Mount T1 ; prompt!~Run ; d=60 ; z=5
+start
+run
+expect end=done ; d=28 ; z=4
+== start count: a pause first and no tag in the program: START goes to the pause, the second cuts
+prog hp G21 G90 G18\nM5\nM0 (change the tool)\nG0 X-14 Z-2\nM2
+ws {"t":"select","name":"hp"}
+expect prg.pause=true ; prg.id= ; prompt=START goes to the pause, the chuck stays off
+start
+run
+expect paused=true ; prompt=change the tool
+start
+run
+expect end=done ; d=28 ; z=-2
+== start count: a program that starts with a move, M3, G84.1, a live tool or a C move asks first, as it always did
+prog mv G21 G90 G18\nG0 X-20 Z0\n(@pause tool id=T1 kind=turn)\nM0 (Mount T1)\nG0 X-14 Z-2\nM2
+prog sp G21 G90 G18\nG97 S600 M3\n(@pause tool id=T1 kind=turn)\nM0 (Mount T1)\nG0 X-14 Z-2\nM2
+prog tp G21 G90 G18\nG84.1 P2 Q0.5 R10 S60\nM0 (look)\nM2
+prog lv G21 G90 G18\n(@pause live tool=T4)\nM0 (Mount the live tool from the side)\nG0 X-14 Z-2\nM2
+prog cm G21 G90 G18\nG0 Y90\nM0 (look)\nM2
+prog np G21 G90 G18\nG0 X-14 Z-2\nM2
+prog sm G21 G90 G18\nM0 X-10 (an axis word on the line of the pause)\nM2
+ws {"t":"select","name":"mv"}
+expect prg.pause=false ; prg.id= ; prompt=Ready
+ws {"t":"select","name":"sp"}
+expect prg.pause=false ; prompt=Ready
+ws {"t":"select","name":"tp"}
+expect prg.pause=false ; prompt=Ready
+ws {"t":"select","name":"lv"}
+expect prg.pause=false ; prompt=Ready
+ws {"t":"select","name":"cm"}
+expect prg.pause=false ; prompt=Ready
+ws {"t":"select","name":"np"}
+expect prg.pause=false ; prompt=Ready
+ws {"t":"select","name":"sm"}
+expect prg.pause=false ; prompt=Ready
+ws {"t":"select","name":"mv"}
+start
+expect on=false ; setup=2 ; prompt=Run mv? ; prg.pause=false
+start
+run
+expect on=true ; paused=true ; prompt~Mount T1
+start
+run
+expect end=done
+== start count: a move before the pause is no tool in: the app's word is refused and the question stays
+prog mv G21 G90 G18\nG0 X-20 Z0\n(@pause tool id=T1 kind=turn)\nM0 (Mount T1)\nG0 X-14 Z-2\nM2
+ws {"t":"select","name":"mv"}
+ws {"t":"toolin","id":3,"name":"mv","tool":"T1"}
+expect err~first pause ; prg.toolIn=false ; prompt=Ready
+start
+expect on=false ; setup=2 ; prompt=Run mv?
+== tool in: one START cuts, the pause is passed like a START in it, a later pause stops
+prog ti G21 G90 G18\n(@pause tool id=T1 kind=turn)\nM0 (Mount T1. Touch the Ø and the face, then START)\nG97 S600 M3\nG0 X-14 Z-2\nG1 Z4 F300\nM5\n(@pause tool id=T2 kind=turn)\nM0 (Mount T2)\nG0 X-14 Z6\nM2
+ws {"t":"select","name":"ti"}
+go 40 8
+ws {"t":"toolin","id":3,"name":"ti","tool":"T1"}
+expect err=null ; prg.toolIn=true ; prg.pause=true ; prompt=T1 is in: START cuts now. The chuck will turn at 600
+start
+run
+expect paused=true ; prompt~Mount T2 ; prg.toolIn=false ; d=28 ; z=4 ; path~40.00/-2.00 28.00/-2.00
+start
+run
+expect end=done ; z=6
+== start count: a pause first: the first rapid after it is never diagonal
+prog ti G21 G90 G18\n(@pause tool id=T1 kind=turn)\nM0 (Mount T1)\nG0 X-14 Z-2\nG1 Z4 F300\nM2
+ws {"t":"select","name":"ti"}
+go 40 8
+start
+run
+expect paused=true
+start
+run
+expect end=done ; path~40.00/-2.00 28.00/-2.00 28.00/4.00
+== tool in: a program with no spindle and one with no speed say it plainly
+prog ns G21 G90 G18\n(@pause tool id=T1 kind=turn)\nM0 (Mount T1)\nG0 X-14 Z-2\nM2
+prog nr G21 G90 G18\n(@pause tool id=T1 kind=turn)\nM0 (Mount T1)\nM3\nG1 X-14 Z-2 F300\nM2
+ws {"t":"select","name":"ns"}
+ws {"t":"toolin","id":3,"name":"ns","tool":"T1"}
+expect prg.toolIn=true ; prompt=T1 is in: START cuts now
+ws {"t":"select","name":"nr"}
+expect prg.toolIn=false
+ws {"t":"toolin","id":4,"name":"nr","tool":"T1"}
+expect prg.toolIn=true ; prompt=T1 is in: START cuts now. No speed in the program: use SPEED knob
+== tool in: the program starts the chuck after the pause, one START turns it
+prog ts G21 G90 G18\n(@pause tool id=T1 kind=turn)\nM0 (Mount T1)\nG97 S600 M3\nG0 X-14 Z-2\nG1 Z4 F300\nM5\nM2
+ws {"t":"select","name":"ts"}
+ws {"t":"toolin","id":3,"name":"ts","tool":"T1"}
+expect prg.toolIn=true
+start
+wait 600
+expect on=true ; paused=false ; rpm>300
+run
+expect end=done ; z=4
+== tool in: refused for a wrong tool, another program, a program without the pause first, a stopped machine
+prog ti G21 G90 G18\n(@pause tool id=T1 kind=turn)\nM0 (Mount T1)\nG0 X-14 Z-2\nM2
+prog ot G21 G90 G18\n(@pause tool id=T1 kind=turn)\nM0 (Mount T1)\nG0 X-14 Z-2\nM2
+prog mv G21 G90 G18\nG0 X-20 Z0\n(@pause tool id=T1 kind=turn)\nM0 (Mount T1)\nM2
+prog lt G21 G90 G18\nM0 (Mount T1)\nG0 X-14 Z-2\n(@pause tool id=T1 kind=turn)\nM0 (Mount T1)\nM2
+ws {"t":"select","name":"ti"}
+ws {"t":"toolin","id":3,"name":"ti","tool":"T2"}
+expect err~first pause ; prg.toolIn=false ; prompt=START asks for T1, the chuck stays off
+ws {"t":"toolin","id":4,"name":"ti","tool":""}
+expect err~first pause ; prg.toolIn=false
+ws {"t":"toolin","id":5,"name":"ot","tool":"T1"}
+expect err~chosen ; prg.toolIn=false
+ws {"t":"toolin","id":6,"name":"nothing","tool":"T1"}
+expect err~chosen ; prg.toolIn=false
+ws {"t":"select","name":"mv"}
+ws {"t":"toolin","id":7,"name":"mv","tool":"T1"}
+expect err~first pause ; prg.toolIn=false
+ws {"t":"select","name":"lt"}
+ws {"t":"toolin","id":8,"name":"lt","tool":"T1"}
+expect err~first pause ; prg.toolIn=false
+ws {"t":"select","name":"ti"}
+ws {"t":"toolin","id":9,"name":"ti","tool":"T1"}
+expect err=null ; prg.toolIn=true
+ws {"t":"toolin","id":10,"name":"","tool":""}
+expect err=null ; prg.toolIn=false ; prompt=START asks for T1, the chuck stays off
+ws {"t":"toolin","id":11,"name":"ti","tool":"T1"}
+expect prg.toolIn=true
+estop 1
+ws {"t":"toolin","id":12,"name":"ti","tool":"T1"}
+expect prg.toolIn=false ; err~E-STOP
+estop 0
+reset
+ws {"t":"toolin","id":13,"name":"ti","tool":"T1"}
+expect err=null ; prg.toolIn=true
+== tool in: the ELS drops it: another selection, an upload, a delete
+prog ti G21 G90 G18\n(@pause tool id=T1 kind=turn)\nM0 (Mount T1)\nG0 X-14 Z-2\nM2
+prog ot G21 G90 G18\n(@pause tool id=T1 kind=turn)\nM0 (Mount T1)\nG0 X-14 Z-2\nM2
+ws {"t":"select","name":"ti"}
+ws {"t":"toolin","id":3,"name":"ti","tool":"T1"}
+expect prg.toolIn=true
+ws {"t":"select","name":"ot"}
+expect prg.toolIn=false
+ws {"t":"select","name":"ti"}
+expect prg.toolIn=false ; prompt=START asks for T1, the chuck stays off
+ws {"t":"toolin","id":4,"name":"ti","tool":"T1"}
+expect prg.toolIn=true
+prog ti G21 G90 G18\n(@pause tool id=T1 kind=turn)\nM0 (Mount T1)\nG0 X-14 Z-3\nM2
+wait 300
+expect prg.toolIn=false ; gc.prog=ti ; prg.pause=true
+ws {"t":"toolin","id":5,"name":"ti","tool":"T1"}
+expect prg.toolIn=true
+prog zz G21 G90 G18\nM2
+wait 300
+expect prg.toolIn=false
+ws {"t":"toolin","id":6,"name":"ti","tool":"T1"}
+expect prg.toolIn=true
+ws {"t":"progdel","id":7,"name":"zz"}
+wait 300
+expect prg.toolIn=false
+== tool in: the ELS drops it: a new X zero, a new Z zero, both
+prog ti G21 G90 G18\n(@pause tool id=T1 kind=turn)\nM0 (Mount T1)\nG0 X-14 Z-2\nM2
+ws {"t":"select","name":"ti"}
+go 40 8
+ws {"t":"toolin","id":3,"name":"ti","tool":"T1"}
+expect prg.toolIn=true
+ws {"t":"pos","id":4,"axis":"x","pos":-19.5}
+wait 200
+expect prg.toolIn=false ; prompt=START asks for T1, the chuck stays off
+ws {"t":"toolin","id":5,"name":"ti","tool":"T1"}
+expect prg.toolIn=true
+ws {"t":"pos","id":6,"axis":"z","pos":7.5}
+wait 200
+expect prg.toolIn=false
+ws {"t":"toolin","id":7,"name":"ti","tool":"T1"}
+expect prg.toolIn=true
+zero 38 7
+wait 200
+expect prg.toolIn=false
+== tool in: the ELS drops it: E-STOP, the red STOP, a servo alarm; the app sends it again after RESET
+prog ti G21 G90 G18\n(@pause tool id=T1 kind=turn)\nM0 (Mount T1)\nG0 X-14 Z-2\nM2
+ws {"t":"select","name":"ti"}
+ws {"t":"toolin","id":3,"name":"ti","tool":"T1"}
+estop 1
+wait 200
+expect prg.toolIn=false
+estop 0
+reset
+wait 300
+expect prg.toolIn=false
+ws {"t":"toolin","id":4,"name":"ti","tool":"T1"}
+expect prg.toolIn=true
+redstop
+wait 200
+expect prg.toolIn=false
+reset
+wait 300
+ws {"t":"toolin","id":5,"name":"ti","tool":"T1"}
+expect prg.toolIn=true
+alarm 1
+wait 200
+expect prg.toolIn=false
+alarm 0
+reset
+wait 300
+ws {"t":"toolin","id":6,"name":"ti","tool":"T1"}
+expect prg.toolIn=true
+== tool in: the ELS drops it: another mode
+prog ti G21 G90 G18\n(@pause tool id=T1 kind=turn)\nM0 (Mount T1)\nG0 X-14 Z-2\nM2
+ws {"t":"select","name":"ti"}
+ws {"t":"toolin","id":3,"name":"ti","tool":"T1"}
+expect prg.toolIn=true
+nx 98
+expect mode=4 ; prg.toolIn=false
+ws {"t":"toolin","id":4,"name":"ti","tool":"T1"}
+expect err~chosen ; prg.toolIn=false
+nx 105
+expect mode=9 ; prg.toolIn=false
+== tool in: the ELS drops it when the program begins, so a second run asks for the pause again
+prog ti G21 G90 G18\n(@pause tool id=T1 kind=turn)\nM0 (Mount T1)\nG0 X-14 Z-2\nM2
+ws {"t":"select","name":"ti"}
+ws {"t":"toolin","id":3,"name":"ti","tool":"T1"}
+expect prg.toolIn=true
+start
+run
+expect end=done ; prg.toolIn=false ; prompt=Finished. START asks for T1, the chuck stays off
+start
+run
+expect paused=true ; prompt~Mount T1
+start
+run
+expect end=done
+== tool in: a program stopped on the way keeps nothing: START asks for the pause again
+prog ti G21 G90 G18\n(@pause tool id=T1 kind=turn)\nM0 (Mount T1)\nG0 X-14 Z-2\nG1 Z40 F100\nM2
+ws {"t":"select","name":"ti"}
+ws {"t":"toolin","id":3,"name":"ti","tool":"T1"}
+expect prg.toolIn=true
+start
+wait 800
+stop
+expect on=false ; prg.toolIn=false ; prompt=Stopped before the end. START asks for T1, the chuck stays off
+start
+run
+expect paused=true
+== tool in: the chuck limit not said yet: the first START only says it and asks, the second cuts
+chuck 0
+prog ti G21 G90 G18\n(@pause tool id=T1 kind=turn)\nM0 (Mount T1)\nG97 S600 M3\nG0 X-14 Z-2\nM5\nM2
+ws {"t":"select","name":"ti"}
+ws {"t":"toolin","id":3,"name":"ti","tool":"T1"}
+expect prg.toolIn=true ; prg.chuck=true ; prompt=T1 is in. START says the chuck limit is not set, the next START cuts
+start
+expect on=false ; setup=2 ; prg.chuck=false ; prg.toolIn=true ; prompt~No chuck limit ; promptKind=2
+start
+run
+expect end=done ; d=28 ; z=-2
+== start count: a pause first and the chuck limit not said yet: three STARTs, as before
+chuck 0
+prog fp G21 G90 G18\n(@pause tool id=T1 kind=turn)\nM0 (Mount T1)\nG0 X-14 Z-2\nM2
+ws {"t":"select","name":"fp"}
+expect prg.pause=true ; prg.chuck=true ; prompt=START says the chuck limit is not set, the next START asks for T1, the chuck stays off
+start
+expect on=false ; setup=2 ; prompt~chuck limit
+wait 8000
+expect prompt=Run fp? START asks for T1, the chuck stays off
+start
+run
+expect paused=true ; prompt~Mount T1
+start
+run
+expect end=done
+== tool in: Carriage Lock and the zeros are told first, before anything moves; the word stays
+prog ti G21 G90 G18\n(@pause tool id=T1 kind=turn)\nM0 (Mount T1)\nG0 X-14 Z-2\nM2
+ws {"t":"select","name":"ti"}
+ws {"t":"toolin","id":3,"name":"ti","tool":"T1"}
+carriage 1
+start
+expect on=false ; setup=0 ; prompt=Carriage Lock is on: release it ; prg.toolIn=true
+still 300
+carriage 0
+zerook 0
+start
+expect on=false ; setup=0 ; prompt=Touch the bar first ; prg.toolIn=true
+zerook 1
+still 300
+start
+run
+expect end=done ; d=28 ; z=-2
+== start count: Carriage Lock and the zeros are told first with a pause first, too
+prog fp G21 G90 G18\n(@pause tool id=T1 kind=turn)\nM0 (Mount T1)\nG0 X-14 Z-2\nM2
+ws {"t":"select","name":"fp"}
+carriage 1
+start
+expect on=false ; setup=0 ; prompt=Carriage Lock is on: release it
+still 300
+carriage 0
+zerook 0
+start
+expect on=false ; setup=0 ; prompt=Touch the bar first
+zerook 1
+still 300
+start
+run
+expect paused=true
+== start count: SKIP of the zeros is not a word about the tool
+prog fp G21 G90 G18\n(@pause tool id=T1 kind=turn)\nM0 (Mount T1)\nG0 X-14 Z-2\nM2
+ws {"t":"select","name":"fp"}
+zerook 0
+nx 1305
+expect zero.skip=true ; prg.toolIn=false ; prompt=START asks for T1, the chuck stays off
+== fw: tool in: the Pi leaves, the ELS forgets it
+prog ti G21 G90 G18\n(@pause tool id=T1 kind=turn)\nM0 (Mount T1)\nG0 X-14 Z-2\nM2
+ws {"t":"select","name":"ti"}
+ws {"t":"toolin","id":3,"name":"ti","tool":"T1"}
+expect prg.toolIn=true
+pi 0
+pi 1
+expect prg.toolIn=false
+ws {"t":"toolin","id":4,"name":"ti","tool":"T1"}
+expect prg.toolIn=true
+ping 0
+wait 4000
+expect prg.toolIn=false
+ping 1

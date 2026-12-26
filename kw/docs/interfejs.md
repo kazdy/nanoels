@@ -80,6 +80,7 @@ Klient przełącza się na v2 wiadomością `{"t":"hello","v":2,"client":"kw-pi"
 | `{"t":"progs","id":7}` → `{"t":"progs","id":7,"free":123456,"list":[{"name":"tuleja","size":2345}]}` | lista programów w H5 i wolne miejsce | zawsze |
 | `{"t":"progdel","id":8,"name":"tuleja"}` | usunięcie programu z H5 | tylko gdy `idle` |
 | `{"t":"select","id":4,"name":"tuleja"}` | tryb GCODE i wybór programu; start dopiero START na maszynie | gdy tryb wyłączony |
+| `{"t":"toolin","id":4,"name":"tuleja","tool":"T1"}` | narzędzie pierwszej pauzy `(@pause tool id=T1)` programu jest założone i dotknięte: START tnie od razu, bez tej pauzy (`prg.toolIn`). ELS sprawdza, że to wybrany program i że jego pierwsza pauza (program zaczyna się od M0, bez ruchu, M3/M4, live, C i G84.1) jest dla tego id; inaczej błąd. Gaśnie samo: start, inny wybór, wgranie albo skasowanie programu, nowe zero X lub Z, reset, E-STOP, alarm, zmiana trybu, utrata Pi. `"name":""` = zdejmij. Nigdy nie rusza osi | gdy tryb wyłączony |
 | `{"t":"guide","id":5,"axis":"x","dia":24.0}` / `{"axis":"z","pos":-35.0}` | cel prowadzenia: ruch ręczny osi (joystick, przyciski) zatrzymuje się dokładnie na celu | gdy tryb wyłączony |
 | `{"t":"guide","id":6,"axis":null}` | usunięcie celu | zawsze |
 | `{"t":"stopset","id":9,"axis":"x","side":"a","pos":-12.0}` | ogranicznik osi na pozycji `pos` (mm, w układzie wyświetlanym; X jako promień). Bez `pos` = usuń. `a` = Z lewy / X+, `b` = Z prawy / X− | gdy tryb wyłączony |

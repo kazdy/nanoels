@@ -56,6 +56,7 @@ export class H5Sim {
     this.kbd = 'els'; this.kbdAt = 0; this.ui = 'kw'; this.seq = 0; this.note = null;
     this.jobs = new Map(); this.jobAt = 4; this.lastIn = {};
     this.progs = new Map(opts.programs || []); this.wanted = ''; this.scan = null; this.upload = null;
+    this.toolIn = false; this.toolInOrg = [0, 0]; this.toolInGen = 0; this.progGen = 1; this.toolPass = false; this.pauseNo = 0; this.chuckJust = false;      // the tool of the first pause is in (the app said so): kwToolIn
     this.run = null; this.trace = null; this.watch = null;      // watch(x0, z0, move, run): a test looks at every move
     // panel: SPEED 0..1, F/0/R, the Pilz with its relays
     this.pot = 0.45; this.spinSwitch = 1; this.spAuto = true; this.spLock = false; this.spJog = 0; this.power = true;
@@ -113,9 +114,9 @@ export class H5Sim {
   // RESET / STOP next to SPEED: the hard pair (relays). STOP takes the permit away, RESET gives it back and, when no program runs the
   // spindle, runs it the way F/0/R points. After an E-stop the first RESET only arms the Pilz. The cycle buttons never do that.
   setSpindleAuto(on) { if (this.spAuto !== on) { this.spAuto = on; this.perm = this.handRun = false; this.spJog = 0; } }
-  spindleStop() { this.perm = this.handRun = false; this.spJog = 0; }
+  spindleStop() { this.perm = this.handRun = false; this.spJog = 0; this.toolIn = false; }
   machineReset() {
-    this.estopDown = false;
+    this.estopDown = false; this.toolIn = false;
     if (this.alarmed || !this.pilz) { this.alarmed = false; this.pilz = true; this.perm = false; this.lastStatus = ''; return; }
     this.perm = this.spAuto || this.spinSwitch !== 0;
     if (this.taken || !this.perm || !this.spinSwitch || this.spJog || (this.spAuto && this.spLock) || !(this.power || !this.spAuto)) return;
@@ -248,6 +249,14 @@ export class H5Sim {
         if (!this.progs.delete(j.name)) return err('no such program');
         this.progsChanged(); return ok();
       case 'czero': if (!this.spAuto) return err('Set SPINDLE to ELS'); this.cZero = this.angle; return ok();
+      case 'toolin': {                                     // the tool of the first pause of the chosen program is in and touched: START cuts without the pause. name '' = no
+        if (!j.name) { this.toolIn = false; return ok(); }
+        if (this.locked) return err(busy);
+        const no = this.alarm() || (this.ui !== 'kw' || this.mode !== 9 || j.name !== this.wanted ? 'not the chosen program' : !this.scan.pauseFirst || !j.tool || j.tool !== this.scan.firstId ? 'the first pause is not for this tool' : null);
+        this.toolIn = !no;                                  // in doubt: no
+        if (!no) { this.toolInOrg = [this.org.x, this.org.z]; this.toolInGen = this.progGen; }
+        return no ? err(no) : ok();
+      }
       case 'select':
         if (this.locked) return err(busy);
         if (!NAME_RE.test(j.name || '')) return err('bad name');
@@ -403,11 +412,12 @@ export class H5Sim {
   set progIndex(i) { const n = this.names()[i]; if (n) { this.wanted = n; this.scan = scanProgram(this.progs.get(n)); } }
   choose(name) {
     if (this.mode !== 9) this.goJob(9, false);
+    this.toolIn = false;
     this.setup = 0;
     if (!this.progs.has(name)) return this.say('The program is not on the ELS');
     this.wanted = name; this.errText = ''; this.end = ''; this.scan = scanProgram(this.progs.get(name));
   }
-  progsChanged() { this.progsNew = true; }
+  progsChanged() { this.progsNew = true; this.progGen++; }
   progCheck() {
     if (!this.progsNew || this.mode !== 9 || this.locked || !this.wanted) return;
     this.progsNew = false;
@@ -1224,6 +1234,7 @@ export class H5Sim {
   // why the cycle or program may not start now (kwStartRefused): it says it
   startRefused() {
     if (this.locked) return false;
+    if (!this.quiet()) this.chuckJust = false;
     const pass = passMode(this.mode), gear = [0, 1].includes(this.mode), no = (t, spin) => { this.say(t, spin); return true; }, kind = this.kind();
     if (this.alarm() && this.cond('estop', kind, this.alarm())) return true;
     if (this.mdNow && (this.mode < 2) !== (this.mdNow === 'manual')) throw MODE_LOCK;
@@ -1236,7 +1247,7 @@ export class H5Sim {
     if (this.mode === 13) return this.tapRefused();
     if (this.limitRefused()) return true;
     if (this.zeroRefused(kind)) return true;
-    if ((pass || this.mode === 9) && this.lim[0] === null && !this.chuckSaid) { this.cond('chuck', kind); if (!this.quiet()) this.chuckSaid = true; }
+    if ((pass || this.mode === 9) && this.lim[0] === null && !this.chuckSaid) { this.cond('chuck', kind); if (!this.quiet()) this.chuckSaid = this.chuckJust = true; }
     if (this.cutoff && this.len === null) return no('How long is the part? Type it');
     if (this.mode === 3 && !(this.ratioSet && this.cone > 0)) return no('Which taper? Pick one first');
     if (this.pbpOn() && this.mode !== 7 && !this.once && this.pbpTake <= 0) return no(this.mode === 5 ? 'How much to take? Set the depth per pass' : 'How much to take? Set Ø per pass');
@@ -1275,13 +1286,14 @@ export class H5Sim {
     if (this.m0) {
       if (this.awayOn) { if (this.gcBackRefused()) this.tripAsk = 0; else if (this.tripAsk !== 2) this.tripAsk = 2; else this.gcGo(2); return; }
       if (this.required() && this.sp.dir && this.progBlock()) return no(this.progBlock(), true);
-      this.gcResumed(this.run); this.trip = 0; this.sp.cmdAt = this.clock; this.mark(); this.m0 = false; this.on = true; return;
+      this.resumeM0(); return;
     }
     if (pass && (this.mode === 6 ? ['xo', 'xi'] : KEYS).some((k) => this.getStop(k) === null)) return;
     if (this.mode === 9) {
       if (!this.wanted) return no('Choose a program first');
-      if (this.setup < 2) { this.setup = 2; return; }
+      if (this.setup < 2) { this.setup = 2; if (!(this.scan.pauseFirst && !this.chuckJust)) return; }      // a program that begins with a pause: no question, straight to it (or over it)
       const text = this.progs.get(this.wanted); if (text === undefined) return;
+      this.pauseNo = 0; if (this.toolIn && this.toolInGone()) this.toolIn = false; this.toolPass = this.toolIn && this.scan.pauseFirst;      // kwProgBegin()
       this.begin(); this.run = new GRun(text, this.wanted); return;
     }
     if (pass && !this.setup) return void this.askStart();
@@ -1290,7 +1302,16 @@ export class H5Sim {
     if (this.mode === 13) { this.tap.start({ ...this.tapSet, turns: this.tapTurns(), left: this.pickLeft, out: this.tapAsk }); this.tapAsk = false; }
     if (pass) this.run = this.cycle();
   }
+  resumeM0() { this.gcResumed(this.run); this.trip = 0; this.sp.cmdAt = this.clock; this.mark(); this.m0 = false; this.on = true; }
+  // the first pause when the tool is in: the same as START in it (kwGcodeOnOff), so the zeros, the first rapid, G29.1 and the spindle go on the same way
+  passPause() {
+    if (this.clBlocks()) return void this.say(CL_START);
+    if (this.required() && this.sp.dir && this.progBlock()) return void this.say(this.progBlock(), true);
+    this.resumeM0();
+  }
+  toolInGone() { return this.ui !== 'kw' || this.mode !== 9 || this.locked || !!this.alarm() || this.toolInGen !== this.progGen || this.org.x !== this.toolInOrg[0] || this.org.z !== this.toolInOrg[1]; }
   begin() {
+    this.toolIn = false; if (this.mode !== 9) this.toolPass = false;
     const fin = this.awayOn && this.done === 1; this.resOp = this.backOp();
     if (this.awayOn) this.threadShift += this.awayPhase - this.org.z; else if (!this.done && !this.pbpDone) this.threadShift = 0;
     this.awayOn = false; this.wayGone = null; this.tripAsk = 0; this.tripWant = false;
@@ -1343,7 +1364,7 @@ export class H5Sim {
     this.setup = 0;
   }
   finishRun(end) {
-    const was = this.locked;
+    const was = this.locked; this.toolPass = false;
     if (this.gcTripping() && end === 'estop') this.wayGone = WAY_ESTOP;
     if (was) { this.tripOn = this.awayOn = this.tripBack = this.tripWant = false; this.grooveZ = null; } this.tripAsk = 0;
     this.on = this.m0 = this.g84 = false; this.run = null; this.hold = this.held2 = false; this.setup = 0;
@@ -1445,6 +1466,7 @@ export class H5Sim {
   tick(ms) {
     this.clock += ms;
     this.latchTick();
+    if (this.toolIn && this.toolInGone()) this.toolIn = false;
     const dt = ms / 1000;
     if (this.kbd === 'pi' && this.clock - this.kbdAt > 30000) this.kbd = 'els';
     const was = { x: this.x, z: this.z };
@@ -1800,6 +1822,12 @@ export class H5Sim {
     if (this.kbd === 'pi') p = { text: p.text || 'Typing on the Pi screen', kind: 4 };
     return p;
   }
+  // what the nearest START does for a program that begins with a pause (the words of kwToolInSays / kwPauseSays)
+  progSpinSays() { const s = this.scan; return !s.spindle ? '' : s.rpm > 0 ? `The chuck will turn at ${s.rpm}` : 'No speed in the program: use SPEED knob'; }
+  chuckPending() { return this.ui === 'kw' && this.lim[0] === null && !this.chuckSaid; }
+  toolInSays() { const t = this.scan.firstId; return this.chuckPending() ? `${t} is in. START says the chuck limit is not set, the next START cuts` : `${t} is in: START cuts now${this.scan.spindle ? `. ${this.progSpinSays()}` : ''}`; }
+  startSays(lead) { return this.scan.pauseFirst ? lead + (this.toolIn ? this.toolInSays() : this.pauseSays()) : ''; }
+  pauseSays() { const w = this.scan.firstId ? `asks for ${this.scan.firstId}, the chuck stays off` : 'goes to the pause, the chuck stays off'; return this.chuckPending() ? `START says the chuck limit is not set, the next START ${w}` : `START ${w}`; }
   basePrompt() {
     const P = (text, kind = 0) => ({ text, kind }), g = (k) => this.getStop(k), aw = this.awayPrompt();
     if (aw) return aw;
@@ -1813,8 +1841,8 @@ export class H5Sim {
         if (!this.spAuto && this.sp.rpm && Math.abs(Math.abs(this.rpm) - this.spCmd) > 0.15 * this.spCmd) return P(`Set speed ~${this.spCmd} (now ${Math.round(Math.abs(this.rpm))})`, 2);
         return P(this.run ? this.run.cmd.slice(0, 30) : '');
       }
-      if (this.setup === 2 && this.wanted) return P(`Run ${this.wanted}?${this.scan.spindle ? (this.scan.rpm > 0 ? ` The chuck will turn at ${this.scan.rpm}` : ' No speed in the program: use SPEED knob') : ''}`, 1);
-      const t = this.errText || (!this.progs.size ? 'No programs yet' : !this.wanted ? 'Choose a program' : { done: 'Finished', estop: 'Ended by E-STOP: touch off again', stopped: 'Stopped before the end' }[this.end] || 'Ready');
+      if (this.setup === 2 && this.wanted) return P(`Run ${this.wanted}?${this.scan.pauseFirst ? ` ${this.toolIn ? this.toolInSays() : this.pauseSays()}` : this.scan.spindle ? ` ${this.progSpinSays()}` : ''}`, 1);
+      const t = this.errText || (!this.progs.size ? 'No programs yet' : !this.wanted ? 'Choose a program' : { done: `Finished${this.startSays('. ')}`, estop: 'Ended by E-STOP: touch off again', stopped: `Stopped before the end${this.startSays('. ')}` }[this.end] || (this.scan.pauseFirst ? this.startSays('') : 'Ready'));
       return P(t, this.errText || this.end === 'estop' ? 2 : 0);
     }
     if (this.mode === 13) {
@@ -1844,7 +1872,7 @@ export class H5Sim {
 
   status() {
     const ax = (a) => ({ pos: r4(a === 'z' && this.nutShown() ? this.scaleAt('z') : this[a]), origin: r4(this.org[a]), act: true, ena: this.ena[a], stopA: this.stops[a][0], stopB: this.stops[a][1], ...(this.sc[a].on ? { scale: r4(this.scaleAt(a)), free: this.sl[a].free } : { scale: null }) });
-    const p = this.prompt(), alarm = this.alarm(), names = this.names(), hold = this.holdState(), prg = this.mode === 9 && this.wanted && this.scan && this.scan.spindle;
+    const p = this.prompt(), alarm = this.alarm(), names = this.names(), hold = this.holdState(), prg = this.mode === 9 && this.wanted && this.scan && this.scan.spindle, pf = this.ui === 'kw' && this.mode === 9 && this.wanted && this.scan && this.scan.pauseFirst;
     const st = {
       t: 'st', on: this.locked, sync: this.on && this.mnRun && this.mnRun.wait ? Math.max(1, Math.floor(this.mnRun.wait * 2400)) : 0, mode: this.mode, modeName: MODE_NAMES[this.mode], measure: this.measure,
       pitch: this.pitch, starts: this.starts, step: 1, rpm: Math.round(Math.abs(this.rpm)),
@@ -1858,7 +1886,7 @@ export class H5Sim {
       lim: { chuck: this.limShown(0), tail: this.limShown(1), xout: this.limShown(2), ok: this.limitsOk }, zero: { ...this.zero, skip: this.skip }, latch: this.latch ? { x: r4(this.latch.at - this.org.x), d: r4(-2 * (this.latch.at - this.org.x)) } : null, rough: this.rough ? 'steps' : 'along',
       cutoff: this.cutoff && this.mode === 6, blade: this.blade, peck: this.peck, len: this.len, edge: this.edgeTail ? 'tail' : 'chuck',
       passLim: { steel: this.passLim[0], alu: this.passLim[1] }, material: this.alu ? 'alu' : 'steel', still: this.stillNow(), deep: this.deepView(),
-      prg: { spindle: !!prg, rpm: prg ? this.scan.rpm : 0 }, reset: !this.permitRelay(), tap: this.tapView(),
+      prg: { spindle: !!prg, rpm: prg ? this.scan.rpm : 0, pause: !!pf, id: pf ? this.scan.firstId : '', toolIn: !!pf && this.toolIn, chuck: this.mode === 9 && !!this.wanted && this.chuckPending() }, reset: !this.permitRelay(), tap: this.tapView(),
       promptKind: alarm ? 3 : p.kind, ctx: 0, prompt: p.text,
       gc: this.mode === 9 ? { index: this.progIndex, count: names.length, progress: this.run && this.locked ? r3(this.run.progress()) : 0, prog: this.wanted, cmd: this.run && this.locked ? this.run.cmd : '' } : null,
       guide: this.guide ? { axis: this.guide.axis, target: r4(this.guide.target), dist: r4(this.guide.target - this[this.guide.axis]) } : null,
@@ -1963,7 +1991,9 @@ class GRun {
         // the last comment read so far, like kwComment in the firmware: on the same line or right before M0, never the next line
         sim.m0Msg = cutBytes(this.comment || '', MAX_PAUSE_BYTES); this.comment = null;
         if (/LIVE TOOL (AXIAL|RADIAL)/i.test(sim.m0Msg)) sim.live = true; if (/LIVE TOOL DONE/i.test(sim.m0Msg)) sim.live = false;
-        sim.hold = false; sim.hush(); this.first = true; this.rel = { x: sim.x, z: sim.z }; sim.gcPause = { x: sim.mach('x'), z: sim.mach('z') }; if (sim.tripWant) { sim.tripWant = false; sim.tripAsk = 1; } sim.on = false; sim.m0 = true; sim.mark(); return 1;
+        sim.hold = false; sim.hush(); this.first = true; this.rel = { x: sim.x, z: sim.z }; sim.gcPause = { x: sim.mach('x'), z: sim.mach('z') }; if (sim.tripWant) { sim.tripWant = false; sim.tripAsk = 1; } sim.on = false; sim.m0 = true; sim.mark();
+        if (++sim.pauseNo === 1 && sim.toolPass) { sim.toolPass = false; sim.passPause(); }
+        sim.toolPass = false; return 1;
       }
       if (op === 2 || op === 30) return 'end';
       this.fail(sim, c); return 1;
@@ -1997,7 +2027,7 @@ class GRun {
 
 // One look through a program (kwScanProgram): does it turn the spindle, the first speed, and how far X and Z go up to the first M0
 export function scanProgram(text) {
-  const o = { spindle: false, rpm: 0, hi: null, lo: null, out: null };
+  const o = { spindle: false, rpm: 0, hi: null, lo: null, out: null, ...pauseFirst(text) };
   let abs = true, inch = false, perRev = false, css = false, dir = 0, g = 0, sv = 0, cap = 0, px = null, pz = null, paused = false;
   text.split('\n').forEach((raw, i) => {
     let mx = null, mz = null, ms = null, m50 = false, g84 = false;
@@ -2017,6 +2047,34 @@ export function scanProgram(text) {
     if (mx !== null && px !== null && (!o.out || px < o.out.v)) o.out = { v: px, line: i + 1 };
   });
   return o;
+}
+
+// kwScanProgram, the pause part: does the program begin with M0, with no axis move, M3 / M4, G29 / G84 / G32, live tool or C move before it (pauseFirst), and the tool of that pause
+// from the tag right before it, (@pause tool id=T1 ...). Letters are read like the firmware reads them: capitals only, words cut at a letter, comments skipped.
+export function pauseFirst(text) {
+  const out = { pauseFirst: false, firstId: '' }, limit = Math.min(text.length, 262144);
+  let seen = false, blocked = false, axis = false, just = false, tagTool = false, tagId = '', brace = false, semi = false, cm = '', letter = '', w = '';
+  const tag = () => {
+    if (seen) return;
+    if (cm.startsWith('@pause')) { tagTool = /^@pause tool( |$)/.test(cm); tagId = ''; const m = cm.match(/ id=([A-Za-z0-9_.-]{0,15})/); if (tagTool && m) tagId = m[1]; if (cm.startsWith('@pause live')) blocked = true; }
+    if (/LIVE TOOL (AXIAL|RADIAL)/i.test(cm)) blocked = true;
+  };
+  const word = () => {
+    if (!letter) return;
+    const o = Math.trunc(parseFloat(w) || 0), ax = letter === 'X' || letter === 'Y' || letter === 'Z';
+    if (!seen && (ax || (letter === 'G' && [29, 32, 84].includes(o)) || (letter === 'M' && (o === 3 || o === 4)))) blocked = true;
+    if (ax) axis = true;
+    if (letter === 'M' && (o === 0 || o === 1) && !seen) seen = just = true;
+    letter = ''; w = '';
+  };
+  for (let i = 0; i < limit; i++) {
+    const c = text[i];
+    if (c === '\n') { word(); if (just) { just = false; out.pauseFirst = !blocked && !axis; out.firstId = out.pauseFirst && tagTool ? tagId : ''; } axis = semi = brace = false; continue; }
+    if (semi || c === '\r') continue;
+    if (brace) { if (c === ')') { brace = false; tag(); } else if (cm.length < 95) cm += c; continue; }
+    if (c === '(') { word(); brace = true; cm = ''; } else if (c === ';') { word(); semi = true; } else if (c >= 'A' && c <= 'Z') { word(); letter = c; w = ''; } else if (letter && /[-0-9.]/.test(c) && w.length < 15) w += c;
+  }
+  return out;
 }
 
 const tapOk = (fwd, back) => fwd >= 0.25 && fwd <= 20 && back >= 0 && back <= 10 && back < fwd;

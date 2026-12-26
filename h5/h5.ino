@@ -8310,6 +8310,7 @@ void applyConeRatio() {
 }
 
 void reset() {
+  kwToolInDrop(); // KW fork
   z.leftStop = LONG_MAX;
   z.nextLeftStopFlag = false;
   z.rightStop = LONG_MIN;
@@ -8451,6 +8452,7 @@ void buttonOnOffPress(bool on) {
         beep();
       } else {
         resetGcodeState();
+        kwProgBegin(); // KW fork: pierwsza pauza po slowie aplikacji o narzedziu
         setIsOnFromTask(true);
       }
     }
@@ -9854,8 +9856,9 @@ void applySettings() {
     nextConeRatioFlag = false;
   }
   if (nextIsOnFlag) {
-    setIsOnFromLoop(nextIsOn);
-    nextIsOnFlag = false;
+    bool nowOn = nextIsOn;
+    nextIsOnFlag = false;      // KW: przed wywolaniem, bo ono samo moze poprosic o isOn (przejscie pierwszej pauzy)
+    setIsOnFromLoop(nowOn);
   }
   if (nextModeFlag) {
     setModeFromLoop(nextMode);

@@ -66,7 +66,7 @@ export function pointList(app) {
   // the bar starts at this Z (the tool touched its face); returns what puts it back
   P.setFace = (z) => { const was = hold(); part.setBar({ face: r3(z) }); store(); tell(); return () => { back(was); store(); tell(); }; };
   // NEW PART and START OVER, the only things that clear the metal: a new bar of the same Ø. face = where it starts is not known any more
-  P.fresh = (face = true) => { const was = hold(); part.fresh({ keepBar: true, keepFace: !face }); store(); tell(); return () => { back(was); store(); tell(); }; };
+  P.fresh = (face = true) => { app.toolIn && app.toolIn.forget(); const was = hold(); part.fresh({ keepBar: true, keepFace: !face }); store(); tell(); return () => { back(was); store(); tell(); }; };
   const name = () => { let n = 1; while (P.pts.some((p) => p.name === `P${n}`)) n++; return `P${n}`; };
   // a new name goes along to every line and distance that is held to it. Returns '' or why not
   P.rename = (i, to) => {

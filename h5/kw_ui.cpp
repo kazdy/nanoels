@@ -1749,7 +1749,8 @@ void KwUi::drawAction(const KwUiState& s) {
       if (man) { mc = P->bg; mf = P->unset; snprintf(ms, sizeof(ms), "set SPINDLE to ELS"); }
       else if (miss || off) { mc = P->bg; mf = P->unset; snprintf(ms, sizeof(ms), "%s", miss ? "set all sizes first" : "press RESET first"); if (miss) code = 0; }
       else if (need) { mc = P->bg; mf = P->unset; code = 0; snprintf(ms, sizeof(ms), "choose how much first"); }
-      else if (check) snprintf(ms, sizeof(ms), prog ? "press again to run" : "moves now");
+      else if (check) snprintf(ms, sizeof(ms), prog ? s.progToolIn ? "cuts now" : s.progPause ? "goes to the pause" : "press again to run" : "moves now");
+      else if (prog && (s.progToolIn || s.progPause) && !s.progChuck) snprintf(ms, sizeof(ms), "%s", s.progToolIn ? "cuts now" : "goes to the pause");      // the first pause: what the next START does
       else if (pm || prog) snprintf(ms, sizeof(ms), "1st press: check, 2nd: run");
       else snprintf(ms, sizeof(ms), "%s", s.mode == 1 ? (s.duprDu >= 0 ? "feeds to the centre" : "feeds outward") : s.duprDu >= 0 ? "feeds to the chuck" : s.mode == 0 ? "feeds to the tailstock" : "");
       bool plain = !prompt[0] || !strcmp(prompt, "Ready") || (s.done == 2 && begins(prompt, "One pass")) || (pbq && (begins(prompt, "Next pass") || begins(prompt, "Last pass")));
@@ -1762,7 +1763,10 @@ void KwUi::drawAction(const KwUiState& s) {
         char rn[40];
         snprintf(rn, sizeof(rn), "Run %s?", s.gcodeName);
         if (kwTextW(KW_F_M, rn) > 276) snprintf(rn, sizeof(rn), "Run it?");
-        if (!s.progNeedsSpindle) { snprintf(small, sizeof(small), "is the way clear?"); snprintf(big, sizeof(big), "%s", rn); }
+        const char* pid = s.progId ? s.progId : "";
+        if (s.progToolIn) { snprintf(big, sizeof(big), "%s %s is in: it cuts now", rn, pid); if (s.progNeedsSpindle) { if (s.progRpm > 0) snprintf(small, sizeof(small), "the chuck will turn at %d", s.progRpm); else snprintf(small, sizeof(small), "no speed: use SPEED knob"); } }
+        else if (s.progPause) { if (pid[0]) snprintf(big, sizeof(big), "%s START asks for %s", rn, pid); else snprintf(big, sizeof(big), "%s START goes to the pause", rn); snprintf(small, sizeof(small), "the chuck stays off"); }
+        else if (!s.progNeedsSpindle) { snprintf(small, sizeof(small), "is the way clear?"); snprintf(big, sizeof(big), "%s", rn); }
         else if (s.progRpm > 0) snprintf(big, sizeof(big), "%s The chuck will turn at %d", rn, s.progRpm);
         else snprintf(big, sizeof(big), "No speed in the program: use SPEED knob");
       }

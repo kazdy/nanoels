@@ -191,7 +191,7 @@ function compare(f, st, path, loose, cmd) {
   for (const k of ['x', 'z']) if (a.zero[k] !== st.zero[k]) dif(`zero.${k}`, a.zero[k], st.zero[k]);
   if (!!a.zero.skip !== !!st.zero.skip) dif('zero.skip', a.zero.skip, st.zero.skip);
   if (JSON.stringify(a.latch ?? null) !== JSON.stringify(st.latch ?? null)) dif('latch', a.latch, st.latch);
-  for (const k of ['spindle', 'rpm']) if (a.prg[k] !== st.prg[k]) dif(`prg.${k}`, a.prg[k], st.prg[k]);
+  for (const k of ['spindle', 'rpm', 'pause', 'id', 'toolIn', 'chuck']) if (a.prg[k] !== st.prg[k]) dif(`prg.${k}`, a.prg[k], st.prg[k]);
   for (const k of ['auto', 'run', 'perm', 'wait']) if (a.sp[k] !== st.sp[k]) dif(`sp.${k}`, a.sp[k], st.sp[k]);
   if (!!a.tap !== !!st.tap) dif('tap', a.tap, st.tap); else if (a.tap) { for (const k of ['fwd', 'back', 'rpm', 'left', 'stuck', 'ask']) if (a.tap[k] !== st.tap[k]) dif(`tap.${k}`, a.tap[k], st.tap[k]); for (const k of ['len', 'turns']) if (!near(a.tap[k], st.tap[k])) dif(`tap.${k}`, a.tap[k], st.tap[k]); if (!near(a.tap.at, st.tap.at, running ? 0.6 : 0.35)) dif('tap.at', a.tap.at, st.tap.at); if (!running) for (const k of ['phase', 'go']) if (a.tap[k] !== st.tap[k]) dif(`tap.${k}`, a.tap[k], st.tap[k]); }
   if (!!a.gc !== !!st.gc || (a.gc && (a.gc.prog !== st.gc.prog || a.gc.count !== st.gc.count))) dif('gc', a.gc, st.gc);

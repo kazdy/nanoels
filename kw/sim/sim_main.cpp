@@ -74,6 +74,7 @@ static void dump(const std::string& path) {
           s.done, s.takeDu, s.note, s.ratioSet, s.pickLeft, s.sharp, s.finishDu, s.maxRpm, s.nowMs, s.progPm, s.end, s.hasLim[0], s.hasLim[1], s.hasLim[2], s.limDu[0], s.limDu[1], s.limDu[2],
           s.limitsOk, s.zeroXOk, s.zeroZOk, s.taperSteps, s.cutoff, s.bladeDu, s.peckDu, s.partLenDu, s.edgeTail, s.progNeedsSpindle, s.progRpm, s.needReset);
   fprintf(j, "\"tapFwd\":%d,\"tapBack\":%d,\"tapRpm\":%d,\"tapLenDu\":%ld,\"tapTurns\":%d,\"tapAt\":%d,\"tapPhase\":%d,\"tapHold\":%d,\"tapLeft\":%d,\"tapAsk\":%d,", s.tapFwd, s.tapBack, s.tapRpm, s.tapLenDu, s.tapTurns, s.tapAt, s.tapPhase, s.tapHold, s.tapLeft, s.tapAsk);
+  fprintf(j, "\"progPause\":%d,\"progToolIn\":%d,\"progChuck\":%d,\"progId\":%s,", s.progPause, s.progToolIn, s.progChuck, q(s.progId).c_str());
   fprintf(j, "\"passLimDu\":[%ld,%ld],\"alu\":%d,\"stillDu\":%ld,", s.passLimDu[0], s.passLimDu[1], s.alu, s.stillDu);
   fprintf(j, "\"scMm\":[%d,%d],\"scRev\":[%d,%d],\"scSep\":%d,\"scLimDu\":%ld,\"scWait\":%d,", s.scMm[0], s.scMm[1], s.scRev[0], s.scRev[1], s.scSep, s.scLimDu, s.scWait);
   fprintf(j, "\"state\":%s,\"pbp\":%d,\"pbpN\":%d,\"pbpTakeDu\":%ld,\"pbpAtDu\":%ld,\"pbpNextDu\":%ld,\"pbpSuggestDu\":%ld,\"pbpHasNext\":%d,\"pbpLast\":%d,", q(s.state).c_str(), s.pbp, s.pbpN, s.pbpTakeDu, s.pbpAtDu, s.pbpNextDu, s.pbpSuggestDu, s.pbpHasNext, s.pbpLast);
@@ -357,9 +358,17 @@ static void programs() {
   s.progPage = 0; for (int i = 0; i < 8; i++) s.progs[i] = names[i];
   shot("63-programs"); expect(ui.page() == KwUi::PROGS && tap(200, 330) == KW_PROG + 4, "choose a program");
   s.gcodeName = "bushing-d24"; s.progIndex = 1; s.gcodeCmd = ""; s.rpm = 900; say("Ready"); shot("21-program-ready");
-  s.setupIndex = 2; s.progNeedsSpindle = true; s.progRpm = 1500; say("Run bushing-d24?", KW_P_ASK); shot("21-program-confirm"); s.progRpm = 0; shot("21-program-confirm-no-speed"); s.progNeedsSpindle = false; shot("21-program-confirm-no-spindle"); s.progNeedsSpindle = true; s.progRpm = 1500;
+  s.progId = ""; s.setupIndex = 2; s.progNeedsSpindle = true; s.progRpm = 1500; say("Run bushing-d24?", KW_P_ASK); shot("21-program-confirm"); s.progRpm = 0; shot("21-program-confirm-no-speed"); s.progNeedsSpindle = false; shot("21-program-confirm-no-spindle"); s.progNeedsSpindle = true; s.progRpm = 1500;
   s.setupIndex = 0; s.needReset = true; say("Machine is off: press RESET", KW_P_WARN); shot("21-program-machine-off"); s.needReset = false; s.spinManual = true; say("Set SPINDLE to ELS", KW_P_WARN); shot("21-program-manual"); s.spinManual = false; s.setupIndex = 2;
   s.gcodeName = names[3]; say("Run handle-long-with-a-really-long-name-40c?", KW_P_ASK); shot("21-program-confirm-long"); s.gcodeName = "bushing-d24"; s.setupIndex = 0;
+  // the first pause: what the nearest START does (prg.pause / toolIn / chuck of the status, the sentence is the ELS's own)
+  s.progNeedsSpindle = true; s.progRpm = 600; s.progId = "T1";
+  s.progPause = true; say("START asks for T1, the chuck stays off"); shot("21-program-pause-first");
+  s.progToolIn = true; say("T1 is in: START cuts now. The chuck will turn at 600"); shot("21-program-tool-in");
+  s.progToolIn = false; s.progChuck = true; say("START says the chuck limit is not set, the next START asks for T1, the chuck stays off"); shot("21-program-pause-first-chuck");
+  s.progChuck = false; s.setupIndex = 2; say("Run bushing-d24? START asks for T1, the chuck stays off", KW_P_ASK); shot("21-program-pause-first-asked");
+  s.progToolIn = true; say("Run bushing-d24? T1 is in: START cuts now. The chuck will turn at 600", KW_P_ASK); shot("21-program-tool-in-asked");
+  s.progToolIn = s.progPause = false; s.progId = ""; s.setupIndex = 0; say("Ready");
   s.on = true; s.override = 115; s.progPm = 0; s.gcodeCmd = "G0 X26 Z2"; say(s.gcodeCmd); ui.render(s); s.nowMs += 192000; s.progPm = 423; s.gcodeCmd = "G1 X24.000 Z-18.500 F0.1"; say(s.gcodeCmd); toolAt(24, 11.3); shot("22-program-running");
   inc("program-line", [] { s.gcodeCmd = "G1 X25.200 Z-18.500"; s.prompt = s.gcodeCmd; s.x.posDu = -126000; });
   s.hold = 2; say("Paused", KW_P_ASK); shot("22-program-paused"); s.needReset = true; s.rpm = 0; say("Spindle off: press RESET", KW_P_ASK); shot("22-program-paused-off"); s.needReset = false; say("F/0/R was moved. START continues", KW_P_ASK); shot("22-program-paused-moved"); s.rpm = 900; s.hold = 0;

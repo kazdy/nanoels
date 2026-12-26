@@ -96,6 +96,8 @@ char kwProgCharAt(size_t i);
 void kwCommentChar(char c);                            // taskGcode: znaki komentarza (0 = poczatek)
 void kwGcodePause();                                   // M0/M1
 bool kwGcodeOnOff(bool on);                            // buttonOnOffPress: obsluga pauzy
+void kwProgBegin();                                    // buttonOnOffPress: program rusza (pierwsza pauza moze byc miniona)
+void kwToolInDrop();                                   // reset(): aplikacja musi powiedziec o narzedziu jeszcze raz
 bool kwFlashWriteAllowed();                            // saveGcode(): zapis programow tylko gdy maszyna stoi
 bool kwFeedPerRevSet(float feed);                      // setFeedRate(): w G95 zapamietuje F jako mm/obr
 void kwSetFeedMode(bool perRev);                       // G94/G95

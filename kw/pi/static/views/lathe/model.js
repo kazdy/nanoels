@@ -7,6 +7,14 @@ export { MODE, passMode, cycleFields };
 export const num = (v, d = 3) => (Number.isFinite(v) ? (Math.abs(v) < 0.5 * 10 ** -d ? 0 : v).toFixed(d).replace('-', '−') : '');
 export const short = (v, d = 3) => (Number.isFinite(v) ? num(v, d).replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, '') || '0' : '');
 export const dia = (r) => 2 * Math.abs(r);
+// What the nearest START does for a program that begins with a pause, in the words of the ELS (kwToolInSays / kwPauseSays in h5/kw_glue.h), from prg.* of the status:
+// pause = it begins with M0, id = the tool of that pause, toolIn = the ELS holds the word "it is in and touched", chuck = the first START only says that no chuck limit is set. '' = another program.
+export function pauseWords(st) {
+  const S = st && st.prg; if (!S || !S.pause) return '';
+  const ask = S.id ? `asks for ${S.id}, the chuck stays off` : 'goes to the pause, the chuck stays off';
+  if (S.toolIn) return S.chuck ? `${S.id} is in. START says the chuck limit is not set, the next START cuts` : `${S.id} is in: START cuts now${S.spindle ? `. ${S.rpm > 0 ? `The chuck will turn at ${S.rpm}` : 'No speed in the program: use SPEED knob'}` : ''}`;
+  return S.chuck ? `START says the chuck limit is not set, the next START ${ask}` : `START ${ask}`;
+}
 export const stopOf = (st, k) => { const a = st && st[k[0]], v = a ? a[k === 'zl' || k === 'xi' ? 'stopA' : 'stopB'] : null; return v === undefined ? null : v; };
 export const SIDE = { zr: ['z', 'b'], zl: ['z', 'a'], xo: ['x', 'b'], xi: ['x', 'a'] };
 export const KEYS = ['zr', 'zl', 'xo', 'xi'];
@@ -134,6 +142,7 @@ function describeBase(st, connected = true, x = {}) {
   if (st.mode === MODE.PROGRAM) {
     const n = progTitle(st); if (!n) return D('IDLE', 'idle', 'START does nothing yet: choose a program first'); const zero = zeroLine(st); if (zero) return zero;
     if (S.wait && st.setup >= 2) return D('READY', 'ready', `${spin}, then START runs ${n}`, 'warn');
+    const pw = pauseWords(st); if (pw) return D('READY', 'ready', pw, st.setup >= 2 ? 'ask' : '');
     return D('READY', 'ready', st.setup >= 2 ? `START runs ${n} now` : `START asks first, then it runs ${n}`);
   }
   if (st.mode === MODE.TAP) return tapLine(st);

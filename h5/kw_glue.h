@@ -38,7 +38,7 @@ static bool kwCutoff = false, kwEdgeTail = false;                   // MODE_CUT 
 static long kwCutLenDu = -1, kwBladeDu = 20000, kwPeckDu = 0;       // CUTOFF: dlugosc czesci, ostrze 2 mm, wiercenie co ile
 static long kwPassLimDu[2] = {40000, 60000};   // bezpiecznik glebokosci: najwiecej Ø na jedno przejscie, stal i aluminium (Face: polowa, mm)
 static bool kwAlu = false;                     // robota z Pi mowi: aluminium; bez tego wartosc dla stali
-struct KwScan { bool spindle; int rpm; bool any[2]; long hi, lo, out; int hiLine, loLine, outLine; };   // wybrany program: wrzeciono i zasieg do pierwszego M0
+struct KwScan { bool spindle; int rpm; bool any[2]; long hi, lo, out; int hiLine, loLine, outLine; bool pauseFirst; char firstId[16]; };   // wybrany program: wrzeciono i zasieg do pierwszego M0; pauseFirst = zaczyna sie od M0 bez ruchu, wrzeciona, narzedzia live, C i G84.1; firstId = narzedzie z (@pause tool id=..) tej pauzy
 static KwScan kwScan = {};
 // TAP / DIE (tryb 13 i G84.1): liczy i prowadzi KwTap w watku plytki KW-IO, tu sa nastawy i rozmowa z operatorem
 static KwTapSet kwTapSet = {2, 0.5f, 60, 0, false, false};       // turns liczy sie przy STARCIE z dlugosci i skoku
@@ -143,6 +143,15 @@ static bool kwLatchOn = false;
 static long kwLatchAt = 0, kwLatchOrg = 0;
 static volatile bool kwZeroSkip = false;                 // SKIP: "I know, the bar is not touched" (until the X zero is set)
 static bool kwChuckSaid = false;                         // "No chuck limit set" is said once
+static bool kwChuckJust = false;                         // ... i wlasnie teraz: pierwszy START tylko to mowi i pyta "Run X?"
+// Narzedzie pierwszej pauzy jest zalozone i dotkniete (aplikacja mowi, ELS sprawdza program i id). Gasnie przy kazdym starcie, innym
+// wyborze, wgraniu, skasowaniu, nowym zerze X albo Z, resecie, E-STOP, alarmie, zmianie trybu i utracie Pi.
+static volatile bool kwToolIn = false;
+static long kwToolInOrg[2] = {0, 0};
+static uint32_t kwToolInGen = 0;                         // kwProgGen z chwili, gdy ELS to przyjal: wgranie albo skasowanie czegokolwiek je zmienia
+static bool kwToolPass = false;                          // ten przebieg przechodzi nad pierwsza pauza
+static volatile bool kwPassWant = false;                      // petla ruchu ma przejsc pierwsza pauze, gdy zatrzyma maszyne
+static int kwPauseNo = 0;                                // ktora to pauza od startu programu
 static volatile int kwLimHit = 0;                        // joystick stanal na granicy: 1 + numer
 static long kwFrame(Axis* a) { return a->posGlobal - a->motorPos; }      // pos + kwFrame = miejsce, ktorego nie ruszaja zera ani markOrigin
 static bool kwLimHas(int i) { return kwLimAt[i] != LONG_MIN; }
@@ -229,7 +238,7 @@ struct KwCycle {
 static KwCycle kwCycle;
 static volatile bool kwSetupPending = false;
 // {"t":"stopset"} i {"t":"pos"}: wykonuje watek klawiatury, w kolejnosci z innymi akcjami
-struct KwStopCmd { uint8_t num; long id; int8_t i; bool clear, here; long du; long du2; };   // i: 0..3 ogranicznik, 4 X tutaj, 5 Z tutaj, 10..12 granica maszyny, 20 miejsce TOOL AWAY (du = Ø, du2 = Z)
+struct KwStopCmd { uint8_t num; long id; int8_t i; bool clear, here; long du; long du2; char name[44]; char tool[16]; };   // i: 0..3 ogranicznik, 4 X tutaj, 5 Z tutaj, 10..12 granica maszyny, 20 miejsce TOOL AWAY (du = Ø, du2 = Z), 21 narzedzie pierwszej pauzy jest zalozone (name, tool)
 static QueueHandle_t kwStopQ = NULL;
 
 // Zmiany z watkow (skok, ograniczniki, tryb...) wykonuje petla ruchu. Kazda akcja czeka, az petla je przyjmie: ograniczniki
@@ -238,7 +247,8 @@ static void kwHush();
 static bool kwNextPending() {
   return nextModeFlag || nextDuprFlag || nextStartsFlag || nextConeRatioFlag || nextIsOnFlag || z.nextLeftStopFlag || z.nextRightStopFlag || x.nextLeftStopFlag || x.nextRightStopFlag;
 }
-static void kwFlush() { for (unsigned long t = millis(); kwNextPending() && millis() - t < 200;) taskYIELD(); }
+static bool kwInLoop = false;                            // kod idzie z petli ruchu: ona sama przyjmuje komendy, wiec czekanie na nia zawiesiloby ja
+static void kwFlush() { for (unsigned long t = millis(); !kwInLoop && kwNextPending() && millis() - t < 200;) taskYIELD(); }
 
 // cel prowadzenia (indeks 0 = X, 1 = Z), pozycja w krokach jak Axis.pos
 static volatile bool kwGuideOn[2] = {false, false};
@@ -549,6 +559,7 @@ bool kwMovePast(long xTo, long zTo) {
 // Program zatrzymany z watku G-code: poczekaj, az petla to przyjmie, inaczej ruszylaby jeszcze nastepna linia.
 static void kwWaitOff() { for (unsigned long t = millis(); isOn && millis() - t < 200;) taskYIELD(); }
 
+bool kwGcodeOnOff(bool on);
 void kwGcodePause() {
   if (kwCommentOld) kwPauseMsg[0] = 0; else memcpy(kwPauseMsg, kwComment, sizeof(kwPauseMsg));
   kwHold = false;
@@ -558,9 +569,13 @@ void kwGcodePause() {
   kwGcPauseX = x.posGlobal; kwGcPauseZ = z.posGlobal;
   if (kwTripWant) { kwTripWant = false; kwTripAsk = 1; }      // TOOL AWAY tuz przed pauza: noz juz stoi, wiec pyta
   kwPaused = true;
+  // Narzedzie zalozone i dotkniete: pierwsza pauza nie czeka, START w pauzie robi to samo. Robi to petla ruchu zaraz po tym, jak
+  // zatrzyma maszyne (kwOnOff, kwPaused jeszcze true): stad nie ma chwili z isOn=false i kwPaused=false, ktora konczylaby prace.
+  kwPassWant = ++kwPauseNo == 1 && kwToolPass;
+  kwToolPass = false;
   setIsOnFromTask(false);
   kwWaitOff();
-  beepFlag = true;
+  if (!kwPassWant) beepFlag = true;
 }
 
 // Jak skonczyla sie praca. Wolane z petli ruchu przy kazdej zmianie isOn, wiec krotkie programy i bledy w pierwszej linii tez sie licza.
@@ -594,10 +609,12 @@ static long kwPbpSuggest(long depthDu);
 static void kwPbpEnd(bool run, long done, int n, bool ok);
 static bool kwGcTripping() { return mode == MODE_GCODE && (kwAwayOn || kwTripOn || kwTripBack); }
 static void kwFinish() {
+  kwPassWant = false;
   if (kwGcTripping() && kwEndNext == KW_END_ESTOP) kwWayGone = KW_WAY_ESTOP;
   kwTripOn = kwAwayOn = kwTripWant = kwTripBack = kwTripRedo = kwGrooveZ = false; kwTripAsk = 0; kwGcWant = 0;
   kwEnd = kwEndNext == KW_END_NONE ? KW_END_STOPPED : kwEndNext;
   kwEndNext = KW_END_NONE;
+  kwToolPass = false;
   kwThreadOut = kwThreadRedo = kwResume = kwHold = kwCycleHeld = false;
   bool run = kwPbpRun;
   long done = kwPbpDoneDu;
@@ -612,6 +629,7 @@ static void kwFinish() {
 void kwOnOff(bool on, bool was) {
   if (on) {
     if (kwResume) { kwResume = false; return; }          // dalej po M0
+    kwToolIn = false; if (mode != MODE_GCODE) kwToolPass = false;
     kwEndNext = KW_END_NONE; kwWayGone = NULL; kwTripAsk = 0; kwTripWant = kwTripRedo = false;
     if (kwTripNext) {                                      // TOOL AWAY ze stojacej maszyny: sam odjazd, robota zostaje jak byla
       kwTripNext = false; kwWayStep = 0; kwTripOn = true;
@@ -639,6 +657,10 @@ void kwOnOff(bool on, bool was) {
     kwManThreadOn();
   } else if (kwTripOn && mode != MODE_GCODE) kwTripOver();
   else if (was && !kwPaused) kwFinish();
+  if (!on && kwPassWant) {                                 // przejscie pierwszej pauzy (patrz kwGcodePause)
+    kwPassWant = false;
+    if (kwPaused) { kwInLoop = true; kwGcodeOnOff(true); kwInLoop = false; if (kwPaused) beepFlag = true; }      // Carriage Lock itp.: stoi w pauzie i mowi dlaczego
+  }
 }
 
 bool kwGcodeOnOff(bool on) {
@@ -678,6 +700,16 @@ static void kwSpinHwWrite(float rpm) { kwIoRpm = rpm; }
 static bool kwSpinAuto() { return !kwIoOk || kwIoGet().autoMode; }
 // Pilz nieuzbrojony albo alarm serwa: naped osi nie dziala, wiec zadnych krokow (zgubilyby pozycje).
 bool kwIoBlocked() { if (!kwIoOk) return false; KwIoState s = kwIoGet(); return !s.pilz || s.alarm; }
+static bool kwToolInGone() {
+  return kwV2Mask == 0 || millis() - kwLastPing > 3000 || !kwActive || mode != MODE_GCODE || isOn || kwPaused || kwEstopText() || kwIoBlocked() || (kwIoOk && (kwIoGet().spin.reset || kwIoGet().spin.stop)) || kwToolInGen != kwProgGen || x.originPos != kwToolInOrg[0] || z.originPos != kwToolInOrg[1];
+}
+void kwToolInDrop() { kwToolIn = false; }
+// buttonOnOffPress(): program begins. The word of the app is used once, here; the first pause then does what START in it does.
+void kwProgBegin() {
+  kwPauseNo = 0;
+  if (kwToolIn && kwToolInGone()) kwToolIn = false;
+  kwToolPass = kwToolIn && kwActive && kwScan.pauseFirst;
+}
 // Cykl z przejsciami (TURN, FACE, CUT, THREAD): PAUZA zatrzymuje posuw od razu, START rusza z tego samego miejsca. Tylko gwint konczy
 // najpierw przejscie i czeka z wycofanym nozem, bo zatrzymanie w srodku zepsuloby zwoje. modeTurn / modeCut pytaja tutaj.
 bool kwCycleHold() { kwCycleHeld = kwHold && mode != MODE_GCODE; return kwCycleHeld; }
@@ -961,6 +993,7 @@ static bool kwZeroRefused(int kind) {
 // The order of table B: the first thing that stops START is said, nothing changes. A refusal never changes a state.
 bool kwStartRefused() {
   if (isOn || kwPaused) return false;
+  if (!kwQuiet()) kwChuckJust = false;
   const int kind = kwKindNow();
   if (kwEstopText() && kwCond(KW_C_ESTOP, kind, kwEstopText())) return true;
   if (kwModeDenied(mode)) return true;       // dzwignia MODE nie pasuje do trybu: nic nie rusza
@@ -990,7 +1023,7 @@ bool kwStartRefused() {
   if (kwActive && kwZeroRefused(kind)) return true;
   if (kwActive && (isPassMode() || mode == MODE_GCODE) && !kwLimHas(0) && !kwChuckSaid) {      // AUTO only, said once; MANUAL says nothing about limits
     kwCond(KW_C_CHUCK, kind);
-    if (!kwQuiet()) kwChuckSaid = true;
+    if (!kwQuiet()) kwChuckSaid = kwChuckJust = true;
   }
   if (kwActive && mode == MODE_CUT && kwCutoff && kwCutLenDu < 0) { kwSay("How long is the part? Type it"); return true; }
   if (kwActive && mode == MODE_CONE && (!kwRatioSet || coneRatio <= 0)) { kwSay("Which taper? Pick one first"); return true; }
@@ -1309,6 +1342,7 @@ void kwKeypadTick() {
     else if (x.originPos != kwLatchOrg) kwLatchDrop("X was set again");
     else if (x.disabled && !kwScale[0].on) kwLatchDrop("X may have moved");
   }
+  if (kwToolIn && kwToolInGone()) kwToolIn = false;
   if (kwPaused && mode != MODE_GCODE) kwPaused = false;
   kwModeSync();
   kwManTick();
@@ -2267,6 +2301,16 @@ static void kwProgList(KwUiState* s) {
 static void kwStopApply() {
   KwStopCmd c;
   while (kwStopQ && xQueueReceive(kwStopQ, &c, 0) == pdTRUE) {
+    if (c.i == 21) {                          // {"t":"toolin"}: aplikacja mowi, ze narzedzie pierwszej pauzy jest zalozone i dotkniete; ELS sprawdza program i id
+      if (!c.name[0]) { kwToolIn = false; kwReply(c.num, c.id, NULL); continue; }
+      if (kwLocked()) { kwReply(c.num, c.id, "mode is on"); continue; }
+      kwFlush();
+      const char* no = kwEstopText() ? kwEstopText() : !kwActive || mode != MODE_GCODE || strcmp(c.name, kwProgWanted) ? "not the chosen program" : !kwScan.pauseFirst || !c.tool[0] || strcmp(c.tool, kwScan.firstId) ? "the first pause is not for this tool" : NULL;
+      kwToolIn = !no;                         // w watpliwosci: nie
+      if (!no) { kwToolInOrg[0] = x.originPos; kwToolInOrg[1] = z.originPos; kwToolInGen = kwProgGen; }
+      kwReply(c.num, c.id, no);
+      continue;
+    }
     if (c.i == 20) {                          // TOOL AWAY: here, typed (Ø, Z) or cleared
       if (kwLocked() && !kwPaused) { kwReply(c.num, c.id, "mode is on"); continue; }
       if (c.clear) { kwParkKey(false); kwReply(c.num, c.id, NULL); }
@@ -2565,7 +2609,10 @@ static void kwSetupApply() {
 // Wolane z buttonOnOffPress, gdy ogranicznikow nie brakuje. Drugi START rusza.
 bool kwSkipSetup() {
   if (kwActive && mode == MODE_GCODE && !kwProgWanted[0]) { kwSay("Choose a program first"); return true; }
-  if (kwActive && mode == MODE_GCODE && setupIndex < 2) { setupIndex = 2; return true; }   // program widac na ekranie
+  if (kwActive && mode == MODE_GCODE && setupIndex < 2) {                      // program widac na ekranie
+    if (kwScan.pauseFirst && !kwChuckJust) { setupIndex = 2; return false; }  // zaczyna sie od pauzy: bez pytania prosto do niej (albo, gdy narzedzie jest, ja mija); START ruszy
+    setupIndex = 2; return true;
+  }
   if (mode == MODE_TAP && setupIndex == 0 && !inNumpad) { kwTapAsk = false; setupIndex = 1; return true; }
   if (!kwActive || !isPassMode() || setupIndex != 0 || inNumpad) return false;
   if (mode == MODE_THREAD) setConeRatio(0);
@@ -2599,10 +2646,32 @@ static void kwScanProgram() {
   char w[16], letter = 0;
   int wn = 0;
   float vx = 0, vz = 0, vs = 0; bool mx = false, mz = false, ms = false; int m0 = 0;
+  bool seen = false, blocked = false, axis = false, tagTool = false, justSeen = false;   // pierwsza pauza: widziana, cos przed nia rusza / wlacza, os w tej linii, tag (@pause tool)
+  char cm[96], tagId[16] = "";
+  int cn = 0;
+  auto oneTag = [&]() {                                  // komentarz skonczony: tag pauzy albo narzedzie live przed pierwszym M0
+    cm[cn] = 0;
+    if (seen) return;
+    if (!strncmp(cm, "@pause", 6)) {
+      tagTool = !strncmp(cm, "@pause tool", 11) && (cm[11] == 0 || cm[11] == ' ');
+      tagId[0] = 0;
+      const char* q = strstr(cm, " id=");
+      if (tagTool && q) { int k = 0; for (q += 4; (isalnum((unsigned char) *q) || *q == '_' || *q == '-' || *q == '.') && k < 15; q++) tagId[k++] = *q; tagId[k] = 0; }
+      if (!strncmp(cm, "@pause live", 11)) blocked = true;
+    }
+    if (strstr(cm, "LIVE TOOL AXIAL") || strstr(cm, "LIVE TOOL RADIAL") || strstr(cm, "live tool axial") || strstr(cm, "live tool radial")) blocked = true;
+  };
   auto oneWord = [&]() {
     if (!letter) return;
     w[wn] = 0;
     float v = atof(w);
+    if (!seen) {
+      if (letter == 'X' || letter == 'Y' || letter == 'Z') blocked = true;
+      else if (letter == 'G' && ((int) v == 29 || (int) v == 84 || (int) v == 32)) blocked = true;
+      else if (letter == 'M' && ((int) v == 3 || (int) v == 4)) blocked = true;
+    }
+    if (letter == 'X' || letter == 'Y' || letter == 'Z') axis = true;
+    if (letter == 'M' && ((int) v == 0 || (int) v == 1) && !seen) { seen = justSeen = true; }
     if (letter == 'G') { int o = (int) v; if (o == 0 || o == 1 || o == 32) g = o; else if (o == 20 || o == 21) inch = o == 20; else if (o == 90 || o == 91) abs = o == 90; else if (o == 94 || o == 95) perRev = o == 95; else if (o == 96 || o == 97) css = o == 96; else if (o == 50) m0 = 50; else if (o == 84) m0 = 84; }
     else if (letter == 'M') { int o = (int) v; if (o == 3 || o == 4 || o == 5) { dir = o; if (o == 5) sv = 0; else kwScan.spindle = true; } else if (o == 0 || o == 1) paused = true; }
     else if (letter == 'X') { vx = v; mx = true; } else if (letter == 'Z') { vz = v; mz = true; } else if (letter == 'S') { vs = v; ms = true; }
@@ -2610,6 +2679,8 @@ static void kwScanProgram() {
   };
   auto endLine = [&]() {
     oneWord();
+    if (justSeen) { justSeen = false; kwScan.pauseFirst = !blocked && !axis; snprintf(kwScan.firstId, sizeof(kwScan.firstId), "%s", kwScan.pauseFirst && tagTool ? tagId : ""); }
+    axis = false;
     if (m0 == 84) { kwScan.spindle = true; if (!kwScan.rpm) kwScan.rpm = ms ? (int) vs : 60; sv = 0; dir = 5; }
     else if (ms) { if (m0 == 50) cap = vs; else sv = vs; }
     float u = inch ? 254000.0 : 10000.0;
@@ -2631,15 +2702,29 @@ static void kwScanProgram() {
     char c = kwProgCharAt(i);
     if (c == '\n') { endLine(); continue; }
     if (semi || c == '\r') continue;
-    if (brace) { if (c == ')') brace = false; continue; }
-    if (c == '(') { oneWord(); brace = true; }
+    if (brace) { if (c == ')') { brace = false; oneTag(); } else if (cn < 95) cm[cn++] = c; continue; }
+    if (c == '(') { oneWord(); brace = true; cn = 0; }
     else if (c == ';') { oneWord(); semi = true; }
     else if (c >= 'A' && c <= 'Z') { oneWord(); letter = c; wn = 0; }
     else if (letter && ((c >= '0' && c <= '9') || c == '-' || c == '.') && wn < 15) w[wn++] = c;
   }
 }
+// What the nearest START does for a program that begins with a pause. The same words on the big screen (prg.pause / id / toolIn / chuck).
+static String kwProgSpinSays() { return !kwScan.spindle ? String("") : kwScan.rpm > 0 ? String("The chuck will turn at ") + String(kwScan.rpm) : String("No speed in the program: use SPEED knob"); }
+static String kwToolInSays() {
+  String t = kwScan.firstId;
+  if (kwActive && !kwLimHas(0) && !kwChuckSaid) return t + " is in. START says the chuck limit is not set, the next START cuts";
+  return t + " is in: START cuts now" + (kwScan.spindle ? String(". ") + kwProgSpinSays() : String(""));
+}
+static String kwPauseSays() {
+  String t = kwScan.firstId[0] ? String("START asks for ") + kwScan.firstId + ", the chuck stays off" : String("START goes to the pause, the chuck stays off");
+  if (kwActive && !kwLimHas(0) && !kwChuckSaid) return String("START says the chuck limit is not set, the next START ") + (kwScan.firstId[0] ? String("asks for ") + kwScan.firstId + ", the chuck stays off" : String("goes to the pause, the chuck stays off"));
+  return t;
+}
+static String kwStartSays(const char* lead) { return !kwScan.pauseFirst ? String("") : String(lead) + (kwToolIn ? kwToolInSays() : kwPauseSays()); }
 static void kwChooseProgram(const String& name) {
   if (mode != MODE_GCODE && kwModeDenied(MODE_GCODE)) return;
+  kwToolIn = false;
   if (mode != MODE_GCODE) kwGoJob(MODE_GCODE, false);
   setupIndex = 0;
   gcodeProgramCount = getGcodeProgramCount();
@@ -2958,14 +3043,16 @@ static String kwBuildPrompt(long numpadResult, bool spindleStopped, int pitchDir
       *ctx = KW_CTX_NONE;
       if (kwActive && kwProgWanted[0]) {
         r = String("Run ") + kwProgWanted + "?";
-        if (kwScan.spindle) r += kwScan.rpm > 0 ? " The chuck will turn at " + String(kwScan.rpm) : String(" No speed in the program: use SPEED knob");
+        if (kwScan.pauseFirst && kwToolIn) r += String(" ") + kwToolInSays();
+        else if (kwScan.pauseFirst) r += String(" ") + kwPauseSays();
+        else if (kwScan.spindle) r += kwScan.rpm > 0 ? " The chuck will turn at " + String(kwScan.rpm) : String(" No speed in the program: use SPEED knob");
         *kind = KW_P_ASK;
       }
       else if (kwSpinOff()) { r = kwSpinHint(); *kind = KW_P_WARN; }
       else if (spindleStopped) { r = "Start the spindle"; *kind = KW_P_WARN; }
       else { r = "Start?"; *kind = KW_P_ASK; }
     } else {
-      r = !kwActive ? "START: select program" : kwErrText[0] ? kwErrText : gcodeProgramCount == 0 ? "No programs yet" : !kwProgWanted[0] ? "Choose a program" : kwEnd == KW_END_DONE ? "Finished" : kwEnd == KW_END_ESTOP ? "Ended by E-STOP: touch off again" : kwEnd == KW_END_STOPPED ? "Stopped before the end" : "Ready";
+      r = !kwActive ? "START: select program" : kwErrText[0] ? kwErrText : gcodeProgramCount == 0 ? "No programs yet" : !kwProgWanted[0] ? "Choose a program" : kwEnd == KW_END_DONE ? String("Finished") + kwStartSays(". ") : kwEnd == KW_END_ESTOP ? "Ended by E-STOP: touch off again" : kwEnd == KW_END_STOPPED ? String("Stopped before the end") + kwStartSays(". ") : kwScan.pauseFirst ? kwStartSays("") : "Ready";
       if (kwErrText[0] || kwEnd == KW_END_ESTOP) *kind = KW_P_WARN;
     }
   } else if (mode == MODE_TAP) {
@@ -3199,6 +3286,8 @@ void kwUiTick() {
   s.scSep = kwScaleSep; s.scNut = kwScaleNut; s.scLimDu = kwScaleLimDu; s.scWait = kwScaleWait;
   s.taperSteps = kwSteps; s.cutoff = kwCutoff && mode == MODE_CUT; s.bladeDu = kwBladeDu; s.peckDu = kwPeckDu; s.partLenDu = kwCutLenDu; s.edgeTail = kwEdgeTail;
   s.progNeedsSpindle = mode == MODE_GCODE && kwProgWanted[0] && kwScan.spindle; s.progRpm = s.progNeedsSpindle ? kwScan.rpm : 0;
+  s.progPause = kwActive && mode == MODE_GCODE && kwProgWanted[0] && kwScan.pauseFirst; s.progId = s.progPause ? kwScan.firstId : "";
+  s.progToolIn = s.progPause && kwToolIn; s.progChuck = kwActive && mode == MODE_GCODE && kwProgWanted[0] && !kwLimHas(0) && !kwChuckSaid;
   kwPbpUi(&s);
   kwAwayUi(&s);
   static String stateText;
@@ -3280,8 +3369,8 @@ void kwUiTick() {
   }
   char len[16];
   if (s.partLenDu >= 0) snprintf(len, sizeof(len), "%.4f", s.partLenDu / 10000.0); else snprintf(len, sizeof(len), "null");
-  snprintf(b, sizeof(b), "\"cutoff\":%s,\"blade\":%.3f,\"peck\":%.3f,\"len\":%s,\"edge\":\"%s\",\"prg\":{\"spindle\":%s,\"rpm\":%d},\"reset\":%s,", s.cutoff ? "true" : "false",
-           s.bladeDu / 10000.0, s.peckDu / 10000.0, len, s.edgeTail ? "tail" : "chuck", s.progNeedsSpindle ? "true" : "false", s.progRpm, s.needReset ? "true" : "false");
+  snprintf(b, sizeof(b), "\"cutoff\":%s,\"blade\":%.3f,\"peck\":%.3f,\"len\":%s,\"edge\":\"%s\",\"prg\":{\"spindle\":%s,\"rpm\":%d,\"pause\":%s,\"id\":\"%s\",\"toolIn\":%s,\"chuck\":%s},\"reset\":%s,", s.cutoff ? "true" : "false",
+           s.bladeDu / 10000.0, s.peckDu / 10000.0, len, s.edgeTail ? "tail" : "chuck", s.progNeedsSpindle ? "true" : "false", s.progRpm, s.progPause ? "true" : "false", s.progId, s.progToolIn ? "true" : "false", s.progChuck ? "true" : "false", s.needReset ? "true" : "false");
   o += b;
   kwJsonStr(&o, "prompt", prompt);
   if (mode == MODE_TAP || kwG84On) {
@@ -3374,7 +3463,7 @@ void kwUiTick() {
 
 // ------------------------------------------------------------------ protokol v2: komendy (watek WiFi)
 struct KwJson {
-  String t, name, gcode, axis, screen, part;
+  String t, name, gcode, axis, screen, part, tool;
   double code = 0, value = 0, dia = 0, pos = 0, raw = 0;
   long id = 0;
   bool press = true, capture = false, hasValue = false, hasDia = false, hasPos = false, hasRaw = false, axisNull = false;
@@ -3444,6 +3533,7 @@ static bool kwParseJson(const char* p, const char* e, KwJson* j) {
       else if (key == "screen") j->screen = v;
       else if (key == "side") j->name = v;
       else if (key == "part") j->part = v;
+      else if (key == "tool") j->tool = v;
       else if (key == "which") j->which = v;
       else if (key == "rough") { j->rough = v; j->hasSetup |= 4096; }
       else if (key == "material") { j->material = v; j->hasSetup |= 16384; }
@@ -3653,6 +3743,10 @@ bool kwHandleWsText(uint8_t num, uint8_t* payload, size_t length) {
     else if (kwFindProgram(j.name) < 0) kwReply(num, j.id, "no such program");
     else if (mode != MODE_GCODE && kwMdWord(MODE_GCODE)) { kwHush(); kwReply(num, j.id, kwMdWord(MODE_GCODE)); }
     else { kwSelectName = j.name; kwPushAction(KW_SELECT_PROG, true); kwReply(num, j.id, NULL); }
+  } else if (j.t == "toolin") {              // the tool of the first pause of the chosen program is in and touched: START cuts without the pause. name "" = no
+    KwStopCmd c = {num, j.id, 21, false, false, 0, 0};
+    snprintf(c.name, sizeof(c.name), "%s", j.name.c_str()); snprintf(c.tool, sizeof(c.tool), "%s", j.tool.c_str());
+    if (kwStopQ && xQueueSend(kwStopQ, &c, 0) == pdTRUE) kwPushAction(KW_STOPSET, true); else kwReply(num, j.id, "busy, try again");
   } else if (j.t == "guide") {
     if (j.axisNull || j.axis == "") {
       kwGuideDrop();

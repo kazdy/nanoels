@@ -2,7 +2,7 @@
 // stop and the time that is left. The program can be chosen here or on the Nextion: the drawing follows by itself.
 import { originZ } from '../../tooldraw.js';
 import { h, sheet, toast } from '../../ui.js';
-import { MODE, short, clock, tapLine, noZero } from './model.js';
+import { MODE, short, clock, tapLine, noZero, pauseWords } from './model.js';
 import { readProgram, Player, findPause } from '../../stock.js';
 import { stateBefore, withWear } from '../../rerun.js';
 import { againPart, badge } from './again.js';
@@ -63,10 +63,10 @@ export function programPanel(L) {
       const D = (state, cls, line, kind = '') => ({ own: { state, cls, line, kind } }), rpm = S.rpm > 0 ? S.rpm : firstRpm();
       if (sp.auto === false && S.spindle !== false) return D('SET UP', 'idle', 'Set the SPINDLE switch to ELS: this program runs the spindle itself', 'warn');
       if (st.reset) return D('READY', 'ready', `The machine is off: press RESET once, then START runs ${n}`, 'warn');
-      if (st.end === 'done' && !clean && !(st.setup >= 2)) return D('DONE', 'done', `${n} is finished. START runs it again`);
+      if (st.end === 'done' && !clean && !(st.setup >= 2)) return D('DONE', 'done', `${n} is finished. ${pauseWords(st) || 'START runs it again'}`);
       const no = clean ? '' : st.end === 'stopped' || st.end === 'estop' || st.end === 'error' ? 'Stopped before the end. ' : '';
+      const pw = pauseWords(st); if (pw) return D('READY', 'ready', `${no}${note() ? `${note()}. ` : ''}${pw}`, st.setup >= 2 ? 'ask' : '');      // it begins with a pause: the ELS says what START does
       if (note() && S.spindle !== false) return D('READY', 'ready', `${no}START${st.setup >= 2 ? '' : ' twice'}: ${note()}. The chuck will turn${rpm ? ` at ${rpm}` : ''}`, st.setup >= 2 ? 'ask' : '');
-      const fs = firstStop(); if (fs) return D('READY', 'ready', st.setup >= 2 ? `START again: it asks for ${fs.id || 'the first step'}, the chuck stays off` : `${no}START twice: first it asks for ${fs.id || 'the first step'}, the chuck stays off`, st.setup >= 2 ? 'ask' : '');
       if (S.spindle === false) return D('READY', 'ready', st.setup >= 2 ? `START runs ${n} now` : `${no}START asks first, the second START runs ${n}`);
       return D('READY', 'ready', st.setup >= 2 ? `START runs ${n} now. The chuck will turn${rpm ? ` at ${rpm}` : ', SPEED sets how fast'}` : `${no}START asks first, the second START runs ${n} and turns the chuck${rpm ? ` at ${rpm}` : ', SPEED sets how fast'}`, st.setup >= 2 ? 'ask' : '');
     },
@@ -95,7 +95,7 @@ export function programPanel(L) {
       else if (st.end === 'done' && !clean && part().touched) side.append(h('button.hintbtn', { onclick: () => { app.points.fresh(true); this.fresh(); L.repaint(); L.draw(); } }, h('b', {}, 'NEW PART'), h('span', {}, 'a new bar is in the chuck')));
       else if (A && A.length) side.append(h('div.lhint', {}, 'Tap an operation to run it again or to correct it'));
       if (src && !(again.on)) side.append(h('div.progset', {}, speedTile(), h('button.gcbtn', { 'data-k': 'gcode', onclick: () => code() }, 'G-CODE', h('span', {}, src.hand ? 'by hand' : 'see, change'))));
-      side.append(h('div.lact', {}, h('button.ltype', { onclick: () => choose() }, 'CHOOSE', h('span', {}, 'another')), st.sp && st.sp.auto === false && !(st.prg && st.prg.spindle === false) ? cap('white', 'SPINDLE to ELS', 'then RESET and START') : noZero(st) ? startCap(st, L) : st.reset ? cap('white', 'RESET on the panel', 'once, then START') : cap('green', 'START on the panel', firstStop() ? 'the chuck stays off' : st.setup >= 2 ? 'the chuck will turn' : 'asks first')));
+      side.append(h('div.lact', {}, h('button.ltype', { onclick: () => choose() }, 'CHOOSE', h('span', {}, 'another')), st.sp && st.sp.auto === false && !(st.prg && st.prg.spindle === false) ? cap('white', 'SPINDLE to ELS', 'then RESET and START') : noZero(st) ? startCap(st, L) : st.reset ? cap('white', 'RESET on the panel', 'once, then START') : cap('green', 'START on the panel', startSays(st))));
     },
     scene(st, small) {
       if (!rd || !pl) return small ? null : { ...L.plainScene(st, {}), title: name || '' };
@@ -134,7 +134,7 @@ export function programPanel(L) {
     };
     sheet({ title: 'Feeds & speeds', width: 1000, body: (done) => h('div.cutshape', {}, sub, C.el, h('div.row.end', {}, h('button.big.ghost', { onclick: () => done() }, 'Cancel'), h('button.big.primary', { onclick: () => use(done).catch(L.err) }, 'USE THESE'))) });
   }
-  // what the next START really does: a program that begins with a pause (put the tool in) turns nothing yet
-  function firstStop() { const p = rd && rd.pauses[0]; return p && !(p.at > 0) ? p : null; }
+  // the second line of the START button: the same as the sentence above it, from the status
+  function startSays(st) { const S = st.prg || {}; return S.pause && !S.chuck ? (S.toolIn ? 'cuts now' : 'goes to the pause, the chuck stays off') : st.setup >= 2 ? 'the chuck will turn' : 'asks first'; }
   function firstRpm() { const m = src && src.text.match(/^[^(\n]*\bS(\d+)/m); return m ? Number(m[1]) : 0; }
 }

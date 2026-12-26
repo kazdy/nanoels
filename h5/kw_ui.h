@@ -208,6 +208,10 @@ struct KwUiState {
   bool edgeTail;        // czola dotknela krawedz przecinaka od strony konika (zwykle: od uchwytu)
   bool progNeedsSpindle;    // program kreci wrzecionem
   int progRpm;          // pierwsze S programu, 0 = nie ma
+  bool progPause;       // program zaczyna sie od pauzy (bez ruchu, wrzeciona, live, C i G84.1): START idzie prosto do niej
+  bool progToolIn;      // narzedzie tej pauzy jest zalozone i dotkniete: START tnie bez niej
+  bool progChuck;       // pierwszy START tylko mowi o braku limitu uchwytu i pyta
+  const char* progId;   // narzedzie z tagu tej pauzy ("" = brak)
   bool needReset;       // brak zezwolenia maszyny: PROGRAM nie ruszy bez RESET
   int tapFwd, tapBack;  // TAP: obroty w przod i w tyl, setne
   int tapRpm;

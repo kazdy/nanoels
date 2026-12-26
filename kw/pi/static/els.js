@@ -109,6 +109,7 @@ export class Els {
   limitOk() { return this.cmd({ t: 'limitok' }); }                                    // after switching on: the limits are still right
   czero() { return this.cmd({ t: 'czero' }); }
   select(name) { return this.cmd({ t: 'select', name }); }
+  toolIn(name, tool) { return this.cmd({ t: 'toolin', name, tool }); }                  // the tool of the first pause of this program is in and touched ('' = no). The ELS checks it and drops it itself
   progs() { return this.cmd({ t: 'progs' }); }
   progDel(name) { return this.cmd({ t: 'progdel', name }); }
   kbd(capture) { return this.cmd({ t: 'kbd', capture }); }

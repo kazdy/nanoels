@@ -18,6 +18,7 @@ import * as assist from './views/assist.js';
 import { withWear } from './rerun.js';
 import { pointList } from './editor/points.js';
 import { toggleHelp, closeHelp } from './help.js';
+import { mountToolIn } from './toolin.js';
 
 export const VIEWS = [['dro', 'DRO'], ['lathe', 'Lathe'], ['part', 'Part'], ['library', 'Library'], ['tools', 'Tools'], ['settings', 'Settings']];
 const FILES = { dro: ['dro'], lathe: ['lathe'], part: ['part'], library: ['library'], tools: ['tools'], settings: ['machine'] };
@@ -117,6 +118,7 @@ async function buildShell() {
   for (const [old, [id]] of Object.entries(ALIAS)) if (!Object.hasOwn(app.views, old)) Object.defineProperty(app.views, old, { get: () => app.views[id], enumerable: false });
   assist.mount($('#assist'), app);
 
+  mountToolIn(app);
   let was = false;
   app.els.on('conn', (ok) => { document.body.classList.toggle('noels', !ok); paintTop(); for (const [id] of VIEWS) app.views[id].conn?.(ok); });
   app.els.on('status', (st) => {
@@ -244,7 +246,7 @@ app.setActive = async (o) => {
     const t = app.tool(o.tool), st = app.els.st; if (st && (st.on || st.paused) && !(st.paused && st.gc)) { toast('The tool can be changed when the cycle is over', 'warn'); return false; }
     const miss = [];
     for (const k of ['x', 'z']) if (known(t, k) && frame[k] !== null) { const d = t[OFF[k]] - frame[k]; if (Math.abs(d) > 1e-6 && st) { try { await newPos(k, st[k].pos + d); } catch (e) { toast(e.message, 'err'); return false; } } frame[k] = t[OFF[k]]; } else if (t) miss.push(k === 'x' ? 'the Ø' : 'the face');
-    app.active.tool = o.tool; saveActive();
+    app.toolIn && (app.toolIn.off(), app.toolIn.forget()); app.active.tool = o.tool; saveActive();
     if (t) toast(miss.length ? `${t.name} is new here: touch ${miss.join(' and ')} with it` : `${t.name}: X and Z now belong to its tip`, miss.length ? 'warn' : 'ok', 5000);
   }
   for (const [id] of VIEWS) app.views[id].active?.(app.active);
@@ -274,11 +276,13 @@ app.touchOff = async (kind, value, { scope = null, quiet = false, face = false, 
   try { await newPos(k, at ? st[k].pos + d : now); } catch (e) { toast(e.message, 'err'); return false; }
   const Q = app.points, had = k === 'x' && Q ? Q.part.snap() : null, fixed = !!had && Q.part.corrected(at ? at.z : st.z.pos, 2 * Math.abs(was), Math.abs(value), !!t && (t.kind === 'bore' || !!t.inside)), rev = fixed ? Q.part.applied : 0; if (fixed) Q.tell();      // the measured Ø is right, the part follows it
   frame[k] = next; if (own && next !== null) { t[OFF[k]] = next; app.saveTools(app.tools).catch(() => {}); }
+  if (app.toolIn) app.toolIn.touched(k, value);      // the Ø or the face of this tool is touched: the first pause of a program may be passed over (toolin.js)
   if (k === 'z' && app.lathe) app.lathe.auto.shifted(d); const moves = k === 'z' && scope !== 'tool' && app.points; const undoP = moves ? app.points.shiftZero(d) : null, undoF = k === 'z' && face && app.points ? app.points.setFace(now) : null;      // a new zero never moves the bar against the tool: the bar, what was turned and the points go with it
   saveActive(); for (const [id] of VIEWS) app.views[id].active?.(app.active);
   const P = app.points, here = k === 'z' && P && !quiet && !face && Math.abs(P.faceZ() - Number(value)) > 1e-6 ? { label: 'THE BAR STARTS HERE', fn: () => P.change(P.pts, '', P.bar, +Number(value).toFixed(3)) } : null;
   if (!quiet) undoToast((k === 'x' ? `X is Ø${short(2 * Math.abs(now))} here. It was Ø${short(2 * Math.abs(was))}` : `Z is ${short(now)} here. It was ${short(was)}`) + (tail ? `. ${tail}` : ''), async () => {
     const s = app.els.st; try { await newPos(k, s[k].pos - d); } catch (e) { toast(e.message, 'err'); return; }
+    if (app.toolIn) app.toolIn.forget();
     if (fixed && Q.part.applied === rev) { Q.part.restore(had); Q.tell(); } if (undoF) undoF(); if (undoP) undoP(); frame[k] = oldFrame; if (own) { if (old === undefined) delete t[OFF[k]]; else t[OFF[k]] = old; app.saveTools(app.tools).catch(() => {}); } saveActive(); toast('Zero is back where it was', 'ok');
   }, 10000, here);
   return true;

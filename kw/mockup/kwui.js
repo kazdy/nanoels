@@ -1356,7 +1356,8 @@ class Core {
       if (man) { mc = P.bg; mf = P.unset; ms = F('set SPINDLE to ELS'); }
       else if (miss || off) { mc = P.bg; mf = P.unset; ms = F('%s', miss ? 'set all sizes first' : 'press RESET first'); if (miss) code = 0; }
       else if (need) { mc = P.bg; mf = P.unset; code = 0; ms = F('choose how much first'); }
-      else if (check) ms = F(prog ? 'press again to run' : 'moves now');
+      else if (check) ms = F(prog ? s.progToolIn ? 'cuts now' : s.progPause ? 'goes to the pause' : 'press again to run' : 'moves now');
+      else if (prog && (s.progToolIn || s.progPause) && !s.progChuck) ms = F('%s', s.progToolIn ? 'cuts now' : 'goes to the pause');      // the first pause: what the next START does
       else if (pm || prog) ms = F('1st press: check, 2nd: run');
       else ms = F('%s', s.mode === 1 ? (s.duprDu >= 0 ? 'feeds to the centre' : 'feeds outward') : s.duprDu >= 0 ? 'feeds to the chuck' : s.mode === 0 ? 'feeds to the tailstock' : '');
       let plain = !prompt[0] || !(prompt !== 'Ready') || (s.done === 2 && begins(prompt, 'One pass')) || (pbq && (begins(prompt, 'Next pass') || begins(prompt, 'Last pass')));
@@ -1369,7 +1370,10 @@ class Core {
         let rn = '';
         rn = F('Run %s?', s.gcodeName);
         if (kwTextW(KW_F_M, rn) > 276) rn = F('Run it?');
-        if (!s.progNeedsSpindle) { small = F('is the way clear?'); big = F('%s', rn); }
+        const pid = s.progId || '';
+        if (s.progToolIn) { big = F('%s %s is in: it cuts now', rn, pid); if (s.progNeedsSpindle) small = s.progRpm > 0 ? F('the chuck will turn at %d', s.progRpm) : F('no speed: use SPEED knob'); }
+        else if (s.progPause) { big = pid ? F('%s START asks for %s', rn, pid) : F('%s START goes to the pause', rn); small = F('the chuck stays off'); }
+        else if (!s.progNeedsSpindle) { small = F('is the way clear?'); big = F('%s', rn); }
         else if (s.progRpm > 0) big = F('%s The chuck will turn at %d', rn, s.progRpm);
         else big = F('No speed in the program: use SPEED knob');
       }
@@ -2259,7 +2263,7 @@ export class KwUi extends Core {
   render(st) {
     this.hits_ = [];
     super.render({ man: { on: false, sel: 'z', fzDu: 0, fxDu: 0, pitchDu: 0, left: false, inside: false, pick: -1, hasSx: false, hasSz: false, sxDu: 0, szDu: 0, dir: 1, run: false, hasTogo: false, togoDu: 0, carLock: false, same: false }, done: 0, takeDu: 0, note: false, ratioSet: true, pickLeft: false, sharp: true, finishDu: 0, maxRpm: 0, nowMs: 0, progPm: 0, end: 0, hasLim: [false, false, false], limDu: [0, 0, 0], limitsOk: true, zeroXOk: true, zeroZOk: true,
-      taperSteps: false, cutoff: false, bladeDu: -1, peckDu: 0, partLenDu: -1, edgeTail: false, scMm: [20000, 20000], scRev: [false, false], scSep: false, scLimDu: 5000, scWait: 200, progNeedsSpindle: false, progRpm: 0, needReset: false, tapFwd: 200, tapBack: 50, tapRpm: 60, tapLenDu: -1, tapTurns: 0, tapAt: 0, tapPhase: 0, tapHold: false, tapLeft: false, tapAsk: false, ...st,
+      taperSteps: false, cutoff: false, bladeDu: -1, peckDu: 0, partLenDu: -1, edgeTail: false, scMm: [20000, 20000], scRev: [false, false], scSep: false, scLimDu: 5000, scWait: 200, progNeedsSpindle: false, progRpm: 0, progPause: false, progToolIn: false, progChuck: false, progId: '', needReset: false, tapFwd: 200, tapBack: 50, tapRpm: 60, tapLenDu: -1, tapTurns: 0, tapAt: 0, tapPhase: 0, tapHold: false, tapLeft: false, tapAsk: false, ...st,
       ...(st.progAll ? { progPage: this.m_.progPage, progs: Array.from({ length: 8 }, (_, i) => st.progAll[this.m_.progPage * 8 + i] ?? null) } : {}) });
   }
   // like KwUi::touch() in kw_ui.cpp: START acts on release, everything else when the finger lands
@@ -2358,7 +2362,7 @@ export function stateFromStatus(st, { piConnected = true, alarm = null } = {}) {
     state: st.state || '', pbp: !!st.pbp, pbpN: st.pbp ? st.pbp.n || 0 : 0, pbpTakeDu: st.pbp ? du(st.pbp.take) : 0, pbpAtDu: st.pbp ? du(st.pbp.at) : 0, pbpNextDu: st.pbp ? du(st.pbp.next) : 0, pbpSuggestDu: st.pbp ? du(st.pbp.suggest) : 0,
     pbpHasNext: !!st.pbp && some(st.pbp.next), pbpLast: !!st.pbp && !!st.pbp.last, awayCan: !!aw.can, awayTrip: !!aw.trip, awayOn: !!aw.on, awayAsk: aw.ask === 'away' ? 1 : aw.ask === 'back' ? 2 : 0, awayOp: aw.op || 0,
     awayCutDu: some(aw.cut) ? du(aw.cut) : -1, latch: !!st.latch, latchDu: st.latch ? du(st.latch.x) : 0, parkStage: 0, zeroSkip: !!(st.zero && st.zero.skip), parkOwn: !!aw.park, parkXDu: aw.park ? du(aw.park[0]) : 0, parkZDu: aw.park ? du(aw.park[1]) : 0,
-    bladeDu: some(st.blade) ? du(st.blade) : -1, peckDu: du(st.peck), partLenDu: some(st.len) ? du(st.len) : -1, edgeTail: st.edge === 'tail', progNeedsSpindle: !!prg.spindle, progRpm: prg.rpm || 0, needReset: !!st.reset,
+    bladeDu: some(st.blade) ? du(st.blade) : -1, peckDu: du(st.peck), partLenDu: some(st.len) ? du(st.len) : -1, edgeTail: st.edge === 'tail', progNeedsSpindle: !!prg.spindle, progRpm: prg.rpm || 0, progPause: !!prg.pause, progToolIn: !!prg.toolIn, progChuck: !!prg.chuck, progId: prg.id || '', needReset: !!st.reset,
     ...(st.tap ? { tapFwd: Math.round(st.tap.fwd * 100), tapBack: Math.round(st.tap.back * 100), tapRpm: st.tap.rpm, tapLenDu: some(st.tap.len) ? du(st.tap.len) : -1, tapTurns: Math.round((st.tap.turns || 0) * 100), tapAt: Math.round(st.tap.at * 100), tapPhase: Math.max(0, ['', 'in', 'back', 'out'].indexOf(st.tap.go)), tapHold: st.tap.phase === 'hold', tapLeft: !!st.tap.left, tapAsk: st.tap.ask === 'out' } : {}),
   };
 }
