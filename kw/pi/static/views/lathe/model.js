@@ -104,6 +104,10 @@ export { prepDia, halfAngle, taperLabel as taperName };
 // -> { state:'IDLE'|'READY'|'RUNNING'|'PAUSED'|'DONE'|'ALARM'|'NO LINK', cls, line, kind:'', 'warn', 'ask' }
 // what the Carriage Lock stops: everything that moves along Z. A groove and feed X go on
 export const needsZ = (st) => [MODE.FEED, MODE.PROGRAM, MODE.TAPER, MODE.TURN, MODE.FACE, MODE.THREAD].includes(st.mode) || st.mode === MODE.CUT && !!st.cutoff;
+// the zero that START still waits for: 'x', 'z' or null. The same rule as kwZeroRefused in h5/kw_glue.h: cycles and programs need the zeros, a groove only X. It is said before the spindle: a zero can be set while it stands
+export const noZero = (st) => { const q = st && st.zero, prog = st && st.mode === MODE.PROGRAM; if (!q || q.skip || st.on || st.paused || !(prog || passMode(st.mode))) return null; return !q.x ? 'x' : (prog || st.mode !== MODE.CUT || st.cutoff) && !q.z ? 'z' : null; };
+export const ZERO_SAYS = { x: 'X has no zero. Touch the bar, then SET Ø', z: 'Z has no zero. Touch the face, then SET Z' };
+export const zeroLine = (st) => { const k = noZero(st); return k ? { state: 'SET UP', cls: 'idle', line: `${ZERO_SAYS[k]}. START waits for it`, kind: 'warn' } : null; };
 const progTitle = (st) => (st.gc && st.gc.prog) || '';
 function describeBase(st, connected = true, x = {}) {
   if (!connected || !st) return { state: 'NO LINK', cls: 'nolink', line: 'No link to the lathe control. The machine works on its own panel: use START and STOP there.', kind: 'warn' };
@@ -124,11 +128,11 @@ function describeBase(st, connected = true, x = {}) {
     return D('RUNNING', 'run', `${M}${goal(st)}. ${st.cutoff ? `Part ${short(st.len)} long` : `Pass ${Math.max(1, st.op)} of ${st.passes * (st.starts || 1)}`}`);
   }
   if (st.num && st.num.active) return D('IDLE', 'idle', `${st.num.text} is typed on the panel. # puts it into ${x.asked || 'the size that glows'}`, 'ask');
-  if (st.promptKind === 2 && st.prompt && !/^(Set the sizes|No programs yet|Spindle|Set F or R|F\/0\/R is at 0|Ended by E-STOP)/.test(st.prompt)) return D('IDLE', 'idle', st.prompt, 'warn');
+  if (st.promptKind === 2 && st.prompt && !/^(Set the sizes|No programs yet|Spindle|Set F or R|F\/0\/R is at 0|Ended by E-STOP|Touch the (bar|face) first)/.test(st.prompt)) return /RESET/.test(st.prompt) && (st.mode === MODE.PROGRAM ? progTitle(st) : !jobStep(st)) && st.done !== 1 && zeroLine(st) || D('IDLE', 'idle', st.prompt, 'warn');
   if (st.guide) return D('IDLE', 'idle', guideSays(st.guide), 'ask');
   if (st.cl && needsZ(st)) return D('SET UP', 'idle', 'Carriage Lock is on: the carriage cannot move. Release it on the panel', 'warn');
   if (st.mode === MODE.PROGRAM) {
-    const n = progTitle(st); if (!n) return D('IDLE', 'idle', 'START does nothing yet: choose a program first');
+    const n = progTitle(st); if (!n) return D('IDLE', 'idle', 'START does nothing yet: choose a program first'); const zero = zeroLine(st); if (zero) return zero;
     if (S.wait && st.setup >= 2) return D('READY', 'ready', `${spin}, then START runs ${n}`, 'warn');
     return D('READY', 'ready', st.setup >= 2 ? `START runs ${n} now` : `START asks first, then it runs ${n}`);
   }
@@ -138,6 +142,7 @@ function describeBase(st, connected = true, x = {}) {
   const step = jobStep(st);
   if (step) return D('SET UP', 'idle', `START does nothing yet. ${stepWords(st, step)}`);
   if (st.deep && st.done !== 1) return D('SET UP', 'idle', st.deep.ask, 'warn');      // the ELS would refuse START: a pass deeper than the machine allows. It says how many passes (or which peck) would do
+  if (st.done !== 1) { const zero = zeroLine(st); if (zero) return zero; }
   if (st.done === 2) return D('READY', 'ready', !(st.take > 0) ? 'START cuts one more pass at the same size' : st.mode === MODE.THREAD ? `START cuts one more pass, ${short(st.take / 2)} mm deeper` : `${short(st.take)} mm still to take off the Ø. START does it in one pass`);
   if (st.done === 1 || (st.done === undefined && st.end === 'done')) return D('DONE', 'done', st.mode === MODE.THREAD ? 'Done. Try the nut and leave the part in the chuck' : st.cutoff ? 'Done. The part is off' : 'Done. Measure it before you take it out');
   if (lim) return D('SET UP', 'idle', 'Is the chuck limit still right? Open ZEROS & LIMITS', 'warn');

@@ -102,8 +102,11 @@ export function pointList(app) {
     const tapers = () => { const t = part.taper(inside.v); side.textContent = inside.v ? 'HOLE' : 'OUTSIDE'; say.textContent = T[0] && T[1] ? (taperOf(T[0], T[1]) ? taperText(taperOf(T[0], T[1])) : 'Both places are the same Ø: that is not a taper') : T[0] || T[1] ? 'Now touch the taper in another place, as far away as you can' : t ? `now ${taperText(t)}` : 'touch it with the tool in two places'; };
     box.append(row('Is there a taper on it already?', touch(0, live), touch(1, live2), side, sm('✕', () => { T[0] = T[1] = null; P.change(P.pts, '', part.d, part.face, { shape: null }); tapers(); }, 'Clear the taper')), h('div.dim.small', { 'data-k': 'tsay' }, say)); tapers();
     const both = () => { const s2 = app.els.st; [live, live2].forEach((b, i) => { b.textContent = T[i] ? `Ø${num(T[i].d)}  Z ${num(T[i].z)}` : s2 ? `Ø${num(hereD())}  Z ${num(hereZ())}` : ''; b.style.opacity = T[i] ? 1 : 0.6; }); };
-    const f = () => { if (!box.isConnected) { fns.delete(f); clearInterval(tick); return; } paint(); both(); }; fns.add(f); const tick = setInterval(f, 120); paint(); both();
-    sheet({ title: 'The bar', sub: 'Press the buttons at the place, or type the numbers', width: 900, body: () => box });
+    // this sheet draws the bar, it sets no zero: without one it says so and leads there
+    const zsay = h('span'), zrow = h('button.hintbtn', { 'data-k': 'nozero', onclick: () => { close(); app.lathe.openZeros(zrow.k, app.current === 'lathe' ? null : app.current); } }, h('b', {}, 'SET ZERO'), zsay); box.prepend(zrow);
+    const zeros = () => { const q = app.els.st && app.els.st.zero, k = !q || q.x && q.z ? null : q.x ? 'z' : 'x'; zrow.k = k; zrow.style.display = k ? '' : 'none'; if (k) zsay.textContent = `${k === 'x' ? 'X' : 'Z'} has no zero yet. The buttons below only draw the bar`; };
+    const f = () => { if (!box.isConnected) { fns.delete(f); clearInterval(tick); return; } paint(); both(); zeros(); }; fns.add(f); const tick = setInterval(f, 120); paint(); both(); zeros();
+    const close = sheet({ title: 'The bar', sub: 'Press the buttons at the place, or type the numbers', width: 900, body: () => box });
   };
   // two places of a taper that is on the bar already -> the bar has that shape. true = it is one
   P.taperFrom = (a, b, inside = false) => { const t = taperOf(a, b); if (!t) { toast('Both places have the same Ø: that is not a taper', 'warn', 5000); return false; } P.change(P.pts, '', part.d, part.face, { shape: { inside, pts: [[t.z0, t.d0], [t.z1, t.d1]] }, ...(part.d || inside ? {} : { d: Math.max(t.d0, t.d1), seen: true }) }); toast(`The taper is ${taperText(t)}`, 'ok', 5000); return true; };

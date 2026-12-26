@@ -44,7 +44,7 @@ export function cutoffPanel(L) {
       const M = model(st), no = L.noMetal(st), rd = !M.miss.length && !jobStep(st), w = no || (!rd && M.tell ? '' : hint(st));
       if (rd && st.done > 0) { side.append(h('div.lhead', {}, h('b.secname', {}, 'Cutoff')), h('div.lsay.done', {}, h('b', {}, 'Done.'), h('i', {}, 'The next one: pull the bar out, touch the face')), h('div.lact', {}, main('NEXT PART', 'the same length', () => app.els.code(342).then(() => { if (app.points) app.points.fresh(true); }).catch(L.err), '.two'))); return; }
       const say = w || rd && !no ? h('div.lsay', {}, h('b', {}, rd ? `Part ${num(st.len)} long` : ''), w ? h('i.warn', {}, w) : h('i', {}, 'Catch the part. Keep your fingers away')) : null;
-      const big = !rd ? cap('white', 'SET THE NUMBERS', M.miss.length > 2 ? `${M.miss.length} more` : M.miss.join(', ')) : awayCap(st) || (no ? main('CHANGE THE LENGTH', `${short(st.len)} mm`, askLen) : L.panels.cycle.deepButton(st) || startCap(st));
+      const big = !rd ? cap('white', 'SET THE NUMBERS', M.miss.length > 2 ? `${M.miss.length} more` : M.miss.join(', ')) : awayCap(st) || (no ? main('CHANGE THE LENGTH', `${short(st.len)} mm`, askLen) : L.panels.cycle.deepButton(st) || startCap(st, L));
       paintCut(L.ed, side, { id: 'cutoff', name: 'Cutoff', info: { warn: false }, numbers: M.numbers, bar: runButtons(L, st), more: M.more, settings: settingsOf(L, st, extra(st)),
         foot: [...(say ? [say] : []), h('div.lact', {}, h('button.ltype', { onclick: () => L.clearSizes().then(() => set({ len: null })).catch(() => {}) }, 'CLEAR', h('span', {}, 'sizes')), big)] });
     },

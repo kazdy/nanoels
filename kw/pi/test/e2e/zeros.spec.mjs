@@ -202,3 +202,24 @@ test('a cycle that runs closes the page; the remembered X is dropped with it', a
   await open(page, 'x'); await place(page, -15, 5); await big(page).click(); await expect(left(page)).toHaveText('CANCEL');
   await S(page, 'S.on = true'); await expect(page.locator('.side .zp')).toHaveCount(0); expect(await page.evaluate(() => kwApp.lathe.z.latch)).toBeNull(); await S(page, 'S.on = false');
 });
+
+// Image 75 / 76: START said "Touch the bar first" only after it was pressed, under a READY, and the BAR sheet looked like the place for it
+test('no zero: no READY for a cycle and a program, the START button leads to that zero, the BAR sheet says it sets none', async ({ app: page }, info) => {
+  const act = page.locator('.side .lact');
+  await page.evaluate(async () => { const S = kwApp.sim; S.progs.set('test', 'G21\nG0 X30 Z-5\nG1 X20 F0.1\n'); await kwApp.els.select('test'); kwApp.go('lathe', 'program'); }); await expect(page.locator('.side')).toContainText('test'); await page.waitForTimeout(300);
+  await expect(act).toContainText('START on the panel'); await expect(page.locator('#state')).toHaveText('READY');
+  await S(page, 'S.zero = { x: false, z: false }'); await expect(say(page)).toContainText('X has no zero. Touch the bar, then SET Ø'); await expect(page.locator('#state')).toHaveText('SET UP'); await expect(act).not.toContainText('START'); await expect(act).toContainText('SET Ø'); await shot(page, 'nozero-program', info);
+  await S(page, 'S.start()'); expect(await S(page, 'return !!S.on')).toBe(false); await expect(say(page)).toContainText('X has no zero');
+  // on the Program tab every way to the zeros opens them: they opened nothing here
+  for (const b of [page.locator('.zerobtn'), page.getByRole('button', { name: 'SET Ø', exact: true }), page.getByRole('button', { name: 'SET Z', exact: true })]) { await b.click(); await expect(page.locator('.side .zp')).toBeVisible(); await page.evaluate(() => kwApp.lathe.zeros(false)); await expect(page.locator('.side')).toContainText('test'); }
+  // the BAR sheet: it changes the drawing, X still has no zero, and it leads there
+  await page.evaluate(() => kwApp.points.barSheet()); await expect(page.locator('[data-k="nozero"]')).toContainText('X has no zero yet'); await shot(page, 'nozero-bar', info); await page.locator('#layer').getByRole('button', { name: /BAR Ø IS HERE/ }).click(); expect((await sim(page)).zero.x).toBe(false); await expect(page.locator('[data-k="nozero"]')).toBeVisible();
+  await page.locator('[data-k="nozero"]').click(); await expect(row(page, 'x')).toHaveClass(/sel/); await expect(page.locator('[data-k="barsheet"]')).toHaveCount(0);
+  await page.evaluate(() => kwApp.lathe.zeros(false)); await S(page, 'S.zero = { x: true, z: false }'); await expect(say(page)).toContainText('Z has no zero. Touch the face, then SET Z'); await act.getByRole('button', { name: /SET Z/ }).click(); await expect(row(page, 'z')).toHaveClass(/sel/);
+  await page.evaluate(() => kwApp.lathe.zeros(false)); await S(page, 'S.zero = { x: true, z: true }'); await expect(page.locator('#state')).toHaveText('READY'); await expect(act).toContainText('START on the panel');
+  // E-STOP without scales takes the zeros: after RESET it is said, not only at START
+  await S(page, 'S.sc.x.on = S.sc.z.on = false; S.setEstop(true); S.setEstop(false)'); await expect(say(page)).toContainText('X has no zero');
+  // a cycle: the same words and the same button
+  await S(page, 'S.zero = { x: true, z: true }'); await page.locator('.ltabs').getByText('Turn', { exact: true }).click(); await page.waitForTimeout(400); await S(page, "for (const [k, v] of [['zr', -2], ['zl', 20], ['xo', -15], ['xi', -10]]) S.setStop(k, v, true)"); await expect(act).toContainText('RESET');
+  await S(page, 'S.zero = { x: false, z: false }'); await expect(act).toContainText('SET Ø'); await expect(say(page)).toContainText('X has no zero'); await S(page, 'S.zero = { x: true, z: true }'); await expect(act).toContainText('RESET'); await expect(page.locator('#state')).toHaveText('READY');
+});

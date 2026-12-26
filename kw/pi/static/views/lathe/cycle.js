@@ -2,7 +2,7 @@
 // runPanel = the same place while a cycle cuts: four numbers and what still works. feedPanel = plain feeding.
 import { h, numpad, toast } from '../../ui.js';
 import { B } from '../../els.js';
-import { MODE, num, short, dia, stopOf, roles, names, outside, jobStep, stepWords, depthOf, deepest, leftAfter, clock, threadName, pickOf, prepDia } from './model.js';
+import { MODE, num, short, dia, stopOf, roles, names, outside, jobStep, stepWords, depthOf, deepest, leftAfter, clock, threadName, pickOf, prepDia, noZero } from './model.js';
 import { airAbove } from './frompart.js';
 import { advice, pickFeed, pickMaterial, pickTool, pickTail } from './pickers.js';
 import { fits } from './scene.js';
@@ -61,7 +61,7 @@ export function cyclePanel(L) {
   function done(side, st) {
     const thr = st.mode === MODE.THREAD, size = st.mode === MODE.TURN || st.mode === MODE.CUT, two = st.done === 2, once = h('button.big', { onclick: () => app.els.code(343).catch(L.err) }, 'ONE MORE PASS'), fresh = h('button.big', { onclick: () => app.els.code(342).then(() => { if (app.points) app.points.fresh(true); }).catch(L.err) }, 'NEW PART');
     side.append(h('div.lsay.done', {}, h('b', {}, two ? (thr ? (st.take > 0 ? `${short(st.take / 2)} mm deeper` : 'Once more, the same size') : st.take > 0 ? `${short(st.take)} mm still to take off` : 'Once more, the same size') : thr ? 'Try the nut. Too tight?' : size ? 'Done. Measure it.' : 'Done.'), h('i', {}, two ? 'START cuts one pass' : thr ? 'Leave the part in the chuck, the ELS keeps the thread' : size ? `it should be Ø${num(dia(stopOf(st, roles(st)[3])))}` : '')));
-    if (two) { side.append(h('div.lact', {}, h('div.lcol', {}, fresh), startCap(st))); return; }
+    if (two) { side.append(h('div.lact', {}, h('div.lcol', {}, fresh), startCap(st, L))); return; }
     side.append(h('div.lpair', {}, once, fresh), h('div.lact', {}, thr ? main('0.05 MM DEEPER', 'and one more pass', () => app.els.code(344).catch(L.err), '.two') : size ? main('TYPE THE MEASURED Ø', 'the last cut follows it', () => measured(st), '.two') : main('ONE MORE PASS', 'the same depth', () => app.els.code(343).catch(L.err), '.two')));
     if (!thr && !size) once.remove();
   }
@@ -73,7 +73,8 @@ export function cyclePanel(L) {
   }
 }
 const stepShort = (st, step) => { const s = stepWords(st, step); return /[:?]/.test(s) ? s.replace(/([:?]).*$/, (m, c) => (c === '?' ? '?' : '')) : s; };
-export function startCap(st) {
+export function startCap(st, L) {
+  const zero = noZero(st); if (zero) return main(zero === 'x' ? 'touch the bar, then' : 'touch the face, then', zero === 'x' ? 'SET Ø' : 'SET Z', () => L.openZeros(zero));
   const S = st.sp || {}; if (S.wait) return cap('white', S.wait === 2 ? 'F or R, then RESET' : 'RESET on the panel', 'starts the spindle');
   return cap('green', 'START on the panel', st.setup ? 'the tool drives in and cuts' : st.done === 2 ? 'one pass' : 'first shows the way');
 }
@@ -110,7 +111,7 @@ export function feedPanel(L) {
       }
       side.append(h('div.lchips', {}, FEEDS.map(ch), h('button.lchip', { onclick: () => pickFeed(L) }, 'MORE')), h('div.ltiles', {}, tile('along', X ? 'X' : 'Z', X ? 'to the centre' : 'to the chuck', () => app.els.tap(X ? B.MODE_GEARS : B.MODE_XGEAR).catch(L.err), '.word'), tile('direction', st.pitch < 0 ? 'back' : 'forward', st.pitch < 0 ? (X ? 'away from the centre' : 'to the tailstock') : X ? 'to the centre' : 'to the chuck', () => app.els.tap(B.REVERSE).catch(L.err), '.word'),
         toolTiles(L, st)[0], tile('material', m ? m.name.split(' ')[0] : 'choose', a ? `${a.rpm} rpm, feed ${short(a.f)}` : 'for speed and feed', () => pickMaterial(L), m ? '.word' : '.word.none')), h('div.sp'),
-        h('div.lact', {}, st.sp && st.sp.wait ? startCap(st) : cap('green', 'START on the panel', `feeds along ${X ? 'X' : 'Z'} until STOP or the limit`)));
+        h('div.lact', {}, st.sp && st.sp.wait ? startCap(st, L) : cap('green', 'START on the panel', `feeds along ${X ? 'X' : 'Z'} until STOP or the limit`)));
     },
     scene: (st) => L.plainScene(st, { limits: true, lock: !!st.on }),
   };

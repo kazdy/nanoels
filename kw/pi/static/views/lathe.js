@@ -7,7 +7,7 @@ import { MAX_DIA, METRIC, checkSize } from '../threads.js';
 import { undercutFor } from '../cutting.js';
 import { autoSizes } from './lathe/auto.js';
 import { nothingToCut } from './lathe/frompart.js';
-import { MODE, TABS, TAB_MODE, tabOf, passMode, MODE_WORD, num, short, dia, stopOf, KEYS, SIDE, roles, names, nameOf, farName, jobStep, check, taperInfo, outside, cycleMinutes, leftAfter, depthOf } from './lathe/model.js';
+import { MODE, TABS, TAB_MODE, tabOf, passMode, MODE_WORD, num, short, dia, stopOf, KEYS, SIDE, roles, names, nameOf, farName, jobStep, check, taperInfo, outside, cycleMinutes, leftAfter, depthOf, noZero, zeroLine } from './lathe/model.js';
 import { planOf } from '../editor/scene.js';
 import { geometry, jobKey, cycleScene, plainScene, toolFor, NOBAR } from './lathe/scene.js';
 import { cyclePanel, runPanel, feedPanel } from './lathe/cycle.js';
@@ -190,7 +190,7 @@ export function mount(el, app) {
   const card = pauseCard(L), alarm = alarmCard(L);
   const running = (st) => st.on || st.paused;
   function choose(st) {
-    if (st.mode === MODE.PROGRAM && (running(st) || L.tab === 'program')) return P.program;
+    if (st.mode === MODE.PROGRAM && (running(st) || L.tab === 'program' && !L.zerosOpen)) return P.program;
     if (running(st) && st.mode === MODE.TAP) return P.tap;
     if (running(st)) return passMode(st.mode) ? P.run : P.feed;
     if (L.zerosOpen) return P.zeros;
@@ -222,7 +222,7 @@ export function mount(el, app) {
     const os = al ? `a${al}${st.prompt}` : cardOn ? card.key(st, cardOn) : ''; if (os !== overSig) { overSig = os; clear(over); if (al) alarm.paint(over, al); else if (cardOn) card.paint(over, st, cardOn); }
     over.classList.toggle('on', !!os); over.classList.toggle('full', !!al); if (cardOn) card.live(st);
     // tabs, or how far the work is
-    const k = p.key(st), busy = running(st), tip = helpFor(L, st); if (help.textContent !== tip) { help.textContent = tip; col.classList.toggle('helped', !!tip); L.view.resize(); } again.paint(st); barb.paint(st); backb.paint(busy || L.steps ? null : st); tabs.style.display = busy || L.zerosOpen ? 'none' : ''; root.classList.toggle('zopen', !!(!busy && L.zerosOpen)); zb.classList.toggle('on', !!L.zerosOpen); zb.classList.toggle('check', askLimits(st, app.mode !== 'manual')); strip.style.display = busy ? '' : 'none';
+    const k = p.key(st) + (noZero(st) || ''), busy = running(st), tip = helpFor(L, st); if (help.textContent !== tip) { help.textContent = tip; col.classList.toggle('helped', !!tip); L.view.resize(); } again.paint(st); barb.paint(st); backb.paint(busy || L.steps ? null : st); tabs.style.display = busy || L.zerosOpen ? 'none' : ''; root.classList.toggle('zopen', !!(!busy && L.zerosOpen)); zb.classList.toggle('on', !!L.zerosOpen); zb.classList.toggle('check', askLimits(st, app.mode !== 'manual')); strip.style.display = busy ? '' : 'none';
     body.classList.toggle('ways', p === P.way); root.classList.toggle('busy', busy && !(st.mode === MODE.PROGRAM && st.paused));
     for (const b of tabs.children) { b.classList.toggle('on', b.dataset.t === (L.steps ? 'points' : L.tab)); if (b.dataset.t === 'feed') b.style.display = app.mode === 'auto' ? 'none' : ''; }      // feeding belongs to MANUAL if (busy) progress(st, p);
     if (k !== sig) { sig = k; if (p !== P.points) clear(side); L.lives = []; p.paint(side, st); }
@@ -308,7 +308,7 @@ export function mount(el, app) {
     show(sub) { L.shown = true; L.backTo = null; if (sub === 'program') { if (L.zerosOpen) L.zeros(false); if (L.steps) L.endSteps(); L.tab = 'program'; if (L.st && L.st.mode !== MODE.PROGRAM) openTab('program'); } else if (sub === 'points') { L.tab = 'points'; } requestAnimationFrame(() => { L.view.resize(); if (L.st) status(L.st); }); },
     hide() { L.shown = false; },
     started(st) { L.quick = false; const t = tabOf(st, L.chamfer); if (t && !L.steps) L.tab = t; },
-    line(st) { const s = L.panel, x = { asked: null, manual: app.mode === 'manual' }; if (st.num && st.num.active) { const q = jobStep(st); x.asked = q ? nameOf(st, q.k) : null; } if (st.mode === MODE.PROGRAM) Object.assign(x, P.program.line(st)); else if (L.steps && !st.on && !st.alarm && !st.estop) Object.assign(x, P.steps.line(st)); else if (s && s.line && !st.on) Object.assign(x, s.line(st) || {}); if (!x.own && !L.steps) { const no = L.noMetal(st); if (no) x.own = { state: 'SET UP', cls: 'idle', line: no, kind: 'warn' }; } return x; },
+    line(st) { const s = L.panel, x = { asked: null, manual: app.mode === 'manual' }; if (st.num && st.num.active) { const q = jobStep(st); x.asked = q ? nameOf(st, q.k) : null; } if (st.mode === MODE.PROGRAM) Object.assign(x, P.program.line(st)); else if (L.steps && !st.on && !st.alarm && !st.estop) Object.assign(x, P.steps.line(st)); else if (s && s.line && !st.on) Object.assign(x, s.line(st) || {}); if (x.own && x.own.state === 'READY') x.own = zeroLine(st) || x.own; if (!x.own && !L.steps) { const no = L.noMetal(st); if (no) x.own = { state: 'SET UP', cls: 'idle', line: no, kind: 'warn' }; } return x; },
     again(op, tries = 20) { const A = P.program.again.list(); if (A && A.length) P.program.again.open((A[Math.min(op, A.length) - 1] || A[0]).id ?? op); else if (tries) setTimeout(() => this.again(op, tries - 1), 250); },
     active() { L.repaint(); draw(); }, programChanged(name) { P.program.changed(name); },
     theme() { L.view.touch(); },

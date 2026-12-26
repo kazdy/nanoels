@@ -2,11 +2,11 @@
 // stop and the time that is left. The program can be chosen here or on the Nextion: the drawing follows by itself.
 import { originZ } from '../../tooldraw.js';
 import { h, sheet } from '../../ui.js';
-import { MODE, short, clock, tapLine } from './model.js';
+import { MODE, short, clock, tapLine, noZero } from './model.js';
 import { readProgram, Player, findPause } from '../../stock.js';
 import { stateBefore, withWear } from '../../rerun.js';
 import { againPart, badge } from './again.js';
-import { cap } from './cycle.js';
+import { cap, startCap } from './cycle.js';
 import { limitsOf, chuckOf } from './scene.js';
 import { contourAt } from '../../draw.js';
 
@@ -88,7 +88,7 @@ export function programPanel(L) {
       else if (src && src.rerun) side.append(h('button.hintbtn', { onclick: () => app.els.select(src.rerun.of).catch(L.err) }, h('b', {}, 'WHOLE PROGRAM'), h('span', {}, `back to ${src.rerun.of}`)));
       else if (st.end === 'done' && !clean && part().touched) side.append(h('button.hintbtn', { onclick: () => { app.points.fresh(true); this.fresh(); L.repaint(); L.draw(); } }, h('b', {}, 'NEW PART'), h('span', {}, 'a new bar is in the chuck')));
       else if (A && A.length) side.append(h('div.lhint', {}, 'Tap an operation to run it again or to correct it'));
-      side.append(h('div.lact', {}, h('button.ltype', { onclick: () => choose() }, 'CHOOSE', h('span', {}, 'another')), st.sp && st.sp.auto === false && !(st.prg && st.prg.spindle === false) ? cap('white', 'SPINDLE to ELS', 'then RESET and START') : st.reset ? cap('white', 'RESET on the panel', 'once, then START') : cap('green', 'START on the panel', st.setup >= 2 ? 'the chuck will turn' : 'asks first')));
+      side.append(h('div.lact', {}, h('button.ltype', { onclick: () => choose() }, 'CHOOSE', h('span', {}, 'another')), st.sp && st.sp.auto === false && !(st.prg && st.prg.spindle === false) ? cap('white', 'SPINDLE to ELS', 'then RESET and START') : noZero(st) ? startCap(st, L) : st.reset ? cap('white', 'RESET on the panel', 'once, then START') : cap('green', 'START on the panel', st.setup >= 2 ? 'the chuck will turn' : 'asks first')));
     },
     scene(st, small) {
       if (!rd || !pl) return small ? null : { ...L.plainScene(st, {}), title: name || '' };

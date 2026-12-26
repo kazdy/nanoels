@@ -44,7 +44,7 @@ export function chamferPanel(L) {
       // the four usual sizes sit in the row of TOOL AWAY: the column holds a two-line warning as well
       const chips = [0.3, 0.5, 1, 2].map((v) => h('button.cutact.chipn' + (C.c === v ? '.sel' : ''), { 'data-chip': v, onclick: () => put({ c: v }) }, short(v)));
       const say = null;      // the top line says it once
-      const big = !ok ? cap('white', 'SET THE NUMBERS', M.miss.join(', ')) : awayCap(st) || (ne ? main('WHERE IS THE EDGE?', `Z ${short(C.z)}`, askZ) : startCap(st));
+      const big = !ok ? cap('white', 'SET THE NUMBERS', M.miss.join(', ')) : awayCap(st) || (ne ? main('WHERE IS THE EDGE?', `Z ${short(C.z)}`, askZ) : startCap(st, L));
       paintCut(L.ed, side, { id: 'chamfer', name: `Chamfer ${C.out ? 'outside' : 'inside'}`, info: { warn: false }, numbers: M.numbers, actions: [], bar: [...chips, ...runButtons(L, st)], more: [], settings: settingsOf(L, { ...st, aux: C.out }),
         foot: [...(say ? [say] : []), h('div.lact', {}, h('button.ltype', { onclick: () => app.lathe.openChamfer() }, 'NEXT', h('span', {}, 'edge')), big)] });
     },
