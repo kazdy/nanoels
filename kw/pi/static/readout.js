@@ -4,6 +4,13 @@
 import { h } from './ui.js';
 import { num } from './views/lathe/model.js';
 
+// The two buttons beside a readout, one component for both screens: SET Ø / SET Z (ZERO in INC) and GO TO, which is CANCEL while the axis has a target: it lets go of the
+// chosen point (of both when two are chosen) or of the typed place. from = the screen ZEROS goes back to; after = that screen paints again
+export function axisKeys(lathe, k, { from = null, after = () => {} } = {}) {
+  const get = () => (typeof lathe === 'function' ? lathe() : lathe), set = h('button.kset', { onclick: () => { get().first(k, from); after(); } }), go = h('button.kgo', { onclick: () => { const L = get(); if (L.goal(k)) L.cancelGo(k); else L.askGo(k); after(); } }, 'GO TO');
+  const put = (b, t) => { if (b.textContent !== t) b.textContent = t; };
+  return { root: h('div.axk', {}, set, go), paint(R) { put(set, R.inc ? 'ZERO' : k === 'x' ? 'SET Ø' : 'SET Z'); put(go, R.has ? 'CANCEL' : 'GO TO'); go.disabled = !R.has && get().locked(); } };
+}
 // L: Lathe or a function that gives it (the DRO is built before it); big: the large size of the DRO; type: a tap on the digits (then the readout is a button)
 export function readout(lathe, k, { big = false, type = null } = {}) {
   const get = () => (typeof lathe === 'function' ? lathe() : lathe), left = h('span'), right = h('span'), n = h('b.rdn', {}, '—'), fill = h('i'), K = k.toUpperCase();

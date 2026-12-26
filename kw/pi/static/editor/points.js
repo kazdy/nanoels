@@ -2,7 +2,7 @@
 // can be undone and what is chosen (P.sel). The geometry is in shape.js, what holds and what follows in solve.js.
 import { h, numpad, sheet, toast, undoToast, textInput, clear } from '../ui.js';
 import { num, short, dia } from '../views/lathe/model.js';
-import { shapeOf, faults, complete } from './shape.js';
+import { shapeOf, faults, complete, diaAt, SAME_Z } from './shape.js';
 import { setD, setZ, tidy, adopt, addPoint } from './solve.js';
 import { history } from './history.js';
 import { MAX_DIA } from '../threads.js';
@@ -70,7 +70,14 @@ export function pointList(app) {
   P.put = (i, o) => P.change(P.pts.map((p, n) => (n === i ? { ...p, ...o } : p)));
   // a typed number is locked. Two points of one cylinder (or of one shoulder) that a tag names together change together
   P.askInto = async (i, k, ids = [i]) => { const v = await (k === 'd' ? P.askD(P.pts[i][k]) : P.askZ(P.pts[i][k])); if (v !== null) P.apply((q) => (k === 'd' ? setD : setZ)(q, ids, v)); };
-  P.remove = (i) => { const p = P.pts[i]; if (!p) return; P.sel = null; P.change(P.pts.filter((q, n) => n !== i), `${p.name} is deleted`); };
+  // a point between two others: its Z, then its Ø with the one of the line there on offer
+  P.addBetween = async (a, b) => {
+    const [z0, z1] = [Number(P.pts[a].z), Number(P.pts[b].z)].sort((x, y) => x - y), in2 = (z) => z > z0 + SAME_Z && z < z1 - SAME_Z, bad = `Between Z ${num(z0)} and ${num(z1)}, please`, mid = r3((z0 + z1) / 2);
+    const z = await P.askZ('', { title: `Z of the point between ${P.pts[a].name} and ${P.pts[b].name}`, hint: `more than ${num(z0)}, less than ${num(z1)}`, chips: [{ label: `middle ${num(mid)}`, value: mid }], check: (q) => (in2(q) ? null : bad), ...(st() && in2(hereZ()) ? {} : { here: null }) }); if (z === null) return; if (!in2(z)) { toast(bad, 'warn', 5000); return; }
+    const on = diaAt(P.shape, z), d = await P.askD('', { title: `Ø of the new point at Z ${num(z)}`, chips: on === null ? [] : [{ label: `on the line Ø${num(on)}`, value: on }] }); if (d === null) return; P.choose(null); P.change(addPoint(P.pts, { name: name(), d, z, ld: true, lz: true }));
+  };
+  // the others stay chosen, nothing new is chosen
+  P.remove = (i) => { const p = P.pts[i], q = P.sel; if (!p) return; const E = (q && (q.edge ? [q.edge] : !q.joined && q.edges) || []).filter((e) => e.pt !== i).map((e) => (e.pt > i ? { ...e, pt: e.pt - 1 } : e)); P.sel = !E.length || E.some((e) => e.pt === undefined) ? null : E.length > 1 ? { edges: E } : { edge: E[0] }; P.change(P.pts.filter((q2, n) => n !== i), `${p.name} is deleted`); };
   // ---------------------------------------------------------------- helper lines: { id, z } or { id, d }
   P.setLine = (id, o, live = null) => { if (live ? !live.on : true) keep(); if (live) live.on = true; P.lines = id === null ? [...P.lines, { id: 1 + Math.max(0, ...P.lines.map((l) => l.id)), ...o }] : P.lines.map((l) => (l.id === id ? { ...l, ...o } : l)); store(); tell(); };
   P.dropLine = (id) => { keep(); P.lines = P.lines.filter((l) => l.id !== id); P.sel = null; store(); tell(); undoToast('The helper line is gone', P.undo); };
@@ -110,8 +117,11 @@ export function pointList(app) {
     close = sheet({ title: 'My shapes', width: 760, body: (done) => { close = done; paint(); return box; } });
   };
 
-  // ---------------------------------------------------------------- what is chosen, on every screen the same: null, { sec: index in sectionsOf }, { edge } or { edges: [a, b], dia }
+  // ---------------------------------------------------------------- what is chosen, on every screen the same: null, { sec: index in sectionsOf }, { edge } or { edges: [a, b], dia,
+  // open: the section between two points is opened, joined: two sections, not two taps on edges }
   P.choose = (sel) => { P.sel = sel; tell(); }; P.light = (i) => P.choose(i === undefined || i === null || i < 0 ? null : { sec: i });
+  // the point that was tapped last (of two the second one): the target of the readouts, and what the action area is about; -1 = none
+  P.picked = () => { const q = P.sel, e = q && (q.edge || q.edges && q.edges[1]), i = e && e.pt !== undefined ? e.pt : -1; return P.pts[i] ? i : -1; };
   Object.defineProperty(P, 'section', { get: () => (P.sel && P.sel.sec !== undefined ? P.sel.sec : -1) });
   return P;
 }

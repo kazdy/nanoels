@@ -47,8 +47,8 @@ export function cornersOf(P) { const Z = [...new Set(sectionsOf(P).filter((s) =>
 export function stretchOf(P, e, dia = null) {
   let E = e.map((q) => { const o = edgeOf(P, q); return o && { ...o, pt: q.pt }; }); if (!E[0] || !E[1]) return null; const L = E.find((q) => q.z === null);
   if (L) { const o = E.find((q) => q.z !== null); if (!o) return null; dia = L.d; E = [{ z: P.faceZ(), d: dia, lo: 0, name: 'the face' }, o]; }
-  E.sort((a, b) => a.z - b.z || a.d - b.d); const [a, b] = E, d0 = dia ?? (a.own ? a.d : a.hi), d1 = dia ?? (b.own ? b.d : b.lo || b.d), ends = [a.pt ?? (a.wall ? a.wall.b : undefined), b.pt ?? (b.wall ? b.wall.a : undefined)];      // a shoulder counts with its point on this side
-  return { kind: Math.abs(d0 - d1) <= FLAT ? 'flat' : 'slope', z0: a.z, z1: b.z, d0, d1, first: near(a.z, P.faceZ(), 0.05), before: a.lo, names: [a.name, b.name], pts: ends[0] !== undefined && ends[1] !== undefined && dia === null ? ends : null, dia, stretch: true };
+  const from = E[0]; E.sort((a, b) => a.z - b.z || a.d - b.d); const [a, b] = E, d0 = dia ?? (a.own ? a.d : a.hi), d1 = dia ?? (b.own ? b.d : b.lo || b.d), ends = [a.pt ?? (a.wall ? a.wall.b : undefined), b.pt ?? (b.wall ? b.wall.a : undefined)];      // a shoulder counts with its point on this side
+  return { kind: Math.abs(d0 - d1) <= FLAT ? 'flat' : 'slope', z0: a.z, z1: b.z, d0, d1, first: near(a.z, P.faceZ(), 0.05), before: a.lo, names: [a.name, b.name], pts: ends[0] !== undefined && ends[1] !== undefined && dia === null ? ends : null, dia, stretch: true, ...(from === b && from.pt !== undefined && a.pt !== undefined ? { flip: true } : {}) };      // flip: the first one that was tapped lies nearer the chuck
 }
 export const sectionName = (s) => (s.names ? `${s.names[0]} to ${s.names[1]}` : `${s.inside ? 'Hole ' : ''}${s.kind === 'slope' ? `Slope Ø${short(s.d0)} to Ø${short(s.d1)}` : `Ø${short(s.d0)}`}`);
 
@@ -66,7 +66,7 @@ export function edgeCuts(e, P) {
   return [['chamfer', 'CHAMFER', top && e.d > 0.5 ? '' : 'no edge here'], ['groove', 'GROOVE', front ? 'at the face' : ''], ...(front ? [['face', 'FACE', '']] : [['cutoff', 'CUTOFF', e.z - P.faceZ() > 0.5 ? '' : 'no length yet']])];
 }
 
-// s = a section, a stretch or an edge as { z0: z, z1: z, d0: d, d1: d }
+// s = a section, a stretch or an edge as { z0: z, z1: z, d0: d, d1: d }, c = the size of the chamfer when it is known
 export async function cut(app, key, s) {
   const L = app.lathe, P = app.points, f0 = P.faceZ(), bar = P.part.at(s.z1 ?? 1e6) || P.shape.max, front = s.z0 <= f0 + 0.01, tab = key.replace(/In$/, ''); const from = app.current; if (app.go('lathe') === false) return; await L.openTab(tab); L.backTo = from === 'dro' ? 'dro' : null; const E = app.els;
   if (key === 'turn') await E.setup({ mode: MODE.TURN, aux: true, zr: f0 - 2, zl: s.z1, xo: -bar / 2, xi: -s.d0 / 2 });
@@ -77,6 +77,6 @@ export async function cut(app, key, s) {
     if (p) await E.setup({ ...threadSetup(p, { aux: out }), zr: s.z0 - Math.max(2, 2 * p.pitch), ...(s.z1 === null ? {} : { zl: s.z1 }) }); else toast(`Ø${short(s.d0)}: no usual metric thread has this ${out ? 'Ø' : 'hole'}. Pick one`, 'warn', 6000);
   } else if (key === 'groove') { L.grooveAt = s.z0 !== null && s.z0 === s.z1 ? { z: s.z0, name: s.name || `Z ${short(s.z0)}` } : null; const w = (L.st && L.st.blade) || 2, a = s.z0 ?? f0, b = s.z1 ?? a; await E.setup({ mode: MODE.CUT, aux: true, xo: -Math.max(s.d0, s.d1, P.part.max(a - w, b + w)) / 2 }); }      // the blade starts outside the metal that is there now, not on the planned Ø
   else if (key === 'cutoff') await E.setup({ mode: MODE.CUT, cutoff: true, len: s.z1 ?? s.z0, xo: -Math.max(s.d1, bar) / 2, xi: 0 });
-  else if (tab === 'chamfer') await L.panels.chamfer.put({ out: key === 'chamfer', d: s.d0, z: s.z0, c: null });
+  else if (tab === 'chamfer') await L.panels.chamfer.put({ out: key === 'chamfer', d: s.d0, z: s.z0, c: s.c ?? null });
   L.repaint(); L.draw();
 }

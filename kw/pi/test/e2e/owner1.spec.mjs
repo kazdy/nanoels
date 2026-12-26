@@ -71,17 +71,17 @@ for (const where of ['points', 'dro']) test(`C: ${where}: tap P1 then P3 gives t
   await page.evaluate(() => kwApp.points.choose(null)); await page.waitForTimeout(150);
   await H.side.locator('.lpt').nth(0).locator('.pgo').click(); await page.waitForTimeout(150); await H.side.locator('.lpt').nth(2).locator('.pgo').click().catch(() => null); await page.waitForTimeout(250);
   await both(0, 0, 'two rows of the list'); await shot(page, info, `C-list-${where}`)();
-  // a third tap starts anew
-  await H.tap(19.693, 6.5); await page.waitForTimeout(200); const t = JSON.parse(await sel(page)); expect(t && t.edge, 'a third tap starts anew: ' + (await sel(page)) + ' asking=' + await page.evaluate(() => JSON.stringify((kwApp.lathe.ed && kwApp.lathe.ed.asking || []).map((o) => o.name)))).toBeTruthy(); expect(t.edges).toBeUndefined();
+  // a third tap measures from the point before it: P1, P4, then P3
+  await H.tap(0.1, 0); await page.waitForTimeout(200); expect(JSON.parse(await sel(page))).toEqual({ edges: [{ pt: 3 }, { pt: 2 }] }); await expect(H.panel('pair')).toContainText('from P4: ΔZ −5.629, ΔØ −6.500');
 });
 
-// ---------------------------------------------------------------- D: the opened point is whole in the list, its name included
-for (const where of ['points', 'dro']) test(`D: ${where}: the opened row of the list shows its own name row and its box whole, for every point`, async ({ app: page }, info) => {
+// ---------------------------------------------------------------- D: the chosen point is whole in the list, its numbers and buttons stand whole under the list
+for (const where of ['points', 'dro']) test(`D: ${where}: the chosen row is whole in the list, the place for actions is whole under it and speaks of the same point, for every point`, async ({ app: page }, info) => {
   const H = hands(page, where); await open(page, H);
   for (const n of [0, 1, 2, 3]) {
-    await page.evaluate(() => kwApp.points.choose(null)); await page.waitForTimeout(120); if (n % 2) await H.side.locator('.lpt').nth(n).locator('.pgo').click(); else await H.tap(...[[19.693, 6.5], [10.229, 6.5], [0.1, 0], [5.729, 6.5]][n]); await page.waitForTimeout(350);
-    const r = await page.evaluate(() => { const L = document.querySelector('.view.on .lpts'), e = L.querySelector('.open'), b = L.querySelector('.lbox'), R = (q) => q.getBoundingClientRect(), l = R(L); return { head: [R(e).top - l.top, l.bottom - R(e).bottom], box: [R(b).top - l.top, l.bottom - R(b).bottom], name: e.querySelector('i').textContent }; });
-    expect(r.head[0], `the name row of ${r.name} is not above the list`).toBeGreaterThanOrEqual(-1); expect(r.head[1], `the name row of ${r.name} is not below the list`).toBeGreaterThanOrEqual(-1); expect(r.box[1], `the box of ${r.name} is whole`).toBeGreaterThanOrEqual(-1);
+    await page.evaluate(() => kwApp.points.choose(null)); await page.waitForTimeout(120); if (n % 2) await H.side.locator(`.lpt[data-i="${n}"] .pgo`).click(); else await H.tap(...[[19.693, 6.5], [10.229, 6.5], [0.1, 0], [5.729, 6.5]][n]); await page.waitForTimeout(350);
+    const r = await page.evaluate(() => { const L = document.querySelector('.view.on .lpts'), e = L.querySelector('.lpt.sel'), b = document.querySelector('.view.on .lpact'), R = (q) => q.getBoundingClientRect(), l = R(L); return { head: [R(e).top - l.top, l.bottom - R(e).bottom], box: [R(b).top - l.bottom, 720 - R(b).bottom], name: e.querySelector('i').textContent, says: b.textContent }; });
+    expect(r.head[0], `the name row of ${r.name} is not above the list`).toBeGreaterThanOrEqual(-1); expect(r.head[1], `the name row of ${r.name} is not below the list`).toBeGreaterThanOrEqual(-1); expect(r.box[0], `the box of ${r.name} is under the list`).toBeGreaterThanOrEqual(0); expect(r.box[1], `the box of ${r.name} is whole`).toBeGreaterThanOrEqual(0); expect(r.name).toBe(`P${n + 1}`); expect(r.says).toContain(`${r.name} Ø`);
     if (n === 1) await shot(page, info, `D-${where}`)();
   }
 });

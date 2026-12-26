@@ -8,7 +8,7 @@
 //     one()   the one cut that is set now { onDim(id), number(id) }: a tap on a size goes to it, a pull on it changes it (number = what pullNumber wants), the shape is not touched. null = the shape is edited
 //     go(i)   the point becomes the target of the readouts. Nothing moves by itself
 //     may()   false while the machine runs; locked(): true = pulling is off, tapping works; line(): false = the line of the part is hidden; names(): beside the points
-//     head(b), foot(model), hint     what the screen adds above and below the list; more(id) = sizes that are not of the shape ('stick')
+//     head(b), foot(model), hint     what the screen adds above the list, and what stands in the place under it while nothing is chosen (none = the list is that much taller); more(id) = sizes that are not of the shape ('stick')
 //
 //     repaint()  the screen paints its column again
 //
@@ -19,9 +19,10 @@ import { num, short } from '../views/lathe/model.js';
 import { gestures } from './gestures.js';
 import { sceneOf, litOf } from './scene.js';
 import { sectionsOf, sectionAt, wallsOf, cornersOf, edgeOf, sectionName } from './sections.js';
-import { pullLine, pullPoint } from './solve.js';
+import { pullLine, pullPoint, nameOf } from './solve.js';
 import { askSize, pullSize } from './sizes.js';
-import { panelModel, paintPanel } from './panel.js';
+import { panelModel, paintPanel, letStop } from './panel.js';
+import { pointRows } from './list.js';
 import { measure } from './measure.js';
 import { complete } from './shape.js';
 
@@ -32,8 +33,8 @@ export function editor(place, S = {}) {
   const cv = h('canvas'); place.prepend(cv); const view = new PartView(cv); view.corner = S.corner || 0; if (S.look) { if (!S.still) gestures(view, {}); return { view, set: (s) => view.set(s) }; }
   const { app } = S, P = app.points, KEY = `kw-sizes-${S.big ? 'big' : 'job'}`, err = (e) => toast(e.message || String(e), 'err', 4000); let sizes = null, held = null, before = null, said = 0; try { sizes = localStorage.getItem(KEY); } catch { /* sandboxed page */ } if (!SIZES.includes(sizes)) sizes = S.big ? 'off' : 'face';
   const one = () => (S.one ? S.one() : null), may = () => !S.may || S.may(), shows = () => !S.line || S.line();
-  const ed = { app, P, S, view, err, may, asking: null, adding: false, swap: null, live: null, get dims() { return view.s.dims; }, paint: () => S.repaint(), let() { if (ed.asking) { ed.asking = null; ed.paint(); return; } ed.adding = false; if (P.sel) P.choose(null); else ed.paint(); }, take(sel) { ed.asking = null; pick(sel); }, middle: () => ({ z: Math.round(P.shape.end ? (P.faceZ() + P.shape.end) / 2 : P.faceZ() + 10), d: Math.max(2, Math.round((P.shape.max || P.bar || 20) * 0.75)) }) };
-  ed.measure = measure(ed); let at = null; P.on(() => { if (P.sel !== at) { at = P.sel; ed.asking = null; ed.adding = false; } });
+  const ed = { app, P, S, view, err, may, asking: null, adding: false, swap: null, live: null, get dims() { return view.s.dims; }, paint: () => S.repaint(), let() { if (ed.asking) { ed.asking = null; ed.paint(); return; } ed.adding = false; const s = P.sel; if (s && s.open) P.choose({ edges: s.edges }); else if (s) P.choose(null); else ed.paint(); }, take(sel) { ed.asking = null; pick(sel); }, middle: () => ({ z: Math.round(P.shape.end ? (P.faceZ() + P.shape.end) / 2 : P.faceZ() + 10), d: Math.max(2, Math.round((P.shape.max || P.bar || 20) * 0.75)) }) };
+  ed.measure = measure(ed); ed.list = pointRows(ed, () => letStop(app)); let at = null; P.on(() => { if (P.sel !== at) { at = P.sel; ed.asking = null; ed.adding = false; } });
 
   // ---------------------------------------------------------------- what is under the finger. Points first, then upright lines and helper lines, then the section
   const near = (q) => {
@@ -48,17 +49,23 @@ export function editor(place, S = {}) {
   const edgeAt = (z) => { const i = P.shape.order.find((n) => Math.abs(Number(P.pts[n].z) - z) < 0.06), w = wallsOf(P).findIndex((q) => Math.abs(q.z - z) < 0.06); return w >= 0 ? { wall: w } : i !== undefined ? { pt: i } : { at: z }; };
   // the points at the ends of a section are its edges when it has them: then the stretch can be changed
   const endsOf = (s, sel) => (sel.edges ? sel.edges : [s.own && s.own.z0 !== null && s.own.z0 !== undefined && s.a !== undefined ? { pt: s.a } : edgeAt(s.z0), s.b !== undefined ? { pt: s.b } : s.own && s.own.z1 !== null && s.own.z1 !== undefined ? { pt: s.own.z1 } : edgeAt(s.z1)]);
-  // the rules of choosing: the same again = let go, an edge and another edge = the stretch between them, a section and the next one = both
+  // the rules of choosing, for the drawing and the list: the same again = that one is let go (of two the other one stays), an edge and another edge = the distance between
+  // them, a third one is measured from the one before it, a section and the next one = both
+  const chosen = () => (!P.sel ? [] : P.sel.edge ? [P.sel.edge] : P.sel.joined ? [] : P.sel.edges || []);
   function pick(sel) {
-    const now = P.sel; before = now; if (!sel || SAME(sel, now)) { ed.let(); return; } if (now && now.edge && sel.edge) { const a = edgeOf(P, now.edge), b = edgeOf(P, sel.edge); if (a && b && (a.z !== b.z || a.d !== b.d) && (a.z !== null || b.z !== null)) { P.choose({ edges: [now.edge, sel.edge] }); return; } }
-    if (sel.sec !== undefined && now && !now.edge) { const A = sectionsOf(P), t = A[sel.sec], s = litOf(P); if (s && t && !s.inside && !t.inside && s.z1 !== null && t.z1 !== null) { const E = endsOf(s, now), T = endsOf(t, sel); if (Math.abs(t.z0 - s.z1) < 0.06) { P.choose({ edges: [E[0], T[1]] }); return; } if (Math.abs(t.z1 - s.z0) < 0.06) { P.choose({ edges: [T[0], E[1]] }); return; } } }
+    const now = P.sel; before = now; if (!sel || SAME(sel, now)) { ed.let(); return; }
+    if (sel.edge) {
+      const A = chosen(), k = A.findIndex((e) => SAME(e, sel.edge)), last = A[A.length - 1]; if (k >= 0) { P.choose(A.length > 1 ? { edge: A[1 - k] } : null); return; }
+      if (last) { const a = edgeOf(P, last), b = edgeOf(P, sel.edge), two = last.pt !== undefined && sel.edge.pt !== undefined; if (a && b && (two || a.z !== b.z || a.d !== b.d) && (a.z !== null || b.z !== null)) { P.choose({ edges: [last, sel.edge] }); return; } }
+    }
+    if (sel.sec !== undefined && now && !now.edge) { const A = sectionsOf(P), t = A[sel.sec], s = litOf(P); if (s && t && !s.inside && !t.inside && s.z1 !== null && t.z1 !== null) { const E = endsOf(s, now), T = endsOf(t, sel); if (Math.abs(t.z0 - s.z1) < 0.06) { P.choose({ edges: [E[0], T[1]], joined: true }); return; } if (Math.abs(t.z1 - s.z0) < 0.06) { P.choose({ edges: [T[0], E[1]], joined: true }); return; } } }
     P.choose(sel);
   }
   function tap(q) {
     if (ed.measure.on) { const o = near(q)[0], e = o && edgeOf(P, o.sel.edge); if (e && e.z !== null) ed.measure.mark({ d: e.d, z: e.z, name: e.name }); return; }
     if (one()) { const o = one(); if (o.tap) o.tap(q); return; } if (!shows()) return; const E = near(q), i = sectionAt(P, q.z, q.r);
-    // a point or an edge is chosen already: the next tap on another point or edge is the second end of the stretch, at once. Face and point near each other: the point
-    if (P.sel && P.sel.edge && !ed.asking) { const c = E.filter((o) => !SAME(o.sel, P.sel)), o = c.find((x) => x.sel.edge.pt !== undefined && x.sub !== 'the face') || c.find((x) => x.sel.edge.ln === undefined) || c[0]; if (o && o.sel.edge) { pick(o.sel); return; } } const pointsHit = E.filter((o) => o.sel.edge.pt !== undefined && o.sub !== 'the face'); if (E.length > 1 && !(pointsHit.length === 1 && pointsHit[0] === E[0] && E[0].e < 14) && !(E[0].e < 10 && E[1].e > FINGER * 0.8)) { before = at = P.sel; ed.asking = [...E.slice(0, 5), ...(i !== null && E.length < 5 ? [{ sel: { sec: i }, name: sectionName(sectionsOf(P)[i]), sub: 'the section' }] : [])]; ed.paint(); return; }
+    // a point or an edge is chosen already: the next tap on it lets it go, on another one it is the second end of the stretch, at once. Face and point near each other: the point
+    const A = chosen(); if (A.length && !ed.asking) { const o = E[0] && A.some((e) => SAME(e, E[0].sel.edge)) ? E[0] : E.find((x) => x.sel.edge.pt !== undefined && x.sub !== 'the face') || E.find((x) => x.sel.edge.ln === undefined) || E[0]; if (o) { pick(o.sel); return; } } const pointsHit = E.filter((o) => o.sel.edge.pt !== undefined && o.sub !== 'the face'); if (E.length > 1 && !(pointsHit.length === 1 && pointsHit[0] === E[0] && E[0].e < 14) && !(E[0].e < 10 && E[1].e > FINGER * 0.8)) { before = at = P.sel; ed.asking = [...E.slice(0, 5), ...(i !== null && E.length < 5 ? [{ sel: { sec: i }, name: sectionName(sectionsOf(P)[i]), sub: 'the section' }] : [])]; ed.paint(); return; }
     ed.asking = null; ed.adding = false; if (E.length) pick(E[0].sel); else if (i !== null) pick({ sec: i }); else { before = P.sel; ed.let(); }
   }
 
@@ -110,6 +117,6 @@ export function editor(place, S = {}) {
   ed.paintIn = (side) => { ed.live = null; paintPanel(ed, side, panelModel(ed)); if (ed.measure.on) ed.live = () => ed.measure.live && ed.measure.live(); };
   ed.scene = (base) => sceneOf(P, base, app.els.st, { sizes, names: !S.names || S.names(), line: shows(), held });
   // what is not needed all the time: [icon, name, what it does, function, off]
-  ed.acts = () => [['measure', 'MEASURE', 'distance, angle, taper', () => { ed.asking = null; ed.adding = false; P.sel = null; ed.measure.open(); }], ['library', 'MY SHAPES', P.name || 'save and load', P.shapes], ['list', 'SIZES', SAYS[sizes], () => { sizes = SIZES[(SIZES.indexOf(sizes) + 1) % SIZES.length]; try { localStorage.setItem(KEY, sizes); } catch { /* sandboxed page */ } toast(`Sizes on the drawing: ${SAYS[sizes]}`, 'info'); ed.paint(); }, false, 'stay'], ['erase', 'CLEAR ALL', 'points and helper lines', () => { if (app.lathe && app.lathe.point >= 0) app.lathe.cancelGo(); P.sel = null; P.clear(); }, !P.pts.length && !P.lines.length]];
+  ed.acts = () => [['trash', P.picked() < 0 ? 'DELETE' : `DELETE ${nameOf(P.pts, P.picked())}`, P.picked() < 0 ? 'tap a point first' : 'or pull its row aside', () => { letStop(app); P.remove(P.picked()); }, P.picked() < 0 || !may()], ['measure', 'MEASURE', 'distance, angle, taper', () => { ed.asking = null; ed.adding = false; P.choose(null); ed.measure.open(); }], ['library', 'MY SHAPES', P.name || 'save and load', P.shapes, !may()], ['list', 'SIZES', SAYS[sizes], () => { sizes = SIZES[(SIZES.indexOf(sizes) + 1) % SIZES.length]; try { localStorage.setItem(KEY, sizes); } catch { /* sandboxed page */ } toast(`Sizes on the drawing: ${SAYS[sizes]}`, 'info'); ed.paint(); }, false, 'stay'], ['erase', 'CLEAR ALL', 'points and helper lines', () => { if (app.lathe && app.lathe.point >= 0) app.lathe.cancelGo(); P.sel = null; P.clear(); }, !may() || !P.pts.length && !P.lines.length]];
   return ed;
 }

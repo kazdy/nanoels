@@ -48,6 +48,9 @@ export function shapeOf(points, bar = 0, face = null) {
   return { order, nodes: N, segs, outline, loose, max, end: last ? last.z : 0, start: N.length ? N[0].z : 0, face: at, bar: bar > 0 ? bar : 0, even: evenOf(P) };
 }
 
+// the Ø of the line at this Z, null = it does not reach there
+export const diaAt = (S, z) => { for (const q of S.segs) for (let n = 1; n < q.pts.length; n++) { const [[z0, d0], [z1, d1]] = [q.pts[n - 1], q.pts[n]]; if (z1 - z0 > 1e-6 && z >= z0 && z <= z1) return r3(d0 + (d1 - d0) * (z - z0) / (z1 - z0)); } return null; };
+
 // neighbours that differ only by what a hand can feel: offer one round Ø for them
 function evenOf(P) {
   for (let a = 0; a < P.length; a++) {

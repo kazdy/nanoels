@@ -7,15 +7,17 @@ import { stickOut } from './points.js';
 import { sectionsOf, stretchOf, edgeOf } from './sections.js';
 
 // the chosen place in the form of a section, or null
+// two points tapped one after the other: [the one it is measured from, the target], until their section is opened (open). Two sections joined are no pair
+export const pairOf = (P) => { const q = P.sel; return q && q.edges && !q.open && !q.joined && q.edges.every((e) => e.pt !== undefined && P.shape.order.includes(e.pt)) ? q.edges.map((e) => e.pt) : null; };
 export const litOf = (P) => { const q = P.sel; return !q ? null : q.sec !== undefined ? sectionsOf(P)[q.sec] || null : q.edges ? stretchOf(P, q.edges, q.dia ?? null) : null; };
 
 // sizes: 'face' = Ø and Z of every point, 'chain' = Ø and the lengths one after the other, 'off'
 export function sceneOf(P, base, st, { target = -1, sizes = 'face', names = true, line = true, held = null }) {
-  const S = P.shape, pts = P.pts, lit = held && held.moved ? null : litOf(P), e = P.sel && P.sel.edge ? edgeOf(P, P.sel.edge) : null, open = e && P.sel.edge.pt;
+  const S = P.shape, pts = P.pts, lit = held && held.moved ? null : litOf(P), e = P.sel && P.sel.edge ? edgeOf(P, P.sel.edge) : null, on = P.sel ? (P.sel.edge ? [P.sel.edge] : P.sel.joined ? [] : P.sel.edges || []).map((q) => q.pt).filter((i) => i !== undefined) : [];
   const s = { ...base, front: true, rays: null, bad: null, signs: null, final: null, hot: held && held.moved ? held.hot : null, lit: lit && { ...lit, read: !!lit.real }, stick: stickOut(st, P.faceZ()), edge: e && e.z !== null && !e.line ? { z: e.z, r: e.d / 2, lo: Math.min(e.lo, e.d) / 2 } : null };
   P.shown = pts.map((p, i) => i).filter((i) => complete(pts[i])); s.helpers = P.lines.length ? P.lines.map((l) => ({ id: l.id, ...(l.z !== undefined ? { z: l.z, label: `Z ${short(l.z)}` } : { r: l.d / 2, label: `Ø${short(l.d)}` }), on: !!(e && e.line === l) })) : null;
   const f0 = P.faceZ(), zs = [...P.shown.map((i) => Number(pts[i].z)), ...P.lines.filter((l) => l.z !== undefined).map((l) => l.z)], tz = base.tool ? [base.tool.at ?? base.tool.z] : [], rs = [...P.shown.map((i) => Number(pts[i].d) / 2), ...P.lines.filter((l) => l.d !== undefined).map((l) => l.d / 2)];
-  s.marks = P.shown.map((i) => ({ z: Number(pts[i].z), r: Number(pts[i].d) / 2, label: names || i === target || i === open ? pts[i].name : '', on: i === target || i === open }));
+  s.marks = P.shown.map((i) => ({ z: Number(pts[i].z), r: Number(pts[i].d) / 2, label: names || i === target || on.includes(i) ? pts[i].name : '', on: i === target || on.includes(i) }));
   if (S.loose.length) s.rays = S.loose.map((i) => (pts[i].z === null ? { r: Number(pts[i].d) / 2, label: `${pts[i].name} Ø${short(Number(pts[i].d))}` } : { z: Number(pts[i].z), label: `${pts[i].name} Z ${short(Number(pts[i].z))}` }));
   const lo = Math.min(f0, ...zs, ...tz), hi = Math.max(...zs, ...tz, f0), br = base.room || {}, far = (S.end || 0) + Math.max(6, (S.end || 0) * 0.2);
   s.bar = { ...(base.bar || {}), d: 2 * Math.max(base.bar ? base.bar.d / 2 : 0, P.part.at(S.end || hi) / 2, S.max / 2, ...rs), z0: f0 };
@@ -23,7 +25,7 @@ export function sceneOf(P, base, st, { target = -1, sizes = 'face', names = true
   if (!S.nodes.length || !line) return s;
   s.final = S.outline; s.room = { z0: Math.min(-2, lo - 2), z1: Math.max(far, Math.min(br.z1 ?? 0, (S.end || 0) * 1.6), hi + 3), r: s.bar.d / 2 };
   s.signs = signsOf(P); s.bad = P.faults().flatMap((f) => f.red || []);
-  s.dims = sizes === 'off' ? [] : tags(P, target >= 0 ? target : open ?? -1, sizes === 'chain'); return s;
+  s.dims = sizes === 'off' ? [] : tags(P, target >= 0 ? target : on[on.length - 1] ?? -1, sizes === 'chain'); return s;
 }
 // the lines that are held, each with its mark
 function signsOf(P) { return P.shape.segs.flatMap((q) => { const k = q.from === null ? null : lineOf(P.pts, q.from); if (!k) return []; const [a, b] = q.pts; return [{ z: (a[0] + b[0]) / 2, r: (a[1] + b[1]) / 4, text: lineMark(k), span: Math.hypot(b[0] - a[0], (b[1] - a[1]) / 2) }]; }); }

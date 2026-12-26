@@ -24,7 +24,7 @@ import { tapPanel, wayPanel } from './lathe/tap.js';
 import { pauseCard, alarmCard } from './lathe/cards.js';
 import { prepSetup } from './lathe/pickers.js';
 import { overButton, barButton, backButton, helpFor } from './lathe/startover.js';
-import { readout } from '../readout.js';
+import { readout, axisKeys } from '../readout.js';
 
 const ARRIVE = 0.0051, WAIT = 4000;
 
@@ -36,8 +36,8 @@ export function mount(el, app) {
   // ---------------------------------------------------------------- readouts
   const axis = (k) => {
     const m = h('i', {}, 'ABS'), lab = h('button.axl', { 'aria-label': `${k.toUpperCase()}: absolute or from here`, onclick: () => toggleInc(k) }, h('b', {}, k.toUpperCase()), h('span', {}, k === 'x' ? 'Ø mm' : 'mm'), m);
-    const b1 = h('button', { onclick: () => first(k) }, ''), b2 = h('button', { onclick: () => (L.goal(k) ? L.cancelGo(k) : askGo(k)) }, 'GO TO'), val = readout(L, k);
-    return { root: h('div.ax', { 'data-axis': k }, lab, val.root, h('div.axk', {}, b1, b2)), lab, m, val, b1, b2 };
+    const keys = axisKeys(L, k), val = readout(L, k);
+    return { root: h('div.ax', { 'data-axis': k }, lab, val.root, keys.root), m, val, keys };
   };
   const ax = { x: axis('x'), z: axis('z') };
   const zb = zerosButton(L), dro = h('div.ldro', {}, ax.x.root, ax.z.root, zb);
@@ -60,7 +60,7 @@ export function mount(el, app) {
     if (v > 0) return app.touchOff('x', v); return false;
   };
   const locked = () => { const s = L.st; return !s || (s.on || s.paused) && !(s.mode === MODE.PROGRAM && s.paused); };
-  L.askGo = (k) => askGo(k);
+  L.locked = locked; L.askGo = (k) => askGo(k);
   async function askGo(k) {
     if (locked()) return; const v = await numpad(k === 'x' ? { title: 'Stop at which Ø?', unit: 'mm', hint: 'drive X with the joystick: it stops there', check: (q) => (q > MAX_DIA ? `The lathe swings ${MAX_DIA} mm at most` : null) } : { title: 'Stop at which Z?', unit: 'mm', allowNeg: true, hint: 'drive Z with the joystick: it stops there', check: (q) => (Math.abs(q) > 600 ? 'Z is outside the lathe' : null) });
     if (typeof v === 'number') L.goTo({ [k]: k === 'x' ? Math.abs(v) : v, one: true });
@@ -68,7 +68,7 @@ export function mount(el, app) {
   // The target of both readouts is what is chosen: a point (P.sel; a tap only shows the way, nothing is armed and nothing goes to the ELS) or a typed GO TO.
   // L.go is the armed part: { x: Ø, z, pt? } the ELS stops the axis that is being moved there; free: only the countdown; one: over when it is reached; pt: the point GO THERE was pressed at
   const ok = (v) => v !== null && v !== undefined && v !== '' && Number.isFinite(Number(v));
-  L.picked = () => { const q = app.points.sel, e = q && (q.edge || q.edges && q.edges[1]), i = e && e.pt !== undefined ? e.pt : -1; return app.points.pts[i] ? i : -1; };      // the last point that was tapped: a second tap is a stretch for the editor and the new target here
+  L.picked = () => app.points.picked();                                  // the last point that was tapped: of two the second one
   L.chosen = () => (app.current === 'dro' || L.tab === 'points' ? L.picked() : -1);                // a point chosen for a cycle's drawing is no target of the readouts
   L.goal = (k) => {                                                    // { v, name } where axis k is to go, or null; a typed GO TO wins over the point
     const g = L.go; if (g && g[k] !== undefined) return { v: g[k], name: g.pt !== undefined && app.points.pts[g.pt] ? app.points.pts[g.pt].name : null };
@@ -103,9 +103,7 @@ export function mount(el, app) {
   };
   function numbers() {
     for (const k of ['x', 'z']) {
-      const A = ax[k], R = A.val.paint(); A.root.classList.toggle('inc', R.inc); A.m.textContent = R.inc ? 'INC' : 'ABS';
-      const lab1 = R.inc ? 'ZERO' : k === 'x' ? 'SET Ø' : 'SET Z'; if (A.b1.textContent !== lab1) A.b1.textContent = lab1;
-      const lab2 = R.has ? 'CANCEL' : 'GO TO'; if (A.b2.textContent !== lab2) A.b2.textContent = lab2;
+      const A = ax[k], R = A.val.paint(); A.root.classList.toggle('inc', R.inc); A.m.textContent = R.inc ? 'INC' : 'ABS'; A.keys.paint(R);
     }
   }
 
@@ -216,7 +214,7 @@ export function mount(el, app) {
     if (!t || L.steps || L.busy || !was) return; if (L.tab === 'points' ? was.t !== t || was.j !== j && !L.zerosOpen : t !== L.tab) { L.tab = t; L.askWay = false; dropGo(!!st.guide); }
   }
   L.sameJob = (st) => { if (tabOf(L.st || {}, L.chamfer) === tabOf(st, L.chamfer)) return true; toast(`The lathe is in ${MODE_WORD(L.st)} now: nothing was set`, 'warn', 5000); return false; };
-  L.repaint = () => { sig = ''; overSig = ''; if (L.st) paint(); };
+  L.repaint = () => { sig = ''; overSig = ''; if (L.st) { numbers(); paint(); } };
   function paint() {
     const st = L.st, p = choose(st); if (p !== L.panel) { L.panel && L.panel.leave && L.panel.leave(); L.panel = p; sig = ''; clear(tools2); L.view.clear(); L.view.touch(); }
     // cards over the work: alarm, or a program that waits for the operator
@@ -227,7 +225,7 @@ export function mount(el, app) {
     const k = p.key(st), busy = running(st), tip = helpFor(L, st); if (help.textContent !== tip) { help.textContent = tip; col.classList.toggle('helped', !!tip); L.view.resize(); } again.paint(st); barb.paint(st); backb.paint(busy || L.steps ? null : st); tabs.style.display = busy || L.zerosOpen ? 'none' : ''; root.classList.toggle('zopen', !!(!busy && L.zerosOpen)); zb.classList.toggle('on', !!L.zerosOpen); zb.classList.toggle('check', askLimits(st, app.mode !== 'manual')); strip.style.display = busy ? '' : 'none';
     body.classList.toggle('ways', p === P.way); root.classList.toggle('busy', busy && !(st.mode === MODE.PROGRAM && st.paused));
     for (const b of tabs.children) { b.classList.toggle('on', b.dataset.t === (L.steps ? 'points' : L.tab)); if (b.dataset.t === 'feed') b.style.display = app.mode === 'auto' ? 'none' : ''; }      // feeding belongs to MANUAL if (busy) progress(st, p);
-    if (k !== sig) { sig = k; clear(side); L.lives = []; p.paint(side, st); }
+    if (k !== sig) { sig = k; if (p !== P.points) clear(side); L.lives = []; p.paint(side, st); }
     for (const f of L.lives || []) f(st);
   }
   L.live = (f) => { L.lives.push(f); f(L.st); return f; };

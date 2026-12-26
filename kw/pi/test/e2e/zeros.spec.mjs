@@ -121,9 +121,9 @@ test('the way in: SET Ø and SET Z beside the numbers on Lathe and DRO open the 
   await page.locator('.lathe .ax[data-axis="z"] .axk button').first().click(); await expect(row(page, 'z')).toHaveClass(/sel/); await expect(page.locator('.lathe .ax[data-axis="z"] .axk button').first()).toHaveText('SET Z'); await expect(page.locator('.lathe .ax[data-axis="x"] .axk button').first()).toHaveText('SET Ø');
   await page.getByRole('button', { name: 'DONE', exact: true }).click();
   await page.evaluate(() => kwApp.go('dro')); await expect(page.locator('.view.on')).toHaveAttribute('data-v', 'dro');
-  await page.locator('.dro .daxk').first().click(); await expect(page.locator('.view.on')).toHaveAttribute('data-v', 'lathe'); await expect(row(page, 'x')).toHaveClass(/sel/);
+  await page.locator('.dro .kset').first().click(); await expect(page.locator('.view.on')).toHaveAttribute('data-v', 'lathe'); await expect(row(page, 'x')).toHaveClass(/sel/);
   await page.getByRole('button', { name: 'DONE', exact: true }).click(); await expect(page.locator('.view.on')).toHaveAttribute('data-v', 'dro');
-  await page.locator('.dro .daxk').last().click(); await expect(row(page, 'z')).toHaveClass(/sel/); await page.getByRole('button', { name: 'DONE', exact: true }).click(); await expect(page.locator('.view.on')).toHaveAttribute('data-v', 'dro');
+  await page.locator('.dro .kset').last().click(); await expect(row(page, 'z')).toHaveClass(/sel/); await page.getByRole('button', { name: 'DONE', exact: true }).click(); await expect(page.locator('.view.on')).toHaveAttribute('data-v', 'dro');
   await page.evaluate(() => kwApp.go('lathe')); await page.locator('.lathe .ax[data-axis="z"] .axl').click(); await expect(page.locator('.lathe .ax[data-axis="z"] .axk button').first()).toHaveText('ZERO');       // INC: as before
 });
 

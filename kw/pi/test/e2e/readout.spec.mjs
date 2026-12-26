@@ -47,7 +47,7 @@ for (const where of ['dro', 'points']) {
     await row(H, 2).click(); await expect(top(page, 'x')).toContainText('to go to P3'); await wait(page, 'z', '-10.028'); await wait(page, 'x', '-13.194');
     await H.side.locator('.lpt[data-i="0"] .pgo').click(); await expect(top(page, 'z')).toContainText('to go to P1'); await wait(page, 'z', '9.565'); await wait(page, 'x', '-6.694');
     // CANCEL / letting go: plain positions
-    if (where === 'dro') await page.locator('.view.on .secx').click(); else await page.locator('.view.on [data-axis="z"] .axk button').nth(1).click();
+    await page.locator('.view.on [data-axis="z"] .kgo').click();
     await wait(page, 'z', '11.506'); await wait(page, 'x', '13.194'); expect((await state(page, 'z')).t).toBe(''); expect(await page.evaluate(() => kwApp.points.sel)).toBeNull();
     // only Z: the other axis stays a plain position
     await page.evaluate(() => kwApp.points.change([{ name: 'P1', d: 6.5, z: 21.071 }, { name: 'P2', d: null, z: 5 }], '', 25.516, 0)); await row(H, 1).click();
@@ -69,8 +69,7 @@ for (const where of ['dro', 'points']) {
     const H = await open(page); await at(page, 13.194, 20); await row(H, 1).click(); await expect(H.btn('GO THERE')).toBeVisible(); expect(await page.evaluate(() => kwApp.sim.guide)).toBeNull(); await expect(page.locator('#line')).not.toContainText('stops by itself');
     await H.btn('GO THERE').click(); await expect.poll(() => page.evaluate(() => kwApp.sim.guide)).not.toBeNull(); await expect(H.btn('CANCEL')).toBeVisible(); await expect(page.locator('#line')).toContainText('it stops by itself at'); await expect(top(page, 'z')).toContainText('to go to P2'); await shot(page, `${where}-gothere-dark`);
     await row(H, 2).click(); await expect(top(page, 'z')).toContainText('to go to P3'); await expect.poll(() => page.evaluate(() => kwApp.sim.guide)).toBeNull(); expect(await page.evaluate(() => kwApp.lathe.go)).toBeNull();
-    await page.evaluate(() => kwApp.points.choose(null)); await row(H, 2).click();      // the second tap of the list is a stretch for the editor: GO THERE needs the point alone
-    await H.btn('GO THERE').click(); await expect.poll(() => page.evaluate(() => kwApp.sim.guide)).not.toBeNull(); await H.btn('CANCEL').click();
+        await H.btn('GO THERE').click(); await expect.poll(() => page.evaluate(() => kwApp.sim.guide)).not.toBeNull(); await H.btn('CANCEL').click();
     await expect.poll(() => page.evaluate(() => kwApp.sim.guide)).toBeNull(); await wait(page, 'z', '20.000'); expect((await state(page, 'z')).t).toBe(''); expect(await page.evaluate(() => kwApp.points.sel)).toBeNull();
   });
 
@@ -99,7 +98,7 @@ test('DRO: AUTO chooses the nearest point by itself (with STOP THERE the ELS sto
   await at(page, 13.194, 11.506); await ks(); const plain = await ks(); await row(H, 1).click(); expect(await ks()).toEqual(plain); await page.evaluate(() => kwApp.points.choose(null));      // the chosen point does not change the scale of FIT
   await at(page, 13.194, 11.5); await page.locator('.dro .dauto').click(); await expect(top(page, 'z')).toContainText('to go to P2'); await expect.poll(() => page.evaluate(() => kwApp.sim.guide)).not.toBeNull();
   await at(page, 13.194, 7.2); await expect(top(page, 'z')).toContainText('to go to P4'); await page.evaluate(() => kwApp.views.dro.options.stop = false); await at(page, 13.194, 21); await expect(top(page, 'z')).toContainText('to go to P1'); await expect.poll(() => page.evaluate(() => kwApp.sim.guide)).toBeNull();
-  await page.locator('.dro .dend').click(); await wait(page, 'z', '21.000'); expect((await state(page, 'z')).t).toBe('');
+  await page.locator('.dro [data-axis="z"] .kgo').click(); await wait(page, 'z', '21.000'); expect((await state(page, 'z')).t).toBe('');
 });
 
 for (const where of ['dro', 'points']) test(`INC: from here without a target, the way to go with one, in ${where}`, async ({ app: page }) => {
