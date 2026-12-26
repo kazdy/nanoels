@@ -252,16 +252,14 @@ app.setActive = async (o) => {
 };
 // other numbers at the same place: while they change nothing that follows the tool may take it for a motion (app.zeroing, dro.js)
 app.paintTop = (st) => paintTop(st);
-app.zeroGen = { x: 0, z: 0 };      // counts every new zero of an axis: a place that was remembered before is worth nothing after it
-async function newPos(k, v) { app.zeroing = true; app.zeroGen[k]++; try { await app.els.pos(k, v); } finally { app.zeroing = false; before = null; } }
+async function newPos(k, v) { app.zeroing = true; try { await app.els.pos(k, v); } finally { app.zeroing = false; before = null; } }
 // Z = 0 pressed on the Nextion, or a Z typed on the keypad: the numbers jump, the tool does not. The part and the points go with it, as with the button here.
-// Known by the limits of the machine: they jump by the same way. Without limits: the tool stood, the new Z is exactly 0 or the number that was just typed, and no stop or target is there.
+// The ELS says where its zero lies in the machine (origin: shown + origin = the place), so a tool that drives through Z 0 is never taken for a new zero.
 let before = null;
 function zeroFromPanel(st) {
-  const p = before, calm = !st.on && !st.paused; before = calm && !app.zeroing ? { z: st.z.pos, since: p && p.z === st.z.pos ? p.since : performance.now(), lim: st.lim ? [st.lim.chuck ?? null, st.lim.tail ?? null] : [null, null], x: st.x.pos, num: st.num && st.num.active ? Number(st.num.text) : null, guide: st.guide && st.guide.axis === 'z' ? st.guide.target : null, stops: [st.z.stopA, st.z.stopB] } : null;
-  if (!p || !before || !app.points) return; const d = st.z.pos - p.z, P = app.points; if (p.num !== null && before.num === null && st.x.pos !== p.x && Math.abs(2 * Math.abs(st.x.pos) - p.num) < 2e-3) P.part.hands = null;      // an X typed on the keypad is no cut
-  if (Math.abs(d) < 1e-6 || performance.now() - p.since < 120 || !(P.part.known || P.part.touched || P.face !== null || P.pts.length)) return; const i = p.lim.findIndex((v, n) => v !== null && before.lim[n] !== null);
-  if (i >= 0 ? Math.abs(before.lim[i] - p.lim[i] - d) > 2e-3 : !(p.num !== null && before.num === null && Math.abs(st.z.pos - p.num) < 2e-3) && !(st.z.pos === 0 && ![p.guide, ...p.stops].some((v) => v === 0) && Math.abs(d) > 1.5)) return;
+  const p = before, zo = st.z.origin, xo = st.x.origin; before = app.zeroing || zo === undefined ? null : { z: zo, x: xo };
+  if (!p || !before || !app.points) return; const P = app.points; if (Math.abs(xo - p.x) > 1e-3) P.part.hands = null;      // a new X zero is no cut
+  const d = p.z - zo; if (Math.abs(d) < 1e-3 || !(P.part.known || P.part.touched || P.face !== null || P.pts.length)) { if (Math.abs(d) >= 1e-6 && Math.abs(d) < 1e-3) before.z = p.z; return; }
   app.points.shiftZero(d); app.lathe && app.lathe.auto.shifted(d);
 }
 // kind 'x': value = the measured Ø; kind 'z': value = Z here (0 = the face). scope 'all' | 'tool' answers the question about Z beforehand.

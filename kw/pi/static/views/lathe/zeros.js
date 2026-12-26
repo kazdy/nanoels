@@ -35,7 +35,8 @@ export function zerosPanel(L) {
     if (k === 'away') { const p = park(st); return p ? `Ø${short(p[0])}  Z ${short(p[1])}` : 'not set'; }
     const v = val(st, k); return v === null ? 'not set' : k === 'xout' ? `Ø${num(dia(v))}` : `Z ${num(v)}`;
   };
-  const barD = (st) => { if (!isSet(st, 'x')) return null; if (Z.bar !== null && Z.barGen === app.zeroGen.x) return Z.bar; const b = mem().bar; if (b && app.zeroGen.x === 0 && !Z.bar) return b; return null; };
+  const barD = (st) => { if (!isSet(st, 'x')) return null; const b = Z.bar || (Z.bar = mem().barAt || null); return b && Math.abs(b.org - st.x.origin) < 0.01 ? b.d : null; };      // the Ø belongs to one zero: another one, also from the Nextion, makes it unknown
+  const barIs = (d, place) => { Z.bar = { d, org: place + d / 2 }; keep({ barAt: Z.bar }); };                                              // place = where the tool touched, in the machine
   const missing = (st, but = null) => ['x', 'z'].find((k) => k !== but && !isSet(st, k)) || null;
   // ---------------------------------------------------------------- choose
   const select = (k, soft = false) => { Z.snap = null; if (!soft) Z.ready = false; if (Z.sel !== k) { Z.sel = k; keep({ last: k }); } live(L.st); L.draw(); app.paintTop(); };
@@ -61,7 +62,7 @@ export function zerosPanel(L) {
   const setHere = async (k = Z.sel) => {
     const st = L.st; if (!ok(st)) return;
     if (k === 'x') {                                                    // remember where X stands now; the Ø is typed when the caliper has measured
-      Z.latch = { p: st.x.pos, z: st.z.pos, tool: app.active.tool, gen: app.zeroGen.x, was: isSet(st, 'x'), xout: val(st, 'xout'), d: dia(st.x.pos) }; Z.ready = false; live(st); L.draw(); app.paintTop(); return;
+      Z.latch = { p: st.x.pos, z: st.z.pos, tool: app.active.tool, org: st.x.origin, was: isSet(st, 'x'), xout: val(st, 'xout'), d: dia(st.x.pos) }; Z.ready = false; live(st); L.draw(); app.paintTop(); return;
     }
     if (k === 'z') { if (await app.touchFace(0, { tail: tail('z') })) after('z', L.st); return; }
     if (k === 'away') return setAway(st);
@@ -69,7 +70,7 @@ export function zerosPanel(L) {
   };
   const type = async (k = Z.sel) => {
     const st = L.st; if (!ok(st)) return;
-    if (k === 'x') { const v = await numpad({ title: 'Which Ø is here?', unit: 'mm', hint: 'touch the bar with the tool, measure it, type the Ø', check: ask1 }); if (v > 0 && await app.touchOff('x', v, { tail: tail('x') })) { Z.bar = v; Z.barGen = app.zeroGen.x; keep({ bar: v }); Z.R = v / 2; Z.latch = null; after('x', L.st); } return; }
+    if (k === 'x') { const v = await numpad({ title: 'Which Ø is here?', unit: 'mm', hint: 'touch the bar with the tool, measure it, type the Ø', check: ask1 }); const at = L.st.x.pos + L.st.x.origin; if (v > 0 && await app.touchOff('x', v, { tail: tail('x') })) { barIs(v, at); Z.R = v / 2; Z.latch = null; after('x', L.st); } return; }
     if (k === 'z') { const v = await numpad({ title: 'Which Z is here?', unit: 'mm', allowNeg: true, hint: 'the face is Z 0, + towards the chuck', value: '0', check: (q) => (Math.abs(q) > 600 ? 'Outside the lathe' : null) }); if (typeof v === 'number' && await app.touchOff('z', v, { tail: tail('z') })) after('z', L.st); return; }
     if (k === 'away') return;
     const x = k === 'xout', cur = val(st, k), v = await numpad({ title: x ? 'X limit at Ø' : `${k === 'chuck' ? 'Chuck' : 'Tailstock'} limit at Z`, unit: 'mm', allowNeg: !x, value: cur === null ? '' : short(x ? dia(cur) : cur), hint: x ? 'the tool never goes further out' : k === 'chuck' ? 'the tool never goes nearer to the chuck' : 'the tool never goes past it', check: x ? ask1 : (q) => (Math.abs(q) > 600 ? 'Outside the lathe' : null) });
@@ -79,12 +80,13 @@ export function zerosPanel(L) {
   const measured = async () => {                                        // the Ø of the remembered place, typed after the tool was driven away to measure
     const lt = Z.latch, st = L.st; if (!lt || !ok(st) || stale(st)) return;
     const v = await numpad({ title: 'Measured Ø', unit: 'mm', hint: `of the bar at the remembered place (X was Ø${num(lt.d)})`, check: ask1 }); if (!(v > 0) || Z.latch !== lt) return; if (stale(L.st)) return;
-    if (await app.touchOff('x', v, { at: { x: lt.p, z: lt.z }, tail: tail('x') })) { Z.latch = null; Z.bar = v; Z.barGen = app.zeroGen.x; keep({ bar: v }); Z.R = v / 2; after('x', L.st); }
+    lt.busy = true; const done = await app.touchOff('x', v, { at: { x: lt.p, z: lt.z }, tail: tail('x') }); lt.busy = false;      // our own new zero does not drop the place
+    if (done) { Z.latch = null; barIs(v, lt.p + lt.org); Z.R = v / 2; after('x', L.st); }
   };
   const cancelLatch = () => { Z.latch = null; live(L.st); L.draw(); app.paintTop(); };
   // the remembered place is worth nothing when its zero, the tool or the machine changed on the way
   const stale = (st) => {
-    const lt = Z.latch; if (!lt) return false; const why = !st || st.alarm || st.estop ? 'the machine stopped' : st.on ? 'a cycle started' : app.zeroGen.x !== lt.gen ? 'X was set again' : app.active.tool !== lt.tool ? 'the tool changed' : lt.was && !isSet(st, 'x') ? 'the lathe lost X' : val(st, 'xout') !== lt.xout ? 'the X limit moved' : '';
+    const lt = Z.latch; if (!lt || lt.busy) return false; const why = !st || st.alarm || st.estop ? 'the machine stopped' : st.on ? 'a cycle started' : Math.abs(st.x.origin - lt.org) > 1e-3 ? 'X was set again' : app.active.tool !== lt.tool ? 'the tool changed' : lt.was && !isSet(st, 'x') ? 'the lathe lost X' : val(st, 'xout') !== lt.xout ? 'the X limit moved' : '';
     if (why) { L.zDrop(why); live(st); L.draw(); return true; } return false;
   };
   L.zDrop = (why) => { if (!Z.latch) return; Z.latch = null; const t = `The remembered X is dropped: ${why}`; if (L.zerosOpen && L.shown) Z.note = { t, until: performance.now() + 9000 }; else toast(t, 'warn', 5000); setTimeout(() => L.st && live(L.st), 9100); };

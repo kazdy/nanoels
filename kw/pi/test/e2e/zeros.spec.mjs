@@ -63,6 +63,8 @@ test('bar Ø: SET HERE remembers X, the tool may be driven away, the typed Ø be
   await expect(row(page, 'x')).toContainText('Ø28.000'); await expect(row(page, 'x')).toHaveClass(/set/);
   const r = await sim(page); expect(r.zero.x).toBe(true); expect(r.x).toBeCloseTo(-45 + 1, 3);       // the tool stood at Ø90, the zero moved by 1 mm of radius: it counts Ø88 now
   await expect(row(page, 'z')).toHaveClass(/sel/);                                    // on to the next zero that is missing
+  // the Ø belongs to this zero: it is still there when only the tool moves, and unknown after another X zero from the Nextion, never an old number
+  await place(page, -30, 5); await expect(row(page, 'x')).toContainText('Ø28.000'); await S(page, "S.shiftOrigin('x', -20)"); await expect(row(page, 'x')).not.toContainText('Ø28'); await expect(row(page, 'x')).toContainText('set');
 });
 
 test('bar Ø: the same with the tool driven to the other side, both signs, an active tool with an offset', async ({ app: page }) => {
@@ -85,6 +87,7 @@ test('bar Ø: the remembered place is dropped, with a message, when the X zero, 
   await S(page, 'S.zero = { x: true, z: true }');
   await latch(); await left(page).click(); await expect(left(page)).toHaveText('TYPE');                                         // CANCEL
   await latch(); await page.evaluate(() => kwApp.touchOff('x', 20)); await gone('X was set again');
+  await page.evaluate(() => kwApp.lathe.zeros(false)); await latch(); await S(page, "S.shiftOrigin('x', -12)"); await gone('X was set again');                                         // pressed on the Nextion
   await page.evaluate(() => kwApp.lathe.zeros(false)); await latch(); await page.evaluate(async () => { const t = kwApp.tools.find((q) => q.id !== kwApp.active.tool); await kwApp.setActive({ tool: t.id }); }); await gone('the tool changed');
   await page.evaluate(() => kwApp.lathe.zeros(false)); await latch(); await S(page, 'S.setEstop(true)'); await gone('the machine stopped'); await S(page, 'S.setEstop(false)');
   await page.evaluate(() => kwApp.lathe.zeros(false)); await open(page, 'x'); await latch(); await page.evaluate(() => kwApp.lathe.zeros(false)); await open(page, 'x'); await expect(left(page)).toHaveText('TYPE');
