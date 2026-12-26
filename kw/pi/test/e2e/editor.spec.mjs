@@ -87,6 +87,6 @@ test('the drawing of Lathe and of the DRO is made in editor/ only; who still mak
   const root = new URL('../../static/', import.meta.url), files = fs.readdirSync(root, { recursive: true }).filter((f) => /\.js$/.test(f) && !/^vendor/.test(f)), by = files.filter((f) => /new PartView/.test(fs.readFileSync(new URL(f, root), 'utf8').replace(/^\s*\/\/.*$/gm, ''))).filter((f) => !/^editor\//.test(f)).sort();
   expect(by).toEqual(['views/create.js', 'views/dryrun.js', 'views/import.js', 'views/library.js', 'views/part.js']);
   // a cycle tab says what to do with the selected section: no drawing and no size fields of its own (editor/cut.js makes the column)
-  for (const f of ['views/lathe/taper.js']) { const t = fs.readFileSync(new URL(f, root), 'utf8').replace(/^\s*\/\/.*$/gm, ''); expect(t, f).not.toMatch(/PartView|h\('canvas|data-size|class=.sz|'\.sz'/); expect(t, f).toMatch(/paintCut/); }
+  for (const f of ['views/lathe/taper.js', 'views/lathe/pass.js', 'views/lathe/cutoff.js', 'views/lathe/chamfer.js']) { const t = fs.readFileSync(new URL(f, root), 'utf8').replace(/^\s*\/\/.*$/gm, ''); expect(t, f).not.toMatch(/PartView|h\('canvas|data-size|class=.sz|'\.sz'/); expect(t, f).toMatch(/paintCut/); }
   for (const f of ['views/lathe/pointlist.js', 'views/lathe/shape.js', 'history.js']) expect(files).not.toContain(f);
 });

@@ -1,7 +1,7 @@
 // From the ELS status to the picture: bar, what will be cut, passes, sizes with their names, and the material that is still there.
 import { stairPasses } from '../../threads.js';
 import { originZ } from '../../tooldraw.js';
-import { MODE, passMode, stopOf, roles, names, jobStep, dia, num, outside, depthOf, leftAfter, finishOf, taperInfo } from './model.js';
+import { MODE, passMode, stopOf, roles, names, dia, num, outside, depthOf, leftAfter, finishOf, taperInfo } from './model.js';
 
 // what is known about the bar: z0 = where the metal starts, given = typed, taken by HERE or faced (otherwise a guess), at(z) = its Ø at z (0 = not known), part = part-model.js
 export const NOBAR = { z0: 0, given: false, d: 0, at: () => 0, part: null };
@@ -34,16 +34,16 @@ function roomFor(st, zs, ze, R, f0 = 0) {
   keep[key] = far; return { z0: Math.min(-2, zs ?? 0, f0 - 2), z1: Math.max(far, 12) };
 }
 
-export function cycleScene(st, { tool, tail, typed = '', only = null, bar: B = NOBAR, from = null }) {
-  const m = st.mode, out = outside(st), r = roles(st), v = r.map((k) => stopOf(st, k)), nm = names(st), step = jobStep(st), xt = Math.abs(st.x.pos), zt = st.z.pos, zg = m === MODE.CUT && st.done && B.part && B.part.doneZ !== null ? B.part.doneZ : st.z.pos, on = !!st.on, lock = on || !!only;
-  const ask = (i) => step && (step.role === i || (step.k === 'start' && v[i] === null && (i === 0 || i === 2))), xs = v[2] === null ? null : Math.abs(v[2]), xe = v[3] === null ? null : Math.abs(v[3]);
+export function cycleScene(st, { tool, tail, only = null, bar: B = NOBAR, from = null }) {
+  const m = st.mode, out = outside(st), r = roles(st), v = r.map((k) => stopOf(st, k)), nm = names(st), xt = Math.abs(st.x.pos), zt = st.z.pos, zg = m === MODE.CUT && st.done && B.part && B.part.doneZ !== null ? B.part.doneZ : st.z.pos, on = !!st.on, lock = on || !!only;
+  const xs = v[2] === null ? null : Math.abs(v[2]), xe = v[3] === null ? null : Math.abs(v[3]);
   const s = { noTool: false, bar: null, model: null, final: null, finalIn: null, threads: null, path: null, pass: null, upto: null, finish: 0, guide: null, marks: null, lens: null, title: '', time: '', view: 'side', section: !out, points: null, chuck: chuckOf(st), limits: limitsOf(st), rays: null, tint: null, dims: [] };
   const bw = m === MODE.CUT ? g_w(toolFor(st, tool)) : 0, g = geometry(st, toolFor(st, tool), B), liveR = Math.min(xt, 125), big = Math.max(xs ?? 0, xe ?? 0, xs === null || xe === null ? liveR : 0) || 12;
   const ti = m === MODE.TAPER ? taperInfo(st) : null, tiR = ti && ti.d ? ti.d / 2 : 0;
   let R = out ? (xs === null ? Math.max(xe ?? 0, liveR, tiR) : Math.max(xs, xe ?? 0)) || Math.max(5, Math.ceil(liveR)) : Math.max(big * 1.35, big + 6), bore = out ? 0 : xs ?? Math.max(1, m === MODE.THREAD && xe !== null ? Math.min(liveR, 0.9 * xe) : liveR);      // the hole of a thread is never drawn wider than the thread
   if (out) R = Math.max(R, B.part && B.part.known ? B.part.max(-Infinity, Math.max(v[0] ?? 0, v[1] ?? 0, m === MODE.CUT ? zt : 0) + 5) / 2 : 0); else if (B.part && B.part.known) R = Math.max(B.part.max() / 2, big + 0.5);                   // a bar that is known to be thicker
   if (g) { R = g.R; bore = g.bore; }
-  const f0 = m === MODE.FACE ? (B.given ? B.z0 : Math.min(B.z0, v[0] ?? (ask(0) ? zt : B.z0))) : B.z0, room = roomFor(st, v[0], m === MODE.CUT ? Math.max(zt, zg, f0) + 4 : v[1], R, f0);
+  const f0 = m === MODE.FACE ? (B.given ? B.z0 : Math.min(B.z0, v[0] ?? B.z0)) : B.z0, room = roomFor(st, v[0], m === MODE.CUT ? Math.max(zt, zg, f0) + 4 : v[1], R, f0);
   const zFace = v[1] ?? Math.max(0, (v[0] ?? -1) + 1);      // where the empty end Z of Face stands
   if (m === MODE.FACE) { room.z1 = Math.max(room.z0 + 8, zFace + Math.max(8, R * 1.1)); }
   s.bar = { d: 2 * R, bore: 2 * bore, z0: f0 }; s.room = { ...room, r: R };
@@ -70,11 +70,11 @@ export function cycleScene(st, { tool, tail, typed = '', only = null, bar: B = N
   if (has(B)) onPart(s, B.part, bore);
   // sizes with their names, on the drawing
   const set = (i, x) => ({ id: r[i], label: nm[i], value: v[i] === null ? null : i < 2 ? num(v[i]) : num(dia(v[i])), state: lock ? 'read' : v[i] === null ? 'empty' : 'set', from: !lock && !!from && from.has(r[i]), ...x }), D = s.dims;
-  const asked = (d, i) => { if (!lock && ask(i) && !only) { Object.assign(d, typed && step.k !== 'start' ? { value: typed, state: 'ask', live: false } : { value: i < 2 ? num(zt) : num(dia(st.x.pos)), state: 'ask', live: true }); d.label = `${nm[i]}?`; if (i < 2) d.z = zt; else { d.r = xt; if (step.k === 'start') d.z = Math.max(f0, zt) + 2; } } return d; };
+  const asked = (d) => d;      // no size glows: every number is on the column, a tap on its tag types it
   const zEnd = v[1] ?? room.z1 * 0.8, zSt = v[0] ?? f0, mid = Math.max(f0, (Math.max(f0, zSt) + zEnd) / 2), un = Math.max(f0 + 0.5, (zEnd + room.z1) / 2);
   if (m === MODE.CUT) {
     const zz = Math.max(f0, zg); D.push(asked(set(2, { type: 'dia', z: zz + (room.z1 - zz) * 0.55, r: xs ?? xt }), 2), asked(set(3, { type: 'dia', z: Math.max(f0 + 0.1, zz - bw / 2), r: xe ?? R * 0.6 }), 3));
-    D.push({ id: 'zpos', type: 'z', z: zt, label: 'Z = the chuck-side edge', value: num(zt), state: 'read', live: true });
+    D.push({ id: 'zpos', type: 'z', z: zt, label: 'blade Z, chuck edge', value: num(zt), state: 'read', live: true });
   } else if (m === MODE.FACE) {
     D.push(asked(set(2, { type: 'dia', z: Math.max(f0 + 0.1, zFace + (room.z1 - zFace) * 0.5), r: xs ?? xt }), 2), asked(set(3, { type: 'dia', z: Math.max(f0 + 0.1, (zSt + zFace) / 2), r: xe ?? 0 }), 3), asked(set(1, { type: 'z', z: zFace }), 1), asked(set(0, { type: 'z', z: v[0] ?? zFace - 1 }), 0));
   } else if (m === MODE.THREAD) {

@@ -108,7 +108,7 @@ export function taperPanel(L) {
     },
     onDim(id) { const st = L.st; if (['near', 'far', 'len', 'ratio'].includes(id)) type(id); else L.typeSize(id); },
     number(id) { const st = L.st; if (['near', 'far', 'len', 'ratio'].includes(id)) return pull(id)(); const K = keys(st), v = stopOf(st, id); if (id !== K.zs && id !== K.bar) return null; return stopNumber(st, id, '', id === K.zs ? (q) => q : dia).pull(); },
-    line(st) { const M = model(st), t = M.bad || M.tell; return t && !st.on && !st.done ? { own: { state: 'SET UP', cls: 'idle', line: t[0].toUpperCase() + t.slice(1), kind: M.bad ? 'warn' : undefined } } : null; },
+    line(st) { const M = model(st), t = M.bad || M.tell; return t && !st.on && !st.done && !st.cl ? { own: { state: 'SET UP', cls: 'idle', line: t[0].toUpperCase() + t.slice(1), kind: M.bad ? 'warn' : undefined } } : null; },
     reset() { S = blank(); seen = null; },
   };
 }

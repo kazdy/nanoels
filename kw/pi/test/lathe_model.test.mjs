@@ -29,7 +29,7 @@ assert.match(stepWords(mk(3, true, { xi: -15 }), { k: 'zr', role: 0 }), /taper s
 let sc = cycleScene(mk(4, true, { zr: 0, zl: 55, xi: -17.5 }, [-30.44, 2]), {});
 assert.ok(Math.abs(sc.bar.d - 60.88) < 1e-9, 'bar is the tool Ø, not the finished Ø: ' + sc.bar.d);
 let D = dims(sc); assert.equal(D.xi.r, 17.5, 'end Ø arrow inside the bar'); assert.ok(sc.bar.d / 2 > D.xi.r);
-assert.ok(Math.abs(D.xo.r - 30.44) < 1e-9, 'start Ø? arrow at the bar edge: ' + D.xo.r); assert.equal(D.xo.state, 'ask');
+assert.ok(Math.abs(D.xo.r - 30.44) < 1e-9, 'start Ø? arrow at the bar edge: ' + D.xo.r); assert.equal(D.xo.state, 'empty', 'no size glows any more: it is an empty tag');
 sc = cycleScene(mk(4, true, { zr: 0, zl: 55, xi: -17.5 }, [-10, 2]), {}); assert.equal(sc.bar.d, 35, 'tool inside the finished Ø: the finished size is the least bar');
 sc = cycleScene(mk(5, true, { zr: 0, zl: -3, xi: -5 }, [-40, 2]), {}); assert.equal(sc.bar.d, 80, 'Face: the same');
 sc = cycleScene(mk(6, true, { xi: -10 }, [-25, 2]), {}); assert.equal(sc.bar.d, 50, 'Groove: bar follows the tool');
