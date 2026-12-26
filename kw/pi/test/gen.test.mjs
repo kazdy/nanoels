@@ -12,7 +12,7 @@ const materials = rd('materials.json').materials, machine = rd('machine-default.
 const ctx = { machine, materials, tools };
 
 // podzbiór, który wykonuje firmware KW
-const OK = /^(\(.*\)|G21 G90 G18|G9[45]|G97 S\d+ M3|M[025]( \(.*\))?|G0 X-?[\d.]+ Z-?[\d.]+|G0 [XZ]-?[\d.]+|G1 X-?[\d.]+ Z-?[\d.]+ F[\d.]+|G32 Z-?[\d.]+ F[\d.]+|G0 Y[\d.]+ F\d+|G84\.1 P[\d.]+ Q[\d.]+ R[\d.]+ S\d+( K-1)?)$/;
+const OK = /^(\(.*\)|G21 G90 G18|G9[45]|G97 S\d+ M3|M[025]( \(.*\))?|G0 X-?[\d.]+ Z-?[\d.]+|G0 [XZ]-?[\d.]+|G1 X-?[\d.]+ Z-?[\d.]+ F[\d.]+|G32 Z-?[\d.]+ F[\d.]+|G0 Y[\d.]+ F\d+|G29\.1 P-?[\d.]+ Q[\d.]+|G84\.1 P[\d.]+ Q[\d.]+ R[\d.]+ S\d+( K-1)?)$/;
 const check = (g) => { for (const l of g.trim().split('\n')) assert.match(l, OK, `linia spoza podzbioru H5: ${l}`); };
 
 // 1. wałek stopniowany z fazką i promieniem
@@ -112,7 +112,9 @@ for (const t of TEMPLATES) {
     if (['tool', 'live', 'tailtool', 'support'].includes(tg.what)) assert.equal(spin, false, `${t.id}: the spindle is off for "${text}"`);
     const mv = L.slice(i + 1).filter((q) => /^G(0|1|32) [XZ]/.test(q)).slice(0, 2);
     const stop = L.slice(i + 1).findIndex((q) => q.startsWith('M0')), first = L.slice(i + 1).findIndex((q) => /^G(0|1|32) [XZ]/.test(q));
-    if (first >= 0 && (stop < 0 || first < stop)) for (const q of mv.slice(0, 2)) assert.match(q, /^G0 [XZ]-?[\d.]+$/, `${t.id}: after "${text}" comes ${q}`);
+    if (first >= 0 && (stop < 0 || first < stop)) { const live = tg.what === 'live' && tg.off !== 1 && tg.off !== '1' || tg.what === 'height' || tg.what === 'lock' || tg.what === 'turn'; if (live) for (const q of mv.slice(0, 2)) assert.match(q, /^G0 [XZ]-?[\d.]+$/, `${t.id}: after "${text}" comes ${q}`); else assert.match(mv[0], /^G0 (X-?[\d.]+ Z-[\d.]+|Z-[\d.]+|X-[\d.]+)$/, `${t.id}: after "${text}" comes ${mv[0]}`); }
+    // the owner, 2026-12-26: off the material, to bar Ø + 2 and in front of the face, and only there the spindle starts
+    if (tg.what === 'tool') { const after = L.slice(i + 1).filter((q) => /^[GM]/.test(q) && !/^G9[45]$/.test(q)), ins = ['bore'].includes(tg.kind) || String(tg.inside) === '1'; assert.match(after[0], ins ? /^G29\.1 P-0\.5 Q/ : /^G29\.1 P1 Q/, `${t.id}: ${after[0]}`); assert.match(after[1], ins ? /^G0 Z-/ : new RegExp(`^G0 X-${g.stock.d / 2 + 1} Z-`), `${t.id}: ${after[1]}`); assert.match(after[2], /^G97 S\d+ M3$/, `${t.id}: ${after[2]}`); }
     if (tg.kind === 'bore') assert.match(mv[0], /^G0 Z-/, 'a boring bar leaves the hole first');
   });
 }
@@ -169,3 +171,14 @@ const wr = generate({ name: 'w', material: 'c45', stock: { d: 30 }, ops: [{ op: 
 { const on = { ...ctx, machine: { ...machine, liveTool: { ...machine.liveTool, height: 'slide' } } }, p = { name: 'h', material: 'c45', stock: { d: 30, len: 40 }, ops: [{ op: 'drillRadial', tool: 'T7', p: { d: 30, z: 10, n: 1, h: 3 } }, { op: 'flats', tool: 'T8', p: { d: 30, af: 26, n: 2, z0: 0, z1: 10 } }] };
   assert.equal(generate(p, ctx).errors.length, 2); assert.match(generate(p, ctx).errors[0], /height slide/); const q = generate(p, on); assert.deepEqual(q.errors, []); check(q.gcode); const H = q.pauses.filter((z) => z.info.what === 'height').map((z) => z.info.y); assert.equal(H[0], 3); assert.ok(H.length >= 4 && Math.abs(H[1] + H[H.length - 1]) < 1e-6, `rows ${H}`); assert.match(q.gcode, /M0 \(Set the height to \+3\.000, above the centre line, then START\)/); }
 console.log(`OK: ${Object.keys(OPS).length} operations, shaft ${generate(shaft, ctx).stats.lines} lines ~${generate(shaft, ctx).stats.timeMin.toFixed(1)} min, guide ${steps.length} steps (by hand ${hand.length}), C45 Ø125: ${cd.rpm} rpm ap ${cd.ap}`);
+// 18. limits: the places where the program only stands come closer, cuts and leads stay, and what does not fit is still refused
+{
+  const { withLimits, programInLimits } = await import('../static/views/lathe/zeros.js'), { parseGcode } = await import('../static/stock.js');
+  for (const t of TEMPLATES) {
+    const g = generate(fromTemplate(t), ctx), lim = { chuck: null, tail: -12, xout: -(g.stock.d / 2 + 8) }, w = withLimits(g.gcode, parseGcode(g.gcode), lim), a = parseGcode(g.gcode), b = parseGcode(w);
+    if (!a.some((m) => m.live)) assert.equal(programInLimits(b, lim), '', t.id); assert.equal(a.length, b.length);
+    const from = (l) => l.map((m, i) => (m.k === 'G1' || m.k === 'G32' ? [l[i - 1].x, l[i - 1].z, m.x, m.z] : null)); assert.deepEqual(from(b), from(a), `${t.id}: a cut has changed`);
+  }
+  const g = generate(shaft2, ctx), near = { chuck: null, tail: -1, xout: null }, w = withLimits(g.gcode, parseGcode(g.gcode), near); assert.match(programInLimits(parseGcode(w), near), /past the tailstock limit/);
+  assert.equal(withLimits(g.gcode, parseGcode(g.gcode), { chuck: 40, tail: null, xout: null }), g.gcode); assert.equal(withLimits('G0 Z-60\nM2', parseGcode('G0 Z-60\nM2'), { tail: -5 }), 'G0 Z-60\nM2');
+}

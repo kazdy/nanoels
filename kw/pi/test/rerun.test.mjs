@@ -47,7 +47,8 @@ const lines = (r) => r.text.trim().split('\n').filter((l) => l[0] !== '(');
 let r = buildRerun(src, { ...ctx, op: 3, scope: 'finish', corr: { dia: -0.012 }, mounted: 'T1' });
 assert.equal(r.error, null); assert.equal(r.name, 'seat_op4'); assert.match(r.note, /last pass of Turn, Ø 0.012 smaller/);
 assert.ok(!/^M0/m.test(r.text)); assert.deepEqual(lines(r).slice(-2), ['M5', 'M2']);
-{ const L = lines(r), i = L.findIndex((l) => /^G0/.test(l)); assert.match(L[i], /^G0 X-\S+$/, 'X out first'); assert.match(L[i + 1], /^G0 Z-/); assert.match(L[i + 2], /^G0 X-/); assert.ok(L.indexOf('G95') < i && L.findIndex((l) => /^G97 S\d+ M3$/.test(l)) < i); }
+const starts = (r, x, ins = false) => { const L = lines(r).filter((l) => !/^G(9[45]|21)/.test(l) || /M3$/.test(l)).filter((l) => l !== 'M5'), i = L.findIndex((l) => /^G29/.test(l)); assert.ok(i >= 0, 'away first'); assert.match(L[i], ins ? /^G29\.1 P-0\.5 Q1$/ : /^G29\.1 P1 Q1$/); assert.match(L[i + 1], ins ? /^G0 Z-2$/ : new RegExp(`^G0 X-${x} Z-`)); assert.match(L[i + 2], /^G97 S\d+ M3$/, 'the spindle starts away from the material'); };
+starts(r, 21);
 { const { start, end } = play(r, 5); near(2 * end.rAt(10), 24.988, 'the seat'); near(2 * (start.rAt(27.5) - end.rAt(27.5)), 0.012, 'the taper'); near(2 * end.rAt(50), 40, 'the bar'); near(end.riAt(5), start.riAt(5), 'the bore'); near(end.rAt(18.5), start.rAt(18.5), 'the groove'); }
 // 3. the bore gets bigger with + and the tool leaves the hole along Z
 r = buildRerun(src, { ...ctx, op: 4, scope: 'finish', corr: { dia: 0.02 }, mounted: 'T9' });
@@ -111,3 +112,6 @@ for (const t of TEMPLATES) {
   }
 }
 console.log(`rerun OK: corrections outside, inside, groove, face, thread, CAM and wear; ${n} reruns of ready programs without a hit`);
+for (const op of [0, 3, 5]) for (const scope of ['only', 'from', 'finish']) for (const mounted of ['T1', null]) { const q = buildRerun(src, { ...ctx, op, scope, mounted }); assert.equal(q.error, null); starts(q, 21); }
+starts(buildRerun(src, { ...ctx, op: 4, mounted: 'T9' }), 21, true);
+{ const L = lines(buildRerun(src, { ...ctx, op: 1, mounted: 'T1' })), i = L.findIndex((l) => /^M0/.test(l)); assert.ok(L.slice(0, i).some((l) => /^G29/.test(l))); assert.ok(!L.slice(0, i).some((l) => /M3$/.test(l)), 'the spindle stays off until the drill is in'); }

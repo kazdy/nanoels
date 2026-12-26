@@ -179,6 +179,20 @@ export function zerosPanel(L) {
 export const zerosButton = (L) => h('button.zerobtn', { 'aria-label': 'Zeros and limits', onclick: () => L.zeros(!L.zerosOpen) }, icon('zeros'), h('span', {}, 'ZEROS & LIMITS'));
 
 // Does a whole program stay inside the limits? -> '' or the sentence that says what is wrong. moves: x = signed radius, z.
+// The places where the program only stands (tool change, start in front of the face) come closer when a limit is in the way: never past the tailstock limit or the X limit. A cut is
+// never changed: when the part itself needs more room, programInLimits() says so. Only for a program the ELS wrote.
+export function withLimits(text, moves, lim) {
+  if (!lim || !/^\(@part /m.test(text) || /\bG(91|20)\b/.test(text.replace(/\([^)]*\)/g, ''))) return text;
+  const L = text.split('\n'), cuts = moves.filter((m) => m.k === 'G1' || m.k === 'G32'), ends = cuts.map((m) => m.z).filter(Number.isFinite), wide = cuts.map((m) => m.x).filter(Number.isFinite).map(Math.abs), P = moves.part || {};
+  const zEnd = Math.min(-(Number(P.face) || 0), ...ends.filter((z) => z > lim.tail)), rEnd = Math.max((Number(P.d) || 0) / 2, ...wide), zTo = has(lim.tail) ? Math.min(lim.tail + 0.5, zEnd - 0.3) : null, xTo = has(lim.xout) ? Math.abs(lim.xout) - 0.25 : null;
+  // only a place that no cut starts from: a rapid of the same axis or a pause comes before the next cut
+  const idle = (n, w) => { for (const q of moves.slice(n + 1)) { if (q.k === 'pause') return true; if (q.k === 'G1' || q.k === 'G32') return false; if (q.k === 'G0' && q.w.includes(w)) return true; } return true; };
+  for (const [n, m] of moves.entries()) {
+    if (m.k !== 'G0' || m.live) continue; const i = m.line - 1, put = (A, v) => { L[i] = L[i].replace(new RegExp(`^([^(;]*?)${A}\\s*[-+]?\\d*\\.?\\d+`), `$1${A}${Math.round(v * 1000) / 1000}`); };
+    if (zTo !== null && zTo >= lim.tail && Number.isFinite(m.z) && m.z < zTo && idle(n, 'z')) put('Z', zTo); if (xTo !== null && xTo > rEnd + 0.5 && Number.isFinite(m.x) && -m.x > xTo && idle(n, 'x')) put('X', -xTo);
+  }
+  return L.join('\n');
+}
 export function programInLimits(moves, lim) {
   if (!lim) return ''; let z1 = -Infinity, z0 = Infinity, r = 0; for (const m of moves) { if (Number.isFinite(m.z)) { z1 = Math.max(z1, m.z); z0 = Math.min(z0, m.z); } if (Number.isFinite(m.x)) r = Math.max(r, Math.abs(m.x)); }
   const over = (v) => short(Math.round(v * 100) / 100, 2);

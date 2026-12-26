@@ -1045,6 +1045,30 @@ bool kwG84(const String& command) {
   kwG84On = false;
   return true;
 }
+// G29.1 P1 Q1: noz odsuwa sie od miejsca, w ktorym stoi (dotkniety material), po skosie: P w promieniu na zewnatrz (minus = do osi, dla otworu),
+// Q w Z w strone konika. Granica maszyny skraca ten ruch, nigdy go nie konczy bledem: przy koniku noz podjezdza najwyzej do granicy.
+// Potem nie wiadomo, gdzie stoi noz, wiec pierwszy szybki ruch w dwoch osiach nie idzie po skosie, tak jak po pauzie.
+bool kwG29(const String& command) {
+  bool hasP = command.indexOf('P') >= 0, hasQ = command.indexOf('Q') >= 0;
+  float p = hasP ? getFloat(command, 'P') : 0, q = hasQ ? getFloat(command, 'Q') : 0, u = gcodeUnitScaleDu(), top = 5 * 10000 / u;
+  const char* no = command.indexOf(".1") < 0 ? "is not supported" : !(hasP || hasQ) || fabs(p) > top || q < 0 || q > top ? "P and Q: 5 mm at most" : NULL;
+  if (no) { kwGcodeError(command, no); return false; }
+  long x0 = stepsToDu(&x, x.pos + x.originPos), z0 = stepsToDu(&z, z.pos + z.originPos), x1 = x0 - lround(p * u), z1 = z0 - lround(q * u);
+  if (p < 0 && x1 > 0) x1 = max(0L, x0);                       // nie za os
+  if (p > 0 && kwLimHas(2)) x1 = max(x1, min(x0, kwLimDu(2)));
+  if (kwLimHas(1)) z1 = max(z1, min(z0, kwLimDu(1)));
+  int modal = kwModal;
+  kwBeforeMove("G0", 0);
+  kwModal = modal;
+  kwGcMove(false);
+  x.gcodeRelativePos = x.pos; z.gcodeRelativePos = z.pos;
+  String c = "G0";
+  if (x1 != x0) c += " X" + String((x1 - x0) / u, 5);
+  if (z1 != z0) c += " Z" + String((z1 - z0) / u, 5);
+  if (c.length() > 2) G00_01(c);
+  kwAfterPause = true;
+  return true;
+}
 void kwG32Mark() { kwG32At = millis(); kwG32Tail = 1; if (kwActive && kwSpinDir == 0) kwSpindleM(3); }
 void kwSpindleM(int op) {
   if (op != 5 && kwSpinDir != op) kwIoRpm = 0;   // nowe obroty policzy zaraz kwSpindleTick()

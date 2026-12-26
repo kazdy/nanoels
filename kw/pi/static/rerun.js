@@ -15,7 +15,7 @@
 // dia, len are added to what the text already contains; what it contains stands in it: (@corr 2 dia=-0.012 len=0), (@wear T1 x=-0.02 z=0).
 // A whole contour moves together, tapers and corners too. A thread moves only in depth, never along Z: its helix must stay where it is.
 // scope 'from': this operation and all after it (go on after a STOP); 'only': this one; 'finish': only its last pass.
-import { generate, TEXT, fmt, stepsOf, OPS } from './gen.js';
+import { awayLine, generate, TEXT, fmt, stepsOf, OPS } from './gen.js';
 import { readProgram, StockModel } from './stock.js';
 
 const f4 = (v) => { const s = (Math.round(v * 1e4) / 1e4).toFixed(4).replace(/\.?0+$/, ''); return s === '-0' ? '0' : s; };
@@ -175,8 +175,16 @@ export function buildRerun(source, { op, scope = 'only', corr = {}, mounted = nu
     if (!S.spin || S.dir !== m.dir || S.css !== m.css || (!m.css && S.s !== m.s)) out.push(`${m.css ? `G96 S${Math.round(m.css)}` : m.s ? `G97 S${Math.round(m.s)}` : 'G97'} M${m.dir}`);
     S.spin = true; S.dir = m.dir; S.css = m.css; S.s = m.s;
   };
-  const approach = (x, z, ins) => { if (ins) { g0z(Math.min(front, z)); g0x(x); g0z(z); } else { if (S.x === null || Math.abs((S.z ?? 1e9) - z) > EPS) g0x(-Math.max(far, Math.abs(x))); g0z(z); g0x(x); } };
+  const approach = (x, z, ins) => { if (ins) { g0z(Math.min(front, z)); g0x(x); g0z(z); } else { if (S.x === null) g0x(-Math.max(far, Math.abs(x))); else if (Math.abs((S.z ?? 1e9) - z) > EPS) g0x(Math.min(S.x, -(B.d / 2 + 1), x)); g0z(z); g0x(x); } };
+  // the tool may still touch the material: away from it, in front of the face, and only then the spindle, as in gen.js
+  const arrive = (m, ins, z) => {
+    const f = Math.min(support ? -0.5 : front, z); state({ ...m, spin: false }); if (touched) out.push(awayLine(ins, !!support)); touched = false;
+    if (ins) g0z(f); else { out.push(`G0 X${f4(-(B.d / 2 + 1))} Z${f4(f)}`); S.x = -(B.d / 2 + 1); S.z = f; }
+  };
   const move = (m, ins) => {
+    // room for the tailstock: only away and out, the spindle stays off
+    if (m.k === 'G0' && !m.live && (S.x === null || S.z === null) && m.x1 < -(B.d / 2 + 5)) { state({ ...m, spin: false }); if (touched) out.push(awayLine(ins, !!support)); touched = false; g0x(m.x1); if (m.w.includes('z')) g0z(m.z1); return; }
+    if (['G0', 'G1', 'G32'].includes(m.k) && !m.live && (S.x === null || S.z === null)) { arrive(m, ins, m.k === 'G0' ? m.z1 : m.z0); state(m); const x = m.k === 'G0' ? m.x1 : m.x0, z = m.k === 'G0' ? m.z1 : m.z0; if (ins) { g0x(x); g0z(z); } else { g0z(z); g0x(x); } if (m.k === 'G0') return; }
     state(m); if (m.k === 'TAP') { out.push(rd.text[m.line - 1].trim()); return; }
     if (m.k === 'C' || (S.c !== null && m.c !== S.c)) { out.push(`G0 Y${f4(m.c)} F${Math.round(m.k === 'C' && m.f > 5 ? m.f : 1800)}`); S.c = m.c; if (m.k === 'C') return; }
     S.c = m.c;
@@ -187,7 +195,9 @@ export function buildRerun(source, { op, scope = 'only', corr = {}, mounted = nu
     else out.push(`G1 X${f4(m.x1)} Z${f4(m.z1)} F${m.perRev ? f4(m.f) : Math.round(m.f)}`);
     S.x = m.x1; S.z = m.z1;
   };
-  const pause = (m, t = m.text) => { state(m); const raw = (rd.text[m.line - 2] || '').trim(); if (/^\(@pause /.test(raw)) out.push(t === m.text ? raw : raw.replace(/ z=\S+/, '')); out.push(`M0 (${t})`); S.x = S.z = null; };
+  const pause = (m, t = m.text) => { state(m); const raw = (rd.text[m.line - 2] || '').trim(); if (/^\(@pause /.test(raw)) out.push(t === m.text ? raw : raw.replace(/ z=\S+/, '')); out.push(`M0 (${t})`); S.x = S.z = null; touched = touched || isMount(m); };
+  let touched = true;
+  const isMount = (m) => m.k === 'pause' && (m.info.what === 'tool' || (m.info.what === 'live' && !m.info.off));
 
   // ---- the head: mounted tool, spindle lock, centre
   const start = g.first >= 0 ? g.M[g.first] : g.M[0], idx = all.indexOf(start), before = all.slice(0, idx);
@@ -202,7 +212,7 @@ export function buildRerun(source, { op, scope = 'only', corr = {}, mounted = nu
   const opTag = (q) => { out.push(`(@op ${(q.src >= 0 ? q.src : q.i) + 1} ${q.op || 'cut'} ${q.tool || '-'} ${q.name})`); };
   opTag(g);
   // The tool of an operation: a pause when another one is mounted, else only a line for the apps that says which one cuts now.
-  let now = mounted, told = false; const isMount = (m) => m.k === 'pause' && (m.info.what === 'tool' || (m.info.what === 'live' && !m.info.off));
+  let now = mounted, told = false;
   const need = (q) => {
     if (q.first < 0 || !q.tool || q.tool === '-') return; const cut = q.M[q.first], hist = all.slice(0, all.indexOf(cut)), m = hist.filter(isMount).pop(), raw = m && (rd.text[m.line - 2] || '').trim();
     // the same cutter from the front, from the side and at an angle: the id does not say how it stands now
@@ -211,7 +221,7 @@ export function buildRerun(source, { op, scope = 'only', corr = {}, mounted = nu
     if (S.x !== null) { g0x(-far); state({ ...cut, spin: false }); }
     const t = tools.find((k) => k.id === q.tool), ask = m && m.info.id === q.tool;
     if (ask) pause({ ...m, spin: false, perRev: cut.perRev }, !(m.info.z && q.kind !== 'face') ? m.text : t ? TEXT.tool(t, 0) : m.text.replace(/(touch) the raw face: type Z \S+?(?=[.,\s]|$)/i, '$1 the face').replace(/Z -[\d.]+/, 'Z 0'));
-    else { state({ ...cut, spin: false }); out.push(`(@pause tool id=${q.tool}${t ? ` kind=${t.kind}` : ''})`, `M0 (${t && !q.live ? TEXT.tool(t, 0) : `Mount ${q.tool}. Touch the Ø, touch the face, then START`})`); S.x = S.z = null; }
+    else { state({ ...cut, spin: false }); out.push(`(@pause tool id=${q.tool}${t ? ` kind=${t.kind}` : ''})`, `M0 (${t && !q.live ? TEXT.tool(t, 0) : `Mount ${q.tool}. Touch the Ø, touch the face, then START`})`); S.x = S.z = null; touched = true; }
     now = q.tool; told = true;
   };
   const live = g.live; need(g);
@@ -226,11 +236,11 @@ export function buildRerun(source, { op, scope = 'only', corr = {}, mounted = nu
   if (plunge) {                                                // all plunges straight to the bottom, no pecking: the slot is there already
     const Z = new Map(); for (const m of M.filter(isCut)) { const k = f4(m.z1), q = Z.get(k); if (!q || m.x1 > q.x1) Z.set(k, m); }
     const safe = Math.min(...M.slice(g.head).filter((m) => m.k === 'G0' && moves(m)).map((m) => m.x1).filter((x) => x > -far + 1), M[g.first].x0, ok.len > 0 ? -(B.d / 2 + 1) : 0);
-    for (const m of Z.values()) { state(m); if (S.x === null) approach(safe, m.z1, false); else { g0x(safe); g0z(m.z1); } if (!(ok.len > 0)) g0x(Math.max(safe, m.x1 + ok.dia / 2 - 0.3)); move({ ...m, k: 'G1', w: 'xz' }, false); g0x(safe); }
+    for (const m of Z.values()) { if (S.x === null) { arrive(m, false, m.z1); state(m); g0z(m.z1); g0x(safe); } else { g0x(safe); g0z(m.z1); } if (!(ok.len > 0)) g0x(Math.max(safe, m.x1 + ok.dia / 2 - 0.3)); move({ ...m, k: 'G1', w: 'xz' }, false); g0x(safe); }
   } else if (g.first >= 0) {
     // a groove that moves towards the chuck meets the shoulder beside it: near the part it goes with the feed, never rapid
     const slow = kind === 'groove' && ok.len > 0, feed = M[g.first].f, near = (m) => (slow && m.k === 'G0' && m.x1 > -(B.d / 2 + 1) ? { ...m, k: 'G1', f: feed } : m), a = M[i0];
-    state(a); if (slow) { approach(-(B.d / 2 + 1), a.z0, false); move({ ...a, k: 'G1', x0: S.x, x1: a.x0, z1: a.z0, w: 'xz' }, false); } else approach(a.x0, a.z0, inside);
+    if (!a.live) arrive(a, inside, a.z0); state(a); if (slow) { approach(-(B.d / 2 + 1), a.z0, false); move({ ...a, k: 'G1', x0: S.x, x1: a.x0, z1: a.z0, w: 'xz' }, false); } else approach(a.x0, a.z0, inside);
     for (const m of M.slice(i0)) m.k === 'pause' ? pause(m) : move(near(m), inside);
   }
   else for (const m of M) m.k === 'pause' ? pause(m) : move(m, false);   // tailstock work: the same pauses again

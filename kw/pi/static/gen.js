@@ -200,6 +200,9 @@ export const TEXT = {
 };
 
 // ------------------------------------------------------------------ path
+// The start after a touch-off (the owner, 2026-12-26): the tool touches the material and only the ELS knows where, so it first goes away from there, 1 mm out and 1 mm to the
+// tailstock (G29.1, never past a limit; in a hole to the centre line), then to bar Ø + 2 and in front of the face, one axis at a time, and only there the spindle starts.
+export const awayLine = (inside = false, support = false) => `G29.1 P${inside ? -0.5 : 1} Q${support ? 0.3 : 1}`;
 class Path {
   constructor(cfg, stockD) { this.cfg = cfg; this.moves = []; this.pos = null; this.c = 0; this.feedMode = null; this.out = stockD + 2 * cfg.clearX; }
   emit(m) { m.op = this.op; m.tk = this.tk; m.tw = this.tw; m.td = this.td; m.nr = this.nr; if (this.live) { m.y = this.hy || 0; if (this.live === 'angle') m.ang = this.ang; } this.moves.push(m); if (m.d !== undefined) this.pos = { d: m.d, z: m.z }; }
@@ -212,7 +215,10 @@ class Path {
   tap(o, hole) { this.moves.push({ k: 'TAP', ...o, hole, op: this.op }); this.spin = false; }
   mode(m) { if (this.feedMode !== m) { this.raw(m); this.feedMode = m; } }
   spindle(rpm) { if (this.top > 0) rpm = Math.min(rpm, this.top); if (rpm > 0) { this.raw(`G97 S${Math.round(rpm)} M3`); this.spin = true; } }
-  stop() { if (this.spin !== false) { this.raw('M5'); this.spin = false; } }
+  // the speed of an operation: the tool still at the material = the spindle waits until it is away, see found()
+  turn(rpm) { if (this.lost || !this.pos) this.wait = rpm; else this.spindle(rpm); }
+  begin() { if (this.wait) { const w = this.wait; this.wait = 0; this.spindle(w); } }
+  stop() { this.wait = 0; if (this.spin !== false) { this.raw('M5'); this.spin = false; } }
   // Height of the live tool above the centre line. The slide has no motor: the operator sets it. A motor later = a move here instead of the pause.
   height(y) { y = r3(y || 0); if (y === (this.hy || 0)) return; if (this.pos && !this.lost) this.rapid(Math.max(this.out, this.pos.d), this.pos.z); this.pause(TEXT.height(y), 'height', { y }); this.hy = y; this.lost = true; }
   // X out, along Z, X in. `lost`: after a pause only X is known to be safe to move first.
@@ -222,11 +228,15 @@ class Path {
     else if (Math.abs(this.pos.z - z) > 1e-9) { if (this.pos.d < wide - 1e-9) this.rapid(wide, this.pos.z); this.rapid(wide, z); }
     this.rapid(d, z);
   }
-  // the operator left the tool somewhere: X all the way out, then along Z
-  found(z) { const far = Math.max(this.cfg.change.d, this.out); this.rapid(far, this.pos ? this.pos.z : z, 'x'); this.rapid(far, z, 'z'); this.lost = false; }
+  // the operator left the tool somewhere: X and Z in one line, the ELS goes one axis at a time then (X first when the tool is inside the bar Ø, else Z first)
+  leave(inside = false) { if (this.touched || !this.pos) this.raw(awayLine(inside, this.support)); this.touched = false; }
+  found(z) {
+    if (this.live) { const far = Math.max(this.cfg.change.d, this.out); this.rapid(far, this.pos ? this.pos.z : z, 'x'); this.rapid(far, z, 'z'); this.lost = false; return; }
+    if (this.spin) this.stop(); this.leave(); const front = Math.min(z, this.support ? -0.5 : -this.cfg.clearZ); this.rapid(this.out, front, 'xz'); this.lost = false; this.begin(); this.rapid(this.out, z);
+  }
   // into a hole: Z in front of the face first, then X, never diagonal
   toHole(d, z) {
-    if (this.lost || !this.pos) { this.rapid(this.pos ? this.pos.d : this.out, z, 'z'); this.rapid(d, z, 'x'); this.lost = false; return; }   // the bar may still be in the hole: Z out first
+    if (this.lost || !this.pos) { this.leave(true); this.rapid(this.pos ? this.pos.d : this.out, z, 'z'); this.begin(); this.rapid(d, z, 'x'); this.lost = false; return; }   // the bar may still be in the hole: Z out first
     if (Math.abs(this.pos.z - z) > 1e-9) this.rapid(this.pos.d, z);
     this.rapid(d, z);
   }
@@ -329,7 +339,7 @@ const BUILD = {
     if (p.di < 0 || p.di >= d0) return 'end Ø must be smaller than the bar';
     if (ctx.support && p.di < CENTRE_FACE) ctx.warn(`the centre is in: face to Ø${CENTRE_FACE} at most, or take the centre out`, { key: 'di', value: CENTRE_FACE });
     const dSafe = d0 + 2 * c.clearX, dEnd = p.di > 0 ? p.di : ctx.hole ? Math.max(0, ctx.hole.d - 1) : -2 * nr;   // a round nose must pass the centre by its radius
-    P.mode('G95'); P.spindle(cd ? cd.rpm : FALLBACK.rpm);
+    P.mode('G95'); P.turn(cd ? cd.rpm : FALLBACK.rpm);
     P.to(dSafe, -p.depth - c.clearZ);
     for (const q of evenPasses(p.depth, p.doc)) {
       const z = q - p.depth;
@@ -349,7 +359,7 @@ const BUILD = {
     const minY = Math.min(...ex.map((q) => q.d / 2));
     if (ctx.hole && 2 * minY < ctx.hole.d) return `Ø${fmt(2 * minY)} is smaller than the hole Ø${fmt(ctx.hole.d)}`;
     P.mode('G95');
-    P.spindle((p.finishOnly ? cf : cr) ? (p.finishOnly ? cf : cr).rpm : FALLBACK.rpm);
+    P.turn((p.finishOnly ? cf : cr) ? (p.finishOnly ? cf : cr).rpm : FALLBACK.rpm);
     P.to(dSafe, zs);
     if (!p.finishOnly) {
       // passes along Z at radius y, up to where the contour (+ allowance) rises above y
@@ -368,7 +378,7 @@ const BUILD = {
       }
     }
     // finish cut along the contour; the round nose is allowed for
-    P.spindle(cf ? cf.rpm : FALLBACK.rpm);
+    P.turn(cf ? cf.rpm : FALLBACK.rpm);
     for (let i = 0; i <= springs(ctx); i++) along(P, noseShift(ex, tool && tool.kind === 'turn' ? tool.noseR || 0 : 0), p.ff, c, ctx, near, dSafe, zs);
     ctx.profile = ex;
     return null;
@@ -391,7 +401,7 @@ const BUILD = {
     if (!(p.doc > 0 && p.f > 0 && p.ff > 0)) return 'all sizes must be more than 0';
     if (p.allow > 0 && p.allow < 0.05) p.allow = 0.05;
     const zs = -c.clearZ, back = Math.min(0.5, (h0 - bar) / 2 * 0.6), dIn = h0 - 2 * back, top = big / 2 - p.allow;   // stay inside the raw hole when moving along Z
-    P.mode('G95'); P.spindle(cr ? cr.rpm : FALLBACK.rpm);
+    P.mode('G95'); P.turn(cr ? cr.rpm : FALLBACK.rpm);
     P.toHole(dIn, zs);
     if (top - h0 / 2 > 1e-6) for (const q of evenPasses(top - h0 / 2, p.doc)) {
       const y = h0 / 2 + q, zE = zReachIn(ex, y + p.allow) - (Math.abs(zReachIn(ex, y + p.allow) - zEnd) < 1e-6 && ctx.hole && ctx.hole.z > zEnd + 1 ? 0 : p.allow);
@@ -403,7 +413,7 @@ const BUILD = {
       P.rapid(dIn, zs); P.park(); P.pause(`Measure the hole: it should be ${fmt(pts[0].d - 2 * p.allow)}. Type what you measured, then START`, 'measure', { d: pts[0].d - 2 * p.allow, inside: 1 }); P.lost = true;
       P.toHole(dIn, zs);
     }
-    P.spindle(cf ? cf.rpm : FALLBACK.rpm);
+    P.turn(cf ? cf.rpm : FALLBACK.rpm);
     for (let i = 0; i <= springs(ctx); i++) alongHole(P, noseShift(ex, (tool && tool.noseR) || 0, true), p.ff, c, dIn, zs);
     ctx.hole = { d: Math.min(...ex.map((q) => q.d)), z: ctx.hole ? ctx.hole.z : ctx.stock.len };
     return null;
@@ -417,7 +427,7 @@ const BUILD = {
     if (ins && !(tool && tool.kind === 'bore')) return 'an edge of a hole needs a boring bar';
     if (ctx.support && p.z < 1e-6 && p.d - 2 * p.c * t < CENTRE_FACE) return 'the tailstock centre is in the way';
     const lead = p.z > 0 ? 0.4 : 1, dSafe = ins ? Math.max(0, p.d - 4) : ctx.stock.d + 2 * c.clearX, zs = -c.clearZ;
-    P.mode('G95'); P.spindle(cd ? cd.rpm : FALLBACK.rpm);
+    P.mode('G95'); P.turn(cd ? cd.rpm : FALLBACK.rpm);
     ins ? P.toHole(dSafe, zs) : P.to(dSafe, zs);
     const n = Math.max(1, Math.ceil(p.c * Math.min(1, t) / 0.5 - 1e-6));
     for (let k = 1; k <= n; k++) {
@@ -439,7 +449,7 @@ const BUILD = {
     if (ctx.hole && ctx.hole.z > p.z - p.w && p.dg <= ctx.hole.d + 0.5) return `the groove would cut into the hole Ø${fmt(ctx.hole.d)}`;
     ctx.thin = Math.min(ctx.thin ?? 1e9, p.dg);
     if (tool && tool.reach && (p.d - p.dg) / 2 > tool.reach) return `the blade reaches ${fmt(tool.reach)} mm, the groove is ${fmt((p.d - p.dg) / 2)} deep`;
-    P.mode('G95'); P.spindle(cd ? cd.rpm : FALLBACK.rpm);
+    P.mode('G95'); P.turn(cd ? cd.rpm : FALLBACK.rpm);
     const dSafe = p.d + 2 * c.clearX, at = plungeAt(p.z, p.w, tw);
     P.to(dSafe, at[0]);
     for (const zt of at) plunge(P, dSafe, p.d, p.dg, zt, p.peck, p.f);
@@ -465,7 +475,7 @@ const BUILD = {
     if (tool && tool.reach && (p.d - p.dEnd) / 2 > tool.reach) return `the blade reaches ${fmt(tool.reach)} mm, this needs ${fmt((p.d - p.dEnd) / 2)}`;
     if (ctx.support) ctx.warn('the centre is in: take it out before the part comes off, it will jam the blade');
     if (p.z > 3 * p.d) ctx.warn(`Ø${fmt(p.d)} is parted off ${fmt(p.z)} from the face: close to the chuck it chatters less`);
-    P.mode('G95'); P.spindle(cd ? Math.min(cd.rpm, 800) : 400);
+    P.mode('G95'); P.turn(cd ? Math.min(cd.rpm, 800) : 400);
     const dSafe = p.d + 2 * c.clearX, dEnd = ctx.hole && ctx.hole.z >= p.z ? Math.max(p.dEnd, ctx.hole.d - 0.4) : p.dEnd, zt = p.z + tw;
     P.to(dSafe, zt);
     let d0 = p.d;
@@ -501,7 +511,7 @@ const BUILD = {
     }
     const dSafe = ins ? hole - Math.min(1.5, hole * 0.1) : p.d + 2 * c.clearX, base = ins ? hole : p.d;
     P.note(`Thread ${ins ? 'inside ' : ''}M${fmt(p.d)}x${fmt(p.p)} to Z ${fmt(p.len)}, depth ${fmt(h)} ${sharp ? 'sharp tip' : 'full form'}, ${depths.length} passes`);
-    P.mode('G95'); P.spindle(cd ? cd.rpm : 300);
+    P.mode('G95'); P.turn(cd ? cd.rpm : 300);
     ins ? P.toHole(dSafe, zs) : P.to(dSafe, zs);
     for (const dd of depths) { P.rapid(base + (ins ? 2 : -2) * dd, zs); P.thread(p.len, p.p); P.rapid(dSafe, p.len); P.rapid(dSafe, zs); }
     return null;
@@ -794,8 +804,8 @@ export function generate(program, ctxIn = {}) {
     if (!def.live && !def.tail && tool && tool.id !== lastTool) {
       P.park();
       P.pause(TEXT.tool(tool, zf), 'tool', { id: tool.id, kind: tool.kind, w: tool.kind === 'groove' ? tool.width || 2 : undefined, d: tool.kind === 'bore' ? tool.dia : undefined, nr: tool.noseR, inside: tool.inside ? 1 : undefined, sharp: tool.kind === 'thread' ? (isSharp(tool) ? 1 : 0) : undefined,
-        z: zf || undefined, off: tool.offX !== undefined && tool.offZ !== undefined ? 1 : 0 });
-      P.lost = true; lastTool = tool.id;
+        z: zf || undefined, off: tool.offX !== undefined && tool.offZ !== undefined ? 1 : 0, away: 1 });
+      P.lost = P.touched = true; lastTool = tool.id;
     }
     P.tk = tool ? (tool.kind === 'thread' && tool.inside ? 'threadin' : tool.kind) : (def.toolKinds || ['turn'])[0]; P.tw = tool ? tool.width : undefined; P.td = tool ? tool.dia ?? tool.d : undefined;
     P.nr = tool && (tool.kind === 'turn' || tool.kind === 'bore') ? tool.noseR || 0 : 0;

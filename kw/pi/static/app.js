@@ -12,7 +12,7 @@ import { icon } from './icons.js';
 import { watchKeys } from './keyjoy.js';
 import { describe, short, num } from './views/lathe/model.js';
 import { deepKind } from './views/lathe/depth.js';
-import { programInLimits } from './views/lathe/zeros.js';
+import { programInLimits, withLimits } from './views/lathe/zeros.js';
 import { parseGcode } from './stock.js';
 import * as assist from './views/assist.js';
 import { withWear } from './rerun.js';
@@ -317,6 +317,7 @@ app.sendToEls = async (name, gcode, { ask = true, select = true, program = null,
   const els = app.els; if (!meta.rerun) try { gcode = withWear(gcode, app.tools, app.machine); } catch (e) { console.warn('tool wear', e); }
   if (!els.connected) { toast('No link to the lathe control', 'err'); return false; }
   if (!els.idle) { toast('The lathe is working. Programs are sent when it stands still', 'warn', 4000); return false; }
+  if (els.st && els.st.lim && !meta.hand) gcode = withLimits(gcode, parseGcode(gcode), els.st.lim);
   const out = els.st && els.st.lim ? programInLimits(parseGcode(gcode), els.st.lim) : '';
   if (out) { toast(`${out}. It is not sent`, 'err', 9000); return false; }
   const lines = gcode.split('\n').length, kb = (new TextEncoder().encode(gcode).length / 1024).toFixed(1);

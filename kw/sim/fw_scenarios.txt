@@ -5388,3 +5388,51 @@ expect err~front of the face
 go 90 -30
 ws {"t":"park","id":6,"here":true}
 expect away.park~90 ; away.park~-30
+== program: G29.1 takes the tool off the material, from where it stands, then one axis at a time, then the spindle
+prog leave G21 G90 G18\nM5\nM0 (touch off)\nG29.1 P1 Q1\nG95\nG0 X-16 Z-2\nG97 S500 M3\nG0 X-14\nM5\nM2
+ws {"t":"select","name":"leave"}
+go 40 -9
+start
+start
+run
+expect paused=true
+go 30 8
+start
+run
+expect end=done ; path~32.00/7.00 32.00/-2.00 28.00/-2.00
+== program: G29.1 stops at the tailstock limit and at the X limit, and is no error there
+ws {"t":"limit","id":1,"which":"tail","pos":-2.4}
+ws {"t":"limit","id":2,"which":"xout","pos":-16}
+prog near G21 G90 G18\nM0 (touch off)\nG29.1 P1 Q1\nM0 (look)\nM2
+ws {"t":"select","name":"near"}
+go 31 -2
+start
+start
+run
+expect paused=true
+start
+run
+expect paused=true ; d=32 ; z=-2.4
+start
+run
+expect end=done
+== program: G29.1 in a hole goes to the centre line, not past it
+prog hole G21 G90 G18\nG29.1 P-0.5 Q1\nM0 (look)\nG29.1 P-5 Q0\nM2
+ws {"t":"select","name":"hole"}
+go 20 6
+start
+start
+run
+expect paused=true ; d=19 ; z=5
+go 4 5
+start
+run
+expect end=done ; d=0 ; z=5
+== program: G29.1 says no to a long way
+prog longway G21 G90 G18\nG29.1 P9 Q1\nM2
+ws {"t":"select","name":"longway"}
+go 30 5
+start
+start
+run
+expect end=error ; d=30 ; z=5

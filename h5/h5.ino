@@ -7898,6 +7898,8 @@ bool handleGcode(const String& command) {
   } else if (op == 32) {
     kwG32Mark(); // KW fork: override obrotow zamrozony w gwincie
     return G32(command);
+  } else if (op == 29) {
+    return kwG29(command); // KW fork: G29.1 = noz odsuwa sie od materialu
   } else if (op == 84) {
     return kwG84(command); // KW fork: G84.1 = gwintownik / narzynka z konika
   } else if (op == 96 || op == 97 || op == 50) {

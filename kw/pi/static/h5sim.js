@@ -1943,6 +1943,11 @@ class GRun {
     const has = (l) => c.indexOf(l) >= 0, num = (l) => { const m = c.slice(c.indexOf(l) + 1).match(/^[\d.-]+/); return m ? parseFloat(m[0]) || 0 : 0; }, code = c[0], op = Math.trunc(num(code)), u = this.inch ? 25.4 : 1, s = sim.sp;
     if (!(code === 'G' && op === 32) && has('F')) { const f = num('F'); if (f > 0) { if (this.perRev) this.fr = f * u; else this.f = f * u; } }
     if (code !== 'M' || op > 1) this.old = this.comment, this.comment = null;
+    if (code === 'G' && op === 29) {              // G29.1 P1 Q1: the tool goes away from the material from where it stands, kwG29(). A limit makes it shorter, it is no error
+      const p = has('P') ? num('P') * u : 0, q = has('Q') ? num('Q') * u : 0, no = !has('.1') ? 'is not supported' : !(has('P') || has('Q')) || Math.abs(p) > 5 || q < 0 || q > 5 ? 'P and Q: 5 mm at most' : ''; if (no) { this.fail(sim, c, no); return 1; }
+      const lt = sim.limShown(1), lx = sim.limShown(2); let x = sim.x - p, z = sim.z - q; if (p < 0 && x > 0) x = Math.max(0, sim.x); if (p > 0 && lx !== null) x = Math.max(x, Math.min(sim.x, lx)); if (lt !== null) z = Math.max(z, Math.min(sim.z, lt));
+      if (this.tail) this.tail = this.tail === 1 ? 2 : 0; this.first = true; if (same(x, sim.x) && same(z, sim.z)) return 0; this.trail(sim, false, false); this.queue.push({ kind: 'rapid', f: this.perRev ? 0 : this.f || 120, x: r4(x), z: r4(z) }); this.move = this.queue.shift(); return 1;
+    }
     if (code === 'G' && op === 84) {              // G84.1 P2 Q0.5 R16 S60 [K-1]: the tap or die in the tailstock, backs out by itself
       const w = (l, d) => (has(l) ? num(l) : d), t = { fwd: w('P', 2), back: w('Q', 0.5), rpm: w('S', 60), turns: w('R', 0), left: w('K', 1) < 0, out: false };
       const no = !has('.1') ? 'is not supported' : !(t.turns > 0 && t.turns <= 200) ? 'R: 1 to 200 turns' : !tapOk(t.fwd, t.back) ? 'P has to be more than Q' : t.rpm < 10 || t.rpm > 200 ? 'S: 10 to 200' : '';
