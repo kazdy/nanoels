@@ -134,7 +134,7 @@ function describeBase(st, connected = true, x = {}) {
   }
   if (st.mode === MODE.TAP) return tapLine(st);
   if (!passMode(st.mode)) return S.wait ? D('IDLE', 'idle', `${spin}, then START feeds along ${st.mode === MODE.XFEED ? 'X' : 'Z'}`, 'warn') : D('READY', 'ready', `START feeds along ${st.mode === MODE.XFEED ? 'X' : 'Z'}, ${short(Math.abs(st.pitch))} mm per turn, until STOP${stopOf(st, 'zl') !== null ? ' or the end Z' : ''}`);
-  const lim = st.lim && st.lim.ok === false && (st.lim.chuck != null || st.lim.tail != null || st.lim.xout != null);
+  const lim = !x.manual && st.lim && st.lim.ok === false && (st.lim.chuck != null || st.lim.tail != null || st.lim.xout != null);
   const step = jobStep(st);
   if (step) return D('SET UP', 'idle', `START does nothing yet. ${stepWords(st, step)}`);
   if (st.deep && st.done !== 1) return D('SET UP', 'idle', st.deep.ask, 'warn');      // the ELS would refuse START: a pass deeper than the machine allows. It says how many passes (or which peck) would do

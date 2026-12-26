@@ -30,7 +30,8 @@ async function play(sc) {
   let part = null; const C = 0.05;
   s.watch = (x0, z0, m, r) => {
     const cut = !r.trip && (['cut', 'feed', 'g'].includes(m.kind) || (m.kind === 'out' && s.mode === 7)), n = Math.max(1, Math.ceil(Math.hypot(s.x - x0, s.z - z0) / 0.04)), t = [s.limShown(0), s.limShown(1), s.limShown(2)];
-    if ((t[0] !== null && s.z > t[0] + 0.006 && s.z > z0) || (t[1] !== null && s.z < t[1] - 0.006 && s.z < z0) || (t[2] !== null && s.x < t[2] - 0.006 && s.x < x0)) fail(`past a limit: Ø ${(-2 * s.x).toFixed(3)} Z ${s.z.toFixed(3)}`);
+    const noLim = s.nutFree();      // the half nut: the screw may turn past a limit, the carriage (cz) is what the scenarios check
+    if ((!noLim && ((t[0] !== null && s.z > t[0] + 0.006 && s.z > z0) || (t[1] !== null && s.z < t[1] - 0.006 && s.z < z0))) || (t[2] !== null && s.x < t[2] - 0.006 && s.x < x0)) fail(`past a limit: Ø ${(-2 * s.x).toFixed(3)} Z ${s.z.toFixed(3)}`);
     for (let i = 1; part && i <= n; i++) {
       const rr = Math.abs(x0 + (s.x - x0) * i / n), z = z0 + (s.z - z0) * i / n, k = Math.floor((z - part.z0) / C);
       if (k < 0 || k >= part.o.length || rr >= part.o[k] - 0.025 || rr <= part.i[k] + 0.025) continue;
@@ -105,6 +106,7 @@ async function play(sc) {
         step(60); break;
       }
       case 'nut': s.setNut(a === 'open'); break;
+      case 'glass': { const [w, n] = a.split(' '); s.setGlass(w, +n); break; }
       case 'slip': s.slips[a[0]] = !!parseFloat(a.slice(1)); break;
       case 'joy0': if (s.held) s.panel(s.held, false); break;
       case 'wait': step(v); break;

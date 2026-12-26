@@ -100,6 +100,10 @@ footer b{color:var(--ink)}
 .cyc{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;padding:10px 6px 6px;border-radius:12px;background:rgba(88,166,255,.08);margin:8px 8px 0 0}
 #modeBox{justify-content:center;border-radius:0 0 12px 12px;background:#1a2230}#spMode{border-radius:8px;padding:2px 0}#modeBox .lbl,#spMode .lbl{margin:4px 0;font-weight:600}#spMode .lbl{margin:1px 0}#modeBox .lbl.on,#spMode .lbl.on{color:#f0c050}
 .nx.dead canvas{filter:brightness(0)}
+.hands{display:grid;grid-template-columns:repeat(3,1fr);gap:4px 8px;margin-top:14px;padding:10px;border-radius:12px;background:#0f1012;border:1px solid #26282d;align-items:start}
+.crk{display:flex;flex-direction:column;align-items:center}.crk .sw3 button{min-width:38px;touch-action:none;user-select:none}.crk .sw3 button.held{background:#f0c050;color:#111}
+.crk .lbl.warn{color:#f0c050}
+#nutLever.on{--t:4px}
 </style>
 </head>
 <body data-app="../pi/static/index.html">
@@ -178,6 +182,12 @@ footer b{color:var(--ink)}
           <div class="cap2">CYCLE</div>
         </div>
         <div class="ctl" id="modeBox"><span class="lbl on" id="mdA">AUTO</span><button class="tog on" id="modesw" role="switch" aria-checked="true" aria-label="Mode AUTO or MANUAL"></button><span class="lbl" id="mdM">MANUAL</span></div>
+      </div>
+      <div class="hands" id="hands" aria-label="Hands on the lathe">
+        <div class="cap2" style="grid-column:1/-1">HANDS ON THE LATHE</div>
+        <div class="crk"><div class="lbl">X crank</div><div class="sw3"><button id="crankXm" aria-label="X crank toward the operator, hold">◂</button><button id="crankXp" aria-label="X crank toward the centre, hold">▸</button></div><div class="lbl" id="crankXs">free</div></div>
+        <div class="crk"><div class="lbl">Z crank</div><div class="sw3"><button id="crankZm" aria-label="Z crank toward the tailstock, hold">◂</button><button id="crankZp" aria-label="Z crank toward the chuck, hold">▸</button></div><div class="lbl" id="crankZs">free</div></div>
+        <div class="crk"><div class="lbl">Half nut</div><button class="tog" id="nutLever" role="switch" aria-checked="false" aria-label="Half nut lever, up = closed"></button><div class="lbl" id="nutS">closed</div></div>
       </div>
       <div class="lower">
         <div><div class="joy" id="joy" style="margin:0 auto"><button class="u" data-k="23" aria-label="X toward centre">X+</button><button class="d" data-k="24" aria-label="X toward operator">X−</button><button class="l" data-k="21" aria-label="Z toward chuck">◀Z</button><button class="r" data-k="22" aria-label="Z toward tailstock">Z▶</button><span class="k"></span></div><div class="lbl" style="max-width:150px">Joystick: hold, or arrow keys. Shift = faster</div></div>

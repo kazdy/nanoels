@@ -127,8 +127,10 @@ static long kwFrame(Axis* a) { return a->posGlobal - a->motorPos; }      // pos 
 static bool kwLimHas(int i) { return kwLimAt[i] != LONG_MIN; }
 static Axis* kwLimAxis(int i) { return i == 2 ? &x : &z; }
 static long kwLimDu(int i) { Axis* a = kwLimAxis(i); return stepsToDu(a, kwLimAt[i] - kwFrame(a) + a->originPos); }   // w ukladzie wyswietlanym
+static bool kwNutFree();
 long kwLimitStep(Axis* a, long to) {
   if (!kwActive || a == &y) return to;
+  if (a == &z && kwNutFree()) return to;                  // half nut: linial juz pokazal, ze zyje (albo go nie ma): granice trzyma kwManTick razem z ogranicznikiem silnika
   int hi = a == &z ? 0 : -1, lo = a == &z ? 1 : 2;
   if (hi >= 0 && kwLimHas(hi)) { long l = kwLimAt[hi] - kwFrame(a); if (to > l && to > a->pos) to = max(l, a->pos); }
   if (kwLimHas(lo)) { long l = kwLimAt[lo] - kwFrame(a); if (to < l && to < a->pos) to = min(l, a->pos); }
@@ -393,6 +395,7 @@ static bool kwManThreadRun();
 static void kwManThreadOn();
 static void kwModeSync();
 static void kwManTick();
+static bool kwNutWatch();
 static void kwManChoose(char sel);
 static void kwManSyncMode();
 static void kwManLoad(Preferences& pref);
@@ -1402,6 +1405,9 @@ struct KwManState {
   long at[2] = {0, 0};               // pos + kwFrame
   int side[2] = {0, 0};              // z ktorej strony noz dojechal do ogranicznika (0 = nie wiadomo, wtedy wolno w obie)
   bool run = false, thread = false, bound = false;
+  bool nut = false;                  // ten bieg Z jedzie z "uzywam half nut"
+  bool proved = false, stand = false;   // linial nadazyl za silnikiem w tym biegu (dopiero wtedy granice i ogranicznik z linialu); linial stoi, a silnik jedzie
+  long p0 = 0, s0 = 0, mP = 0, mS = 0;  // silnik i linial na starcie biegu; znacznik, od ktorego liczy sie "stoi"
   char ax = 'z';
   int boundDir = 0, moveDir = 0, seen = -1;
   long lastPos = 0, mirror = 0;
@@ -1412,6 +1418,17 @@ struct KwManState {
 };
 static KwManState kwMan;
 static bool kwManRunning() { return kwMan.run && isOn; }
+// half nut ("uzywam"): nakretka moze byc odpieta, sruba kreci sie dalej. Z linialem miejsce Z, granica uchwytu i ogranicznik ida z linialu;
+// bez linialu Z jest niepewne, a granicy i ogranicznika nie ma (ekran mowi to wprost). Pilnuje tego ten bieg, nie ruch joystickiem.
+static bool kwNutRun() { return kwMan.nut && kwMan.run && isOn; }
+// granice Z i ogranicznik z linialu, nie z silnika: dopiero gdy linial w tym biegu poszedl za silnikiem (kwManTick). Bez linialu Z nie ma granicy.
+static bool kwNutFree() { return kwNutRun() && (kwMan.proved || !kwScale[1].on); }
+static bool kwNutShown() { return kwScaleNut && kwScale[1].on && kwManual(); }
+static bool kwNutFits() { long p = kwMan.pitch; return p > 0 && lround(z.screwPitch) % p == 0; }   // gwint wchodzi w skok sruby bez reszty: nakretke wolno odpiac
+static long kwScaleLsb(int i) { return max(1L, (long) ceil(kwScalePerMm(kwScaleAxis(i)) / kwScale[i].perMm)); }     // kroki silnika na jeden impuls linialu
+// miejsce osi w krokach pos: Z z linialem i half nut liczy sie z linialu, reszta z silnika
+static long kwManAt(int i) { return i == 1 && kwScaleNut && kwScale[1].on ? kwScaleAt(1) - kwFrame(&z) : (i ? &z : &x)->pos; }
+static long kwManTol(int i) { return i == 1 && kwScaleNut && kwScale[1].on ? kwScaleLsb(1) : 0; }
 static bool kwManThreadRun() { return kwMan.run && kwMan.thread; }
 static bool kwManThreadKept() { return kwMan.hx && kwMan.sel == 't'; }      // Z trzyma, dopoki jest nitka do powtorzenia
 static void kwManNew() { kwMan.hx = false; }
@@ -1544,14 +1561,59 @@ static void kwModeSync() {
   }
   kwMdMove = false;
 }
+// ogranicznik silnika za linialem staje o tyle przed celem (0,02 mm), zeby hamowanie nie wyniosło suportu za granice; bieg konczy sie, gdy linial jest w tym zapasie
+static long kwNutLead() { return labs(duToSteps(&z, 200)); }
+// half nut z linialem: linial najpierw musi pokazac, ze zyje. true = bieg zatrzymany (blad linialu)
+static bool kwNutWatch() {
+  const long half = labs(duToSteps(&z, 5000)), tol = labs(duToSteps(&z, kwScaleLimDu)), two = labs(duToSteps(&z, 20000)), q = labs(duToSteps(&z, 2500));
+  const long P = kwPlace(&z), sp = kwScaleAt(1), dm = P - kwMan.p0, ds = sp - kwMan.s0;       // miejsca w maszynie: START przesuwa pos (markOrigin), miejsce zostaje
+  if (labs(sp - kwMan.mS) >= q) { kwMan.mS = sp; kwMan.mP = P; kwMan.stand = false; }       // linial idzie: znacznik leci za nim
+  else if (labs(P - kwMan.mP) > two) kwMan.stand = true;                                    // silnik przejechal ponad 2 mm, linial stoi
+  if (!kwMan.proved) {
+    const char* bad = NULL;
+    if (labs(dm) >= half && (int64_t) ds * dm < 0 && labs(ds) > q) bad = "Z scale counts the wrong way: check its direction";
+    else if (labs(ds) > labs(dm) + tol) bad = "Z scale counts more than the motor moved: check its setting";
+    if (bad) { kwScaleHalt(&z, bad); kwMan.stand = false; return true; }
+    if (labs(dm) >= half && labs(ds) >= half && (int64_t) ds * dm > 0 && labs(ds - dm) <= tol * 2 / 5) kwMan.proved = true;      // dowod: 0,4 granicy, jak przy ruszaniu suportu
+  }
+  if (kwMan.proved) {                       // ogranicznik silnika idzie za linialem: dokad silnik, gdy linial pojedzie razem z nim
+    const int D = kwMan.moveDir > 0 ? 1 : -1;
+    long hi = LONG_MAX, lo = LONG_MIN;
+    if (D > 0) { if (kwLimHas(0)) hi = min(hi, z.pos + (kwLimAt[0] - sp) - kwNutLead()); if (kwMan.bound && kwMan.boundDir > 0) hi = min(hi, z.pos + (kwMan.at[1] - sp) - kwNutLead()); }
+    else { if (kwLimHas(1)) lo = max(lo, z.pos + (kwLimAt[1] - sp) + kwNutLead()); if (kwMan.bound && kwMan.boundDir < 0) lo = max(lo, z.pos + (kwMan.at[1] - sp) + kwNutLead()); }
+    long curHi = z.nextLeftStopFlag ? z.nextLeftStop : z.leftStop, curLo = z.nextRightStopFlag ? z.nextRightStop : z.rightStop;
+    if (hi != curHi) setLeftStop(&z, hi);
+    if (lo != curLo) setRightStop(&z, lo);
+  }
+  return false;
+}
 static void kwManTick() {
   if (!kwManual()) { kwMan.run = false; return; }
-  for (int i = 0; i < 2; i++) { Axis* a = i ? &z : &x; if (kwMan.has[i] && a->pos != kwMan.at[i] - kwFrame(a)) kwMan.side[i] = 0; }
+  for (int i = 0; i < 2; i++) { Axis* a = i ? &z : &x; if (kwMan.has[i] && labs(kwManAt(i) - (kwMan.at[i] - kwFrame(a))) > kwManTol(i)) kwMan.side[i] = 0; }
   if (kwMan.run) {
-    if (!isOn) { kwMan.run = false; kwManFree(); kwManPush(); return; }
+    if (!isOn) { kwMan.run = false; kwMan.nut = false; kwMan.proved = kwMan.stand = false; kwManFree(); kwManPush(); return; }
     Axis* a = kwMan.ax == 'x' ? &x : &z;
     if (kwMan.lastPos == LONG_MIN) kwMan.lastPos = a->pos;
     else if (a->pos != kwMan.lastPos) { kwMan.moveDir = a->pos > kwMan.lastPos ? 1 : -1; kwMan.lastPos = a->pos; }
+    if (kwMan.nut) {                        // half nut
+      if (!kwScale[1].on) return;           // bez linialu nie ma granicy ani ogranicznika
+      if (kwNutWatch()) return;
+      if (kwMan.proved) {                   // linial zyje: stop i granice z jego miejsca
+        long sp = kwScaleAt(1) - kwFrame(&z);
+        if (kwMan.bound && (sp + kwMan.boundDir * kwNutLead() - (kwMan.at[1] - kwFrame(&z))) * kwMan.boundDir >= 0) {
+          kwMan.side[1] = kwMan.boundDir;
+          setIsOnFromTask(false); kwFlush(); kwSay("At the stop");
+          return;
+        }
+        int lz = kwMan.moveDir > 0 ? 0 : 1;
+        if (kwLimHas(lz) && (sp + (lz ? -1 : 1) * kwNutLead() - (kwLimAt[lz] - kwFrame(&z))) * (lz ? -1 : 1) >= 0) {
+          setIsOnFromTask(false); kwFlush();
+          String t = String("At the ") + kwLimName(lz);
+          kwSay(t.c_str());
+        }
+        return;
+      }                                     // jeszcze nie dowiodl: stop i granica po miejscu silnika, jak bez ustawienia
+    }
     if (kwMan.bound && a->pos == (kwMan.boundDir > 0 ? a->leftStop : a->rightStop)) {
       kwMan.side[a == &z] = kwMan.boundDir;
       setIsOnFromTask(false); kwFlush(); kwSay("At the stop");
@@ -1601,13 +1663,17 @@ static bool kwManStart(char ax, int d) {
   if (kwScaleOn(a) && a->disabled) { kwSay(i ? "The Z motor is off" : "The X motor is off"); return true; }
   if (!kwAxisTake(a)) { beep(); return true; }
   long at = kwMan.at[i] - kwFrame(a);
-  bool onStop = kwMan.has[i] && at == a->pos;
+  const bool nut = i == 1 && kwScaleNut, noStop = nut && !kwScale[1].on;      // half nut bez linialu: Z niepewne, ogranicznika nie ma
+  const long cur = kwManAt(i);
+  bool onStop = kwMan.has[i] && !noStop && labs(at - cur) <= kwManTol(i);
   if (onStop && kwMan.side[i] == D) { kwSay("At the stop. Clear it or go back"); return true; }
   kwManChoose(ax == 't' ? 't' : ax);
   long v = ax == 't' ? (kwMan.left ? -kwMan.pitch : kwMan.pitch) : D * S * kwManF(ax);
   kwMan.dir = D;
-  kwMan.bound = kwMan.has[i] && !onStop && (int64_t) (at - a->pos) * D > 0;
+  kwMan.bound = kwMan.has[i] && !noStop && !onStop && (int64_t) (at - (nut ? a->pos : cur)) * D > 0;      // do dowodu linialu: po miejscu silnika, jak bez ustawienia
   kwMan.boundDir = D;
+  kwMan.nut = nut; kwMan.proved = kwMan.stand = false;
+  kwMan.p0 = kwMan.mP = kwPlace(&z); kwMan.s0 = kwMan.mS = kwScale[1].on ? kwScaleAt(1) : 0;      // miejsca w maszynie
   setLeftStop(a, kwMan.bound && D > 0 ? at : LONG_MAX);
   setRightStop(a, kwMan.bound && D < 0 ? at : LONG_MIN);
   setDupr(v);
@@ -1657,8 +1723,9 @@ static void kwManSetFeed(int n) {          // suwak i FINE / NORMAL / ROUGH: pos
 }
 static void kwManStopSet(int i, bool typed, bool neg) {
   if (isOn) { beep(); return; }
+  if (i == 1 && kwScaleNut && !kwScale[1].on) { kwSay("Z is not measured: no stop point"); return; }
   Axis* a = i ? &z : &x;
-  long steps = a->pos;
+  long steps = kwManAt(i);
   if (typed) {
     if (!inNumpad) { beep(); return; }
     long du = kwNumDu();
@@ -2142,7 +2209,7 @@ static void kwScaleNumber(int i) {
 static void kwScaleKey(int c) {
   if (kwLocked()) { beep(); return; }
   int i = (c - KW_SC_ON) & 1;
-  const char* no = c == KW_SC_SEP ? kwScaleSetAll(!kwScaleSep, -1, -1) : c >= KW_SC_REV ? kwScaleSet(i, -1, -1, !kwScale[i].rev) : kwScaleSet(i, !kwScale[i].on, -1, -1);
+  const char* no = c == KW_SC_NUT ? kwScaleSetAll(-1, -1, -1, !kwScaleNut) : c == KW_SC_SEP ? kwScaleSetAll(!kwScaleSep, -1, -1) : c >= KW_SC_REV ? kwScaleSet(i, -1, -1, !kwScale[i].rev) : kwScaleSet(i, !kwScale[i].on, -1, -1);
   if (no) kwSay(no);
 }
 // Wpisana liczba CUTOFF: ostrze, dlugosc czesci, wiercenie co ile
@@ -2457,7 +2524,7 @@ bool kwReadAction(int* code, bool* press) {
       case KW_PARK: case KW_PARK_CLEAR: kwParkKey(a.code == KW_PARK); continue;
       case KW_PLIM: case KW_PLIM + 1: kwPassLimNumber(a.code - KW_PLIM); continue;
       case KW_SC: case KW_SC + 1: case KW_SC + 2: case KW_SC + 3: kwScaleNumber(a.code - KW_SC); continue;
-      case KW_SC_ON: case KW_SC_ON + 1: case KW_SC_REV: case KW_SC_REV + 1: case KW_SC_SEP: kwScaleKey(a.code); continue;
+      case KW_SC_ON: case KW_SC_ON + 1: case KW_SC_REV: case KW_SC_REV + 1: case KW_SC_SEP: case KW_SC_NUT: kwScaleKey(a.code); continue;
       case KW_FINISH:
         if (kwLocked()) { beep(); continue; }
         kwFinishDu = kwFinishDu == 0 ? 500 : kwFinishDu == 500 ? 1000 : kwFinishDu == 1000 ? 2000 : 0;
@@ -2766,9 +2833,11 @@ static String kwBuildPrompt(long numpadResult, bool spindleStopped, int pitchDir
 static void kwAxisView(Axis* a, int gi, KwAxisView* v) {
   v->active = a->active;
   v->enabled = !a->disabled;
-  v->posDu = getAxisPosDu(a);
-  v->hasStopA = a->leftStop != LONG_MAX;
-  v->hasStopB = a->rightStop != LONG_MIN;
+  v->posDu = a == &z && kwNutShown() ? kwScaleDu(a) : getAxisPosDu(a);      // half nut: Z z linialu, silnik moze byc gdzie indziej
+  v->originDu = stepsToDu(a, kwFrame(a) - a->originPos);
+  const bool trk = a == &z && kwNutRun() && kwMan.proved;      // ogranicznik, ktory idzie za linialem: wewnetrzny, nie pokazuje sie
+  v->hasStopA = !trk && a->leftStop != LONG_MAX;
+  v->hasStopB = !trk && a->rightStop != LONG_MIN;
   v->stopADu = v->hasStopA ? stepsToDu(a, a->leftStop + a->originPos) : 0;
   v->stopBDu = v->hasStopB ? stepsToDu(a, a->rightStop + a->originPos) : 0;
   v->hasGuide = gi >= 0 && kwGuideOn[gi];
@@ -2786,11 +2855,12 @@ static void kwManView(KwManView* v) {
   v->hasSx = kwMan.has[0]; v->hasSz = kwMan.has[1];
   v->sxDu = v->hasSx ? -2 * kwManStopDu(0) : 0; v->szDu = v->hasSz ? kwManStopDu(1) : 0;
   v->dir = kwMan.dir; v->run = kwMan.run && isOn; v->carLock = kwCarLock(); v->same = kwMan.hx;
+  v->nut = kwScaleNut; v->nutStand = kwNutRun() && kwMan.stand; v->screwDu = lround(z.screwPitch); v->nutFits = kwNutFits();
   if (v->run && kwMan.bound) {
     Axis* a = kwMan.ax == 'x' ? &x : &z;
-    long to = kwMan.boundDir > 0 ? a->leftStop : a->rightStop;
+    long to = kwMan.nut ? kwMan.at[1] - kwFrame(a) : kwMan.boundDir > 0 ? a->leftStop : a->rightStop;
     v->hasTogo = true;
-    v->togoDu = stepsToDu(a, labs(to - a->pos)) * (a == &x ? 2 : 1);
+    v->togoDu = stepsToDu(a, labs(to - (kwMan.nut ? kwScaleAt(1) - kwFrame(a) : a->pos))) * (a == &x ? 2 : 1);
   }
 }
 
@@ -2818,13 +2888,13 @@ static void kwJsonStr(String* o, const char* key, const String& v) {
 }
 
 static void kwJsonAxis(String* o, const char* key, const KwAxisView& v) {
-  char b[260];
+  char b[300];
   char sa[24] = "null", sb[24] = "null", sc[48] = "null";
   if (v.hasStopA) snprintf(sa, sizeof(sa), "%.4f", v.stopADu / 10000.0);
   if (v.hasStopB) snprintf(sb, sizeof(sb), "%.4f", v.stopBDu / 10000.0);
   if (v.scale) snprintf(sc, sizeof(sc), "%.4f,\"free\":%s", v.scaleDu / 10000.0, v.free ? "true" : "false");
-  snprintf(b, sizeof(b), "\"%s\":{\"pos\":%.4f,\"act\":%s,\"ena\":%s,\"stopA\":%s,\"stopB\":%s,\"scale\":%s},", key,
-           v.posDu / 10000.0, v.active ? "true" : "false", v.enabled ? "true" : "false", sa, sb, sc);
+  snprintf(b, sizeof(b), "\"%s\":{\"pos\":%.4f,\"origin\":%.4f,\"act\":%s,\"ena\":%s,\"stopA\":%s,\"stopB\":%s,\"scale\":%s},", key,
+           v.posDu / 10000.0, v.originDu / 10000.0, v.active ? "true" : "false", v.enabled ? "true" : "false", sa, sb, sc);
   *o += b;
 }
 
@@ -2897,7 +2967,7 @@ void kwUiTick() {
   s.limitsOk = kwLimitsOk; s.zeroXOk = kwZeroOk[0]; s.zeroZOk = kwZeroOk[1];
   s.passLimDu[0] = kwPassLimDu[0]; s.passLimDu[1] = kwPassLimDu[1]; s.alu = kwAlu; s.stillDu = kwOnNow();
   for (int i = 0; i < 2; i++) { s.scMm[i] = lround(kwScale[i].perMm * 100); s.scRev[i] = kwScale[i].rev; }
-  s.scSep = kwScaleSep; s.scLimDu = kwScaleLimDu; s.scWait = kwScaleWait;
+  s.scSep = kwScaleSep; s.scNut = kwScaleNut; s.scLimDu = kwScaleLimDu; s.scWait = kwScaleWait;
   s.taperSteps = kwSteps; s.cutoff = kwCutoff && mode == MODE_CUT; s.bladeDu = kwBladeDu; s.peckDu = kwPeckDu; s.partLenDu = kwCutLenDu; s.edgeTail = kwEdgeTail;
   s.progNeedsSpindle = mode == MODE_GCODE && kwProgWanted[0] && kwScan.spindle; s.progRpm = s.progNeedsSpindle ? kwScan.rpm : 0;
   kwPbpUi(&s);
@@ -3015,9 +3085,9 @@ void kwUiTick() {
   snprintf(b, sizeof(b), "\"c\":%.2f,\"hold\":%d,\"paused\":%s,\"idle\":%s,", kwCAngle(), s.hold, kwPaused || s.hold == 2 ? "true" : "false",
            kwIdle() ? "true" : "false");
   o += b;
-  if (s.x.scale || s.z.scale) {
-    snprintf(b, sizeof(b), "\"sc\":{\"x\":%.2f,\"z\":%.2f,\"xrev\":%s,\"zrev\":%s,\"sep\":%s,\"limit\":%.2f,\"wait\":%d},", s.scMm[0] / 100.0, s.scMm[1] / 100.0,
-             s.scRev[0] ? "true" : "false", s.scRev[1] ? "true" : "false", s.scSep ? "true" : "false", s.scLimDu / 10000.0, s.scWait);
+  if (s.x.scale || s.z.scale || s.scNut) {
+    snprintf(b, sizeof(b), "\"sc\":{\"x\":%.2f,\"z\":%.2f,\"xrev\":%s,\"zrev\":%s,\"sep\":%s,\"limit\":%.2f,\"wait\":%d,\"nut\":%s},", s.scMm[0] / 100.0, s.scMm[1] / 100.0,
+             s.scRev[0] ? "true" : "false", s.scRev[1] ? "true" : "false", s.scSep ? "true" : "false", s.scLimDu / 10000.0, s.scWait, s.scNut ? "true" : "false");
     o += b;
   }
   if (kwCarLock()) o += "\"cl\":true,";
@@ -3032,6 +3102,7 @@ void kwUiTick() {
       snprintf(b, sizeof(b), "\"man\":{\"sel\":\"%c\",\"fz\":%.4f,\"fx\":%.4f,\"pitch\":%.4f,\"pick\":%d,\"left\":%s,\"in\":%s,\"sx\":%s,\"sz\":%s,\"dir\":%d,\"same\":%s,\"togo\":%s},",
                s.man.sel, s.man.fzDu / 10000.0, s.man.fxDu / 10000.0, s.man.pitchDu / 10000.0, s.man.pick, s.man.left ? "true" : "false", s.man.inside ? "true" : "false", sx, sz, s.man.dir, s.man.same ? "true" : "false", tg);
       o += b;
+      if (s.man.nut) { o.remove(o.length() - 2); snprintf(b, sizeof(b), ",\"nut\":true,\"fits\":%s,\"stand\":%s,\"proved\":%s},", s.man.nutFits ? "true" : "false", s.man.nutStand ? "true" : "false", kwNutRun() && kwMan.proved ? "true" : "false"); o += b; }
     }
   }
   snprintf(b, sizeof(b), "\"io\":{\"ok\":%s,\"err\":%lu},", kwIoOk ? "true" : "false", (unsigned long) kwIoErrors);
@@ -3089,7 +3160,7 @@ struct KwJson {
   bool sAux = true;
   // scales: linialy; -1 = bez zmian
   double scPer[2] = {-1, -1}, scLim = -1, scWait = -1;
-  int8_t scRev[2] = {-1, -1}, scSep = -1;
+  int8_t scRev[2] = {-1, -1}, scSep = -1, scNut = -1;
 };
 
 static void kwSkipWs(const char*& p, const char* e) { while (p < e && (*p == ' ' || *p == '\n' || *p == '\r' || *p == '\t')) p++; }
@@ -3151,6 +3222,7 @@ static bool kwParseJson(const char* p, const char* e, KwJson* j) {
       else if (key == "xrev") j->scRev[0] = v;
       else if (key == "zrev") j->scRev[1] = v;
       else if (key == "sep") j->scSep = v;
+      else if (key == "nut") j->scNut = v;
       else if (key == "cutoff") { j->sCut = v; j->hasSetup |= 4096; }
       else if (key == "aux") { j->sAux = v; j->hasSetup |= 16; }
       else if (key == "capture") { j->capture = v; j->hasCapture = true; }
@@ -3458,7 +3530,7 @@ bool kwHandleWsText(uint8_t num, uint8_t* payload, size_t length) {
     const char* no = NULL;
     if (kwLocked()) no = "mode is on";
     for (int k = 0; k < 2 && !no; k++) if (j.scPer[k] >= 0 && j.scPer[k] != 0 && (j.scPer[k] < 10 || j.scPer[k] > 5000)) no = "scales: x and z 10 to 5000 counts per mm, 0 = no scale";
-    if (!no) no = kwScaleSetAll(j.scSep, j.scLim < 0 ? -1 : lround(j.scLim * 10000), j.scWait < 0 ? -1 : lround(j.scWait));
+    if (!no) no = kwScaleSetAll(j.scSep, j.scLim < 0 ? -1 : lround(j.scLim * 10000), j.scWait < 0 ? -1 : lround(j.scWait), j.scNut);
     for (int k = 0; k < 2 && !no; k++) if (j.scPer[k] >= 0 || j.scRev[k] >= 0) no = kwScaleSet(k, j.scPer[k] < 0 ? -1 : j.scPer[k] > 0, j.scPer[k], j.scRev[k]);
     kwReply(num, j.id, no);
   } else if (j.t == "pbp") {                 // PASS BY PASS: on = true / false, take = Ø (FACE: mm) of the next pass; THREAD: take 0 = ELS suggests

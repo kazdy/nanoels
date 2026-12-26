@@ -73,6 +73,11 @@ for (const lim of [false, true]) test(`Z = 0 pressed on the Nextion and Z typed 
   if (!lim) return; await S(page, "S.shiftOrigin('z', 12.5);"); await expect.poll(() => page.evaluate(() => kwApp.els.st.z.pos)).toBe(12.5); await page.waitForTimeout(200); expect(await rel()).toEqual(was);
 });
 
+test('the tool that comes to Z 0 in one jump is no new zero: the bar and the points stay', async ({ app: page }) => {
+  await bar(page, 25); await page.evaluate(() => { kwApp.sim.setSpindleSwitch(0); kwApp.points.change([{ name: 'P1', d: 20, z: 10 }], '', 25, 0); }); await S(page, 'S.x = -30; S.z = -14;'); await expect.poll(() => page.evaluate(() => kwApp.els.st.z.pos)).toBe(-14); await page.waitForTimeout(400);
+  await S(page, 'S.z = 0;'); await expect.poll(() => page.evaluate(() => kwApp.els.st.z.pos)).toBe(0); await page.waitForTimeout(200); expect(await page.evaluate(() => [kwApp.points.faceZ(), Number(kwApp.points.pts[0].z)])).toEqual([0, 10]);
+});
+
 test('STOP, another tab and START OVER: only the last one clears the metal', async ({ app: page }) => {
   await steel(page); await bar(page, 30); await tab(page, 'Turn'); await size(page, 'zl', 30); await size(page, 'xi', 22); await S(page, "S.speed = 10; S.setSpindleSwitch(1); S.setPot(0.5); S.perm = true; S.handRun = true; S.spDir = 1;");
   await expect.poll(() => page.evaluate(() => { const s = kwApp.sim; if (!s.on) s.start(); return s.op; }), { timeout: 20000 }).toBeGreaterThan(3); await S(page, 'S.stop(); S.speed = 1; S.x = -30; S.z = -6;'); await expect.poll(() => page.evaluate(() => kwApp.els.st.on)).toBe(false); const d = await at(page, 5); expect(d).toBeLessThan(30);
