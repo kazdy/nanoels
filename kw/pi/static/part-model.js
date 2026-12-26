@@ -52,6 +52,11 @@ export class PartModel extends StockModel {
     }
     this.hands = null; this.other(); return this;
   }
+  // The bar reaches out to the furthest point that nobody gave a start for (Z 0 at least). A part that was cut never gets metal by itself:
+  // its start stays. Returns true when the start moved.
+  reachTo(zs) { if (this.face !== null || this.touched) return false; const z = Math.min(0, ...zs); if (z === this.start) return false; this.setBar({ start: z }); return true; }
+  // where the metal really begins, or null when nobody knows (the bar was not touched and no start was given)
+  metalFront() { return this.face !== null || this.touched || this.faced !== null ? this.faceZ() : null; }
   // a new zero: the same metal, other numbers
   shift(d) { PartModel.moved(this, d); this.len += d; this.zMax += d; this.last = this.hands = null; if (this.run) this.run.last = null; this.other(); return this; }
   // the same for a snapshot (the states that UNDO keeps)

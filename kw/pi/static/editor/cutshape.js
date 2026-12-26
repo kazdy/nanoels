@@ -5,15 +5,20 @@ import { short } from '../views/lathe/model.js';
 import { pickTool, pickMaterial } from '../views/lathe/pickers.js';
 import { deepestPass } from '../views/lathe/depth.js';
 import { generate } from '../gen.js';
-import { programOf, problem } from './shape.js';
+import { programOf } from './shape.js';
 import { setupTiles } from './setup.js';
 
 export async function cutShape(ed) {
-  const { app, P } = ed, L = app.lathe, S0 = P.shape, e0 = S0.start < -1e-6 || (S0.ahead || []).length ? problem(S0) : null, set = {}, no = (text, ...bs) => { const close = sheet({ title: 'This shape cannot be cut like this', width: 760, body: () => h('div.col', {}, h('p.big', {}, text), h('div.row.end', {}, bs.map(([t, fn, cls = '']) => h('button.big' + cls, { onclick: () => { close(); fn(); } }, t)))) }); };
-  if (e0) { no(e0.text, ['THE BAR', () => P.barSheet()]); return; }
+  const { app, P } = ed, L = app.lathe, set = {}, no = (text, ...bs) => { const close = sheet({ title: 'This shape cannot be cut like this', width: 760, body: () => h('div.col', {}, h('p.big', { 'data-k': 'faulttext' }, text), h('div.row.end', {}, bs.map(([t, fn, cls = '']) => h('button.big' + cls, { onclick: () => { close(); fn(); } }, t)))) }); };
+  const turn = () => { const t = app.tool(app.active.tool); return t && t.kind === 'turn' ? t : app.tools.find((q) => q.kind === 'turn') || { id: 'T1', name: 'T1' }; }, make = () => { const p = programOf(P.pts, P.bar, { tool: turn().id, material: app.workMaterial || 'c45' }); Object.assign(p.ops[0].p, set); return p; };
+  // the first fault and the ways out that the sheet has (the others are in the list: shape.js faults)
+  const stop = (f) => no(f.text, ...f.fixes.flatMap((x) => (x.id === 'bar' ? [['THE BAR', () => P.barSheet()]] : x.id === 'even' ? [[x.label, P.even, '.primary']] : x.id === 'part' && !P.faults().some((q) => q.kind === 'ahead' || q.kind === 'zero') ? [['OPEN IN PART', () => app.setProgram(make())]] : [])));
+  if (!P.shape.nodes.length || !(P.shape.end > 0)) { no('Add at least one point with a Ø and a Z behind the face'); return; }
+  let F = P.faults(); const out = F.find((f) => f.kind === 'ahead' || f.kind === 'zero'); if (out) { stop(out); return; }      // first of all: a shape outside the metal has no other way out than the bar
+  const S0 = P.shape;
   if (!P.bar) { const v = await numpad({ title: 'How thick is the bar?', unit: 'mm', hint: 'the Ø before you start', chips: S0.max ? [{ label: `Ø${short(S0.max)}, the largest point`, value: S0.max }] : [], check: (q) => (q < S0.max ? `The shape is Ø${short(S0.max)}` : q > MAX_DIA ? `The lathe swings ${MAX_DIA} mm at most` : null) }); if (!(v > 0)) return; P.change(P.pts, '', v); }
-  const S = P.shape, bar = P.bar, e = problem(S), turn = () => { const t = app.tool(app.active.tool); return t && t.kind === 'turn' ? t : app.tools.find((q) => q.kind === 'turn') || { id: 'T1', name: 'T1' }; }, make = () => { const p = programOf(P.pts, bar, { tool: turn().id, material: app.workMaterial || 'c45' }); Object.assign(p.ops[0].p, set); return p; };
-  if (e) { no(e.text, ...(e.fix === 'even' ? [[`MAKE THEM Ø${short(S.even.to)}`, P.even, '.primary']] : e.fix === 'part' ? [['OPEN IN PART', () => app.setProgram(make())]] : [])); return; }
+  F = P.faults(); if (F.length) { stop(F[0]); return; }
+  const S = P.shape, bar = P.bar;
   let r = null, prog = null; const run = () => { prog = make(); r = generate(prog, app.ctx()); }; try { run(); } catch (x) { L.err(x); return; }
   const pick = (b, s, fn, cls = '') => h('button.choice' + cls, { onclick: fn }, h('b', {}, b), h('span', {}, s)), col = h('div.setcol'), sub = h('p.dim', { 'data-k': 'cutsub' });
   const most = deepestPass(app.material(app.workMaterial), 'turn', app.els.st && app.els.st.passLim), ask = async (k, title, value, chips, check, mul = 1) => { const v = await numpad({ title, unit: 'mm', value, chips, check, clearLabel: k in set ? 'auto' : '' }); if (v === null) return; if (v === 'clear') delete set[k]; else set[k] = v * mul; paint(); };

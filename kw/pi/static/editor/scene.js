@@ -22,7 +22,7 @@ export function sceneOf(P, base, st, { target = -1, sizes = 'face', names = true
   s.room = { z0: Math.min(-2, br.z0 ?? -2, lo - 2), z1: Math.max(br.z1 ?? 0, hi + 3), r: Math.max(br.r || 0, s.bar.d / 2) };
   if (!S.nodes.length || !line) return s;
   s.final = S.outline; s.room = { z0: Math.min(-2, lo - 2), z1: Math.max(far, Math.min(br.z1 ?? 0, (S.end || 0) * 1.6), hi + 3), r: s.bar.d / 2 };
-  s.signs = signsOf(P); s.bad = S.segs.flatMap((q) => q.pts.slice(1).map((b, n) => [q.pts[n], b])).filter(([a, b]) => b[1] < a[1] - 0.1).map((q) => q.map(([z, d]) => ({ z, r: d / 2 })));
+  s.signs = signsOf(P); s.bad = P.faults().flatMap((f) => f.red || []);
   s.dims = sizes === 'off' ? [] : tags(P, target >= 0 ? target : open ?? -1, sizes === 'chain'); return s;
 }
 // the lines that are held, each with its mark

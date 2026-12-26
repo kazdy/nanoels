@@ -26,7 +26,7 @@ export function sorted(points) {
   return out;
 }
 
-// -> { order, nodes:[{ d, z, c?, i }], segs:[{ from, to, kind:'flat'|'shoulder'|'step'|'taper'|'here', pts:[[z,d]..] }], outline:[{z,r}], loose:[i], falling, even }
+// -> { order, nodes:[{ d, z, c?, i }], segs:[{ from, to, kind:'flat'|'shoulder'|'step'|'taper'|'here', pts:[[z,d]..] }], outline:[{z,r}], loose:[i], max, end, start, face, bar, even }
 // face = where the bar starts in Z (null = not given: Z 0, or the first point when that lies further out). Nothing is squeezed to Z 0:
 // a shape may start at a negative Z, the outline begins at the bar start or at the first point, whichever is further out.
 export function shapeOf(points, bar = 0, face = null) {
@@ -34,7 +34,6 @@ export function shapeOf(points, bar = 0, face = null) {
   const add = (d, z, i, c = 0) => { const p = N[N.length - 1]; if (p && Math.abs(p.d - d) < 1e-6 && Math.abs(p.z - z) < 1e-6) { if (c) p.c = c; if (p.i === undefined) p.i = i; return; } N.push({ d, z, ...(c ? { c } : {}), i }); };
   const P = order.map((i) => ({ i, d: Number(points[i].d), z: Number(points[i].z), join: points[i].join || 'taper', c: Number(points[i].c) || 0 }));
   const first = P.length ? P[0].z : 0, start = Math.min(face === null || face === undefined ? 0 : Number(face), first), at = face === null || face === undefined ? null : Number(face);
-  const ahead = at === null ? [] : P.filter((p) => p.z < at - SAME_Z).map((p) => ({ i: p.i, name: points[p.i].name || `P${p.i + 1}`, z: r3(p.z) }));
   P.forEach((p, n) => {
     if (n === 0) { if (p.z > start + 1e-6) { add(p.d, start, undefined, p.c); add(p.d, p.z, p.i); segs.push({ from: null, to: p.i, kind: 'flat', pts: [[start, p.d], [p.z, p.d]] }); } else add(p.d, p.z, p.i, p.c); return; }
     const a = P[n - 1], dz = p.z - a.z, dd = p.d - a.d;
@@ -44,10 +43,9 @@ export function shapeOf(points, bar = 0, face = null) {
     if (a.join === 'step') { add(a.d, p.z, undefined); add(p.d, p.z, p.i, p.c); segs.push({ from: a.i, to: p.i, kind: 'step', pts: [[a.z, a.d], [p.z, a.d], [p.z, p.d]] }); return; }
     add(p.d, p.z, p.i, p.c); segs.push({ from: a.i, to: p.i, kind: 'taper', pts: [[a.z, a.d], [p.z, p.d]] });
   });
-  let falling = null; for (let n = 1; n < N.length; n++) if (N[n].d < N[n - 1].d - 1e-6) { const drop = N[n - 1].d - N[n].d; if (!falling || drop > falling.drop) falling = { z: N[n].z, from: N[n - 1].d, to: N[n].d, drop: r3(drop) }; }
   const last = N[N.length - 1], outline = N.length ? expandContour(N).map((p) => ({ z: p.z, r: p.d / 2 })) : [];
   const max = N.reduce((m, p) => Math.max(m, p.d), 0);
-  return { order, nodes: N, segs, outline, loose, falling, max, end: last ? last.z : 0, start: N.length ? N[0].z : 0, face: at, ahead, bar: bar > 0 ? bar : 0, tooBig: bar > 0 && max > bar + 1e-6, even: evenOf(P) };
+  return { order, nodes: N, segs, outline, loose, max, end: last ? last.z : 0, start: N.length ? N[0].z : 0, face: at, bar: bar > 0 ? bar : 0, even: evenOf(P) };
 }
 
 // neighbours that differ only by what a hand can feel: offer one round Ø for them
@@ -68,12 +66,51 @@ export function programOf(points, bar, { tool = 'T1', material = 'c45' } = {}) {
   if (last && last.d < bar - 1e-6) pts.push({ d: bar, z: last.z });
   return { name: 'shape', title: 'Shape from points', material, kind: 'wizard', stock: { d: bar, len: Math.ceil(S.end + 10) }, ops: [{ op: 'contour', tool, p: {}, points: pts }] };
 }
-// why it cannot be cut as it is; null = fine. { text, fix:'even'|'part'|null }
-export function problem(S) {
-  if (S.ahead && S.ahead.length) return { text: `${S.ahead[0].name} is in front of the bar, it starts at Z ${neg(S.face)}` };
-  if (S.nodes.length && S.start < -1e-6) return { text: `The shape starts at Z ${neg(S.start)}. Touch its front with the tool, press Z = 0 and add the points from there` };
-  if (!S.nodes.length || !(S.end > 0)) return { text: 'Add at least one point with a Ø and a Z behind the face' };
-  if (S.tooBig) return { text: `The shape is Ø${r3(S.max)}, the bar only Ø${r3(S.bar)}` };
-  if (S.falling) return S.falling.drop <= NEAR && S.even ? { text: `Ø${r3(S.falling.from)} and Ø${r3(S.falling.to)} are meant to be the same, are they not?`, fix: 'even' } : { text: `At Z ${r3(S.falling.z)} the Ø gets smaller towards the chuck (Ø${r3(S.falling.from)} to Ø${r3(S.falling.to)}). A turning tool cannot get in there: add a groove step in Part`, fix: 'part' };
-  return null;
+// ---------------------------------------------------------------- what is wrong with the shape: ONE list for every screen
+// faults(S, { points, front, chuck }) -> [{ kind, points:[index], z0, z1, text, fixes:[{ id, label, ... }] }] in order along the part.
+//   S = shapeOf(points, bar, face); front = where the metal really begins (null = nobody knows: nothing is in front of it);
+//   chuck = Z of a chuck limit that is set and confirmed, or null. A bar of unknown Ø is no fault: CUT asks for it.
+//   kinds: dip (the Ø falls towards the chuck and the shape does not come back to it: no turning tool gets in), even (a fall of 0.1 or less that S.even repairs),
+//   ahead (points in front of the metal), big (Ø above the bar), chuck (behind the chuck limit), zero (the shape begins at a negative Z)
+//   fixes are data: bar | even | part | delete | limits. A delete is listed only when deleting those points really takes the fault away (worked out).
+//   red = the falling lines of a dip, what the drawing paints red.
+const nameOf = (points, i) => points[i].name || `P${i + 1}`;
+function namesOf(points, idx) {
+  const s = [...new Set(idx)].sort((a, b) => a - b), runs = []; for (const i of s) { const r = runs[runs.length - 1]; if (r && i === r[1] + 1) r[1] = i; else runs.push([i, i]); }
+  const items = runs.flatMap(([a, b]) => (b - a >= 2 ? [`${nameOf(points, a)} to ${nameOf(points, b)}`] : [...new Set([a, b])].map((i) => nameOf(points, i))));
+  return items.length < 2 ? items[0] : `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`;
+}
+const say = (points, idx) => `${namesOf(points, idx)} ${new Set(idx).size > 1 ? 'are' : 'is'}`;
+const gone = (points, idx) => points.map((p, i) => (idx.includes(i) ? { ...p, d: null, z: null } : p));      // not complete = not part of the shape, the indexes stay
+function dipsOf(S, points) {
+  const N = S.nodes, out = [], ev = S.even ? new Set(S.even.points) : null, near = (k, dir) => { for (let m = k; m >= 0 && m < N.length; m += dir) if (N[m].i !== undefined) return N[m].i; return null; };
+  for (let n = 1; n < N.length; n++) {
+    if (!(N[n].d < N[n - 1].d - 1e-6)) continue;
+    const a = N[n - 1], D = a.d;
+    if (D - N[n].d <= NEAR && ev && ev.has(a.i) && ev.has(N[n].i)) { let m = n; while (m + 1 < N.length && ev.has(N[m + 1].i)) m++; out.push({ kind: 'even', points: [...S.even.points], z0: r3(a.z), z1: r3(N[m].z), text: `Ø${r3(Math.max(...S.even.points.map((i) => Number(points[i].d))))} and Ø${r3(Math.min(...S.even.points.map((i) => Number(points[i].d))))} are meant to be the same, are they not?`, fixes: [{ id: 'even', label: `MAKE THEM Ø${r3(S.even.to)}`, to: S.even.to, points: [...S.even.points] }] }); n = m; continue; }
+    let m = n; while (m < N.length && N[m].d < D - 1e-6) m++;
+    const first = near(n - 1, -1), last = m < N.length ? near(m, 1) : null, inner = N.slice(n, m).map((q) => q.i).filter((i) => i !== undefined && i !== first && i !== last).sort((a, b) => a - b);
+    let z1 = N[N.length - 1].z; if (m < N.length) { const b = N[m], c = N[m - 1]; z1 = Math.abs(b.d - c.d) < 1e-9 ? b.z : c.z + (D - c.d) / (b.d - c.d) * (b.z - c.z); }
+    const pts = N.slice(n - 1, m + 1).map((q) => q.i).filter((i) => i !== undefined);
+    out.push({ kind: 'dip', points: [...new Set(pts)], z0: r3(a.z), z1: r3(z1), text: last !== null ? `Between ${nameOf(points, first)} and ${nameOf(points, last)} the Ø is smaller. A turning tool cannot get in.` : `After ${nameOf(points, first)} the Ø is smaller and does not come back. A turning tool cannot get in.`, fixes: [{ id: 'part', label: 'OPEN IN PART' }], inner, first });
+    n = m;
+  }
+  return out;
+}
+export function faults(S, { points, front = null, chuck = null }) {
+  const all = dipsOf(S, points), out = [];
+  for (const f of all) {
+    if (f.kind === 'dip') {
+      const { inner, first } = f; delete f.inner; delete f.first;
+      if (inner.length && !dipsOf(shapeOf(gone(points, inner), S.bar, S.face), points).some((q) => q.kind === 'dip' && q.points.includes(first))) f.fixes.push({ id: 'delete', label: `DELETE ${namesOf(points, inner)}`, points: inner });
+      f.red = S.segs.flatMap((q) => q.pts.slice(1).map((b, n) => [q.pts[n], b])).filter(([p, b]) => b[1] < p[1] - 1e-6 && p[0] >= f.z0 - 1e-6 && p[0] <= f.z1 + 1e-6).map((q) => q.map(([z, d]) => ({ z, r: d / 2 })));
+    }
+    out.push(f);
+  }
+  const ahead = front === null || front === undefined ? [] : S.order.filter((i) => Number(points[i].z) < front - SAME_Z);
+  if (ahead.length) { const zs = ahead.map((i) => Number(points[i].z)); out.push({ kind: 'ahead', points: [...ahead].sort((a, b) => a - b), z0: r3(Math.min(...zs)), z1: r3(Math.max(...zs)), text: `${say(points, ahead)} in front of the metal, it begins at Z ${neg(front)}.`, fixes: [{ id: 'bar', label: 'THE BAR' }, { id: 'delete', label: `DELETE ${namesOf(points, ahead)}`, points: [...ahead].sort((a, b) => a - b) }] }); }
+  else if (S.nodes.length && S.start < -1e-6) out.push({ kind: 'zero', points: S.order.slice(0, 1), z0: r3(S.start), z1: 0, text: `The shape starts at Z ${neg(S.start)}. Touch its front with the tool, press Z = 0 and add the points from there`, fixes: [{ id: 'bar', label: 'THE BAR' }] });
+  if (S.bar > 0) { const big = S.order.filter((i) => Number(points[i].d) > S.bar + 1e-6); if (big.length) { const ds = [...new Set(big.map((i) => r3(Number(points[i].d))))], zs = big.map((i) => Number(points[i].z)); out.push({ kind: 'big', points: [...big].sort((a, b) => a - b), z0: r3(Math.min(...zs)), z1: r3(Math.max(...zs)), text: `${say(points, big)} ${ds.length === 1 ? `Ø${ds[0]}` : `up to Ø${Math.max(...ds)}`}, the bar is Ø${r3(S.bar)}.`, fixes: [{ id: 'bar', label: 'THE BAR' }, { id: 'delete', label: `DELETE ${namesOf(points, big)}`, points: [...big].sort((a, b) => a - b) }] }); } }
+  if (chuck !== null && chuck !== undefined && Number.isFinite(chuck) && S.end > chuck + 0.005) { const over = S.order.filter((i) => Number(points[i].z) > chuck + 0.005); out.push({ kind: 'chuck', points: over.sort((a, b) => a - b), z0: r3(chuck), z1: r3(S.end), text: `It ends ${r3(S.end - chuck)} mm behind the chuck limit.`, fixes: [{ id: 'limits', label: 'ZEROS & LIMITS' }] }); }
+  return out.sort((a, b) => a.z0 - b.z0 || a.z1 - b.z1);
 }

@@ -13,20 +13,17 @@ import { pullNumber, swipe } from './gestures.js';
 const deg = (a) => `${short(a, a < 10 ? 2 : 1)}°`, val = (v) => (v === null || v === undefined ? 'add' : num(Number(v)));
 export function panelModel(ed) {
   const { P, app, S } = ed, st = app.els.st, F = P.shape, head = { undo: P.hist.size, line: P.lines.length }; if (ed.measure.on) return { is: 'measure', m: ed.measure.model }; if (ed.asking) return { is: 'choose', items: ed.asking.map((q) => [q.name, q.sub]) }; if (ed.adding) return { is: 'line' };
-  const bad = lim(P, st), e = P.sel && P.sel.edge, q = e ? edgeOf(P, e) : null;
+  const bad = bads(P), e = P.sel && P.sel.edge, q = e ? edgeOf(P, e) : null;
   if (e && e.pt !== undefined && P.pts[e.pt]) return { is: 'list', head, open: pointModel(ed, e.pt, q), rows: rows(ed), even: null, bad };
   if (q) return { is: 'edge', name: q.line ? 'Helper line' : q.name, info: q.line ? 'It cuts nothing. Pull it, or tap its size' : q.wall ? `Ø${short(q.lo)} to Ø${short(q.hi)}` : `Ø${short(q.d)}`, id: q.line ? `ln-${q.line.id}` : null, line: q.line || null, size: q.line ? (q.line.z !== undefined ? ['Z', num(q.line.z)] : ['Ø', num(q.line.d)]) : null, strip: q.wall ? stripOf(P, q.wall.a, q.wall.step) : null, cuts: edgeCuts(q, P), s: q.z === null ? null : { z0: q.z, z1: q.z, d0: q.d, d1: q.d, before: q.lo } };
   const s = litOf(P); if (s) return { is: 'section', ...sectionModel(ed, s, st) };
-  return { is: 'list', head, open: null, rows: rows(ed), even: F.even ? { to: F.even.to, names: F.even.points.map((i) => P.pts[i].name).join(', ') } : null, cut: S.who === 'els' ? F.nodes.length > 0 : null, bad, empty: !P.pts.length };
+  return { is: 'list', head, open: null, rows: rows(ed), even: F.even ? { to: F.even.to, names: F.even.points.map((i) => P.pts[i].name).join(', ') } : null, cut: S.who === 'els' ? F.nodes.length > 0 : null, ok: !bad, bad, empty: !P.pts.length };
 }
 const armed = (app, i) => !!(app.lathe && app.lathe.go && app.lathe.go.pt === i);      // GO THERE is on at this point (a tap alone only shows the way)
 const rows = ({ P, app }) => P.pts.map((p, i) => ({ i, name: p.name, d: p.d === null || p.d === '' ? null : num(Number(p.d)), z: p.z === null || p.z === '' ? null : num(Number(p.z)), go: armed(app, i), ok: complete(p) }));
 const pointModel = ({ P, app }, i, e) => { const p = P.pts[i]; return { i, name: p.name, d: val(p.d), z: val(p.z), ld: !!p.ld, lz: !!p.lz, c: p.c || 0, go: armed(app, i), cuts: e ? edgeCuts(e, P) : [], s: e ? { name: p.name, z0: e.z, z1: e.z, d0: Math.max(e.d, e.hi), d1: Math.max(e.d, e.hi), before: e.lo } : null }; };
-// what is wrong with the whole shape, said at once and not only when it is cut
-function lim(P, st) {
-  const S = P.shape, L = st && st.lim; if (!S.nodes.length) return ''; if (S.falling && S.falling.drop > 0.1) return `Red: at Z ${short(S.falling.z)} it falls to the chuck, a turning tool cannot get in`; if (S.tooBig) return `Ø${short(S.max)} is more than the bar, Ø${short(S.bar)}`;
-  if (L && L.ok !== false && Number.isFinite(L.chuck) && S.end > L.chuck + 0.005) return `It ends ${short(S.end - L.chuck, 2)} mm behind the chuck limit`; return '';
-}
+// what is wrong with the whole shape, said at once and not only when it is cut: the first fault and how many there are (shape.js faults)
+function bads(P) { const F = P.shape.nodes.length ? P.faults() : []; return F.length ? { text: F[0].text, n: F.length } : null; }
 function stripOf(P, a, step) {
   if (step !== null && step !== undefined) return { a: step, now: 'step', mark: '' }; if (a === null || a === undefined) return null; const k = lineOf(P.pts, a); return { a, now: !k ? 'free' : k.kind === 'angle' ? k.a : k.kind, mark: lineMark(k) };
 }
@@ -78,7 +75,7 @@ export function paintPanel(ed, side, M) {
     const open = O && O.i === r.i, row = h('div.lpt' + (r.go ? '.on' : '') + (open ? '.open' : '') + (r.ok ? '' : '.loose'), { 'data-i': r.i }, h('button.pgo', { onclick: () => (open ? P.choose(null) : ed.take({ edge: { pt: r.i } })) }, h('i', {}, r.name), r.d === null ? null : h('b', {}, `Ø${r.d}`), r.z === null ? null : h('b', {}, `Z ${r.z}`)), r.d === null ? add(r.i, 'd') : r.z === null ? add(r.i, 'z') : null); swipe(row, () => { gone(); P.remove(r.i); }); list.append(row);
     if (open) list.append(pointBox(ed, O, gone));
   });
-  side.append(list); if (M.bad) side.append(h('div.shapebad', {}, M.bad)); if (O) { requestAnimationFrame(() => { const e = list.querySelector('.open'), b = list.querySelector('.lbox'); if (!e) return; const R = (q) => q.getBoundingClientRect(); list.scrollTop += R(e).top - R(list).top; if (b && R(b).bottom > R(list).bottom) list.scrollTop += Math.min(R(b).bottom - R(list).bottom, Math.max(0, R(e).top - R(list).top)); }); return; }
+  side.append(list); if (M.bad) side.append(h('div.shapebad', { 'data-k': 'faults' }, h('span', {}, M.bad.text), M.bad.n > 1 ? h('b', {}, `1 of ${M.bad.n}`) : null)); if (O) { requestAnimationFrame(() => { const e = list.querySelector('.open'), b = list.querySelector('.lbox'); if (!e) return; const R = (q) => q.getBoundingClientRect(); list.scrollTop += R(e).top - R(list).top; if (b && R(b).bottom > R(list).bottom) list.scrollTop += Math.min(R(b).bottom - R(list).bottom, Math.max(0, R(e).top - R(list).top)); }); return; }
   if (M.even) side.append(h('button.hintbtn', { onclick: P.even }, h('b', {}, `Make them Ø${short(M.even.to)}`), h('span', {}, M.even.names))); if (S.foot) side.append(...S.foot(M).filter(Boolean));
   const go = M.rows.findIndex((r) => r.go); requestAnimationFrame(() => { const e = go >= 0 ? list.querySelector('.on') : null; list.scrollTop = e ? Math.max(0, e.offsetTop - list.offsetTop - 60) : S.last && M.rows.length ? list.scrollHeight : 0; });
 }

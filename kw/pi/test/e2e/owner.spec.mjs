@@ -210,3 +210,63 @@ test('Points: CUT THIS SHAPE is the last button and green once there is a shape;
   expect(a.y + a.height).toBeLessThanOrEqual(c.y); expect(t.y + t.height).toBeLessThanOrEqual(c.y); expect(c.height).toBeGreaterThan(80); expect(c.y + c.height).toBeLessThanOrEqual(720); expect(await page.evaluate(() => window.clipped ? window.clipped() : [])).toEqual([]);
   await testInfo.attach('points-foot', { body: await page.screenshot(), contentType: 'image/png' });
 });
+
+// ---------------------------------------------------------------- W1: the Points drawing tells the truth, one list of faults
+const O21 = [[6.5, 21.071], [6.5, 11.607], [0, 1.478], [6.5, 7.107], [30, 2.05], [30, -3.56], [30, -8.06], [30, -15.1], [30, -21.363], [30, -32.5], [24.5, -35.3], [15.64, -39.3], [11.598, -43.998], [11.598, -49.8], [7.96, -52.5], [7.96, -60.2], [15.742, -60.2], [15.742, -64.8], [15.742, -70.3], [15.742, -75.66], [12.41, -81.734]];
+const addPts = (page, list) => page.evaluate((q) => { const P = kwApp.points; P.change([...P.pts, ...q.map(([d, z], i) => ({ name: `P${P.pts.length + i + 1}`, d, z }))]); }, list);
+const metal = (page) => page.evaluate(() => { const M = kwApp.points.part; return { start: M.start, faced: M.faceZ(), r: [-3, -10, -40, -80].map((z) => M.rAt(z)), cuts: M.cuts }; });
+const FIRST = 'P6 to P21 are in front of the metal, it begins at Z 1.478.';
+
+test('a part that was cut never gets metal by itself: the pin Ø6.5 turned by driving, then a point at Z −3.56, all 21 points, UNDO', async ({ app: page }, testInfo) => {
+  await quiet(page); await page.evaluate(async () => { kwApp.points.part.fresh(); kwApp.points.change([], '', 25.516, null, { lines: [] }); await kwApp.setActive({ tool: 'T2' }); });
+  await page.getByRole('button', { name: 'Points', exact: true }).click();
+  const at = async (d, z) => { await drive(page, d, z); await expect.poll(() => page.evaluate(([d, z]) => Math.abs(kwApp.els.st.z.pos - z) < 0.002 && Math.abs(Math.abs(kwApp.els.st.x.pos) - d / 2) < 0.002, [d, z])).toBe(true); };
+  const line = async (a, b) => { const n = Math.ceil(Math.max(Math.abs(b[1] - a[1]), Math.abs(b[0] - a[0]) / 2) / 4); for (let i = 1; i <= n; i++) await at(a[0] + (b[0] - a[0]) * i / n, a[1] + (b[1] - a[1]) * i / n); };
+  await at(30, -4); let prev = [30, -4];
+  for (let d = 22; d >= 6.5; d -= 5.166) { await line(prev, [d, -4]); await line([d, -4], [d, 21.071]); await line([d, 21.071], [30, 21.071]); await line([30, 21.071], [30, -4]); prev = [30, -4]; }
+  await line([30, -4], [0, -4]); await line([0, -4], [0, 1.4]); await line([0, 1.4], [0, 1.478]); await line([0, 1.478], [6.5, 7.107]); await line([6.5, 7.107], [30, 7.107]); await line([30, 7.107], [30, 1]);
+  const m0 = await metal(page); expect(m0.faced).toBeCloseTo(1.478, 2); expect(m0.r[0]).toBe(0);
+  await addPts(page, O21.slice(0, 5)); expect(await metal(page)).toEqual(m0);
+  await addPts(page, [O21[5]]); expect(await metal(page)).toEqual(m0);                    // P6 at Z −3.56: the metal still begins at Z 1.478
+  await addPts(page, O21.slice(6)); expect(await metal(page)).toEqual(m0);               // and after all 21 points
+  await expect(page.locator('.lathe .barbtn')).toContainText('from Z 1.478');
+  await expect(page.locator('.lathe .side [data-k="faults"]')).toContainText(FIRST);
+  await testInfo.attach('pin-21', { body: await page.screenshot(), contentType: 'image/png' });
+  await page.evaluate(() => { kwApp.points.undo(); }); expect(await metal(page)).toEqual(m0);       // UNDO of the last point
+  await page.evaluate(() => { kwApp.points.undo(); kwApp.points.undo(); }); expect((await metal(page)).faced).toBeCloseTo(1.478, 2);
+  expect((await metal(page)).r[0]).toBe(0);
+});
+
+for (const where of ['lathe', 'dro']) test(`the 21 points on bar Ø25.516: one list of five faults, the same on ${where}; CUT is not green and still says why`, async ({ app: page }, testInfo) => {
+  await quiet(page); await page.evaluate((o) => { const P = kwApp.points; P.part.fresh(); P.change(o.map(([d, z], i) => ({ name: `P${i + 1}`, d, z })), '', 25.516, 1.478, { lines: [] }); }, O21);      // the start of the bar 1.478: as the metal of the pin
+  const kinds = await page.evaluate(() => kwApp.points.faults().map((f) => f.kind)); expect(kinds).toEqual(['ahead', 'dip', 'big', 'dip', 'dip']);
+  if (where === 'dro') { await page.getByRole('button', { name: 'DRO', exact: true }).click(); } else await page.getByRole('button', { name: 'Points', exact: true }).click();
+  const bad = page.locator(`.${where} [data-k="faults"]`); await expect(bad).toContainText(FIRST); await expect(bad).toContainText('1 of 5');
+  expect(await page.evaluate(() => window.clipped ? window.clipped() : [])).toEqual([]);
+  const full = await bad.evaluate((e) => ({ fits: e.scrollHeight <= e.clientHeight + 1 && e.scrollWidth <= e.clientWidth + 1, right: e.getBoundingClientRect().right <= innerWidth, bottom: e.getBoundingClientRect().bottom <= innerHeight })); expect(full).toEqual({ fits: true, right: true, bottom: true });
+  if (where === 'lathe') {
+    const cut = page.locator('.lathe .side .cutit'); await expect(cut).toBeEnabled(); await expect(cut).not.toHaveClass(/\bgo\b/);
+    await cut.click(); await expect(page.locator('[data-k="faulttext"]')).toHaveText(FIRST); await expect(page.getByRole('button', { name: 'THE BAR' })).toBeVisible();
+  }
+  // the red lines of the drawing are the falling lines of the three dips, no others
+  const red = await page.evaluate(() => kwApp.points.faults().filter((f) => f.kind === 'dip').map((f) => f.red.length)); expect(red).toEqual([1, 2, 1]);
+  await testInfo.attach(`faults-${where}`, { body: await page.screenshot(), contentType: 'image/png' });
+});
+
+test('an edge across the part only at a real shoulder: a slope that meets a cylinder has none, at FIT and zoomed in; a shoulder of Ø0.4 has one', async ({ app: page }) => {
+  await quiet(page); await page.evaluate(() => kwApp.points.change([{ name: 'P1', d: 10, z: 0 }, { name: 'P2', d: 20, z: 40 }, { name: 'P3', d: 20, z: 70 }, { name: 'P4', d: 20.4, z: 70 }, { name: 'P5', d: 20.4, z: 90 }], '', 30, 0));
+  await page.getByRole('button', { name: 'Points', exact: true }).click();
+  const seen = (zoom) => page.evaluate((zoom) => { const V = kwApp.views.lathe.L.view; V.key = ''; V.draw(); if (zoom) { V.whole(); V.key = ''; V.draw(); V.zoomBy(zoom[0], V.X(zoom[1]), V.Y(zoom[2])); V.key = ''; V.draw(); } return { z: V.shoulders.map((q) => q.z), k: V.k }; }, zoom);
+  const fit = await seen(null); expect(fit.z.some((z) => Math.abs(z - 40) < 3), 'slope meets cylinder at Z 40').toBe(false); expect(fit.z.filter((z) => z > 1 && z < 69)).toEqual([]); expect(fit.z.some((z) => Math.abs(z - 70) < 1), `the real shoulder ${JSON.stringify(fit.z)}`).toBe(true);
+  const a = await seen([25, 40, 10]); expect(a.k).toBeGreaterThan(fit.k * 10); expect(a.z.filter((z) => Math.abs(z - 40) < 5), JSON.stringify(a)).toEqual([]);      // zoomed in on the junction
+  const b = await seen([25, 70, 10.2]); expect(b.z.some((z) => Math.abs(z - 70) < 0.5), `small ${JSON.stringify(b)}`).toBe(true);                                                    // and on the small shoulder
+});
+
+test('a steep slope (75°) is not drawn as a row of shoulders, the real shoulder behind it is', async ({ app: page }, testInfo) => {
+  await quiet(page); await page.evaluate(() => kwApp.points.change([{ name: 'P1', d: 10, z: 20 }, { name: 'P2', d: 25, z: 22 }, { name: 'P3', d: 25, z: 40 }, { name: 'P4', d: 30, z: 40 }, { name: 'P5', d: 30, z: 50 }], '', 40, 0));
+  await page.getByRole('button', { name: 'Points', exact: true }).click();
+  const seen = (f) => page.evaluate((f) => { const V = kwApp.views.lathe.L.view; V.whole(); V.key = ''; V.draw(); if (f) { V.zoomBy(f, V.X(21), V.Y(9)); V.key = ''; V.draw(); } return V.shoulders.map((q) => q.z); }, f);
+  const fit = await seen(0); expect(fit.filter((z) => z < 30)).toEqual([]); expect(fit.filter((z) => Math.abs(z - 40) < 1)).toHaveLength(1);
+  await testInfo.attach('steep', { body: await page.screenshot(), contentType: 'image/png' });
+  for (const f of [4, 15]) expect((await seen(f)).filter((z) => z < 30)).toEqual([]);
+});

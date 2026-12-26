@@ -225,9 +225,16 @@ export class PartView {
     if (s.over && fin) {                                       // cut too deep: red, at least 3 px
       c.fillStyle = '#FF5C54'; for (const q of cols) { const z = this.toZ((q.a + q.b) / 2 / dpr); if (z < ((s.bar && s.bar.z0) ?? 0)) continue; const f = Math.min(q.v[2], contourAt(fin, z - 0.12), contourAt(fin, z + 0.12)); if (Number.isFinite(f) && q.v[0] < f - 0.008) c.fillRect(q.a / dpr, oy + q.v[0] * k, (q.b - q.a) / dpr, Math.max(3, (f - q.v[0]) * k)); }
     }
-    if (!anyBore) {                                            // edges across the part: every shoulder is a line, like on a real shaft
-      c.fillStyle = P.edge; let p = null;
-      for (const q of cols) { const r = Math.min(q.v[0], q.v[2]); if (p && Math.abs(r - p.r) > 0.02 && (q.b - q.a > 3 || p.w > 3)) { const h = Math.max(r, p.r) * k; if (h > 0 && Math.min(r, p.r) > 0) { c.globalAlpha = 0.55; c.fillRect(q.a / dpr - 0.6, oy, 1.2, h); c.globalAlpha = 0.18; c.fillRect(q.a / dpr + (r > p.r ? -7 : 0), oy, 7, Math.min(r, p.r) * k); c.globalAlpha = 1; } } p = { r, w: q.b - q.a }; }
+    this.shoulders = [];
+    if (!anyBore) {                                            // edges across the part: a line only at a real shoulder (the Ø jumps at one Z), never where a slope meets a cylinder
+      c.fillStyle = P.edge; let p = null; const at = (z) => Math.min(this.rNow(z), fin ? contourAt(fin, z) : Infinity), DZ = 0.05, half = 1.5 / (k * dpr) + DZ;
+      // a shoulder: the Ø changes within 0.2 mm of Z and hardly at all beside it. A slope, however steep, goes on beside it
+      const step = (a, b) => Math.abs(at(b) - at(a)), jumps = (zb) => { for (let z = zb - half; z <= zb + half; z += DZ) { const m = step(z - 0.1, z + 0.1); if (m > 0.05 && m > 3 * Math.max(step(z - 0.3, z - 0.1), step(z + 0.1, z + 0.3))) return true; } return false; };
+      for (const q of cols) {
+        const r = Math.min(q.v[0], q.v[2]);
+        if (p && Math.abs(r - p.r) > 0.02) { const zb = this.toZ(q.a / dpr); if (jumps(zb)) { const h = Math.max(r, p.r) * k; if (h > 0 && Math.min(r, p.r) > 0) { this.shoulders.push({ z: zb, r0: p.r, r1: r }); c.globalAlpha = 0.55; c.fillRect(q.a / dpr - 0.6, oy, 1.2, h); c.globalAlpha = 0.18; c.fillRect(q.a / dpr + (r > p.r ? -7 : 0), oy, 7, Math.min(r, p.r) * k); c.globalAlpha = 1; } } }
+        p = { r };
+      }
     }
     for (const t of s.threads || []) this.thread(c, t, anyBore);
     line((v) => v[0], P.rim, 1.4);

@@ -74,4 +74,11 @@ assert.equal(p.corrected(-3, 24.06, 24), true); assert.equal(p.at(10), 24); asse
 // a tap and a die: the thread grows with every turn and stays one thread, the hole goes with it
 p = part({ d: 30 }); for (const z of [1, 4, 12]) p.tapped({ kind: 'tap', d: 8, p: 1.25, z, drill: 6.8 }); assert.equal(p.threads.length, 1); assert.equal(p.threads[0].zEnd, 12); assert.ok(Math.abs(p.wall(5) - 6.8) < 1e-3); assert.equal(p.wall(20), 0); assert.equal(p.liveThreads().length, 1);
 p = new PartModel(); p.tapped({ kind: 'die', d: 10, p: 1.5, z: 9, drill: 9.8 }); assert.ok(Math.abs(p.at(3) - 9.8) < 1e-3); assert.equal(p.liveThreads().length, 1); assert.equal(p.liveThreads()[0].inside, false);
+// a part that was cut never gets metal by itself: points far out (reachTo) move the start of an uncut bar only. The owner's pin Ø6.5, turned by driving
+p = part({ d: 25.516 }); assert.equal(p.reachTo([-34.312, -20]), true); assert.equal(p.faceZ(), -34.312); near(p.rAt(-30), 25.516 / 2, 1e-4, 'metal'); assert.equal(p.reachTo([-5]), true); assert.equal(p.faceZ(), -5, 'an uncut bar follows its points'); assert.equal(p.reachTo([-5]), false); assert.equal(p.metalFront(), null, 'nobody knows where the metal begins');
+p = part({ d: 25.516, face: -2 }); assert.equal(p.reachTo([-9]), false); assert.equal(p.faceZ(), -2, 'a start that the operator gave stays'); assert.equal(p.metalFront(), -2);
+p = part({ d: 25.516 }); p.setTool({ kind: 'turn' }); p.hand(-14, -4); for (let x = 13; x >= 3.25; x -= 1) p.hand(-x, -4); p.hand(-3.25, -4); for (let z = -3; z <= 21; z += 1) p.hand(-3.25, z); p.hand(-3.25, 21.071); for (let x = 4.25; x >= 0; x -= 1) p.hand(-Math.max(0, x - 1), 21.071); for (let x = 12; x >= 0; x -= 2) p.hand(-x, -4); for (let z = -3; z <= 1.478; z += 0.5) p.hand(0, z); p.hand(0, 1.478);
+assert.ok(p.touched); near(p.faceZ(), 1.478, 0.06, 'the pin was faced'); const was = p.faceZ(), meta = p.at(10);
+assert.equal(p.reachTo([-3.56, -81.734]), false); assert.equal(p.faceZ(), was, 'metal still begins where it did'); assert.equal(p.rAt(-3), 0, 'no new metal in front of the pin'); assert.equal(p.at(10), meta); assert.equal(p.metalFront(), was);
+p.setBar({ face: -3.56 }); assert.equal(p.faceZ(), -3.56, 'a start that the operator types still works on a part that was cut'); near(p.rAt(-3), 25.516 / 2, 1e-4, 'metal');
 console.log('part model OK');

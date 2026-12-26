@@ -2,7 +2,7 @@
 // can be undone and what is chosen (P.sel). The geometry is in shape.js, what holds and what follows in solve.js.
 import { h, numpad, sheet, toast, undoToast, textInput, clear } from '../ui.js';
 import { num, short, dia } from '../views/lathe/model.js';
-import { shapeOf, complete } from './shape.js';
+import { shapeOf, faults, complete } from './shape.js';
 import { setD, setZ, tidy } from './solve.js';
 import { history } from './history.js';
 import { MAX_DIA } from '../threads.js';
@@ -25,8 +25,8 @@ export function pointList(app) {
   let saved = part.applied, savedAt = 0; P.savePart = (now = false) => { if (saved === part.applied || !now && performance.now() - savedAt < 700) return; saved = part.applied; savedAt = performance.now(); try { localStorage.setItem(PART, part.pack()); } catch { /* sandboxed page: kept until reload */ } };
   if (typeof document !== 'undefined') addEventListener('pagehide', () => P.savePart(true));
   const moved = (p, d) => (p.z === null || p.z === undefined || p.z === '' || !Number.isFinite(Number(p.z)) ? p : { ...p, z: r3(Number(p.z) + d) });
-  // a start of the bar that nobody gave: Z 0, or the first point when that lies further out
-  const start = () => { if (part.face !== null) return; const z = Math.min(part.touched ? part.start : 0, ...P.pts.filter(complete).map((p) => Number(p.z))); if (z !== part.start) part.setBar({ start: z }); };
+  // a start of the bar that nobody gave: Z 0, or the first point when that lies further out. Not on a part that was cut
+  const start = () => { part.reachTo(P.pts.filter(complete).map((p) => Number(p.z))); };
   const store = () => { start(); save(KEY, P.pts); save(LINES, P.lines); save('kw-shape-name', P.name); P.savePart(true); P.shape = shapeOf(P.pts, part.d, part.face); }; start(); P.shape = shapeOf(P.pts, part.d, part.face);
   // the metal goes back only when nothing was cut since: undoing a point or the bar never brings metal back that the lathe has taken off
   const hold = () => ({ snap: part.snap(), cuts: part.cuts }), back = ({ snap: s, cuts }) => { if (part.cuts === cuts) part.restore(s); else if (s.gen === part.gen && (s.d !== part.d || s.face !== part.face || s.shape !== part.shape || s.bore !== part.bore)) part.setBar({ d: s.d, seen: s.seen, face: s.face, shape: s.shape, bore: s.bore }); };
@@ -35,6 +35,9 @@ export function pointList(app) {
   // A line that was held (45°) and has a new point beside it is not held any more: that is said
   P.change = (next, text = '', bar = part.d, face = part.face, { lines = P.lines, ...more } = {}) => { keep(); const T = tidy(next); if (T.gone.length) text = `${T.gone.join(', ')} ${T.gone.length > 1 ? 'are' : 'is'} not held any more`; more = Object.keys(more).length ? more : null; P.pts = T.pts; P.lines = lines; if (bar !== part.d || face !== part.face || more) part.setBar({ ...(bar !== part.d ? { d: bar } : {}), ...(face !== part.face ? { face } : {}), ...more }); store(); tell(); if (text) undoToast(text, P.undo); };
   P.undo = P.hist.undo;
+  // everything that is wrong with the shape, in order along the part (shape.js faults). One list for every screen; worked out again only when something changed
+  let fk = null, fl = [];
+  P.faults = () => { const L = st() && st().lim, chuck = L && L.ok !== false && Number.isFinite(L.chuck) ? L.chuck : null, front = part.metalFront(), key = [P.shape, front, chuck, part.d]; if (fk && key.every((q, i) => q === fk[i])) return fl; fk = key; return fl = faults(P.shape, { points: P.pts, front, chuck }); };
   // A change of the shape from solve.js: make(points) -> { pts } or { bad, text }. What is in the way is said and nothing changes; UNLOCK lets it go and does it.
   // live = a finger is pulling: the first step is remembered for UNDO, the others are the same change
   P.apply = (make, { live = null, text = '' } = {}) => {
