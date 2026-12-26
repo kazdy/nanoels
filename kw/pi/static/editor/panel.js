@@ -3,11 +3,11 @@
 import { h, toast, numpad } from '../ui.js';
 import { num, short, dia } from '../views/lathe/model.js';
 import { undoButtons } from './history.js';
-import { complete } from './shape.js';
-import { lineOf, lineMark, locksOf, tieOf, setLine, setLock, lockPoint, angleOf, angleName } from './solve.js';
+import { complete, SAME_Z } from './shape.js';
+import { lineOf, locksOf, tieOf, setLine, setLock, lockPoint, angleOf, nextOf, movedText } from './solve.js';
 import { sectionName, cutsFor, edgeCuts, edgeOf, cut } from './sections.js';
 import { litOf } from './scene.js';
-import { sizeOf, askSize, pullSize, angleOk, fromChip } from './sizes.js';
+import { sizeOf, askSize, pullSize } from './sizes.js';
 import { pullNumber, swipe } from './gestures.js';
 
 const deg = (a) => `${short(a, a < 10 ? 2 : 1)}°`, val = (v) => (v === null || v === undefined ? 'add' : num(Number(v)));
@@ -24,8 +24,11 @@ const rows = ({ P, app }) => P.pts.map((p, i) => ({ i, name: p.name, d: p.d === 
 const pointModel = ({ P, app }, i, e) => { const p = P.pts[i]; return { i, name: p.name, d: val(p.d), z: val(p.z), ld: !!p.ld, lz: !!p.lz, c: p.c || 0, go: armed(app, i), cuts: e ? edgeCuts(e, P) : [], s: e ? { name: p.name, z0: e.z, z1: e.z, d0: Math.max(e.d, e.hi), d1: Math.max(e.d, e.hi), before: e.lo } : null }; };
 // what is wrong with the whole shape, said at once and not only when it is cut: the first fault and how many there are (shape.js faults)
 function bads(P) { const F = P.shape.nodes.length ? P.faults() : []; return F.length ? { text: F[0].text, n: F.length } : null; }
+// STEP and SLOPE between two points: a = the point the line starts at. Not offered for a cylinder (same Ø) or a shoulder (same Z): there both are the same
 function stripOf(P, a, step) {
-  if (step !== null && step !== undefined) return { a: step, now: 'step', mark: '' }; if (a === null || a === undefined) return null; const k = lineOf(P.pts, a); return { a, now: !k ? 'free' : k.kind === 'angle' ? k.a : k.kind, mark: lineMark(k) };
+  const i = a ?? step; if (i === null || i === undefined) return null; const b = nextOf(P.pts, i); if (b < 0) return null; const p = P.pts[i], q = P.pts[b];
+  if (Math.abs(Number(p.d) - Number(q.d)) < 1e-6 || Math.abs(Number(q.z) - Number(p.z)) <= SAME_Z) return null;
+  return { a: i, falls: Number(q.d) < Number(p.d), now: p.join === 'here' || p.join === 'step' ? p.join : 'slope' };
 }
 function sectionModel(ed, s, st) {
   const { P } = ed, len = s.z1 === null ? null : s.z1 - s.z0, L = st && st.lim, line = s.a !== undefined && s.a !== null, K = line ? locksOf(P.pts, s.a, s.b) : null, two = s.stretch && s.pts, slope = s.kind === 'slope', a = slope && len ? angleOf(s.d0, s.d1, len) : 0, can = (id) => !!sizeOf(ed, id), O = s.own || {}, lockD = (i) => i !== null && i !== undefined && !!(P.pts[i] || {}).ld;
@@ -46,11 +49,13 @@ function sizeTile(ed, id, t, onLock) {
   return h('div.sz' + (t.calc ? '.calc' : '') + (t.lock !== null && t.lock !== undefined && onLock ? '.has' : ''), {}, b, t.lock !== null && t.lock !== undefined && onLock ? h('button.szlock', { 'data-lock': t.k, 'data-noswipe': 1, 'aria-label': `${t.lock ? 'Unlock' : 'Lock'} ${t.label}`, onclick: onLock }, lockIcon(t.lock)) : null);
 }
 const cutGrid = (ed, s, cuts, cls = '') => h('div.secgrid' + cls, {}, cuts.map(([k, t, no]) => h('button.big', { 'data-cut': k, disabled: no ? true : null, onclick: async () => { ed.P.choose(null); try { await cut(ed.app, k, s); } catch (e) { toast(e.message || String(e), 'err', 5000); } } }, h('b', {}, t), no ? h('span', {}, no) : null)));
-const LINES = [['flat', 'FLAT', '═'], ['square', 'SQUARE', '⊥'], [30, '30°'], [45, '45°'], [60, '60°'], ['angle', 'ANGLE'], ['free', 'FREE'], ['step', 'STEP']];
+// the two shapes of a line between two points, each with a little drawing of it, the way the part lies on the screen: the chuck left, the Ø grows down.
+// A STEP shows where its wall stands: here = at the point nearer the face, on the right
+const SHAPES = { here: 'M3 20 H25 V7', step: 'M3 20 V7 H25', slope: 'M3 20 L25 7' };
 function strip(ed, q) {
-  const { P } = ed, own = typeof q.now === 'number' && ![30, 45, 60].includes(q.now), put = (how, name = '') => { const was = P.pts; if (P.apply((p) => setLine(p, q.a, how, { name })) && how !== 'free' && how !== 'step') ed.swap = { a: q.a, how, name, other: false, was, after: P.pts }; ed.paint(); };
-  const ask = async () => { const n = P.pts[q.a], s = litOf(P), v = await numpad({ title: 'Which angle to the axis?', unit: '°', value: s && s.z1 > s.z0 ? short(angleOf(s.d0, s.d1, s.z1 - s.z0), 3) : '', hint: 'both Ø stay, the length follows', chips: sizeOf(ed, 'sec-angle')?.chips || [15, 30, 45, 60], check: angleOk }); if (v !== null && n) { const a = fromChip(v); put(a, angleName(a)); } };
-  return h('div.strip', { 'data-k': 'strip' }, LINES.map(([k, t, m]) => h('button' + (q.now === k || k === 'angle' && own ? '.on' : ''), { 'data-line': k, onclick: () => (k === 'angle' ? ask().catch(ed.err) : put(k)) }, k === 'angle' && own ? q.mark : m ? `${m} ${t}` : t)));
+  const { P } = ed, put = (how) => { P.apply((p) => setLine(p, q.a, how)); ed.paint(); }, pic = (k) => { const e = h('i.shp'); e.innerHTML = `<svg viewBox="0 0 28 26"><path d="${SHAPES[k]}"${q.falls ? ' transform="matrix(1 0 0 -1 0 27)"' : ''}/></svg>`; return e; };
+  return h('div.strip', { 'data-k': 'strip' }, h('button' + (q.now !== 'slope' ? '.on' : ''), { 'data-line': 'step', 'data-wall': q.now === 'step' ? 'b' : 'a', onclick: () => put(q.now === 'here' ? 'step' : 'here') }, pic(q.now === 'step' ? 'step' : 'here'), 'STEP'),
+    h('button' + (q.now === 'slope' ? '.on' : ''), { 'data-line': 'slope', onclick: () => { if (q.now !== 'slope') put('free'); } }, pic('slope'), 'SLOPE'));
 }
 
 export function paintPanel(ed, side, M) {
@@ -66,7 +71,7 @@ export function paintPanel(ed, side, M) {
   if (M.is === 'section') {
     const lock = (t) => () => { const [a, b] = M.ends || []; if (t.k === 'dd') { P.apply((q) => lockTie(q, a, b, 'd', !t.lock)); return; } if (M.flat && t.k === 'd0') { P.apply((q) => lockPoint(q, [...new Set([M.own.d0 ?? a, M.own.d1 ?? b])], 'ld', !t.lock)); return; } if (!M.ends) { P.apply((q) => lockPoint(q, [M.own.z1], 'lz', !t.lock)); return; } P.apply((q) => (M.tie && t.k === 'len' ? lockTie(q, a, b, 'z', !t.lock) : setLock(q, a, b, t.k, !t.lock))); };
     side.append(h('div.secpanel', { 'data-k': 'section' }, h('div.lhead', {}, h('b.secname', {}, M.name), h('div.sp'), closeBtn()), h('div.secinfo' + (M.warn ? '.warn' : ''), {}, M.warn || M.info), h('div.secsizes', {}, M.sizes.map((t) => sizeTile(ed, `sec-${t.k}`, t, lock(t)))), M.strip ? strip(ed, M.strip) : null,
-      M.swap ? h('button.swap', { onclick: () => { const w = ed.swap, other = !w.other; if (P.apply(() => setLine(w.was, w.a, w.how, { other, name: w.name }))) ed.swap = { ...w, other, after: P.pts }; ed.paint(); } }, 'OTHER END STAYS') : null, cutGrid(ed, M.s, M.swap ? M.cuts.filter((q) => !q[2]) : M.cuts, '.three'))); return;
+      M.swap ? h('button.swap', { onclick: () => { const w = ed.swap, other = !w.other, r = setLine(w.was, w.a, w.how, { other, name: w.name }); if (P.apply(() => r, { text: r.pts ? movedText(w.was, r.pts) : '' })) ed.swap = { ...w, other, after: P.pts }; ed.paint(); } }, 'OTHER END STAYS') : null, cutGrid(ed, M.s, M.swap ? M.cuts.filter((q) => !q[2]) : M.cuts, '.three'))); return;
   }
   // the list of points. A tap opens a point in its row, a row pulled aside is gone
   const O = M.open, list = h('div.lpts.scroll'), add = (i, k) => h('button.add', { 'data-noswipe': 1, onclick: () => P.askInto(i, k) }, `add ${k === 'd' ? 'Ø' : 'Z'}`), hb = (t, fn, off) => h('button', { disabled: off ? true : null, onclick: fn }, t);

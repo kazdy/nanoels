@@ -3,7 +3,7 @@
 import { h, numpad, sheet, toast, undoToast, textInput, clear } from '../ui.js';
 import { num, short, dia } from '../views/lathe/model.js';
 import { shapeOf, faults, complete } from './shape.js';
-import { setD, setZ, tidy } from './solve.js';
+import { setD, setZ, tidy, adopt, addPoint } from './solve.js';
 import { history } from './history.js';
 import { MAX_DIA } from '../threads.js';
 import { PartModel, taperOf } from '../part-model.js';
@@ -33,7 +33,7 @@ export function pointList(app) {
   P.hist = history(() => ({ pts: P.pts, lines: P.lines, name: P.name, metal: hold() }), (q) => { P.pts = q.pts; P.lines = q.lines; P.name = q.name; P.sel = null; back(q.metal); store(); tell(); }); const keep = P.hist.keep;
   // bar = its Ø (0 = not known), face = where it starts (null = not given), more = { shape, bore } of a bar that is not straight, or { lines }. What was cut stays cut.
   // A line that was held (45°) and has a new point beside it is not held any more: that is said
-  P.change = (next, text = '', bar = part.d, face = part.face, { lines = P.lines, ...more } = {}) => { keep(); const T = tidy(next); if (T.gone.length) text = `${T.gone.join(', ')} ${T.gone.length > 1 ? 'are' : 'is'} not held any more`; more = Object.keys(more).length ? more : null; P.pts = T.pts; P.lines = lines; if (bar !== part.d || face !== part.face || more) part.setBar({ ...(bar !== part.d ? { d: bar } : {}), ...(face !== part.face ? { face } : {}), ...more }); store(); tell(); if (text) undoToast(text, P.undo); };
+  P.change = (next, text = '', bar = part.d, face = part.face, { lines = P.lines, ...more } = {}) => { keep(); const T = tidy(adopt(next)); if (T.gone.length) text = `${T.gone.join(', ')} ${T.gone.length > 1 ? 'are' : 'is'} not held any more`; more = Object.keys(more).length ? more : null; P.pts = T.pts; P.lines = lines; if (bar !== part.d || face !== part.face || more) part.setBar({ ...(bar !== part.d ? { d: bar } : {}), ...(face !== part.face ? { face } : {}), ...more }); store(); tell(); if (text) undoToast(text, P.undo); };
   P.undo = P.hist.undo;
   // everything that is wrong with the shape, in order along the part (shape.js faults). One list for every screen; worked out again only when something changed
   let fk = null, fl = [];
@@ -63,10 +63,10 @@ export function pointList(app) {
   P.fresh = (face = true) => { const was = hold(); part.fresh({ keepBar: true, keepFace: !face }); store(); tell(); return () => { back(was); store(); tell(); }; };
   const name = () => { let n = 1; while (P.pts.some((p) => p.name === `P${n}`)) n++; return `P${n}`; };
   P.canUndo = P.hist.canUndo;
-  P.addHere = () => { if (st()) P.change([...P.pts, { name: name(), d: +hereD().toFixed(3), z: +hereZ().toFixed(3) }]); };
+  P.addHere = () => { if (st()) P.change(addPoint(P.pts, { name: name(), d: +hereD().toFixed(3), z: +hereZ().toFixed(3) })); };
   P.askD = (v = '', extra = {}) => numpad({ title: 'Ø of the point', unit: 'mm', value: v ?? '', check: (q) => (q > MAX_DIA ? `The lathe swings ${MAX_DIA} mm at most` : q <= 0 ? 'More than 0, please' : null), here: { label: 'SET HERE', pos: () => `Ø${num(hereD())}` }, ...extra }).then((q) => val(q, hereD()));
   P.askZ = (v = '', extra = {}) => numpad({ title: 'Z of the point', unit: 'mm', allowNeg: true, value: v ?? '', hint: 'from the face, + towards the chuck', check: (q) => (Math.abs(q) > 600 ? 'Z is outside the lathe' : null), here: { label: 'SET HERE', pos: () => `Z ${num(hereZ())}` }, ...extra }).then((q) => val(q, hereZ()));
-  P.addTyped = async () => { const d = await P.askD('', { hint: 'Cancel = a point without a Ø' }), z = await P.askZ('', { hint: 'from the face. Cancel = a point without Z' }); if (d === null && z === null) return; P.change([...P.pts, { name: name(), d, z, ...(d === null ? {} : { ld: true }), ...(z === null ? {} : { lz: true }) }]); };
+  P.addTyped = async () => { const d = await P.askD('', { hint: 'Cancel = a point without a Ø' }), z = await P.askZ('', { hint: 'from the face. Cancel = a point without Z' }); if (d === null && z === null) return; P.change(addPoint(P.pts, { name: name(), d, z, ...(d === null ? {} : { ld: true }), ...(z === null ? {} : { lz: true }) })); };
   P.put = (i, o) => P.change(P.pts.map((p, n) => (n === i ? { ...p, ...o } : p)));
   // a typed number is locked. Two points of one cylinder (or of one shoulder) that a tag names together change together
   P.askInto = async (i, k, ids = [i]) => { const v = await (k === 'd' ? P.askD(P.pts[i][k]) : P.askZ(P.pts[i][k])); if (v !== null) P.apply((q) => (k === 'd' ? setD : setZ)(q, ids, v)); };
