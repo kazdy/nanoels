@@ -89,8 +89,8 @@ const Z6 = [-20, -24, -28, -30, -32, -34.312].map((z) => ({ d: 57.359, z })), SE
   zero: [{ d: 30, z: 0 }, { d: 30, z: 0.04 }, { d: 20, z: 0 }, { d: 20, z: 15 }],
 };
 const overlap = (a, b, pad = 0) => a.x < b.x + b.w + pad && a.x + a.w + pad > b.x && a.y < b.y + b.h + pad && a.y + a.h + pad > b.y;
-function checkView(v, name, P, tool, bad, { sizes }) {
-  const s = v.s, W = v.w - v.right, pts = P.pts, f0 = P.faceZ(); if (!s.marks) return;
+function checkView(v, name, P, tool, bad) {
+  const s = v.s, sizes = !!(v.s.dims && v.s.dims.length), W = v.w - v.right, pts = P.pts, f0 = P.faceZ(); if (!s.marks) return;
   if (Math.abs((s.bar?.z0 ?? NaN) - f0) > 1e-9) bad.push(`bar.z0 ${s.bar?.z0} is not ${f0}`);
   P.shown.forEach((pi, n) => { const m = s.marks[n], p = pts[pi]; if (!m || Math.abs(m.z - Number(p.z)) > 1e-9 || Math.abs(m.r - Number(p.d) / 2) > 1e-9) bad.push(`${p.name}: mark at Z ${m && m.z} Ø${m && 2 * m.r}, the point is Z ${p.z} Ø${p.d}`); });
   const px = s.marks.map((m) => [v.X(m.z), v.Y(m.r)]);
@@ -100,7 +100,10 @@ function checkView(v, name, P, tool, bad, { sizes }) {
   for (let i = 0; i < nb.length; i++) { for (let j = i + 1; j < nb.length; j++) if (overlap(nb[i], nb[j])) bad.push(`names ${nb[i].label} and ${nb[j].label} overlap`);
     dots.forEach((d, k) => { if (k !== nb[i].i && overlap(nb[i], d)) bad.push(`name ${nb[i].label} covers the point ${s.marks[k] && s.marks[k].label}`); }); for (const t of tg) if (overlap(nb[i], t)) bad.push(`name ${nb[i].label} covers the tag ${t.id}`);
     if (tool) { const tb = { x: v.X(s.tool.z) - 24, y: v.Y(Math.abs(s.tool.x)) - 10, w: 130, h: 130 }; if (overlap(nb[i], tb)) bad.push(`name ${nb[i].label} covers the tool`); }
-    const q = nb[i].leader; if (q) { const m = px[nb[i].i]; if (Math.hypot(q[2] - m[0], q[3] - m[1]) > 12) bad.push(`the line of ${nb[i].label} does not end at its point`); } }
+    if (nb[i].leader) bad.push(`${nb[i].label} has a leader line (there are none)`); if (nb[i].x < 0 || nb[i].x + nb[i].w > W + 1 || nb[i].y < v.oy - 1) bad.push(`name ${nb[i].label} is outside the drawing`); }
+  { const on = s.marks.filter((m) => m.on && m.label), named = new Set(nb.map((q) => q.label)); for (const m of on) if (!named.has(m.label)) bad.push(`the chosen ${m.label} has no name`);
+    // all names, or the first and the last along the part and the chosen ones
+    const all = s.marks.filter((m, k) => m.label && px[k][0] >= 0 && px[k][0] <= W).sort((a, b) => a.z - b.z); if (nb.length < all.length) { const want = new Set([all[0], all[all.length - 1], ...on].filter(Boolean).map((m) => m.label)); if (nb.length !== want.size || nb.some((q) => !want.has(q.label))) bad.push(`names ${nb.map((q) => q.label)} are neither all nor the first, the last and the chosen`); } }
   for (let i = 0; i < tg.length; i++) for (let j = i + 1; j < tg.length; j++) if (overlap(tg[i], tg[j])) bad.push(`tags ${tg[i].id} and ${tg[j].id} overlap`);
   if (sizes) {
     const shownIds = new Set(tg.map((t) => t.id));
@@ -125,7 +128,7 @@ window.sweepPoints = async (where) => {
     P.name = ''; P.part.fresh(); P.change(set.map((p, i) => ({ name: `P${i + 1}`, ...p })), '', cfg.d || 0, cfg.face ?? null); sim.guide = null; L.go = null; L.point = -1;
     const lastZ = set.filter((p) => p.z !== null).map((p) => p.z); sim.x = -d / 2; sim.z = z === null ? (lastZ.length ? lastZ[lastZ.length - 1] : 0) : z; await settle(v); if (where === 'dro') { app.points.fresh(false); await settle(v); }
     for (const sel of [-1, 0 + (set.length - 1)]) { L.point = sel; if (where === 'dro') app.views.dro.active(); else { L.repaint(); L.draw(); } await settle(v);
-      const bad = [], name = `${sn} ${cfg.face ?? 'auto'}/${cfg.d || 'auto'} ${pn} sel ${sel}`; checkView(v, name, P, true, bad, { sizes: where !== 'dro' });
+      const bad = [], name = `${sn} ${cfg.face ?? 'auto'}/${cfg.d || 'auto'} ${pn} sel ${sel}`; checkView(v, name, P, true, bad);
       const barTxt = document.querySelector(where === 'dro' ? '.dro .barbtn' : '.lathe .barbtn')?.innerText.replace(/\s+/g, ' ') || ''; if (!barTxt.includes(`from Z ${M.short(P.faceZ())}`)) bad.push(`BAR button says "${barTxt}"`);
       if (where === 'dro' && v.s.model) { const m = v.s.model, f0 = P.faceZ(), R = Math.max(P.bar, P.shape.max) / 2; if (m.rAt(f0 - 0.3) > 0 || Math.abs(m.rAt(f0 + 0.3) - R) > 0.01 || Math.abs(m.rAt(f0 + 30) - R) > 0.01) bad.push(`the drawn bar is not Ø${2 * R} from Z ${f0}`); }
       { const o = overflow(); if (o) bad.push(`warning overflows its box: ${o}`); }
@@ -153,9 +156,9 @@ window.sweepChamfer = async () => {
 window.sweepOwner = async (steps = [-5, -10, -16, -21, -25.916, -29.516, -34.312], opt = {}) => {
   const P = app.points; app.go('lathe'); await L.openTab('points'); await wait(300); P.name = ''; P.part.fresh(); P.change([], '', 0, null); sim.guide = null; L.go = null; L.point = -1; sim.x = -57.359 / 2; sim.z = 0; await settle();
   for (const z of steps) { sim.z = z; await settle(); const b = [...document.querySelectorAll('.lathe .side .lmain')].find((e) => /ADD POINT HERE/.test(e.innerText)); if (!b) throw new Error('no ADD POINT HERE button'); b.click(); await settle(); }
-  L.repaint(); await settle(); const bad = [], v = L.view; checkView(v, 'owner', P, true, bad, { sizes: true });
+  L.repaint(); await settle(); const bad = [], v = L.view; checkView(v, 'owner', P, true, bad);
   const names = (v.nameBoxes || []).map((q) => q.label), top = (L.view.s.dims || []).filter((d) => d.type === 'dia').map((d) => d.label), z = (v.tags || []).map((t) => t.id);
-  if (P.pts.length !== steps.length) bad.push(`${P.pts.length} points`); if (names.length !== steps.length) bad.push(`${names.length} names drawn`);
+  if (P.pts.length !== steps.length) bad.push(`${P.pts.length} points`); if (names.length !== steps.length && !(names.length === 2 && names.includes('P1') && names.includes(`P${steps.length}`))) bad.push(`${names.length} names drawn`);
   return { bad, names, top, ztags: z.length, vs: v.tagVs, z0: v.s.bar.z0, face: P.faceZ() };
 };
 

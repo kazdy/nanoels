@@ -449,36 +449,44 @@ export class PartView {
     if (Number.isFinite(g.z)) { c.moveTo(this.X(g.z), this.oy); c.lineTo(this.X(g.z), H); } if (Number.isFinite(g.x)) { c.moveTo(0, this.Y(Math.abs(g.x))); c.lineTo(W, this.Y(Math.abs(g.x))); } c.stroke(); c.setLineDash([]);
     if (Number.isFinite(g.z) && Number.isFinite(g.x)) { c.lineWidth = 3; c.beginPath(); c.arc(this.X(g.z), this.Y(Math.abs(g.x)), 10, 0, 7); c.stroke(); }
   }
-  // points with their names: the name stands beside its own point, never on a line, a size, the tool or another name. Points that stand so close
-  // that their names would meet get their names in one row with a thin line to each point.
+  // points with their names. A name stands beside its own point and never touches a line, a size, the tool, a dot, the edge or another name. When every name
+  // finds such a place all are shown, when not only the first and the last point along the part and the chosen ones (zoom in and the others come back). While a
+  // finger holds something the set of names stays as it was. In a crowd the dots get smaller. A name is a part of its point for the finger: nameBoxes
   drawMarks(c, marks) {
     c.font = `600 20px ${FONT}`; c.textAlign = 'left'; c.textBaseline = 'middle'; this.nameBoxes = [];
     const tl = this.s.tool, tbox = tl ? [[this.X(tl.z) - 24, this.Y(Math.abs(tl.x)) - 10, 130, 130]] : [];
-    const used = [...(this.lines || []), ...this.tags.map((t) => [t.x, t.y, t.w, t.h]), ...marks.map((m) => [this.X(m.z) - 6, this.Y(m.r) - 6, 12, 12]), ...(this.s.signs || []).filter((q) => q.at).map((q) => [q.at[0] - q.w / 2, q.at[1] - 14, q.w, 28]), ...tbox], F = this.s.final || [];
-    for (let i = 1; i < F.length; i++) { const x0 = this.X(F[i - 1].z), y0 = this.Y(F[i - 1].r), x1 = this.X(F[i].z), y1 = this.Y(F[i].r), n = Math.min(80, Math.ceil(Math.hypot(x1 - x0, y1 - y0) / 6)); for (let k = 0; k <= n; k++) used.push([x0 + (x1 - x0) * k / n - 1, y0 + (y1 - y0) * k / n - 1, 2, 2]); }
-    const W = this.w - this.right, H = this.h - (this.s.scales === false ? 0 : SCALE_B) - (this.s.pad || 0), cross = !!this.s.cross, o = cross ? 15 : 8;
-    const hit = (a, b, w, h) => used.reduce((n, [u, v, uw, uh]) => n + (a < u + uw && a + w > u && b < v + uh && b + h > v), 0) + (b < this.oy || a < 2 || a + w > W || b + h > H ? 9 : 0);
-    const dot = (m, x, y) => { if (cross) { c.strokeStyle = m.on ? this.P.go : this.P.txt; c.lineWidth = m.on ? 3 : 1.8; c.beginPath(); c.arc(x, y, m.on ? 13 : 9, 0, 7); const q = m.on ? 26 : 17; c.moveTo(x - q, y); c.lineTo(x + q, y); c.moveTo(x, y - q); c.lineTo(x, y + q); c.stroke(); } else { c.beginPath(); c.arc(x, y, m.on ? 10 : 5, 0, 7); c.fillStyle = m.on ? 'rgba(82,174,255,.25)' : this.P.bg; c.fill(); c.strokeStyle = m.on ? this.P.ask : this.P.rim; c.lineWidth = 2.5; c.stroke(); } };
-    const tag = (m, lx, ly, w) => { c.fillStyle = 'rgba(8,12,16,.72)'; c.fillRect(lx, ly, w, 24); c.fillStyle = m.on ? '#9CD0FF' : '#F7FBFF'; c.fillText(m.label, lx + 4, ly + 13); };
+    const W = this.w - this.right, H = this.h - (this.s.scales === false ? 0 : SCALE_B) - (this.s.pad || 0), cross = !!this.s.cross;
     const P = marks.map((m, i) => ({ m, i, x: this.X(m.z), y: this.Y(m.r), w: m.label ? c.measureText(m.label).width + 8 : 0 })).filter((q) => q.x >= 0 && q.x <= W);
-    // which names would meet: neighbours along the part that are nearer than a name is wide
-    const cl = [], byX = P.filter((q) => q.m.label).sort((a, b) => a.x - b.x); for (const q of byX) { const g = cl[cl.length - 1]; if (g && g.some((p) => Math.abs(p.x - q.x) < Math.max(p.w, q.w) + 10 && Math.abs(p.y - q.y) < 70)) g.push(q); else cl.push([q]); }
+    // crowd: the dots get smaller as the nearest neighbour comes closer than 16 px, a cross closer than 34 (the middle one of all decides, so a few close ones change nothing)
+    const nn = P.map((q) => Math.min(...P.filter((p) => p !== q).map((p) => Math.hypot(p.x - q.x, p.y - q.y)))).sort((a, b) => a - b), sc = P.length > 2 ? Math.max(0.5, Math.min(1, nn[nn.length >> 1] / (cross ? 34 : 16))) : 1;
+    this.dotScale = sc; const rad = (m) => (m.on ? (sc < 1 ? 7 : 10) : 5 * sc);
+    const reach = (m) => (cross ? (m.on ? 26 : 17 * sc) : rad(m));
+    const used = [...(this.lines || []), ...this.tags.map((t) => [t.x, t.y, t.w, t.h]), ...P.map((q) => [q.x - reach(q.m) - 2, q.y - reach(q.m) - 2, 2 * reach(q.m) + 4, 2 * reach(q.m) + 4]), ...(this.s.signs || []).filter((q) => q.at).map((q) => [q.at[0] - q.w / 2, q.at[1] - 14, q.w, 28]), ...tbox], F = this.s.final || [];
+    for (let i = 1; i < F.length; i++) { const x0 = this.X(F[i - 1].z), y0 = this.Y(F[i - 1].r), x1 = this.X(F[i].z), y1 = this.Y(F[i].r), n = Math.min(80, Math.ceil(Math.hypot(x1 - x0, y1 - y0) / 6)); for (let k = 0; k <= n; k++) used.push([x0 + (x1 - x0) * k / n - 1, y0 + (y1 - y0) * k / n - 1, 2, 2]); }
+    const solid = [...this.tags.map((t) => [t.x, t.y, t.w, t.h]), ...tbox, ...P.filter((q) => q.m.on).map((q) => [q.x - 9, q.y - 9, 18, 18])];      // over a line a name can still be read, over a size, a chosen point or another name never
+    const hit = (U, a, b, w, h) => 40 * solid.filter(([u, v, uw, uh]) => a < u + uw && a + w > u && b < v + uh && b + h > v).length + U.reduce((n, [u, v, uw, uh]) => n + (a < u + uw && a + w > u && b < v + uh && b + h > v), 0) + (b < this.oy || a < 2 || a + w > W || b + h > H ? 9 : 0);
+    const dot = (m, x, y) => {
+      const r = rad(m);
+      if (cross) { c.strokeStyle = m.on ? this.P.go : this.P.txt; c.lineWidth = m.on ? 3 : sc < 1 ? 1.2 : 1.8; c.beginPath(); c.arc(x, y, m.on ? 13 : 9 * sc, 0, 7); const q = m.on ? 26 : 17 * sc; c.moveTo(x - q, y); c.lineTo(x + q, y); c.moveTo(x, y - q); c.lineTo(x, y + q); c.stroke(); }
+      else { c.beginPath(); c.arc(x, y, r, 0, 7); c.fillStyle = m.on ? 'rgba(82,174,255,.25)' : this.P.bg; c.fill(); c.strokeStyle = m.on ? this.P.ask : this.P.rim; c.lineWidth = sc < 1 ? 1.6 : 2.5; c.stroke(); }
+    };
+    const tag = (m, lx, ly, w) => { c.fillStyle = 'rgba(8,12,16,.72)'; c.fillRect(lx, ly, w, 24); c.fillStyle = m.on ? '#9CD0FF' : '#F7FBFF'; c.fillText(m.label, lx + 4, ly + 13); };
+    // the places beside a point, the best first. A chosen name may be pushed in from the edge (clamp)
+    const place = (U, { x, y, w, m }, clamp) => {
+      const o = reach(m) + 4, dn = reach(m) + 4, up = reach(m) + 30, spots = [[x + o, y + 5], [x - w - o, y + 5], [x + o, y - 28], [x - w - o, y - 28], [x + o + 2, y - 12], [x - w - o - 2, y - 12], [x - w / 2, y + dn], [x - w / 2, y - up], [x + 8, y + dn + 10], [x - w - 8, y + dn + 10], [x + 8, y - up - 10], [x - w - 8, y - up - 10], [x + o, y + 30], [x - w - o, y + 30], [x - w / 2, y + dn + 24], [x - w / 2, y - up - 24]];
+      let best = null; for (const s of clamp ? [...spots, ...spots.map(([a, b]) => [Math.max(2, Math.min(W - w - 2, a)), Math.max(this.oy + 2, Math.min(H - 26, b))])] : spots) { const n = hit(U, s[0] - 2, s[1] - 2, w + 4, 28); if (!best || n < best.n) best = { n, lx: s[0], ly: s[1] }; if (!n) break; }
+      return best;
+    };
+    const named = P.filter((q) => q.m.label), chosen = named.filter((q) => q.m.on), rest = named.filter((q) => !q.m.on);
+    let show = null, key = named.map((q) => q.m.label).join();
+    if (this.still && this.nameSet && this.nameKey === key) show = this.nameSet;                       // a finger holds something: the names stay as they were
+    else {
+      const U = used.slice(); let all = true; for (const q of [...chosen, ...rest]) { const b = place(U, q, false); if (b.n) { all = false; break; } U.push([b.lx - 2, b.ly - 2, q.w + 4, 28]); }
+      const along = [...named].sort((a, b) => a.m.z - b.m.z); show = new Set(all ? named.map((q) => q.m.label) : [...chosen, ...(along.length ? [along[0], along[along.length - 1]] : [])].map((q) => q.m.label)); this.nameSet = show; this.nameKey = key;
+    }
     for (const q of [...P].sort((a, b) => !!a.m.on - !!b.m.on)) dot(q.m, q.x, q.y);
-    for (const g of cl) {
-      if (g.length === 1) {
-        const { m, x, y, w } = g[0], spots = [[x + o, y + 5], [x - w - o, y + 5], [x + o, y - 28], [x - w - o, y - 28], [x + 12, y - 12], [x - w - 12, y - 12], [x - w / 2, y + 12], [x - w / 2, y - 36], [x + 8, y + 22], [x - w - 8, y + 22], [x + 8, y - 46], [x - w - 8, y - 46]];
-        let lx, ly, few = Infinity; for (const q of spots) { const n = hit(q[0], q[1], w, 24); if (n < few) { few = n; [lx, ly] = q; } if (!n) break; }
-        used.push([lx, ly, w, 24]); tag(m, lx, ly, w); this.nameBoxes.push({ label: m.label, x: lx, y: ly, w, h: 24, px: x, py: y, i: g[0].i }); continue;
-      }
-      // one row of names, in the order of the points, each with a line to its own point
-      const gap = 6, tot = g.reduce((a, q) => a + q.w, 0) + gap * (g.length - 1), cx = g.reduce((a, q) => a + q.x, 0) / g.length, x0 = Math.max(4, Math.min(W - tot - 4, cx - tot / 2)), top = Math.min(...g.map((q) => q.y)), low = Math.max(...g.map((q) => q.y));
-      let best = null; for (const [dir, base] of [[-1, top], [1, low]]) for (let k = 0; k < 6; k++) { const ry = dir < 0 ? base - 44 - k * 30 : base + 20 + k * 30; let n = 0, lx = x0; for (const q of g) { n += hit(lx, ry, q.w, 24); lx += q.w + gap; } n += dir > 0 ? 0.5 : 0; if (!best || n < best.n) best = { n, ry, dir }; if (best.n === 0) break; }
-      let lx = x0; for (const q of g) {
-        const bx = lx + q.w / 2, by = best.dir < 0 ? best.ry + 24 : best.ry, dx = q.x - bx, dy = q.y - by, L2 = Math.hypot(dx, dy) || 1, rad = q.m.on ? 10 : 6;
-        c.strokeStyle = q.m.on ? '#9CD0FF' : this.P.lab; c.lineWidth = 1.2; c.beginPath(); c.moveTo(bx, by); c.lineTo(q.x - dx / L2 * rad, q.y - dy / L2 * rad); c.stroke();
-        for (let t = 0; t <= 1; t += 0.1) used.push([bx + dx * t - 2, by + dy * t - 2, 4, 4]);
-        used.push([lx, best.ry, q.w, 24]); tag(q.m, lx, best.ry, q.w); this.nameBoxes.push({ label: q.m.label, x: lx, y: best.ry, w: q.w, h: 24, px: q.x, py: q.y, i: q.i, leader: [bx, by, q.x - dx / L2 * rad, q.y - dy / L2 * rad] }); lx += q.w + gap;
-      }
+    for (const q of [...chosen, ...named.filter((q) => !q.m.on && show.has(q.m.label))]) {
+      const b = place(used, q, true); used.push([b.lx - 2, b.ly - 2, q.w + 4, 28]); solid.push([b.lx - 2, b.ly - 2, q.w + 4, 28]); tag(q.m, b.lx, b.ly, q.w); this.nameBoxes.push({ label: q.m.label, x: b.lx, y: b.ly, w: q.w, h: 24, px: q.x, py: q.y, i: q.i, id: q.m.id });
     }
   }
   // what holds a line of the shape, on the line
@@ -505,7 +513,7 @@ export class PartView {
       c.save(); c.beginPath(); f.forEach((p, i) => (i ? c.lineTo(this.X(p.z), this.Y(p.r)) : c.moveTo(this.X(p.z), this.Y(p.r)))); c.lineJoin = 'round'; c.lineCap = 'round'; c.strokeStyle = 'rgba(8,12,18,0.85)'; c.lineWidth = 5; c.setLineDash([]); c.stroke(); c.strokeStyle = '#FFD24A'; c.lineWidth = 2.6; c.setLineDash([10, 6]); c.stroke(); c.restore();
     }
     if (plan.helpers && plan.helpers.length) { c.save(); c.globalAlpha = 0.7; this.drawHelpers(c, plan.helpers); c.restore(); }
-    if (plan.marks && plan.marks.length) { c.save(); c.globalAlpha = 0.95; const keep = this.lines; this.drawMarks(c, plan.marks); this.lines = keep; c.restore(); }
+    if (plan.marks && plan.marks.length) { c.save(); c.globalAlpha = 0.95; this.drawMarks(c, plan.marks); c.restore(); }
   }
   drawHelpers(c, H) {
     const col = '#BC8CFF', W = this.w - this.right, bot = this.h - this.botBand; let row = 0;
@@ -523,20 +531,22 @@ export class PartView {
     if (x0 - x1 > 30) for (const [x, s] of [[x0, 1], [x1, -1]]) { c.beginPath(); c.moveTo(x, y); c.lineTo(x - 11 * s, y - 5); c.lineTo(x - 11 * s, y + 5); c.closePath(); c.fill(); }
     const chip = (id, t, cx, cy) => { c.font = `600 30px ${FONT}`; const w = Math.max(64, c.measureText(t).width + 22), x = Math.max(4, Math.min(W - w - 4, cx - w / 2)); c.beginPath(); c.roundRect(x, cy - 21, w, 42, 8); c.fillStyle = q.read ? P.bg : P.askbg; c.fill(); c.strokeStyle = P.ask; c.lineWidth = q.read ? 1 : 2; c.stroke(); c.fillStyle = P.txt; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(t, x + w / 2, cy + 1); if (!q.read) this.tags.push({ id, x, y: cy - 21, w, h: 42, state: 'set' }); return [x, w]; };
     chip('sec-len', f(q.z1 - q.z0), (x0 + x1) / 2, y); const wide = x0 - x1, yy = (d) => Math.max(this.oy + 26, Math.min(this.Y(d / 2) - (this.s.signs && this.s.signs.length ? 38 : 26), this.oy + 60));
-    if (q.kind === 'flat') chip('sec-d0', `Ø${f(q.d0)}`, (x0 + x1) / 2, yy(q.d0)); else if (wide > 190) { chip('sec-d1', `Ø${f(q.d1)}`, x1 + 50, yy(q.d1)); chip('sec-d0', `Ø${f(q.d0)}`, x0 - 50, yy(q.d1)); }
+    // the Ø of a slope never covers a point: without room it is only in the panel
+    const clear = (cx, cy) => !(this.s.marks || []).some((m) => Math.abs(this.X(m.z) - cx) < 50 && Math.abs(this.Y(m.r) - cy) < 30), side = (id, d, cx) => { const cy = [yy(q.d1), this.oy + 26].find((y) => clear(cx, y)); if (cy !== undefined) chip(id, `Ø${f(d)}`, cx, cy); };
+    if (q.kind === 'flat') chip('sec-d0', `Ø${f(q.d0)}`, (x0 + x1) / 2, yy(q.d0)); else if (wide > 190) { side('sec-d1', q.d1, x1 + 50); side('sec-d0', q.d0, x0 - 50); }
     if (q.kind === 'slope' && wide > 60) this.drawAngle(c, q, x0, x1);
   }
   // the angle to the axis, at the end where the slope is thin
   drawAngle(c, q, x0, x1) {
     const P = this.P, up = q.d1 > q.d0, x = up ? x0 : x1, y = this.Y(Math.min(q.d0, q.d1) / 2), a = Math.atan2(Math.abs(q.d1 - q.d0) / 2 * this.k, x0 - x1), R = Math.min(70, (x0 - x1) * 0.6), t = `${(a * 180 / Math.PI).toFixed(a < 0.17 ? 2 : 1).replace(/\.0+$/, '')}°`, s = up ? -1 : 1;
     c.strokeStyle = P.ask; c.lineWidth = 2; c.setLineDash([6, 5]); c.beginPath(); c.moveTo(x, y); c.lineTo(x + s * (R + 14), y); c.stroke(); c.setLineDash([]); c.beginPath(); if (up) c.arc(x, y, R, Math.PI - a, Math.PI); else c.arc(x, y, R, 0, a); c.stroke();
-    if (R >= 34) this.angle = { q, t, x, y, R, up };
+    this.angleBox = null; if (R >= 34) this.angle = { q, t, x, y, R, up };
   }
   // its number, where nothing else stands; without room it is only in the panel
   sayAngle(c) {
-    const A = this.angle; if (!A) return; const P = this.P, { q, t, x, y, R, up } = A; c.font = `600 24px ${FONT}`; const w = c.measureText(t).width + 16, h = 32, s = up ? -1 : 1, B = [...this.tags, ...(this.nameBoxes || []), ...(this.s.signs || []).filter((g) => g.at).map((g) => ({ x: g.at[0] - g.w / 2, y: g.at[1] - 14, w: g.w, h: 28 }))];
+    const A = this.angle; if (!A) return; const P = this.P, { q, t, x, y, R, up } = A; c.font = `600 24px ${FONT}`; const w = c.measureText(t).width + 16, h = 32, s = up ? -1 : 1, B = [...this.tags, ...(this.nameBoxes || []), ...(this.s.signs || []).filter((g) => g.at).map((g) => ({ x: g.at[0] - g.w / 2, y: g.at[1] - 14, w: g.w, h: 28 })), ...(this.s.marks || []).map((m) => ({ x: this.X(m.z) - 7, y: this.Y(m.r) - 7, w: 14, h: 14 }))];
     const at = [[R + 8, -34], [R + 8, -70], [R + 16, 6], [R + 40, -34], [30, -48], [30, -84]].map(([dx, dy]) => [x + s * dx - (up ? w : 0), y + dy]).find(([u, v]) => u > 2 && u + w < this.w - this.right && v > this.oy + 2 && !B.some((b) => u < b.x + b.w + 3 && u + w + 3 > b.x && v < b.y + b.h + 3 && v + h + 3 > b.y)); if (!at) return;
-    c.beginPath(); c.roundRect(at[0], at[1], w, h, 7); c.fillStyle = q.read || q.stretch ? P.bg : P.askbg; c.fill(); c.strokeStyle = P.ask; c.lineWidth = 1.5; c.stroke(); c.fillStyle = P.txt; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(t, at[0] + w / 2, at[1] + h / 2 + 1); if (!q.read && !q.stretch) this.tags.push({ id: 'sec-angle', x: at[0], y: at[1], w, h, state: 'set' });
+    this.angleBox = { x: at[0], y: at[1], w, h }; c.beginPath(); c.roundRect(at[0], at[1], w, h, 7); c.fillStyle = q.read || q.stretch ? P.bg : P.askbg; c.fill(); c.strokeStyle = P.ask; c.lineWidth = 1.5; c.stroke(); c.fillStyle = P.txt; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(t, at[0] + w / 2, at[1] + h / 2 + 1); if (!q.read && !q.stretch) this.tags.push({ id: 'sec-angle', x: at[0], y: at[1], w, h, state: 'set' });
   }
   // how far the bar stands out: from its front to the chuck limit. Only known when the chuck limit is set; a broken bar is measured to the jaws as they are drawn
   drawStick(c, q) {

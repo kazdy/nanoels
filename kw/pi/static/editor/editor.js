@@ -26,19 +26,23 @@ import { pointRows } from './list.js';
 import { measure } from './measure.js';
 import { complete } from './shape.js';
 
-const FINGER = 22, DEAD = 12, SAME = (a, b) => JSON.stringify(a) === JSON.stringify(b), r3 = (v) => Math.round(v * 1000) / 1000;
+const FINGER = 22, NEAR = 37, IN_METAL = 16, AWAY = 26, DEAD = 12, SAME = (a, b) => JSON.stringify(a) === JSON.stringify(b), r3 = (v) => Math.round(v * 1000) / 1000;
 const SIZES = ['face', 'chain', 'off'], SAYS = { face: 'Ø and Z of every point', chain: 'Ø and the length of every piece', off: 'none, only of what is chosen' };
 
 export function editor(place, S = {}) {
   const cv = h('canvas'); place.prepend(cv); const view = new PartView(cv); view.corner = S.corner || 0; if (S.look) { if (!S.still) gestures(view, {}); return { view, set: (s) => view.set(s) }; }
-  const { app } = S, P = app.points, KEY = `kw-sizes-${S.big ? 'big' : 'job'}`, err = (e) => toast(e.message || String(e), 'err', 4000); let sizes = null, held = null, before = null, said = 0; try { sizes = localStorage.getItem(KEY); } catch { /* sandboxed page */ } if (!SIZES.includes(sizes)) sizes = S.big ? 'off' : 'face';
+  const { app } = S, P = app.points, KEY = S.big ? 'kw-sizes-big' : 'kw-sizes2-job', err = (e) => toast(e.message || String(e), 'err', 4000); let sizes = null, held = null, before = null, said = 0; try { sizes = localStorage.getItem(KEY); } catch { /* sandboxed page */ } if (!SIZES.includes(sizes)) sizes = 'off';
   const one = () => (S.one ? S.one() : null), may = () => !S.may || S.may(), shows = () => !S.line || S.line();
   const ed = { app, P, S, view, err, may, asking: null, adding: false, swap: null, live: null, get dims() { return view.s.dims; }, paint: () => S.repaint(), let() { if (ed.asking) { ed.asking = null; ed.paint(); return; } ed.adding = false; const s = P.sel; if (s && s.open) P.choose({ edges: s.edges }); else if (s) P.choose(null); else ed.paint(); }, take(sel) { ed.asking = null; pick(sel); }, middle: () => ({ z: Math.round(P.shape.end ? (P.faceZ() + P.shape.end) / 2 : P.faceZ() + 10), d: Math.max(2, Math.round((P.shape.max || P.bar || 20) * 0.75)) }) };
   ed.measure = measure(ed); ed.list = pointRows(ed, () => letStop(app)); let at = null; P.on(() => { if (P.sel !== at) { at = P.sel; ed.asking = null; ed.adding = false; } });
 
   // ---------------------------------------------------------------- what is under the finger. Points first, then upright lines and helper lines, then the section
+  // how far a point is from the finger: its dot or its name, whichever is nearer (a name is a target too, when it is shown)
+  const away = (q, i, name = true) => { const p = P.pts[i], b = name && (view.nameBoxes || []).find((n) => n.id === i), d = Math.hypot(view.X(Number(p.z)) - q.px, view.Y(Number(p.d) / 2) - q.py); return b ? Math.min(d, Math.hypot(Math.max(b.x - q.px, 0, q.px - b.x - b.w), Math.max(b.y - q.py, 0, q.py - b.y - b.h))) : d; };
+  // the points under the finger, the nearest first: up to 37 px, in the metal away from the line only 16 (there the finger means the section). Two on one pixel: the first
+  const pointsAt = (q) => { const r = sectionAt(P, q.z, q.r) !== null && !lineAt(q, AWAY) ? IN_METAL : NEAR; return P.shape.order.map((i) => ({ i, p: P.pts[i], e: away(q, i) })).filter((o) => o.e <= r).sort((a, b) => a.e - b.e); };
   const near = (q) => {
-    const dist = (z, r) => Math.hypot(view.X(z) - q.px, view.Y(r) - q.py), out = [], pts = P.shape.order.map((i) => ({ i, p: P.pts[i], e: dist(Number(P.pts[i].z), Number(P.pts[i].d) / 2) })).filter((o) => o.e < FINGER);
+    const out = [], pts = pointsAt(q).slice(0, 1);
     for (const o of pts) out.push({ sel: { edge: { pt: o.i } }, e: o.e, name: o.p.name, sub: `Ø${num(Number(o.p.d))}  Z ${num(Number(o.p.z))}` });
     wallsOf(P).forEach((w, n) => { const lo = Math.min(w.d0, w.d1) / 2, hi = Math.max(w.d0, w.d1) / 2, tall = (hi - lo) * view.k, e = Math.abs(view.X(w.z) - q.px); if (e < FINGER && q.r > lo - 4 / view.k && q.r < hi + 4 / view.k && (tall < 2 * FINGER || !pts.length)) out.push({ sel: { edge: { wall: n } }, e: e + 1, name: `Shoulder Z ${short(w.z)}`, sub: `Ø${short(w.d0)} to Ø${short(w.d1)}` }); });
     for (const z of cornersOf(P)) { const o = edgeOf(P, { at: z }); if (!o) continue; const dx = view.X(z) - q.px, face = Math.abs(z - P.faceZ()) < 0.05, on = face ? dx < 10 && dx > -FINGER - 6 && q.r > -2 / view.k && q.r < o.d / 2 + 8 / view.k : Math.abs(dx) < FINGER && q.r > Math.min(o.lo, o.hi) / 2 - FINGER / view.k && q.r < o.d / 2 + FINGER / view.k; if (on) out.push({ sel: { edge: { at: z } }, e: Math.abs(dx) + 2, name: face ? 'The face' : `Edge Z ${short(z)}`, sub: `Ø${short(o.d)}` }); }
@@ -65,13 +69,14 @@ export function editor(place, S = {}) {
     if (ed.measure.on) { const o = near(q)[0], e = o && edgeOf(P, o.sel.edge); if (e && e.z !== null) ed.measure.mark({ d: e.d, z: e.z, name: e.name }); return; }
     if (one()) { const o = one(); if (o.tap) o.tap(q); return; } if (!shows()) return; const E = near(q), i = sectionAt(P, q.z, q.r);
     // a point or an edge is chosen already: the next tap on it lets it go, on another one it is the second end of the stretch, at once. Face and point near each other: the point
-    const A = chosen(); if (A.length && !ed.asking) { const o = E[0] && A.some((e) => SAME(e, E[0].sel.edge)) ? E[0] : E.find((x) => x.sel.edge.pt !== undefined && x.sub !== 'the face') || E.find((x) => x.sel.edge.ln === undefined) || E[0]; if (o) { pick(o.sel); return; } } const pointsHit = E.filter((o) => o.sel.edge.pt !== undefined && o.sub !== 'the face'); if (E.length > 1 && !(pointsHit.length === 1 && pointsHit[0] === E[0] && E[0].e < 14) && !(E[0].e < 10 && E[1].e > FINGER * 0.8)) { before = at = P.sel; ed.asking = [...E.slice(0, 5), ...(i !== null && E.length < 5 ? [{ sel: { sec: i }, name: sectionName(sectionsOf(P)[i]), sub: 'the section' }] : [])]; ed.paint(); return; }
+    const A = chosen(); if (A.length && !ed.asking) { const o = E[0] && A.some((e) => SAME(e, E[0].sel.edge)) ? E[0] : E.find((x) => x.sel.edge.pt !== undefined && x.sub !== 'the face') || E.find((x) => x.sel.edge.ln === undefined) || E[0]; if (o) { pick(o.sel); return; } } const pt = E.find((o) => o.sel.edge.pt !== undefined && o.sub !== 'the face'), on = pt && pt.e > FINGER && E.find((o) => o.sel.edge.ln !== undefined && o.e < 10); if (on) { ed.asking = null; ed.adding = false; pick(on.sel); return; } if (pt) { ed.asking = null; ed.adding = false; pick(pt.sel); return; }      // a point is never asked about: its neighbours are the rows of the list
+    if (E.length > 1 && !(E[0].e < 10 && E[1].e > FINGER * 0.8)) { before = at = P.sel; ed.asking = [...E.slice(0, 5), ...(i !== null && E.length < 5 ? [{ sel: { sec: i }, name: sectionName(sectionsOf(P)[i]), sub: 'the section' }] : [])]; ed.paint(); return; }
     ed.asking = null; ed.adding = false; if (E.length) pick(E[0].sel); else if (i !== null) pick({ sec: i }); else { before = P.sel; ed.let(); }
   }
 
   // ---------------------------------------------------------------- pulling: a point, a whole line, a helper line
-  const lineAt = ({ z, r }) => {
-    let best = null, bd = 24;
+  const lineAt = ({ z, r }, bd = 24) => {
+    let best = null;
     for (const q of P.shape.segs) for (let n = 1; n < q.pts.length; n++) {
       const [a, b] = [q.pts[n - 1], q.pts[n]], dx = b[0] - a[0], dy = (b[1] - a[1]) / 2, l = dx * dx + dy * dy, u = l ? Math.max(0, Math.min(1, ((z - a[0]) * dx + (r - a[1] / 2) * dy) / l)) : 0, e = Math.hypot(a[0] + dx * u - z, a[1] / 2 + dy * u - r) * view.k; if (e >= bd) continue; bd = e;
       const flat = Math.abs(a[1] - b[1]) <= 0.1, square = Math.abs(dx) <= 0.05, both = q.from === null ? [q.to] : [q.from, q.to]; best = { e, kind: flat ? 'flat' : square ? 'square' : 'slope', ids: q.pts.length === 2 ? both : q.kind === 'step' ? [n === 1 ? q.from : q.to] : [n === 1 ? q.from : q.to] };
@@ -86,7 +91,7 @@ export function editor(place, S = {}) {
   // no pull may carry a point in front of the face of the bar that was not there before
   const inFront = (r) => { if (!r.pts) return r; const f = P.faceZ(); const i = r.pts.findIndex((p, n) => n < P.pts.length && complete(p) && Number(p.z) < f - 1e-6 && Number(P.pts[n].z) >= f - 1e-6); return i < 0 ? r : { bad: [], text: `${r.pts[i].name} would be in front of the face` }; };
   function grab(q) {
-    if (one() || !shows() || !may() || ed.measure.on) return null; const E = near(q), line = lineAt(q), pt = E.find((o) => o.sel.edge.pt !== undefined && o.sub !== 'the face' && (o.e < 13 || !line || line.e > 7)), ln = E.find((o) => o.sel.edge.ln !== undefined), G = pt && !(ln && ln.e < pt.e && P.sel && SAME(P.sel, ln.sel)) ? { pt: pt.sel.edge.pt } : ln ? { ln: ln.sel.edge.ln } : line; if (!G) return null;
+    if (one() || !shows() || !may() || ed.measure.on) return null; const E = near(q), line = lineAt(q), mine = chosen().filter((e) => e.pt !== undefined).map((e) => ({ i: e.pt, e: away(q, e.pt) })).filter((o) => o.e <= NEAR).sort((a, b) => a.e - b.e)[0], dot = P.shape.order.map((i) => ({ i, e: away(q, i, false) })).filter((o) => o.e < FINGER && (o.e < 13 || !line || line.e > 7)).sort((a, b) => a.e - b.e)[0], pt = mine ? { sel: { edge: { pt: mine.i } }, e: mine.e } : dot && { sel: { edge: { pt: dot.i } }, e: dot.e }, ln = E.find((o) => o.sel.edge.ln !== undefined), G = pt && !(ln && ln.e < pt.e && P.sel && SAME(P.sel, ln.sel)) ? { pt: pt.sel.edge.pt } : ln ? { ln: ln.sel.edge.ln } : line; if (!G) return null;
     const off = S.locked && S.locked() && G.ln === undefined, was = P.pts, live = {}; if (off) return { move() { if (performance.now() - said > 4000) { said = performance.now(); toast('LOCK is on: MORE, then LOCK lets you pull points and lines', 'warn', 5000); } } };
     const c = (d, z) => ({ z, r: Math.max(0, d) / 2 }), show = (f) => { held = { moved: true, get hot() { return f(); } }; };      // read when the picture is made: always the points as they are now
     if (P.sel && P.sel.edge === undefined) held = null;

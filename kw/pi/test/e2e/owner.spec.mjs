@@ -8,7 +8,7 @@ const bar = (page) => page.evaluate(() => { const P = kwApp.points; return { fac
 const spin = async (page) => { await page.evaluate(() => { const S = kwApp.sim; S.setSpindleSwitch(1); S.setPot(0.5); S.perm = true; S.handRun = true; S.spDir = 1; }); await expect.poll(() => page.evaluate(() => kwApp.els.st.rpm)).toBeGreaterThan(100); };
 const quiet = (page) => page.evaluate(() => { kwApp.sim.setSpindleSwitch(0); kwApp.sim.guide = null; kwApp.points.change([], '', 0, null); });
 
-test('points to the right with ADD POINT HERE: all names, all tags, each at its own point', async ({ app: page }, testInfo) => {
+test('points to the right with ADD POINT HERE: all names, no size blocks (they are off now), each name at its own point', async ({ app: page }, testInfo) => {
   await quiet(page); await page.getByRole('button', { name: 'Points', exact: true }).click(); await drive(page, 57.359, 0); await here(page, 0);
   const steps = [-5, -10, -16, -21, -25.916, -29.516, -34.312];
   for (const [i, z] of steps.entries()) {
@@ -19,7 +19,7 @@ test('points to the right with ADD POINT HERE: all names, all tags, each at its 
   const v = await page.evaluate(() => { const V = kwApp.views.lathe.L.view; V.key = ''; V.draw(); return { names: V.nameBoxes.map((n) => n.label), z0: V.s.bar.z0, top: V.s.dims.filter((d) => d.type === 'dia').map((d) => d.label), bad: [] }; });
   expect(v.names).toEqual(['P1', 'P2', 'P3', 'P4', 'P5', 'P6', 'P7']);
   expect(v.z0).toBe(-34.312);                                    // the bar reaches to the first point you can see
-  expect(v.top).toContain('P1 to P7');
+  expect(v.top, 'the blocks of the points are off by default (W3)').toEqual([]);
   await expect(page.locator('.lathe .barbtn')).toContainText('from Z −34.312');
   await testInfo.attach('points-owner', { body: await page.screenshot(), contentType: 'image/png' });
 });
