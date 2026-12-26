@@ -107,3 +107,13 @@ for (const where of ['dro', 'points']) test(`INC: from here without a target, th
   await at(page, 13.194, 10.506); await wait(page, 'z', '-1.000'); await expect(top(page, 'z')).toContainText('now Z 10.506'); await row(H, 1).click(); await wait(page, 'z', '1.101'); await expect(top(page, 'z')).toContainText('to go to P2');
   await page.evaluate(() => kwApp.points.choose(null)); await wait(page, 'z', '-1.000'); await expect(rd(page, 'z')).not.toHaveClass(/aim/);
 });
+
+test('back to Points at once after a cut was opened: the late answers of the ELS do not pull the screen to the other tab', async ({ app: page }) => {
+  await page.evaluate(() => { kwApp.points.change([[14, 0], [14, 20], [22, 32]].map(([d, z], i) => ({ name: `P${i + 1}`, d, z })), '', 25, 0); });
+  for (const wait of [0, 5, 15, 30, 60]) {
+    await page.evaluate(async (ms) => { kwApp.go('lathe'); await kwApp.lathe.openTab('points'); kwApp.points.light(0); await new Promise((r) => setTimeout(r, 60)); document.querySelector('.view.on [data-cut="turn"]').click(); await new Promise((r) => setTimeout(r, ms)); await kwApp.lathe.openTab('points'); }, wait);
+    await page.waitForTimeout(500); expect(await page.evaluate(() => kwApp.lathe.tab), `after ${wait} ms`).toBe('points');
+    await page.evaluate(() => { kwApp.sim.setStop('xi', null); kwApp.sim.setStop('zl', null); });
+    await page.waitForTimeout(1300);
+  }
+});

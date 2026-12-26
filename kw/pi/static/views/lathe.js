@@ -117,7 +117,7 @@ export function mount(el, app) {
     const st = L.st; if (!st || st.on || st.paused) return; L.backTo = null; L.grooveAt = null; if (L.steps && t !== L.tab) { if (t !== 'points') L.endSteps(); }
     if (L.zerosOpen) L.zeros(false);
     L.busy = true; app.ui.line.say({ done: true });
-    const was = L.tab, cham = L.chamfer; if (t !== was && !L.steps) dropGo(!!st.guide); L.tab = t; L.chamfer = t === 'chamfer'; L.quick = t === 'points' ? L.quick : false; L.want = t === 'points' ? null : { tab: t, chamfer: t === 'chamfer', until: 0 }; L.repaint();
+    const was = L.tab, cham = L.chamfer; if (t !== was && !L.steps) dropGo(!!st.guide); L.tab = t; L.chamfer = t === 'chamfer'; L.quick = t === 'points' ? L.quick : false; L.want = t === 'points' ? null : { tab: t, chamfer: t === 'chamfer', until: 0 }; if (t === 'points' && was !== t) L.stay = performance.now() + 1500; L.repaint();
     try {
       if (t === 'points') return;
       const m = TAB_MODE[t];
@@ -212,6 +212,7 @@ export function mount(el, app) {
   function follow(st) {
     const w = L.want; if (w && !L.busy) { if (tabOf(st, w.chamfer) === w.tab || performance.now() > w.until) L.want = null; } if (L.want) return;
     if (st.mode !== MODE.TAPER && !L.busy) L.chamfer = false; const t = tabOf(st, L.chamfer), j = jobSign(st), was = jobWas; jobWas = { t, j };
+    if (L.tab === 'points' && performance.now() < (L.stay || 0)) return;      // back to Points while the sizes of the tab that was just left still arrive: that is no new job
     if (!t || L.steps || L.busy || !was) return; if (L.tab === 'points' ? was.t !== t || was.j !== j && !L.zerosOpen : t !== L.tab) { L.tab = t; L.askWay = false; dropGo(!!st.guide); }
   }
   L.sameJob = (st) => { if (tabOf(L.st || {}, L.chamfer) === tabOf(st, L.chamfer)) return true; toast(`The lathe is in ${MODE_WORD(L.st)} now: nothing was set`, 'warn', 5000); return false; };
