@@ -3,6 +3,7 @@ import { h, clear, fmt, textInput, pick, toast, confirmBox } from '../ui.js';
 import { HOLD_DEFAULTS, HOLD_NAMES } from '../dryrun.js';
 import { useCss } from './part.js';
 import { numpad } from './create.js';
+import { presetsOf, savePresets, presetText, askPresetName, askSpeed } from '../editor/cutset.js';
 
 export const LIMITS = [
   ['Two axes, X and Z', 'plus the angle C when the spindle servo indexes. There is no Y axis: without a height slide flats are cut with the end of a mill that is wider than the flat, and every hole points at the centre line.'],
@@ -24,7 +25,7 @@ export const LIMITS = [
 
 export function mount(el, app) {
   useCss();
-  const TABS = [['lathe', 'Lathe'], ['hold', 'Holding'], ['conn', 'Connection'], ['screen', 'Screens'], ['ai', 'Assistant'], ['limits', 'Known limits']];
+  const TABS = [['lathe', 'Lathe'], ['hold', 'Holding'], ['cuts', 'Feeds & speeds'], ['conn', 'Connection'], ['screen', 'Screens'], ['ai', 'Assistant'], ['limits', 'Known limits']];
   let tab = 'lathe', local = null, poll = null;
   const nav = h('div.s-nav', {}, TABS.map(([k, l]) => h('button', { 'data-k': k, onclick: () => open(k) }, l))), body = h('div.s-body.scroll');
   el.append(h('div.s-page', {}, nav, body));
@@ -34,7 +35,7 @@ export function mount(el, app) {
   const sw = (label, sub, on, fn) => h('button.p-field.sw' + (on ? '.yes' : ''), { onclick: fn }, h('span', {}, label, sub ? h('small', {}, sub) : null), h('b', {}, on ? 'Yes' : 'No'));
   const card = (t, ...k) => h('div.s-card', {}, h('h3', {}, t), ...k.filter(Boolean));
 
-  function open(k) { tab = k; clearInterval(poll); for (const b of nav.children) b.classList.toggle('on', b.dataset.k === k); clear(body); ({ lathe, hold, conn, screen, ai, limits })[k](); }
+  function open(k) { tab = k; clearInterval(poll); for (const b of nav.children) b.classList.toggle('on', b.dataset.k === k); clear(body); ({ lathe, hold, cuts, conn, screen, ai, limits })[k](); }
   // The depth guard of the ELS: START refuses a pass deeper than this and asks for more passes. It lives in the ELS (the panel asks the same), so it shows only with a link
   function depthCard() {
     const L = app.els.st && app.els.st.passLim, field = (key, label) => h('button.p-field', { 'data-k': `lim-${key}`, onclick: async () => {
@@ -56,6 +57,21 @@ export function mount(el, app) {
     body.append(h('div.p-help', {}, 'Check uses these sizes to find collisions. Measure yours once.'));
     for (const [k, name] of Object.entries(HOLD_NAMES)) { m.workholding[k] = { ...HOLD_DEFAULTS[k], ...(m.workholding[k] || {}) }; const H = m.workholding[k]; body.append(card(name, h('div.s-grid', {}, Object.keys(lab).filter((q) => typeof H[q] === 'number').map((q) => num(H, q, lab[q], q === 'maxRpm' ? 'rpm' : 'mm', { int: q === 'maxRpm' }))))); }
     const T = m.tailstock; body.append(card('Tailstock', h('div.s-grid', {}, num(T, 'quillOut', 'quill out', 'mm', { dflt: 75 }), num(T, 'quillD', 'quill Ø', 'mm', { dflt: 32 }))));
+  }
+  // the operator's own feeds and speeds: they stand beside LIGHT, NORMAL and HEAVY wherever the ELS cuts by itself
+  let openSet = null;
+  function cuts() {
+    const list = presetsOf(app), store = async (l) => { try { await savePresets(app, l); } catch (e) { toast(e.message, 'err'); } if (tab === 'cuts') open('cuts'); }, put = (q, o) => store(list.map((x) => (x === q ? Object.fromEntries(Object.entries({ ...q, ...o }).filter(([, v]) => v)) : x)));
+    body.append(h('div.p-help', {}, 'Your own settings stand beside LIGHT, NORMAL and HEAVY before the ELS cuts a shape or a program. What stays on auto comes from the material and the tool.'));
+    for (const q of list) {
+      const on = openSet === q.name, f = (k, label, title, chips, max, mul = 1) => h('button.p-field', { 'data-k': k, onclick: async () => { const v = await numpad({ title, unit: 'mm', value: q[k] > 0 ? fmt(q[k] / mul) : '', auto: 'from the material', chips, check: (x) => (x > 0 && x <= max ? null : `Between 0 and ${max}`) }); if (v !== null) put(q, { [k]: v === 'auto' ? 0 : v * mul }); } }, h('span', {}, label), h('b', {}, q[k] > 0 ? fmt(q[k] / mul) : 'auto'));
+      body.append(h('div.s-card', { 'data-set': q.name }, h('button.setrow', { onclick: () => { openSet = on ? null : q.name; open('cuts'); } }, h('b', {}, q.name), h('span', {}, presetText(q))), on ? h('div.s-grid', {},
+        h('button.p-field', { 'data-k': 'rpm', onclick: async () => { const v = await askSpeed(app, q.rpm || 0); if (v !== null) put(q, { rpm: v }); } }, h('span', {}, 'speed'), h('b', {}, q.rpm > 0 ? `${q.rpm} rpm` : 'auto')),
+        f('f', 'feed, mm per turn', 'Feed, mm per turn', [0.05, 0.1, 0.15, 0.2], 1), f('doc', 'depth per pass, on the Ø', 'Depth per pass, on the Ø', [0.5, 1, 2, 3], 6, 0.5), f('ff', 'finish feed', 'Feed of the last pass, mm per turn', [0.03, 0.05, 0.08, 0.1], 1),
+        h('button.p-field', { 'data-k': 'spring', onclick: () => put(q, { spring: ((q.spring || 0) + 1) % 4 }) }, h('span', {}, 'spring passes'), h('b', {}, q.spring > 0 ? String(q.spring) : 'none'))) : null,
+      on ? h('div.row.end', {}, h('button.big.ghost', { onclick: async () => { const n = await askPresetName(app, q.name); if (n) { openSet = n; put(q, { name: n }); } } }, 'RENAME'), h('button.big.danger', { onclick: async () => { if (await confirmBox({ title: `Delete "${q.name}"?`, text: 'Programs that were made with it keep their numbers.', ok: 'DELETE' })) { openSet = null; store(list.filter((x) => x !== q)); } } }, 'DELETE')) : null));
+    }
+    body.append(h('button.big.primary', { onclick: async () => { const n = await askPresetName(app); if (n) { openSet = n; store([...list, { name: n }]); } } }, '+ NEW SET'));
   }
   function conn() {
     body.append(card('Lathe control (ELS)', h('div.s-grid.one', {}, h('button.p-field', { onclick: async () => { const v = await textInput({ title: 'Address of the lathe control, or demo', value: app.config.h5 || 'ws://nanoels.local:81' }); if (v) { app.config = await app.api.saveConfig({ h5: v }); app.reconnect(); open('conn'); } } }, h('span', {}, 'address'), h('b', {}, app.config.h5 || '—'))),

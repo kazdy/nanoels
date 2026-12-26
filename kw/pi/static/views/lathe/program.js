@@ -1,12 +1,17 @@
 // PROGRAM: the part drawn from the program, the material going away with the real tool, the operations with their progress, the next
 // stop and the time that is left. The program can be chosen here or on the Nextion: the drawing follows by itself.
 import { originZ } from '../../tooldraw.js';
-import { h, sheet } from '../../ui.js';
+import { h, sheet, toast } from '../../ui.js';
 import { MODE, short, clock, tapLine, noZero } from './model.js';
 import { readProgram, Player, findPause } from '../../stock.js';
 import { stateBefore, withWear } from '../../rerun.js';
 import { againPart, badge } from './again.js';
 import { cap, startCap } from './cycle.js';
+import { setupTiles } from '../../editor/setup.js';
+import { generate } from '../../gen.js';
+import { speedsOf, capText, uncapped, rangeText } from '../../speed.js';
+import { cutSettings, heavyText, numbersOf, levelOf, askSpeed } from '../../editor/cutset.js';
+import { gcodeEditor } from '../../editor/gcodeedit.js';
 import { limitsOf, chuckOf } from './scene.js';
 import { contourAt } from '../../draw.js';
 
@@ -58,9 +63,10 @@ export function programPanel(L) {
       const D = (state, cls, line, kind = '') => ({ own: { state, cls, line, kind } }), rpm = S.rpm > 0 ? S.rpm : firstRpm();
       if (sp.auto === false && S.spindle !== false) return D('SET UP', 'idle', 'Set the SPINDLE switch to ELS: this program runs the spindle itself', 'warn');
       if (st.reset) return D('READY', 'ready', `The machine is off: press RESET once, then START runs ${n}`, 'warn');
-      if (st.end === 'done' && !clean) return D('DONE', 'done', `${n} is finished. START runs it again`);
+      if (st.end === 'done' && !clean && !(st.setup >= 2)) return D('DONE', 'done', `${n} is finished. START runs it again`);
       const no = clean ? '' : st.end === 'stopped' || st.end === 'estop' || st.end === 'error' ? 'Stopped before the end. ' : '';
       if (note() && S.spindle !== false) return D('READY', 'ready', `${no}START${st.setup >= 2 ? '' : ' twice'}: ${note()}. The chuck will turn${rpm ? ` at ${rpm}` : ''}`, st.setup >= 2 ? 'ask' : '');
+      const fs = firstStop(); if (fs) return D('READY', 'ready', st.setup >= 2 ? `START again: it asks for ${fs.id || 'the first step'}, the chuck stays off` : `${no}START twice: first it asks for ${fs.id || 'the first step'}, the chuck stays off`, st.setup >= 2 ? 'ask' : '');
       if (S.spindle === false) return D('READY', 'ready', st.setup >= 2 ? `START runs ${n} now` : `${no}START asks first, the second START runs ${n}`);
       return D('READY', 'ready', st.setup >= 2 ? `START runs ${n} now. The chuck will turn${rpm ? ` at ${rpm}` : ', SPEED sets how fast'}` : `${no}START asks first, the second START runs ${n} and turns the chuck${rpm ? ` at ${rpm}` : ', SPEED sets how fast'}`, st.setup >= 2 ? 'ask' : '');
     },
@@ -70,7 +76,7 @@ export function programPanel(L) {
       const run = st.on || st.paused;
       if (!name) { side.append(h('div.lempty', {}, h('b', {}, 'No program is chosen.'), h('span', {}, 'Choose one that is on the lathe, or make a part and send it.')), h('div.sp'), h('div.lact', {}, h('button.lmain.primary.two', { onclick: () => choose() }, h('span', {}, 'CHOOSE A PROGRAM'), h('b', {}, 'on the lathe')))); return; }
       if (!run && again.on) { again.paint(side); return; }
-      const head = h('div.lprog.wide', {}, rd ? h('div.v23', {}, [['2d', 'SIDE'], ['3d', '3D']].map(([k, l]) => h('button' + (view === k ? '.on' : ''), { 'data-view': k, onclick: () => { view = k; L.repaint(); L.draw(); } }, l))) : null, h('b', {}, note() ? note().replace(/^./, (c) => c.toUpperCase()) : (src && src.program && src.program.title) || name), h('span', {}, note() ? `from ${src.rerun.of}` : rd ? (run ? `bar Ø${short(rd.bar.d)}` : `Ø${short(rd.bar.d)} × ${short(rd.bar.len)}, ${clock(rd.time / 60)} min`) : wait ? 'reading…' : 'Drawing not available: it was not sent from this screen'));
+      const head = h('div.lprog.wide', {}, rd ? h('div.v23', {}, [['2d', 'SIDE'], ['3d', '3D']].map(([k, l]) => h('button' + (view === k ? '.on' : ''), { 'data-view': k, onclick: () => { view = k; L.repaint(); L.draw(); } }, l))) : null, h('b', {}, note() ? note().replace(/^./, (c) => c.toUpperCase()) : (src && src.program && src.program.title) || name), h('span', {}, note() ? `from ${src.rerun.of}` : src && src.hand && !run ? 'changed by hand' : rd ? (run ? `bar Ø${short(rd.bar.d)}` : `Ø${short(rd.bar.d)} × ${short(rd.bar.len)}, ${clock(rd.time / 60)} min`) : wait ? 'reading…' : 'Drawing not available: it was not sent from this screen'));
       const ops = h('div.lops.scroll'), cur = pl ? pl.op : -1, active = run || pl && pl.at > 0;
       const A = again.list(), row = (o, cls, ...k) => (run || !A ? h('div.lop' + cls, {}, ...k) : h('button.lop' + cls, { 'aria-label': `${o.name}: run it again`, onclick: () => again.open(o.i) }, ...k));
       if (rd) rd.ops.forEach((o, i) => { const sv = A && A.find((q) => q.id === o.i); const done = active && cur > o.i || st.end === 'done' && !run && !clean, on = run && cur === o.i, t = app.tool(o.tool), nx = rd.pauses.find((p) => p.op === o.i && TAIL.test(p.what)); ops.append(row(o, on ? '.on' : done ? '.done' : '', h('i', {}, done ? '✓' : String(i + 1)), h('b', {}, o.name), sv ? badge(sv.corr, sv.sizes.some((q) => q.inside)) : null, h('span', {}, nx ? 'tailstock' : t ? t.id : o.tool || ''), on ? h('u', {}) : null)); });
@@ -88,7 +94,8 @@ export function programPanel(L) {
       else if (src && src.rerun) side.append(h('button.hintbtn', { onclick: () => app.els.select(src.rerun.of).catch(L.err) }, h('b', {}, 'WHOLE PROGRAM'), h('span', {}, `back to ${src.rerun.of}`)));
       else if (st.end === 'done' && !clean && part().touched) side.append(h('button.hintbtn', { onclick: () => { app.points.fresh(true); this.fresh(); L.repaint(); L.draw(); } }, h('b', {}, 'NEW PART'), h('span', {}, 'a new bar is in the chuck')));
       else if (A && A.length) side.append(h('div.lhint', {}, 'Tap an operation to run it again or to correct it'));
-      side.append(h('div.lact', {}, h('button.ltype', { onclick: () => choose() }, 'CHOOSE', h('span', {}, 'another')), st.sp && st.sp.auto === false && !(st.prg && st.prg.spindle === false) ? cap('white', 'SPINDLE to ELS', 'then RESET and START') : noZero(st) ? startCap(st, L) : st.reset ? cap('white', 'RESET on the panel', 'once, then START') : cap('green', 'START on the panel', st.setup >= 2 ? 'the chuck will turn' : 'asks first')));
+      if (src && !(again.on)) side.append(h('div.progset', {}, speedTile(), h('button.gcbtn', { 'data-k': 'gcode', onclick: () => code() }, 'G-CODE', h('span', {}, src.hand ? 'by hand' : 'see, change'))));
+      side.append(h('div.lact', {}, h('button.ltype', { onclick: () => choose() }, 'CHOOSE', h('span', {}, 'another')), st.sp && st.sp.auto === false && !(st.prg && st.prg.spindle === false) ? cap('white', 'SPINDLE to ELS', 'then RESET and START') : noZero(st) ? startCap(st, L) : st.reset ? cap('white', 'RESET on the panel', 'once, then START') : cap('green', 'START on the panel', firstStop() ? 'the chuck stays off' : st.setup >= 2 ? 'the chuck will turn' : 'asks first')));
     },
     scene(st, small) {
       if (!rd || !pl) return small ? null : { ...L.plainScene(st, {}), title: name || '' };
@@ -101,5 +108,33 @@ export function programPanel(L) {
     onDim: (id) => again.onDim(id),
     leave() { L.stageBtns.replaceChildren(); },
   };
+  // FEEDS & SPEEDS of the chosen program, before START. A part made here: the same settings as before "ELS cuts it", the program is made again and sent. G-code from CAM:
+  // its feeds are its own, only the speed can be made lower
+  function speedTile() {
+    const q = speedsOf(src.text), most = app.machine.spindle.maxRpm, p = src.program && src.program.ops && !src.rerun ? src.program : null, txt = rangeText(q, most); if (!txt) return null; const idle = () => { const st = L.st; return st && !st.on && !st.paused; };
+    if (p) {
+      let N = {}; try { generate(p, app.ctx()); N = numbersOf(p); } catch (e) { console.warn('settings', e); }
+      return h('button.lt.wide', { 'data-set': 'speed', onclick: () => { if (idle()) settings(p); } }, h('span', {}, `feeds & speeds, ${p.cut && p.cut.name || levelOf(p).toLowerCase()}`), h('b', {}, txt), h('i', {}, [N.f ? `F ${short(N.f)}` : '', N.doc ? `Ø ${short(2 * N.doc, 2)} a pass` : '', p.cut && p.cut.spring ? `${p.cut.spring} spring` : ''].filter(Boolean).join(', ')));
+    }
+    const change = async () => { if (!idle()) return; const v = await askSpeed(app, q.set ? q.hi : 0); if (v !== null) await app.sendToEls(name, v ? capText(src.text, v) : uncapped(src.text), { ask: false, meta: keep() }); };
+    return setupTiles({ speed: { value: txt, sub: q.perMin ? 'it feeds per minute: change it in CAM' : q.set ? 'lowered by you' : 'from the program', tap: q.perMin ? null : () => change().catch(L.err) } })[0];
+  }
+  function keep() { return { ...(src.rerun ? { rerun: src.rerun } : {}), ...(src.hand ? { hand: true, made: src.made } : {}) }; }
+  // the text that the ELS runs; changed by hand it is no longer worked out from the part, the part stays beside it to go back to
+  function code() {
+    const n = name, s = src, made = s.hand ? s.made : s.program && s.program.ops && !s.rerun ? s.program : null;
+    gcodeEditor({ app, name: n, text: s.text, use: (t) => app.sendToEls(n, t, { ask: false, meta: { ...(s.rerun ? { rerun: s.rerun } : {}), hand: true, made } }), back: s.hand && made ? async () => { const r = generate(JSON.parse(JSON.stringify(made)), app.ctx()); if (r.errors.length) { toast(r.errors[0], 'err'); return false; } return app.sendToEls(n, r.gcode, { ask: false, program: made }); } : null });
+  }
+  function settings(p0) {
+    const n = name; let p = JSON.parse(JSON.stringify(p0)), r = generate(p, app.ctx()); const sub = h('p.dim', { 'data-k': 'cutsub' }), say = () => { const hv = heavyText(r); sub.textContent = r.errors.length ? r.errors[0] : hv || `about ${Math.max(1, Math.round(r.stats.timeMin))} min`; sub.classList.toggle('warn', !!(hv || r.errors.length)); };
+    const C = cutSettings({ app, get: () => p, gcode: () => r.gcode, changed: (q) => { p = q; r = generate(p, app.ctx()); say(); C.paint(); } }); say(); C.paint();
+    const use = async (done) => {
+      if (r.errors.length) { toast(r.errors[0], 'err', 5000); return; } done(); if (!(await app.sendToEls(n, r.gcode, { ask: false, program: p }))) return;
+      const A = app.program; if (A && A.name === n && A.ops && A.ops.length === p.ops.length) { if (p.cut) A.cut = p.cut; else delete A.cut; A.material = p.material; app.programChanged(); }
+    };
+    sheet({ title: 'Feeds & speeds', width: 1000, body: (done) => h('div.cutshape', {}, sub, C.el, h('div.row.end', {}, h('button.big.ghost', { onclick: () => done() }, 'Cancel'), h('button.big.primary', { onclick: () => use(done).catch(L.err) }, 'USE THESE'))) });
+  }
+  // what the next START really does: a program that begins with a pause (put the tool in) turns nothing yet
+  function firstStop() { const p = rd && rd.pauses[0]; return p && !(p.at > 0) ? p : null; }
   function firstRpm() { const m = src && src.text.match(/^[^(\n]*\bS(\d+)/m); return m ? Number(m[1]) : 0; }
 }

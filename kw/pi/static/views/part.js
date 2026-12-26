@@ -5,6 +5,7 @@ import { history } from '../editor/history.js';
 import { h, clear, fmt, sheet, textInput, toast, confirmBox, undoToast } from '../ui.js';
 import { icon } from '../icons.js';
 import { programOf } from '../editor/shape.js';
+import { gcodeEditor } from '../editor/gcodeedit.js';
 import { generate } from '../gen.js';
 import { mmss, readProgram } from '../stock.js';
 import { PartView } from '../draw.js';
@@ -49,7 +50,7 @@ export function mount(el, app) {
   const S = shape.mount(pages[0], app, part), C = check.mount(pages[1], app, part), sendPage = pages[2];
 
   function sourceOf() {
-    if (part.cam) return { ...part.cam }; const r = part.result, p = part.prog;
+    if (part.cam) return { ...part.cam, fromCam: !part.cam.hand }; const r = part.result, p = part.prog;
     return { name: p.name || slug(p.title), title: p.title, gcode: r ? r.gcode : '', stock: { d: p.stock.d, len: p.stock.len, bore: p.stock.bore }, face: r ? r.stock.face : 0, setup: p.setup || check.savedSetup(p.name) };
   }
   // every change of the part, also of material and bar, can be taken back and done again
@@ -58,6 +59,7 @@ export function mount(el, app) {
   function runCheck() { if (dirty) { C.open(sourceOf()); dirty = false; } }
   function go(n) {
     if (n === 0) { C.pause(); step = 0; paintAll(); return; }
+    if (part.cam && part.cam.hand && n === 1) { confirmBox({ title: 'Back to the shape?', text: 'The G-code is made again from it. Your changes by hand are lost.', ok: 'BACK' }).then((y) => { if (y) { part.cam = null; dirty = true; part.check = null; S.regen(); S.paint(); go(1); } }); return; }
     if (part.cam && n === 1) { toast('This program was made in CAM. Change it there, or make the part here', 'info'); n = 2; }
     if (n > 1 && !part.cam && part.result && part.result.errors.length) { const i = Number(part.result.errors[0].split('.')[0]) - 1; S.select(i); S.paint(); step = 1; paintAll(); toast(part.result.errors[0].replace(/^\d+\.\s*/, ''), 'err', 4000); return; }
     step = n; paintAll(); if (n > 1) requestAnimationFrame(() => { runCheck(); if (n === 2) C.show(); else paintSend(); paintBar(); }); else { C.pause(); requestAnimationFrame(() => S.resize()); }
@@ -117,14 +119,14 @@ export function mount(el, app) {
     if (crash && !(await confirmBox({ title: `${crash} ${crash === 1 ? 'problem' : 'problems'} in the check`, text: 'Send it only if you are sure that the model is wrong here.', ok: 'SEND ANYWAY', danger: true }))) return;
     const have = app.els.connected ? await app.els.progs().catch(() => null) : null;
     if (have && (have.list || []).some((p) => p.name === s.name)) { const mem = await app.programOf(s.name); if (!mem || mem.text !== s.gcode) { if (!(await confirmBox({ title: `Replace "${s.name}" on the lathe?`, text: 'The lathe has an older program with this name.', ok: 'REPLACE' }))) return; } }
-    if (await app.sendToEls(s.name, s.gcode, { ask: false, program: part.cam ? null : clean(part.prog) })) app.go('lathe', 'program');
+    if (await app.sendToEls(s.name, s.gcode, { ask: false, program: part.cam ? null : clean(part.prog), meta: part.cam && part.cam.hand ? { hand: true, made: clean(part.prog) } : {} })) app.go('lathe', 'program');
   }
 
   // ---------------------------------------------------------------- the part itself
   async function rename() { if (part.cam) return; const t = await textInput({ title: 'Name of the part', value: part.prog.title }); if (t) { part.prog.title = t; part.prog.name = slug(t); saved = ''; changed(); } }
   async function save() { const s = part.cam ? { kind: 'gcode', title: part.cam.title, gcode: part.cam.gcode } : clean(part.prog), known = part.prog.inLibrary || saved; if (!part.cam && known && known === part.prog.name) { await app.api.saveProgram(known, s); toast(`Saved: ${part.prog.title}`, 'ok'); return; } const n = await saveAs(app, s, part.cam ? part.cam.title.replace(/\.[^.]+$/, '') : part.prog.title, { ask: !!part.cam || /^(new part|.*-\d+)$/i.test(part.prog.title) }); if (n && !part.cam) { part.prog.name = saved = n; part.prog.title = s.title; part.prog.inLibrary = n; app.programChanged(); paintTop(); } }
   function menu() { const close = sheet({ title: 'This part', width: 520, body: () => h('div.p-col', {}, ...[['REMOVE ALL CUTS', () => { const old = part.prog.ops; part.prog.ops = []; changed(); S.load(); S.regen(); S.paint(); undoToast('All cuts are removed', () => { part.prog.ops = old; changed(); S.load(); S.regen(); S.paint(); }); }], ['RENAME', rename], ['SAVE A COPY', async () => { const c = clean(part.prog); delete c.inLibrary; await saveAs(app, c, `${part.prog.title} copy`); }], ['SHOW G-CODE', code]].map(([l, f]) => h('button.big', { onclick: () => { close(); f(); } }, l))) }); }
-  function code() { sheet({ title: 'G-code for the lathe', width: 900, body: () => h('pre.p-code.scroll', {}, sourceOf().gcode) }); }
+  function code() { const s = sourceOf(); gcodeEditor({ app, name: s.title || s.name, text: s.gcode, useLabel: 'USE IT', use: (t) => { openCam({ ...s, gcode: t }); if (!s.fromCam) part.cam.hand = true; go(2); return true; } }); }
   function pickMaterial() { const close = sheet({ title: 'Material', width: 1000, body: () => h('div.p-tiles.c4.scroll', {}, app.materials.map((m) => h('button' + (m.id === part.prog.material ? '.on' : ''), { onclick: () => { close(); part.prog.material = m.id; changed(); } }, h('b', {}, matName(m)), h('span', {}, m.name.replace(/\s*\(.*/, '') === matName(m) ? (m.aliases ? m.aliases[0] : '') : m.name.replace(/\s*\(.*/, ''))))) }); }
   function pickBar() {
     const p = part.prog, body = h('div.p-col'), row = (l, k, chips, hint) => h('button.p-field', { onclick: async () => { const v = await numpad({ title: l, unit: 'mm', value: fmt(p.stock[k] || 0), chips, hint, check: (q) => (k === 'd' && q > 250 ? 'The lathe swings 250 mm' : k === 'bore' && q >= p.stock.d ? 'smaller than the bar' : k !== 'bore' && !(q > 0) ? 'more than 0' : null) }); if (v !== null) { p.stock[k] = v; changed(); draw(); } } }, h('span', {}, l.toLowerCase().replace('ø', 'Ø')), h('b', {}, k === 'bore' && !p.stock.bore ? 'solid' : shape.n3(p.stock[k])));

@@ -121,10 +121,10 @@ export function numpad({ title, value = '', unit = '', auto = null, chips = [], 
 }
 
 // On-screen keyboard. Mounted inside `host` (the assistant drawer) or as a dialog when host is null.
-export function keyboard(host, { onKey, onEnter, enter = 'Send' } = {}) {
-  let shift = false, sym = false;
+export function keyboard(host, { onKey, onEnter, enter = 'Send', code = false } = {}) {
+  let shift = false, sym = code;
   const rowsAbc = ['qwertyuiop', 'asdfghjkl', 'zxcvbnm'];
-  const rowsSym = ['1234567890', '-/:;()°Ø@', '.,?!\'"+×'];
+  const rowsSym = code ? ['GMXZFSTPQRK', '1234567890', '-.();@='] : ['1234567890', '-/:;()°Ø@', '.,?!\'"+×'];
   const kb = h('div.kbd');
   const render = () => {
     clear(kb);
@@ -137,7 +137,7 @@ export function keyboard(host, { onKey, onEnter, enter = 'Send' } = {}) {
       kb.append(row);
     });
     kb.append(h('div.kbd-row', {},
-      h('button.kbd-key.fn.w2', { onclick: () => { sym = !sym; render(); } }, sym ? 'ABC' : '123'),
+      h('button.kbd-key.fn.w2', { onclick: () => { sym = !sym; render(); } }, sym ? 'ABC' : code ? 'CODE' : '123'),
       h('button.kbd-key.space', { onclick: () => onKey(' ') }, 'space'),
       h('button.kbd-key.fn.w2.go', { onclick: () => onEnter() }, enter)));
   };
@@ -146,15 +146,17 @@ export function keyboard(host, { onKey, onEnter, enter = 'Send' } = {}) {
   return kb;
 }
 
-export function textInput({ title, value = '', placeholder = '' }) {
+export function textInput({ title, value = '', placeholder = '', code = false }) {
   return new Promise((resolve) => {
     const o = overlay('', () => done(null));
     let txt = value;
     const field = h('div.ti-field', {}, txt || h('span.dim', {}, placeholder));
     const show = () => { clear(field); field.append(txt || h('span.dim', {}, placeholder), h('span.caret')); };
-    const done = (v) => { o.close(); resolve(v); };
+    const typed = (e) => { if (e.ctrlKey || e.metaKey || e.altKey) return; if (e.key === 'Enter') done(txt.trim()); else if (e.key === 'Escape') done(null); else if (e.key === 'Backspace') txt = txt.slice(0, -1); else if (e.key.length === 1) txt += e.key; else return; e.preventDefault(); e.stopPropagation(); show(); };
+    document.addEventListener('keydown', typed, true);                     // a keyboard on USB types too
+    const done = (v) => { document.removeEventListener('keydown', typed, true); o.close(); resolve(v); };
     const box = h('div.dialog.ti', {}, h('div.np-head', {}, h('h2', {}, title), h('button.ghost', { onclick: () => done(null) }, '✕')), field);
-    keyboard(box, { onKey: (k) => { txt = k === '\b' ? txt.slice(0, -1) : txt + k; show(); }, onEnter: () => done(txt.trim()), enter: 'OK' });
+    keyboard(box, { onKey: (k) => { txt = k === '\b' ? txt.slice(0, -1) : txt + k; show(); }, onEnter: () => done(txt.trim()), enter: 'OK', code });
     o.back.append(box); show();
   });
 }

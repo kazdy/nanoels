@@ -20,7 +20,7 @@
 import { THREADS, TAP_RPM, isTapDie, labelOf, barFor, tapRpm, turnsFor, g84 } from './tapdie.js';
 import { applyTo } from './rerun.js';
 import OPS from './data/ops.json' with { type: 'json' };
-import { cutting, evenPasses, threadDepths, undercutFor } from './cutting.js';
+import { cutting, powerAt, evenPasses, threadDepths, undercutFor } from './cutting.js';
 import { parseGcode, timeMoves, START_POS } from './stock.js';
 import * as TH from './threads.js';
 
@@ -211,7 +211,7 @@ class Path {
   pause(text, what, o = {}, hole = null) { this.moves.push({ k: 'pause', text: plain(text), tag: tag(what, { ...o, op: this.op + 1 }), op: this.op, hole, info: { what, ...o } }); }
   tap(o, hole) { this.moves.push({ k: 'TAP', ...o, hole, op: this.op }); this.spin = false; }
   mode(m) { if (this.feedMode !== m) { this.raw(m); this.feedMode = m; } }
-  spindle(rpm) { if (rpm > 0) { this.raw(`G97 S${Math.round(rpm)} M3`); this.spin = true; } }
+  spindle(rpm) { if (this.top > 0) rpm = Math.min(rpm, this.top); if (rpm > 0) { this.raw(`G97 S${Math.round(rpm)} M3`); this.spin = true; } }
   stop() { if (this.spin !== false) { this.raw('M5'); this.spin = false; } }
   // Height of the live tool above the centre line. The slide has no motor: the operator sets it. A motor later = a move here instead of the pause.
   height(y) { y = r3(y || 0); if (y === (this.hy || 0)) return; if (this.pos && !this.lost) this.rapid(Math.max(this.out, this.pos.d), this.pos.z); this.pause(TEXT.height(y), 'height', { y }); this.hy = y; this.lost = true; }
@@ -255,11 +255,31 @@ const getP = (o) => {
 // uzupełnia "auto" z danych skrawania
 function auto(p, key, value) { if (p[key] === 'auto' || p[key] === undefined || Number.isNaN(p[key])) p[key] = value; }
 
+// The settings of the whole program: program.cut = { level: 'LIGHT' | 'HEAVY', rpm, f, ff, doc, spring }. A level moves speed, feed and depth of the turning together. A typed
+// number is meant for turning; in a hole it can only make the cut lighter, and a drill, a groove and a thread never turn faster than the typed speed.
+const LEVEL_K = { LIGHT: { v: 0.8, f: 0.7, ap: 0.5 }, HEAVY: { v: 1, f: 1.2, ap: 1.4 } };
+// spring passes: the last pass once more at the same size, for the metal that the tool and the part gave way to
+const springs = (ctx) => Math.max(0, Math.min(3, Math.round((ctx.cut && ctx.cut.spring) || 0)));
+function ownCut(ctx, kind, cd, dia, inside) {
+  const C = ctx.cut; if (!C) return; const sp = ctx.machine.spindle, most = Math.min(sp.maxRpm, ctx.machine.chuck ? ctx.machine.chuck.maxRpm : sp.maxRpm), turn = kind === 'rough' || kind === 'finish', k = LEVEL_K[C.level], rpm0 = cd.rpm;
+  if (turn && k) { cd.rpm = Math.floor(Math.max(sp.minRpm, Math.min(most, cd.rpm * k.v)) / 10) * 10; cd.f = Math.round(cd.f * k.f * 1000) / 1000; cd.ap *= k.ap; }
+  if (C.rpm > 0) cd.rpm = turn ? Math.min(most, C.rpm) : Math.min(cd.rpm, C.rpm);
+  if (kind === 'rough') { if (C.f > 0) cd.f = inside ? Math.min(cd.f, C.f) : C.f; }
+  if (kind === 'finish' && C.ff > 0) cd.f = inside ? Math.min(cd.f, C.ff) : C.ff;
+  if (cd.rpm !== rpm0) { cd.vc = Math.round(cd.rpm * Math.PI * dia / 1000); if (!turn) cd.feedMmMin = Math.round(cd.feedMmMin * cd.rpm / rpm0); }
+  // never deeper than the spindle can turn at this speed and feed; a typed depth is the operator's, the ELS still has its own limit
+  if (turn && cd.ap > 0) { const kc = ctx.material.kc11 * Math.pow(Math.max(cd.f, 0.02), -ctx.material.mc), soft = ['N', 'O'].includes(ctx.material.iso), full = Math.min(sp.powerKw * (sp.efficiency ?? 0.8), 0.95 * (sp.torqueNm || sp.powerKw * 9550 / sp.maxRpm) * cd.rpm / 9550), most1 = (kw) => kw * 60000 / (cd.f * Math.max(1, cd.vc) * kc);
+    cd.ap = Math.min(cd.ap, most1(C.level === 'HEAVY' ? full : Math.min(full, powerAt(ctx.machine, cd.rpm))), soft ? 3 : 2);
+    if (kind === 'rough' && C.doc > 0) { cd.ap = inside ? Math.min(cd.ap, C.doc) : C.doc; if (cd.ap > most1(full) * 1.01 && ctx.warn) ctx.warn(`Ø ${Math.round(200 * cd.ap) / 100} per pass is too much for the spindle, about Ø ${Math.max(0.1, Math.floor(20 * most1(full)) / 10)} is the most at this speed and feed`); }
+  }
+  cd.ap = Math.round(cd.ap * 100) / 100;
+}
 function cutFor(ctx, o, kind, dia, tool, x = {}) {
   if (!ctx.material) return null;
   const cd = cutting({ material: ctx.material, toolMat: tool ? tool.material : 'carbide', kind, dia, machine: ctx.machine,
     toolDia: tool ? tool.dia ?? tool.d : 0, flutes: tool ? tool.flutes || 2 : 2, inside: !!tool && (tool.kind === 'bore' || !!tool.inside), tool, ...x });
   if (!cd || cd.error) return null;
+  if (!x.live) ownCut(ctx, kind, cd, dia, !!(x.inside || tool && (tool.kind === 'bore' || tool.inside)));
   if (ctx.holdRpm && !x.live && cd.rpm > ctx.holdRpm) { cd.rpm = ctx.holdRpm; cd.vc = Math.round(cd.rpm * Math.PI * cd.dia / 1000); }
   return cd;
 }
@@ -349,7 +369,7 @@ const BUILD = {
     }
     // finish cut along the contour; the round nose is allowed for
     P.spindle(cf ? cf.rpm : FALLBACK.rpm);
-    along(P, noseShift(ex, tool && tool.kind === 'turn' ? tool.noseR || 0 : 0), p.ff, c, ctx, near, dSafe, zs);
+    for (let i = 0; i <= springs(ctx); i++) along(P, noseShift(ex, tool && tool.kind === 'turn' ? tool.noseR || 0 : 0), p.ff, c, ctx, near, dSafe, zs);
     ctx.profile = ex;
     return null;
   },
@@ -384,7 +404,7 @@ const BUILD = {
       P.toHole(dIn, zs);
     }
     P.spindle(cf ? cf.rpm : FALLBACK.rpm);
-    alongHole(P, noseShift(ex, (tool && tool.noseR) || 0, true), p.ff, c, dIn, zs);
+    for (let i = 0; i <= springs(ctx); i++) alongHole(P, noseShift(ex, (tool && tool.noseR) || 0, true), p.ff, c, dIn, zs);
     ctx.hole = { d: Math.min(...ex.map((q) => q.d)), z: ctx.hole ? ctx.hole.z : ctx.stock.len };
     return null;
   },
@@ -755,9 +775,9 @@ export function generate(program, ctxIn = {}) {
   const tools = ctxIn.tools || [], ops = program.ops || [];
   const faceOp = ops.find((o) => o.op === 'face'), face = faceOp ? getP(faceOp).depth : 0;
   const hold = program.setup && program.setup.hold, H = hold && machine.workholding && machine.workholding[hold];
-  const P = new Path(cfg, stock.d);
+  const P = new Path(cfg, stock.d); P.top = (program.cut && program.cut.rpm) || 0;
   const errors = [], warnings = [], fixes = [];
-  const ctx = { machine, material, stock, cfg, tools, program: { ...program, ops }, profile: null, flats: null, livePos: null, cReady: false, hole: stock.bore ? { d: stock.bore, z: stock.len + 1 } : null, support: null, centred: false, holdRpm: H ? H.maxRpm : 0 };
+  const ctx = { machine, material, stock, cfg, tools, program: { ...program, ops }, profile: null, flats: null, livePos: null, cReady: false, hole: stock.bore ? { d: stock.bore, z: stock.len + 1 } : null, support: null, centred: false, holdRpm: H ? H.maxRpm : 0, cut: program.cut || null };
   if (!material) warnings.push('no material: feeds and speeds are only a guess');
   let lastTool = null, zf = -face;                             // zf: Z of the face now, so the touch-off text says the right number
   if (stock.d > 0) P.pos = null;
@@ -829,7 +849,7 @@ export function generate(program, ctxIn = {}) {
 export function guidePlan(program, ctxIn = {}, { style = 'cycle' } = {}) {
   const machine = ctxIn.machine || DEFAULT_MACHINE, zSign = (machine.gcode && machine.gcode.zSign) || 1, clearX = 1, clearZ = 2;
   const material = (ctxIn.materials || []).find((m) => m.id === program.material) || null, tools = ctxIn.tools || [];
-  const stock = { d: Number(program.stock && program.stock.d) || 30 }, ctx = { machine, material, stock };
+  const stock = { d: Number(program.stock && program.stock.d) || 30 }, ctx = { machine, material, stock, cut: program.cut || null };
   generate(program, ctxIn);                               // fills _resolved: the same auto values as in the program
   const steps = [];
   let lastTool = null, faced = !program.ops.some((o) => o.op === 'face'), holeD = Number(program.stock && program.stock.bore) || 0;
@@ -870,6 +890,10 @@ export function guidePlan(program, ctxIn = {}, { style = 'cycle' } = {}) {
         else {
           add('move', 'In front of the face', { ...z(-clearZ), ...fin }); add('move', `End Ø${fmt(s.d)}`, { ...xd(s.d), ...fin });
           add('cut', `Finish to Z ${fmt(s.z)}`, { ...z(s.z), ...fin }); add('retract', 'Back off', { ...xd(s.d + g * 2 * (inside ? 0.4 : clearX)), ...fin });
+        }
+        for (let i = 0; i < springs(ctx); i++) {
+          if (style === 'cycle') add('note', `Spring pass: START once more at Ø${fmt(s.d)}, nothing is changed`);
+          else { add('move', 'Spring pass: in front of the face', { ...z(-clearZ), ...fin }); add('move', `The same Ø${fmt(s.d)}`, { ...xd(s.d), ...fin }); add('cut', `Spring pass to Z ${fmt(s.z)}`, { ...z(s.z), ...fin }); add('retract', 'Back off', { ...xd(s.d + g * 2 * (inside ? 0.4 : clearX)), ...fin }); }
         }
         from = s.d;
       }

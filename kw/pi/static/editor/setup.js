@@ -4,7 +4,7 @@
 // A cut may use a place for what matters to it: { label: 'blade', ... } (Cutoff: blade and chip break).
 import { h } from '../ui.js';
 
-const ORDER = [['tool', 'tool'], ['material', 'material'], ['feed', 'feed'], ['speed', 'speed'], ['depth', 'depth per pass'], ['passes', 'passes']];
+const ORDER = [['tool', 'tool'], ['material', 'material'], ['feed', 'feed'], ['speed', 'speed'], ['depth', 'depth per pass'], ['passes', 'passes'], ['finish', 'finish feed'], ['spring', 'spring passes']];
 export const setupTiles = (S) => ORDER.filter(([k]) => S[k]).map(([k, label]) => {
   const q = S[k], off = !!q.off;
   return h('button.lt' + (q.word ? '.word' : '') + (q.tap && !off ? '' : '.read') + (off ? '.off' : ''), { 'data-set': k, ...(q.tap && !off ? { onclick: q.tap } : { disabled: true }) }, h('span', {}, q.label || label), h('b', {}, off ? '—' : q.value), q.sub || off ? h('i' + (q.warn ? '.warn' : ''), {}, off ? q.off : q.sub) : null);

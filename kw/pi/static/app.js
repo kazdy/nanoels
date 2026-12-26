@@ -324,7 +324,7 @@ app.sendToEls = async (name, gcode, { ask = true, select = true, program = null,
   const line = app.ui.line, step = (p) => line.say({ text: `Sending ${name}`, kind: 'info', ms: Infinity, progress: p }); step(0);
   try {
     await els.upload(name, gcode, step);
-    app.remember(name, gcode, program || (app.program && (app.program.name || 'part') === name ? JSON.parse(JSON.stringify(app.program)) : null), meta);
+    app.remember(name, gcode, program || (!meta.hand && app.program && (app.program.name || 'part') === name ? JSON.parse(JSON.stringify(app.program)) : null), meta);
     if (select) await els.select(name).catch(() => {});
     line.say({ done: true }); toast(`${name} is on the lathe${select ? ' and chosen' : ''}`, 'ok', 4000);
     return true;
