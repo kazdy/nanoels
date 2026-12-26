@@ -148,6 +148,7 @@ function off(a, b) {
   return Math.max(...a.map((p) => Math.min(...(b.length > 1 ? b.slice(1) : b).map((q, i) => { const o = b[i], dx = q[0] - o[0], dz = q[1] - o[1], L = dx * dx + dz * dz, t = L ? Math.max(0, Math.min(1, ((p[0] - o[0]) * dx + (p[1] - o[1]) * dz) / L)) : 0; return Math.hypot(p[0] - o[0] - t * dx, p[1] - o[1] - t * dz); }))));
 }
 
+const running0 = (a, st) => a.on && st.on && !a.hold && !st.hold;
 function compare(f, st, path, loose, cmd) {
   const o = [], a = f.st, dif = (k, x, y) => o.push(`${k}: firmware ${JSON.stringify(x)}, simulator ${JSON.stringify(y)}`), near = (x, y, t = 0.0111) => (x === null || y === null || x === undefined || y === undefined ? (x ?? null) === (y ?? null) : Math.abs(x - y) <= t);
   for (const k of ['on', 'mode', 'measure', 'starts', 'passes', 'pick', 'aux', 'setup', 'lastSetup', ...(a.on && st.on && !a.hold && !st.hold && (a.away?.trip || st.away?.trip) ? [] : ['end']), 'done', 'left', 'sharp', 'ratioSet', 'hold', 'paused', 'idle', 'alarm', 'rough', 'cutoff', 'edge', 'reset', 'kbd', 'estop', 'modeName']) if ((a[k] ?? null) !== (st[k] ?? null)) dif(k, a[k], st[k]);
@@ -158,6 +159,9 @@ function compare(f, st, path, loose, cmd) {
   if ((a.md ?? null) !== (st.md ?? null)) dif('md', a.md, st.md);
   if ((a.mdNow ?? null) !== (st.mdNow ?? null)) dif('mdNow', a.mdNow, st.mdNow);
   if ((a.cl ?? null) !== (st.cl ?? null)) dif('cl', a.cl, st.cl);
+  if (a.stage !== st.stage) dif('stage', a.stage, st.stage);
+  if ((a.startNo ?? null) !== (st.startNo ?? null) && !running0(a, st)) dif('startNo', a.startNo, st.startNo);
+  if ((a.danger ?? null) !== (st.danger ?? null) && !running0(a, st)) dif('danger', a.danger, st.danger);
   if (!!a.man !== !!st.man) dif('man', a.man, st.man);
   else if (a.man) {
     const m = a.man, q = st.man;

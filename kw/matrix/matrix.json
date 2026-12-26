@@ -1,0 +1,41 @@
+{
+  "_": "The state matrix (els/macierz-stanow.md, approved 2026-12-25): ONE table for the firmware, the simulator, the Nextion and later the big screen. Edit here, then: node kw/matrix/gen.mjs. A cell is a level character, a space and the sentence: + works, - not on this screen, X grey with the reason on the button, W works with a yellow warning, R danger: the red band, START refuses. Stages and START kinds are in the order of the arrays.",
+  "stages": ["still", "feed", "cycle", "held", "program", "m0", "tap", "estop", "nopi"],
+  "functions": {
+    "mode":    ["+", "X Press STOP first", "X Press STOP first", "X Press STOP first", "X Press STOP first", "X Press STOP first", "X Press STOP first", "+", "+"],
+    "tabs":    ["+", "-", "-", "-", "-", "-", "-", "X E-STOP is on", "X No link to the ELS"],
+    "dims":    ["+", "-", "X Press STOP first", "X Only the next pass can change", "-", "-", "-", "+", "X No link to the ELS"],
+    "targets": ["+", "X Press STOP first", "X Press STOP first", "X Press STOP first", "-", "-", "-", "+", "+"],
+    "feed":    ["+", "+", "+", "+", "-", "-", "-", "X E-STOP is on", "X No link to the ELS"],
+    "zero":    ["+", "X Press STOP first", "X Press STOP first", "X Press STOP first", "X Press STOP first", "+", "X Press STOP first", "W After RESET set the zeros again", "X No link to the ELS"],
+    "limits":  ["+", "X Press STOP first", "X Press STOP first", "X Press STOP first", "X Press STOP first", "X Wait for the program", "X Press STOP first", "X E-STOP is on", "X No link to the ELS"],
+    "tool":    ["+", "X Press STOP first", "X Press STOP first", "X TOOL AWAY first", "X Press STOP first", "+", "X Press STOP first", "+", "X No link to the ELS"],
+    "joy":     ["+", "+", "X Press STOP first", "X TOOL AWAY first", "X Press STOP first", "+", "X Press STOP first", "X E-STOP is on", "+"],
+    "goto":    ["+", "X Press STOP first", "X Press STOP first", "X Press STOP first", "X Press STOP first", "+", "X Press STOP first", "X E-STOP is on", "X No link to the ELS"],
+    "away":    ["+", "-", "+", "+", "+", "-", "-", "X E-STOP is on", "X No link to the ELS"],
+    "startover": ["+", "X Press STOP first", "X Press STOP first", "X Press STOP first", "X Press STOP first", "X Press STOP first", "X Press STOP first", "+", "X No link to the ELS"],
+    "program": ["+", "X Press STOP first", "X Press STOP first", "X Press STOP first", "X Press STOP first", "X Press STOP first", "X Press STOP first", "X E-STOP is on", "X No link to the ELS"],
+    "view":    ["+", "+", "+", "+", "+", "+", "+", "+", "+"],
+    "start":   ["+", "X Already running", "X Already running", "+", "X Already running", "+", "X Already running", "X E-STOP is on", "+"],
+    "stop":    ["+", "+", "+", "+", "+", "+", "+", "+", "+"]
+  },
+  "kinds": ["feed", "thread", "cycle", "program", "tap"],
+  "start": [
+    ["estop",   "E-STOP is on, or a servo has an alarm", ["R E-STOP is on", "R E-STOP is on", "R E-STOP is on", "R E-STOP is on", "R E-STOP is on"]],
+    ["permit",  "Machine permission (RESET)", ["X Press RESET", "X Press RESET", "X Press RESET", "X Press RESET", "X Press RESET"]],
+    ["spin",    "The spindle turns", ["X Spindle off: press RESET", "X Spindle off: press RESET", "X Spindle off: press RESET", "+", "X Stop the spindle first"]],
+    ["dir",     "Direction F", ["W The spindle turns R", "W The spindle turns R", "X Cycles cut with F, not R", "+", "+"]],
+    ["lever",   "SPINDLE lever on ELS", ["+", "+", "+", "X Set SPINDLE to ELS", "X Set SPINDLE to ELS"]],
+    ["lock",    "Spindle Lock released", ["X Spindle Lock is on: press it", "X Spindle Lock is on: press it", "X Spindle Lock is on: press it", "X Spindle Lock is on: press it", "X Spindle Lock is on: press it"]],
+    ["rpm",     "Speed below the maximum for the pitch", ["W Slow the spindle for this feed", "X Too fast for this pitch", "X Too fast for this thread", "+", "-"]],
+    ["confirm", "Limits confirmed since power on", ["+", "+", "X Are the limits still right?", "X Are the limits still right?", "-"]],
+    ["chuck",   "A chuck limit is set at all", ["+", "+", "W No chuck limit set", "W No chuck limit set", "-"]],
+    ["path",    "The way does not run into a limit", ["+", "W The thread ends 5 mm from the limit", "R The way runs past a limit", "R The way runs past a limit", "-"]],
+    ["touched", "Ø and face touched with this tool", ["W Ø and face not touched with this tool", "W Ø and face not touched with this tool", "X Touch the Ø and the face first", "X Touch the Ø and the face first", "-"]],
+    ["sizes",   "The sizes are complete", ["-", "X Pick a pitch first", "X A size is missing", "X Choose a program first", "X Pick a tap or die first"]],
+    ["fit",     "The tool suits the job", ["W This tool is not for this", "W This tool is not for threads", "W This tool is not for this", "+", "-"]],
+    ["metal",   "The start is clear of the metal", ["W The tool is in the metal", "W The tool is in the metal", "R The start is in the metal", "+", "-"]],
+    ["nut",     "Half nut closed and Z is the true one", ["W Half nut closed: Z is not sure", "W Half nut closed: pitch may not fit", "X Half nut closed: open it or say so", "X Half nut closed: open it or say so", "-"]],
+    ["inhole",  "The tap is not in the hole", ["R The tap is in the hole", "R The tap is in the hole", "R The tap is in the hole", "R The tap is in the hole", "X The tool is still in: BACK OUT first"]]
+  ]
+}

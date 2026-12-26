@@ -818,7 +818,7 @@ static bool manTab(const KwUiState& s) { return s.man.pick >= KW_PICK_FEEDS && s
 static long manFeed(const KwUiState& s) { return s.man.sel == 'x' ? s.man.fxDu : s.man.fzDu; }
 static bool manSame(const KwUiState& s) { return s.man.sel == 't' && s.man.same && !s.man.run; }     // jest co zapomniec: przycisk NEW THREAD
 // inny uklad ekranu MANUAL (dol: posuw albo gwint, prawa strona: START albo STOP) = rysuj wszystko od nowa
-static uint32_t manLayout(const KwUiState& s) { return 40000000u + (s.man.sel == 't' ? 1 : 0) + (s.man.run ? 2 : 0) + (manWhy(s, true) ? 4 : 0) + (manWhy(s, false) ? 8 : 0) + (s.alarm ? 16 : 0) + (manSame(s) ? 32 : 0); }
+static uint32_t manLayout(const KwUiState& s) { return 40000000u + (s.man.sel == 't' ? 1 : 0) + (s.man.run ? 2 : 0) + (manWhy(s, true) ? 4 : 0) + (manWhy(s, false) ? 8 : 0) + (s.alarm ? 16 : 0) + (s.danger ? 64 : 0) + (manSame(s) ? 32 : 0); }
 // gdzie stoi klamra suwaka (0..478 px od jego lewego brzegu): skala kwadratowa, 0,01 do granicy osi
 static int manKnob(long fv, int hi) {
   double n = fv / 100.0, p = n > 1 ? sqrt((n - 1) / (hi - 1)) : 0;
@@ -891,7 +891,7 @@ void KwUi::render(const KwUiState& s) {
   lastNumActive_ = s.numActive; lastNumLen_ = s.numText ? strlen(s.numText) : 0; lastSizes_ = sz; lastOn_ = s.on;
 
   // inny uklad glownego ekranu = rysuj wszystko; poza tym tylko pola, ktore sie zmienily
-  uint32_t body = page_ == MAIN && man ? manLayout(s) : page_ == MAIN ? 1u + s.mode * 16u + s.on * 2u + (s.alarm != 0) * 512u + m0 * 1024u + askZero(s) * 131072u + (m_.dro || s.x.hasGuide || s.z.hasGuide) * 2048u + (!s.on ? s.done : 0) * 4096u + (s.mode == 6 && s.cutoff) * 65536u + insideNow(s) * 32768u + awayShown(s) * 262144u + pbpAsk(s) * 524288u + (s.pbpN > 0) * 1048576u + s.awayOn * 2097152u + tripRows(s) * 4194304u : 0;
+  uint32_t body = page_ == MAIN && man ? manLayout(s) : page_ == MAIN ? 1u + s.mode * 16u + s.on * 2u + (s.alarm != 0) * 512u + (s.danger != 0) * 8388608u + m0 * 1024u + askZero(s) * 131072u + (m_.dro || s.x.hasGuide || s.z.hasGuide) * 2048u + (!s.on ? s.done : 0) * 4096u + (s.mode == 6 && s.cutoff) * 65536u + insideNow(s) * 32768u + awayShown(s) * 262144u + pbpAsk(s) * 524288u + (s.pbpN > 0) * 1048576u + s.awayOn * 2097152u + tripRows(s) * 4194304u : 0;
   if (body != bodySig_) { bodySig_ = body; full_ = true; }
   if (page_ != drawnPage_) full_ = true;
   if (full_) { fill(0, 0, W, H, P->bg); actSig_ = 0; }
@@ -945,10 +945,11 @@ void KwUi::drawMain(const KwUiState& s) {
 }
 
 void KwUi::drawTopBar(const KwUiState& s) {
-  if (s.alarm) {                // alarm zakrywa pasek: nic innego nie jest teraz wazne
+  if (s.alarm || s.danger) {    // alarm i niebezpieczenstwo (poziom R tabeli stanow) zakrywaja pasek: duzy czerwony pas, nic innego nie jest teraz wazne
     char d[200];
-    snprintf(d, sizeof(d), "%s|%d", s.alarm, 0);
-    if (dirty(1, fnv(d))) { box(M, M, W - 2 * M, 56, P->stop); message(M + 16, M + 2, W - 2 * M - 32, 52, P->on, P->stop, 1, s.alarm, KW_F_M, KW_F_S); }
+    const char* t = s.alarm ? s.alarm : s.danger;
+    snprintf(d, sizeof(d), "%s|%d", t, 0);
+    if (dirty(1, fnv(d))) { box(M, M, W - 2 * M, 56, P->stop); message(M + 16, M + 2, W - 2 * M - 32, 52, P->on, P->stop, 1, t, KW_F_M, KW_F_S); }
     return;
   }
   char d[96];
@@ -1556,6 +1557,7 @@ void KwUi::drawAction(const KwUiState& s) {
         if (s.cutoff && s.mode == 6) { snprintf(small, sizeof(small), "%s", offNow(s) && begins(prompt, "Blade") ? "blade in the cut" : ""); snprintf(big, sizeof(big), "%s", offNow(s) ? "Press RESET" : "Paused"); }
       }
       else snprintf(big, sizeof(big), "%s", offNow(s) ? "Press RESET" : "Paused");
+      if (s.note && !s.awayAsk && !prog && !offNow(s)) { snprintf(small, sizeof(small), "paused"); snprintf(big, sizeof(big), "%s", prompt); }      // what was refused is said, also in the pause
       fg = P->warn;
     } else {
       if (s.awayTrip || begins(prompt, "Back to the cut")) snprintf(big, sizeof(big), "%s", prompt);
@@ -1795,6 +1797,7 @@ void KwUi::drawAction(const KwUiState& s) {
   // START obok STOP pojawia sie sam (pauza): przez chwile nie reaguje, zeby palec idacy do STOP nie ruszyl noza
   const bool again = lay == HOLD || (lay == TAPPING && s.on && s.hold == 2);
   if (again != startShown_) { startShown_ = again; startAt_ = now_; }
+  if (s.startNo && s.startNo[0] && !s.on && !s.alarm && code == K_ON && mc == P->go) { mc = P->bg; mf = P->unset; code = 0; snprintf(ms, sizeof(ms), "%s", s.startNo); }      // the matrix: START is refused, the reason is on the button
   if (mc == P->bg) { hit(RX, AY, RW, AH, code, 40); char d[140]; snprintf(d, sizeof(d), "g%s|%s", ml, ms); if (dirty(40, fnv(d))) { ring(RX, AY, RW, AH, P->line, P->bg); put(RX + 8, AY + 9, RW - 16, 46, KW_F_L, mf, P->bg, 1, ml); put(RX + 8, AY + 57, RW - 16, 26, KW_F_S, P->lab, P->bg, 1, ms); } }
   else mainButton(40, RX, RW, mc, mf, ml, ms, mb, code);
   if (lay == SIDE) button(41, 304, AY, 104, AH, P->touch, P->txt, KW_F_M, sl, ss, sideCode);
@@ -2421,9 +2424,10 @@ void KwUi::drawMan(const KwUiState& s) {
   if (tab) snprintf(nm, sizeof(nm), "%s", kwPicks[m.pick].label); else snprintf(nm, sizeof(nm), "pitch %s", pt);
 
   // gora: alarm zakrywa wszystko; inaczej stan (komunikat zajmuje jego miejsce na czas, ktory ma), obroty, MENU
-  if (s.alarm) {
-    snprintf(d, sizeof(d), "%s|%d", s.alarm, 0);
-    if (dirty(1, fnv(d))) { box(M, M, W - 2 * M, 52, P->stop); message(M + 16, M, W - 2 * M - 32, 52, P->on, P->stop, 1, s.alarm, KW_F_M, KW_F_S); }
+  if (s.alarm || s.danger) {
+    const char* t = s.alarm ? s.alarm : s.danger;
+    snprintf(d, sizeof(d), "%s|%d", t, 0);
+    if (dirty(1, fnv(d))) { box(M, M, W - 2 * M, 52, P->stop); message(M + 16, M, W - 2 * M - 32, 52, P->on, P->stop, 1, t, KW_F_M, KW_F_S); }
   } else {
     const bool spOff = s.spinWait != 0, msg = !!prompt[0], warn = s.note || s.promptKind == KW_P_WARN;
     const int kind = msg ? (warn ? 2 : 3) : run ? 1 : 0;       // 0 obwodka, 1 pelny zielony, 2 pelny bursztynowy, 3 pelny niebieski

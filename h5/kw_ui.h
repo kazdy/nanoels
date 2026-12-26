@@ -3,6 +3,7 @@
 // Projekt HMI zawiera tylko pusta strone i czcionki (kw/docs/nextion-hmi.md).
 #pragma once
 #include <stdint.h>
+#include "kw_matrix.h"   // the state matrix (kw/matrix/matrix.json): what works when, what START needs
 
 // Czcionki w projekcie HMI (kolejnosc dodania w Nextion Editorze).
 enum KwFont { KW_F_S = 0, KW_F_M = 1, KW_F_L = 2, KW_F_XL = 3, KW_F_XXL = 4 };
@@ -208,6 +209,9 @@ struct KwUiState {
   int tapTurns, tapAt;  // wszystkie obroty (0 = bez dlugosci) i zrobione, setne
   int tapPhase;         // 0 nic, 1 w glab, 2 w tyl (lamie wior), 3 wyjazd; tapHold: ta faza czeka na START
   bool tapHold, tapLeft, tapAsk;     // tapAsk: START zacznie wyjazd
+  int stage;            // KwStage: in which state the machine is (the columns of the matrix)
+  const char* startNo;  // START is refused plainly (Spindle Lock, BYPASS, R, too fast): the sentence for the grey button, else NULL
+  const char* danger;   // a danger sentence (matrix level R) while it is fresh, else NULL: the red band
   long passLimDu[2];    // bezpiecznik: najwiecej Ø na jedno przejscie, stal i aluminium (Face: polowa, w mm); 0 = brak
   bool alu;             // robota z Pi mowi: aluminium
   long stillDu;         // TAPER / TURN: ile Ø jeszcze zostalo do zdjecia (stozek juz prawie jest); 0 = nie wiadomo, liczy sie caly wymiar

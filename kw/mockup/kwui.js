@@ -309,7 +309,7 @@ function manWhyText(w) { return w === 1 ? 'nothing can move now' : w === 2 ? 'pr
 function manTab(s) { return s.man.pick >= KW_PICK_FEEDS && s.man.pick < KW_PICK_COUNT && kwPicks[s.man.pick].du === s.man.pitchDu; }
 function manFeed(s) { return s.man.sel === 'x' ? s.man.fxDu : s.man.fzDu; }
 function manSame(s) { return s.man.sel === 't' && s.man.same && !s.man.run; }
-function manLayout(s) { return 40000000 + (s.man.sel === 't' ? 1 : 0) + (s.man.run ? 2 : 0) + (manWhy(s, true) ? 4 : 0) + (manWhy(s, false) ? 8 : 0) + (s.alarm ? 16 : 0) + (manSame(s) ? 32 : 0); }
+function manLayout(s) { return 40000000 + (s.man.sel === 't' ? 1 : 0) + (s.man.run ? 2 : 0) + (manWhy(s, true) ? 4 : 0) + (manWhy(s, false) ? 8 : 0) + (s.alarm ? 16 : 0) + (s.danger ? 64 : 0) + (manSame(s) ? 32 : 0); }
 function manKnob(fv, hi) {
   let n = fv / 100.0, p = n > 1 ? sqrt((n - 1) / (hi - 1)) : 0;
   if (p > 1) p = 1;
@@ -539,7 +539,7 @@ class Core {
   this.lastNumActive_ = s.numActive; this.lastNumLen_ = s.numText ? s.numText.length : 0; this.lastSizes_ = sz; this.lastOn_ = s.on;
 
   // inny uklad glownego ekranu = rysuj wszystko; poza tym tylko pola, ktore sie zmienily
-  let body = this.page_ === MAIN && man ? manLayout(s) : this.page_ === MAIN ? 1 + s.mode * 16 + s.on * 2 + (s.alarm !== 0) * 512 + m0 * 1024 + this.askZero(s) * 131072 + (this.m_.dro || s.x.hasGuide || s.z.hasGuide) * 2048 + (!s.on ? s.done : 0) * 4096 + (s.mode === 6 && s.cutoff) * 65536 + insideNow(s) * 32768 + awayShown(s) * 262144 + pbpAsk(s) * 524288 + (s.pbpN > 0) * 1048576 + s.awayOn * 2097152 + tripRows(s) * 4194304 : 0;
+  let body = this.page_ === MAIN && man ? manLayout(s) : this.page_ === MAIN ? 1 + s.mode * 16 + s.on * 2 + (s.alarm !== 0) * 512 + (s.danger !== 0) * 8388608 + m0 * 1024 + this.askZero(s) * 131072 + (this.m_.dro || s.x.hasGuide || s.z.hasGuide) * 2048 + (!s.on ? s.done : 0) * 4096 + (s.mode === 6 && s.cutoff) * 65536 + insideNow(s) * 32768 + awayShown(s) * 262144 + pbpAsk(s) * 524288 + (s.pbpN > 0) * 1048576 + s.awayOn * 2097152 + tripRows(s) * 4194304 : 0;
   if (body !== this.bodySig_) { this.bodySig_ = body; this.full_ = true; }
   if (this.page_ !== this.drawnPage_) this.full_ = true;
   if (this.full_) { this.fill(0, 0, W, H, P.bg); this.actSig_ = 0; }
@@ -585,10 +585,11 @@ class Core {
 }
 
   drawTopBar(s) {
-  if (s.alarm) {                // alarm zakrywa pasek: nic innego nie jest teraz wazne
+  if (s.alarm || s.danger) {    // alarm i niebezpieczenstwo (poziom R tabeli stanow) zakrywaja pasek: duzy czerwony pas, nic innego nie jest teraz wazne
     let d = '';
-    d = F('%s|%d', s.alarm, 0);
-    if (this.dirty(1, fnv(d))) { this.box(M, M, W - 2 * M, 56, P.stop); this.message(M + 16, M + 2, W - 2 * M - 32, 52, P.on, P.stop, 1, s.alarm, KW_F_M, KW_F_S); }
+    let t = s.alarm ? s.alarm : s.danger;
+    d = F('%s|%d', t, 0);
+    if (this.dirty(1, fnv(d))) { this.box(M, M, W - 2 * M, 56, P.stop); this.message(M + 16, M + 2, W - 2 * M - 32, 52, P.on, P.stop, 1, t, KW_F_M, KW_F_S); }
     return;
   }
   let d = '';
@@ -1168,6 +1169,7 @@ class Core {
         if (s.cutoff && s.mode === 6) { small = F('%s', offNow(s) && begins(prompt, 'Blade') ? 'blade in the cut' : ''); big = F('%s', offNow(s) ? 'Press RESET' : 'Paused'); }
       }
       else big = F('%s', offNow(s) ? 'Press RESET' : 'Paused');
+      if (s.note && !s.awayAsk && !prog && !offNow(s)) { small = F('paused'); big = F('%s', prompt); }      // what was refused is said, also inn the pause
       fg = P.warn;
     } else {
       if (s.awayTrip || begins(prompt, 'Back to the cut')) big = F('%s', prompt);
@@ -1407,6 +1409,7 @@ class Core {
   // START obok STOP pojawia sie sam (pauza): przez chwile nie reaguje, zeby palec idacy do STOP nie ruszyl noza
   let again = lay === HOLD || (lay === TAPPING && s.on && s.hold === 2);
   if (again !== this.startShown_) { this.startShown_ = again; this.startAt_ = this.now_; }
+  if (s.startNo && s.startNo[0] && !s.on && !s.alarm && code === K_ON && mc === P.go) { mc = P.bg; mf = P.unset; code = 0; ms = F('%s', s.startNo); }      // the matrix: START is refused, the reason is on the button
   if (mc === P.bg) { this.hit(RX, AY, RW, AH, code, 40); let d = ''; d = F('g%s|%s', ml, ms); if (this.dirty(40, fnv(d))) { this.ring(RX, AY, RW, AH, P.line, P.bg); this.put(RX + 8, AY + 9, RW - 16, 46, KW_F_L, mf, P.bg, 1, ml); this.put(RX + 8, AY + 57, RW - 16, 26, KW_F_S, P.lab, P.bg, 1, ms); } }
   else this.mainButton(40, RX, RW, mc, mf, ml, ms, mb, code);
   if (lay === SIDE) this.button(41, 304, AY, 104, AH, P.touch, P.txt, KW_F_M, sl, ss, sideCode);
@@ -1975,9 +1978,10 @@ class Core {
   if (tab) nm = F('%s', kwPicks[m.pick].label); else nm = F('pitch %s', pt);
 
   // gora: alarm zakrywa wszystko; inaczej stan (komunikat zajmuje jego miejsce na czas, ktory ma), obroty, MENU
-  if (s.alarm) {
-    d = F('%s|%d', s.alarm, 0);
-    if (this.dirty(1, fnv(d))) { this.box(M, M, W - 2 * M, 52, P.stop); this.message(M + 16, M, W - 2 * M - 32, 52, P.on, P.stop, 1, s.alarm, KW_F_M, KW_F_S); }
+  if (s.alarm || s.danger) {
+    let t = s.alarm ? s.alarm : s.danger;
+    d = F('%s|%d', t, 0);
+    if (this.dirty(1, fnv(d))) { this.box(M, M, W - 2 * M, 52, P.stop); this.message(M + 16, M, W - 2 * M - 32, 52, P.on, P.stop, 1, t, KW_F_M, KW_F_S); }
   } else {
     let spOff = s.spinWait !== 0, msg = !!prompt[0], warn = s.note || s.promptKind === KW_P_WARN;
     let kind = msg ? (warn ? 2 : 3) : run ? 1 : 0;       // 0 obwodka, 1 pelny zielony, 2 pelny bursztynowy, 3 pelny niebieski
@@ -2310,7 +2314,7 @@ export function stateFromStatus(st, { piConnected = true, alarm = null } = {}) {
     aux: st.aux !== false, passes: st.passes, op: st.op || 0, coneEndDu: some(st.thick) ? du(st.thick) : -1, coneE5: Math.round((st.cone || 0) * 1e5), pick: st.pick ?? -1, ctx: st.ctx,
     numActive: !!num.active, numRaw: num.raw || 0, numText: num.text || '', numDu: du(num.value), numTarget: '', prompt: st.prompt || '', promptKind: al ? 3 : st.promptKind || 0,
     gcodeName: gc && gc.prog ? gc.prog : '', gcodeCmd: gc ? gc.cmd || '' : '', progAll: names, progs: names.slice(0, 8), progCount: gc ? gc.count || 0 : 0, progIndex: gc ? gc.index : -1, progPage: 0,
-    piConnected, kbdToPi: st.kbd === 'pi', ip: st.ip, fw: st.fw, alarm: al, done: st.done || 0, takeDu: du(st.take), note: !!st.note, ratioSet: st.ratioSet ?? (st.cone || 0) > 0, pickLeft: !!st.left, sharp: st.sharp !== false,
+    piConnected, kbdToPi: st.kbd === 'pi', ip: st.ip, fw: st.fw, alarm: al, done: st.done || 0, takeDu: du(st.take), note: !!st.note, startNo: st.startNo || null, danger: st.danger || null, ratioSet: st.ratioSet ?? (st.cone || 0) > 0, pickLeft: !!st.left, sharp: st.sharp !== false,
     finishDu: du(st.finish), maxRpm: st.maxRpm || 0, nowMs: Math.floor(performance.now()), progPm: gc ? Math.round((gc.progress || 0) * 1000) : 0, end: Math.max(0, ['', 'done', 'stopped', 'estop', 'error'].indexOf(st.end || '')),
     hasLim: [some(lim.chuck), some(lim.tail), some(lim.xout)], limDu: [du(lim.chuck), du(lim.tail), du(lim.xout)], limitsOk: lim.ok !== false, zeroXOk: st.zero ? !!st.zero.x : true, zeroZOk: st.zero ? !!st.zero.z : true, taperSteps: st.rough === 'steps', cutoff: !!st.cutoff,
     passLimDu: [du(st.passLim ? st.passLim.steel : 4), du(st.passLim ? st.passLim.alu : 6)], alu: st.material === 'alu', stillDu: du(st.still),

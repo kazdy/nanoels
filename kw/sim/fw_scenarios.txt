@@ -1219,7 +1219,7 @@ nx 370
 go 41 1
 ws {"t":"setup","mode":4,"pitch":0.2,"passes":3,"zr":0,"zl":40.2,"xo":-20,"xi":-15}
 start
-expect prompt~end Z is 3.2 mm behind the chuck limit ; promptKind=2 ; setup=0 ; on=false
+expect prompt~end Z is 3.2 mm behind the chuck limit ; promptKind=2 ; setup=0 ; on=false ; danger~behind the chuck limit ; stage=still
 start
 still 300
 ws {"t":"setup","mode":4,"pitch":0.2,"passes":1,"zr":0,"zl":37,"xo":-20,"xi":-19}
@@ -4975,3 +4975,191 @@ wait 800
 nx 356
 wait 20000
 expect on=false ; cz<14.0001 ; cz>13.97
+
+# ------------------------------------------------------------------ the state matrix (kw/matrix/matrix.json, els/macierz-stanow.md): every state, START and what is refused
+== matrix: still: START of every kind goes, the stage says still
+expect stage=still ; danger=null
+mode manual
+nx 356
+expect stage=feed ; on=true ; danger=null
+nx 359
+expect stage=still ; on=false
+nx 358
+expect stage=feed ; on=true ; man.sel=t
+== matrix: MANUAL feed: START says it runs, what changes the job says STOP first, STOP and the feed keys always work
+go 40 5
+mode manual
+nx 356
+expect stage=feed
+start
+expect on=true ; prompt=Already running ; danger=null
+nx 342
+expect on=true ; prompt=Press STOP first
+nx 370
+expect on=true ; prompt=Press STOP first
+nx 98
+expect mode=0 ; on=true ; prompt=Press STOP first
+nx 361
+expect on=true ; man.sel=z ; prompt=Press STOP first
+nx 366
+expect on=true
+nx 359
+expect on=false ; stage=still
+== matrix: a cycle that cuts: START, mode, zeros and limits say STOP first, STOP works
+ws {"t":"passlimit","steel":20,"alu":20}
+go 40 0
+ws {"t":"setup","mode":4,"pitch":0.2,"passes":3,"zr":0,"zl":20,"xo":-20,"xi":-15}
+start
+start
+cut 1 3
+expect stage=cycle ; on=true
+start
+expect prompt=Already running
+nx 342
+expect prompt=Press STOP first ; on=true
+nx 372
+expect prompt=Press STOP first ; on=true
+nx 99
+expect prompt=Press STOP first ; mode=4
+key 5
+expect prompt=Press STOP first
+stop
+expect stage=still ; on=false
+== matrix: a cycle in a pause: START goes on, the job stays locked
+ws {"t":"passlimit","steel":20,"alu":20}
+go 40 0
+ws {"t":"setup","mode":4,"pitch":0.2,"passes":3,"zr":0,"zl":20,"xo":-20,"xi":-15}
+start
+start
+cut 1 3
+pause
+expect stage=held ; hold=2
+nx 342
+expect prompt=Press STOP first ; stage=held
+nx 99
+expect prompt=Press STOP first ; mode=4
+start
+expect hold=0 ; stage=cycle
+stop
+== matrix: E-STOP: START of every kind is refused with the red band, nothing changes
+estop 1
+expect stage=estop ; alarm~E-STOP
+start
+expect on=false ; danger~E-STOP ; stage=estop
+mode manual
+nx 356
+expect on=false ; danger~E-STOP ; man.sel=z
+nx 358
+expect on=false ; danger~E-STOP
+estop 0
+reset
+expect stage=still ; alarm=null ; prompt!~E-STOP: release
+== matrix: MANUAL with the spindle turning R: START goes with a yellow line, no red band
+go 40 5
+mode manual
+dir R
+reset
+wait 800
+nx 356
+expect on=true ; stage=feed ; prompt~turns R ; danger=null
+nx 359
+== matrix: a program that waits at M0: START goes on, limits say wait, zeros are free
+prog tool G21 G90 G94\nG0 X-20 Z0\nM0 (change the tool)\nG0 X-18\nM2
+ws {"t":"select","name":"tool"}
+start
+start
+run
+expect stage=m0 ; paused=true
+nx 370
+expect prompt=Wait for the program ; stage=m0
+nx 342
+expect prompt=Press STOP first
+start
+run
+expect end=done ; stage=still
+== matrix: TAP at work: START says it runs, a size says STOP first
+dir 0
+wait 200
+nx 290 416
+start
+start
+wait 800
+expect stage=tap ; on=true
+start
+expect prompt=Already running
+nx 342
+expect prompt=Press STOP first
+pause
+expect stage=held
+stop
+== matrix: the joystick in a cycle that cuts says STOP first, in its pause TOOL AWAY first, in MANUAL and at rest it goes
+ws {"t":"passlimit","steel":20,"alu":20}
+go 40 0
+joy in 200
+expect prompt!~first ; stage=still
+ws {"t":"setup","mode":4,"pitch":0.2,"passes":3,"zr":0,"zl":20,"xo":-20,"xi":-15}
+start
+start
+cut 1 3
+joy in 200
+expect prompt=Press STOP first
+pause
+joy in 200
+expect prompt=TOOL AWAY first ; stage=held
+stop
+== matrix: the joystick in MANUAL feed and in an M0 pause is free
+go 40 5
+mode manual
+nx 356
+joy in 200
+expect prompt!~first ; stage=feed
+nx 359
+== matrix: a plain refusal is known before START is pressed: the button of the Nextion says it (Spindle Lock, R, BYPASS, too fast)
+ws {"t":"passlimit","steel":20,"alu":20}
+go 40 0
+ws {"t":"setup","mode":4,"pitch":0.2,"passes":3,"zr":0,"zl":20,"xo":-20,"xi":-15}
+expect startNo=null
+dir 0
+reset
+lock
+dir F
+expect startNo~Spindle Lock is on
+start
+expect on=false ; prompt~Spindle Lock is on ; danger=null ; stage=still
+lock
+expect startNo=null
+dir R
+reset
+wait 400
+expect startNo~Cycles cut with F, not R
+start
+expect on=false ; prompt~Cycles cut with F, not R
+dir F
+reset
+wait 400
+expect startNo=null
+== matrix: a program on BYPASS: START is grey and refuses, a feed on BYPASS is fine
+prog need G21 G90 G95\nG97 S900 M3\nG0 X-20 Z0\nG1 Z3 F0.2\nM2
+ws {"t":"select","name":"need"}
+auto 0
+reset
+wait 300
+expect startNo~Set SPINDLE to ELS
+start
+expect prompt~Set SPINDLE to ELS ; on=false
+== matrix: a thread cycle with the spindle too fast for the pitch: grey and refused, slower it goes
+go 20 -3
+nx 416
+nx 321
+key 20#
+expect xo=8 ; zr=-3 ; zl=20 ; prompt=Ready
+pot 1
+wait 800
+expect startNo~Too fast ; rpm>1600
+start
+expect on=false ; prompt~Too fast ; prompt~rpm at most ; setup=0
+pot 0.3
+wait 800
+expect startNo=null
+start
+expect setup>0

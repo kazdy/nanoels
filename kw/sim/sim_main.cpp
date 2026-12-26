@@ -80,8 +80,8 @@ static void dump(const std::string& path) {
   fprintf(j, "\"awayCan\":%d,\"awayTrip\":%d,\"awayOn\":%d,\"awayAsk\":%d,\"awayOp\":%d,\"awayCutDu\":%ld,\"parkOwn\":%d,\"parkXDu\":%ld,\"parkZDu\":%ld,", s.awayCan, s.awayTrip, s.awayOn, s.awayAsk, s.awayOp, s.awayCutDu, s.parkOwn, s.parkXDu, s.parkZDu);
   fprintf(j, "\"progs\":[");
   for (int i = 0; i < 8; i++) fprintf(j, "%s%s", i ? "," : "", q(s.progs[i]).c_str());
-  fprintf(j, "],\"numText\":%s,\"numTarget\":%s,\"prompt\":%s,\"gcodeName\":%s,\"gcodeCmd\":%s,\"ip\":%s,\"fw\":%s,\"alarm\":%s}\n",
-          q(s.numText).c_str(), q(s.numTarget).c_str(), q(s.prompt).c_str(), q(s.gcodeName).c_str(), q(s.gcodeCmd).c_str(), q(s.ip).c_str(), q(s.fw).c_str(), q(s.alarm).c_str());
+  fprintf(j, "],\"numText\":%s,\"numTarget\":%s,\"prompt\":%s,\"gcodeName\":%s,\"gcodeCmd\":%s,\"ip\":%s,\"fw\":%s,\"alarm\":%s,\"startNo\":%s,\"danger\":%s}\n",
+          q(s.numText).c_str(), q(s.numTarget).c_str(), q(s.prompt).c_str(), q(s.gcodeName).c_str(), q(s.gcodeCmd).c_str(), q(s.ip).c_str(), q(s.fw).c_str(), q(s.alarm).c_str(), q(s.startNo).c_str(), q(s.danger).c_str());
   fclose(j);
 }
 // to, co kwUiTick() bierze z kwPhase() i kwAwayCan(); stan ustawiony recznie (GOING AWAY...) zostaje
@@ -476,6 +476,8 @@ static void manual() {
   say("Feed ended: the spindle stopped and the screen says the long thing it has to say twice over", KW_P_WARN); shot("m8-note-long-1"); inc("man-note-page", [] { s.nowMs += 3000; });
   s.note = false; say("Typing on the Pi screen", KW_P_PI); s.kbdToPi = true; shot("m8-pi"); s.kbdToPi = false; say("");
   s.alarm = "E-STOP: release it, then press RESET"; say("", KW_P_ALARM); shot("m9-alarm"); expect(tap(500, 230) == 0, "alarm: no START"); s.alarm = 0; say("");
+  man('z'); s.danger = "E-STOP is on"; s.note = true; say("E-STOP is on", KW_P_WARN); shot("mx-9-manual-danger"); s.danger = NULL; s.note = false; say("");
+  man('z'); s.man.run = true; s.on = true; say("Already running", KW_P_WARN); s.note = true; shot("mx-a-manual-running-refused"); s.on = false; s.note = false; say("");
   // praca
   s.on = true; s.man.run = true; shot("ma-run-z"); expect(tap(600, 150) == KW_MAN_STOP && tap(600, 230) == KW_MAN_STOP && tap(200, 120) == 0, "STOP over both rows, reacts at the press");
   { s.nowMs += 1000; ui.render(s); KwTouch a = ui.touch(600, 200, true); expect(a.code == KW_MAN_STOP && a.press, "STOP: the press, not the release"); ui.touch(600, 200, false); }
@@ -555,13 +557,25 @@ static void away() {
   s.awayAsk = 2; say("Back to line 6, the chuck will turn. START?", KW_P_ASK); shot("bc-program-back-asks"); s.awayAsk = 0; s.awayOn = false; s.hold = 0; s.rpm = 900; s.state = "GOING BACK"; say("Back to the cut"); shot("bc-program-going-back"); ownState = false; s.on = false;
 }
 
+// the state matrix: START refused plainly = grey button with the sentence; danger = the red band; a locked job says STOP first
+static void matrix() {
+  reset(4); xs(30.6, 24); zs(-1, 48); s.passes = 6; toolAt(32, -3); s.rpm = 820; say("Ready"); shot("mx-1-cycle-ready");
+  s.startNo = "Spindle Lock is on: press it"; say("Spindle Lock is on: press it", KW_P_WARN); s.note = true; shot("mx-2-cycle-lock"); expect(tap(MX, MY) == 0, "matrix: Spindle Lock: START is grey");
+  s.startNo = "Cycles cut with F, not R"; say("Cycles cut with F, not R", KW_P_WARN); shot("mx-3-cycle-reverse"); expect(tap(MX, MY) == 0, "matrix: R: START is grey");
+  s.startNo = NULL; s.note = false; say("E-STOP is on"); s.danger = "E-STOP is on"; s.note = true; shot("mx-4-danger-band"); s.danger = NULL; s.note = false; say("Ready");
+  s.on = true; s.op = 1; say("Press STOP first", KW_P_WARN); s.note = true; shot("mx-5-cycle-stop-first"); s.on = false; s.note = false;
+  reset(7); s.pick = 17; s.duprDu = 15000; xs(10, 8.16); zs(-4, 19); s.rpm = 1500; s.maxRpm = 400; s.startNo = "Too fast: 400 rpm at most for this pitch"; say("Too fast: 400 rpm at most for this pitch", KW_P_WARN); s.note = true; shot("mx-6-thread-fast"); expect(tap(MX, MY) == 0, "matrix: thread too fast: START is grey"); s.startNo = NULL; s.note = false;
+  reset(9); s.gcodeName = "bushing-d24"; s.progCount = 3; s.progIndex = 0; s.spinManual = true; s.progNeedsSpindle = true; s.rpm = 0; s.startNo = "Set SPINDLE to ELS"; say("Set SPINDLE to ELS", KW_P_WARN); s.note = true; shot("mx-7-program-bypass"); s.startNo = NULL; s.note = false; s.spinManual = false;
+  reset(4); s.on = true; s.hold = 2; s.op = 1; xs(30.6, 24); zs(-1, 48); say("Press STOP first", KW_P_WARN); s.note = true; shot("mx-8-held-stop-first"); s.on = false; s.hold = 0; s.note = false;
+}
+
 int main(int argc, char** argv) {
   dir = argc > 1 ? argv[1] : ".";
   list_ = fopen((std::string(dir) + "/list.txt").c_str(), "w");
   if (!list_) { printf("cannot write to %s\n", dir); return 2; }
   ui.begin(&sink, true);
   s.nowMs = 1000;
-  feeds(); turning(); typing(); boring(); facing(); grooving(); threading(); taps(); tapers(); cutoff(); limits(); corrections(); programs(); alarms(); passByPass(); away(); rest(); chains(); manual();
+  feeds(); turning(); typing(); boring(); facing(); grooving(); threading(); taps(); tapers(); cutoff(); limits(); corrections(); programs(); alarms(); matrix(); passByPass(); away(); rest(); chains(); manual();
   fclose(list_);
   // gwinty: srednice z tablic
   expect(labs(kwThreadRootDu(kwPicks[17]) - 81597) < 5, "M10 root 8.160");
