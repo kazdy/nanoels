@@ -19,6 +19,7 @@ const WHY = {
   x: 'X counts from the centre', z: 'Z 0 is the face of the bar', chuck: 'The tool never goes nearer to the chuck', tail: 'The tool never goes past it. Only if you use the tailstock',
   xout: 'X never goes further out. Only if something is in the way', away: 'TOOL AWAY drives here to measure',
 };
+export const noChuck = (st) => !!(st && st.lim && !has(st.lim.chuck));      // nothing stops the tool in front of the jaws
 export const askLimits = (st, auto = true) => !!(auto && st.lim && st.lim.ok === false && (has(st.lim.chuck) || has(st.lim.tail) || has(st.lim.xout)));
 
 export function zerosPanel(L) {

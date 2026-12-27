@@ -12,7 +12,8 @@
 //   model                        what is left now: anything with rAt(z), optional boreAt(z) and rev (bump it after a change)
 //   final:[{z,r}..]              finished outside contour, finalIn:[{z,r}..] finished bore
 //   threads:[{z0,z1,d,root,pitch,starts,inside,left,depth(0..1)}], holes (from a StockModel: faceHoles, radialHoles, keyways, flats are taken from model)
-//   chuck:{jawZ} | null          jawZ missing = the place is not known: a break line is drawn in the bar
+//   chuck:{jawZ} | null          jawZ missing = the place is not known: a break line is drawn in the bar; open: no chuck limit is set, yellow jaws
+//   noChuck                      the sign beside them that says it; a tap on it or on the jaws is the tag 'stick', like the length out of the chuck
 //   tailstock:{kind,d,len,out,z} z = where its tip is (0 = touching the face)
 //   tool:{x,z,shape:tool,live:'axial'|'radial'|'angle',ang,feed:[dz,dx],at}    x = radius (sign ignored); at = displayed Z when the shape is drawn
 //                                beside it (a blade is drawn at z = Z - width, because Z is its chuck-side edge)
@@ -149,7 +150,7 @@ export class PartView {
     this.lines = []; this.drawDims(c, s.dims || []); if (s.helpers) this.drawHelpers(c, s.helpers); if (s.lit) this.drawLitSizes(c); if (s.stick) this.drawStick(c, s.stick);
     if (s.signs) this.drawSigns(c, s.signs);
     if (s.hot) this.drawHot(c, s.hot);
-    if (s.marks) this.drawMarks(c, s.marks); if (s.lit) this.sayAngle(c);
+    if (s.marks) this.drawMarks(c, s.marks); if (s.lit) this.sayAngle(c); if (s.noChuck && !s.stick) this.drawNoChuck(c);      // last: it takes only the room that is left
     if (this.badge) this.drawBadge(c);
     this.drawTitle(c);
     this.ms = performance.now() - t0;
@@ -314,7 +315,10 @@ export class PartView {
     const jl = 26 * k, body = x - jl;
     box(-2, oy, body, Math.min(this.h, Math.max(oy + 62 * k, yb + 22 * k)), P.chuck);
     c.fillStyle = 'rgba(255,255,255,.10)'; c.fillRect(body - 3, oy, 3, 62 * k);
-    box(body, yb, x - 13 * k, yb + 15 * k, P.jaw); box(x - 13 * k, yb, x, yb + 8 * k, P.jaw);
+    const open = !!(this.s.chuck && this.s.chuck.open), jaw = open ? ['#B97A00', '#FFC64A', '#C98500'] : P.jaw; box(body, yb, x - 13 * k, yb + 15 * k, jaw); box(x - 13 * k, yb, x, yb + 8 * k, jaw);
+    if (open) {                                                  // like a warning tape: nothing stops the tool in front of them
+      c.save(); c.beginPath(); c.rect(body, yb, jl - 13 * k, 15 * k); c.rect(x - 13 * k, yb, 13 * k, 8 * k); c.clip(); c.strokeStyle = 'rgba(16,20,24,.8)'; c.lineWidth = 7; c.beginPath(); for (let q = body - 16 * k; q < x; q += 20) { c.moveTo(q, yb + 16 * k); c.lineTo(q + 16 * k, yb); } c.stroke(); c.restore();
+    }
     c.strokeStyle = 'rgba(10,16,22,.5)'; c.lineWidth = 1; for (let q = x - 2.2 * k; q > x - 12 * k; q -= 2.2 * k) { c.beginPath(); c.moveTo(q, yb); c.lineTo(q, yb + 2.2 * k); c.stroke(); }
     c.fillStyle = '#1A2027'; c.beginPath(); c.arc(body + (jl - 13 * k) / 2, yb + 9 * k, 2.6 * k, 0, 7); c.fill();
     this.jawX = x; this.jawK = k;
@@ -577,6 +581,28 @@ export class PartView {
     for (const [x, s] of [[x0, 1], [x1, -1]]) { c.beginPath(); c.moveTo(x, y); c.lineTo(x - 11 * s, y - 5); c.lineTo(x - 11 * s, y + 5); c.closePath(); c.fill(); }
     const t = `${(Math.round((q.z1 - q.z0) * 100) / 100).toString().replace('-', '−')} out of the chuck`; c.font = `600 24px ${FONT}`; const w = c.measureText(t).width + 22, x = Math.max((this.corner || 0) + 10, Math.min(W - w - 4, (x0 + x1) / 2 - w / 2)); c.beginPath(); c.roundRect(x, y - 18, w, 36, 8); c.fillStyle = P.touch; c.fill(); c.strokeStyle = P.touchLine; c.stroke();
     c.fillStyle = P.txt; c.textAlign = 'left'; c.textBaseline = 'middle'; c.fillText(t, x + 11, y + 1); this.tags.push({ id: 'stick', x, y: y - 18, w, h: 36, state: 'set' });
+  }
+  // no chuck limit: the sign stands beside the yellow jaws, where the length out of the chuck will be. It never covers the tip of the tool, a point, a name or a size (all of
+  // them can be tapped), and lies on the shape of the part (its sections are tapped too) only when there is no other room: it looks for a free place near the jaws, and with no room for the words it is only the triangle and SET. It stays where it is as long as that is free
+  drawNoChuck(c) {
+    const W = this.w - this.right, H = this.h - this.botBand, yb = this.Y((this.s.bar && this.s.bar.d / 2) || 0), h = 40, T = this.s.tool, left = (this.corner || 0) + 10, lo = Math.max(6, this.oy + 4), hi = H - h - 4, set = 'SET';
+    c.font = `700 22px ${FONT}`; const sw = c.measureText(set).width + 22, wide = (t) => 44 + (t ? c.measureText(t).width + 12 : 0) + sw, B = this.tags.map((t) => [t.x, t.y, t.x + t.w, t.y + t.h]);
+    if (T) { const x = this.X(T.z), y = this.Y(Math.abs(T.x)); B.push([x - 12, y - 10, x + 70, this.h]); }
+    for (const m of this.s.marks || []) { const x = this.X(m.z), y = this.Y(m.r); B.push([x - 24, y - 24, x + 24, y + 24]); } for (const n of (this.s.marks && this.nameBoxes) || []) if (Number.isFinite(n.x)) B.push([n.x - 4, n.y - 4, n.x + n.w + 4, n.y + n.h + 4]);
+    const jaws = this.jawX > 8 ? { id: 'stick', x: 0, y: yb, w: this.jawX, h: Math.min(15 * this.jawK, H - yb), state: 'set' } : null; if (jaws && jaws.h > 0) B.push([0, yb, jaws.w + 4, yb + jaws.h + 4]);
+    const F = this.s.final || [], part = F.length ? [[this.X(Math.max(...F.map((q) => q.z))), 0, this.X(Math.min(...F.map((q) => q.z))), this.Y(Math.max(...F.map((q) => q.r))) + 4]] : [];
+    const free = (x, y, w, U = [...B, ...part]) => x >= left && x + w <= W - 4 && y >= lo && y <= hi && !U.some((b) => b[2] > x && b[0] < x + w && b[3] > y && b[1] < y + h), at = Math.max(left, Math.min(W - 60, (this.brk ? this.brk.x : 0) + 14));
+    let q = this.signAt && free(this.signAt.x, this.signAt.y, wide(this.signAt.t)) && this.signAt.k === this.k && this.signAt.t ? this.signAt : null;
+    if (!q) search: for (const [t, U] of [['NO CHUCK LIMIT'], [''], ['', B]]) { const w = wide(t), xs = [at], ys = [yb + 12, yb - h - 12]; for (let x = left; x + w <= W - 4; x += 20) xs.push(x); for (let y = lo; y <= hi; y += 20) ys.push(y); xs.sort((a, b) => Math.abs(a - at) - Math.abs(b - at));
+      for (const x of xs) for (const y of ys) if (free(x, y, w, U)) { q = { x, y, t, k: this.k }; break search; } }
+    this.signAt = q; if (q) {
+      const { x, y, t } = q, w = wide(t);
+      c.beginPath(); c.roundRect(x, y, w, h, 8); c.fillStyle = '#F7AE18'; c.fill(); c.strokeStyle = 'rgba(0,0,0,.55)'; c.lineWidth = 1.5; c.stroke(); c.lineJoin = 'round';
+      c.fillStyle = '#101418'; c.beginPath(); c.moveTo(x + 24, y + 8); c.lineTo(x + 37, y + 31); c.lineTo(x + 11, y + 31); c.closePath(); c.fill(); c.fillStyle = '#F7AE18'; c.fillRect(x + 22.5, y + 15, 3, 8); c.fillRect(x + 22.5, y + 25, 3, 3);
+      c.textAlign = 'left'; c.textBaseline = 'middle'; c.fillStyle = '#101418'; c.fillText(t, x + 44, y + h / 2 + 1); c.beginPath(); c.roundRect(x + w - sw - 5, y + 5, sw, h - 10, 6); c.fill(); c.fillStyle = '#FFC64A'; c.fillText(set, x + w - sw + 6, y + h / 2 + 1);
+      this.tags.push({ id: 'stick', x, y, w, h, state: 'set' });
+    }
+    if (jaws && jaws.h > 0) this.tags.push(jaws);
   }
   // the chosen section of the part: lit from the axis to its surface
   drawLit(c, q) {

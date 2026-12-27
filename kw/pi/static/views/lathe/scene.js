@@ -25,7 +25,8 @@ export const jobKey = (st) => JSON.stringify([st.mode, outside(st), !!st.cutoff,
 
 // limits of the machine (status field lim); the jaws are drawn just behind the chuck limit
 export const limitsOf = (st) => { const L = st.lim; if (!L || L.chuck == null && L.tail == null && L.xout == null) return null; return { chuck: L.chuck ?? null, tail: L.tail ?? null, xout: L.xout ?? null, ok: L.ok !== false }; };
-export const chuckOf = (st) => (st.lim && Number.isFinite(st.lim.chuck) && st.lim.chuck > 1 ? { jawZ: st.lim.chuck + 1 } : {});
+// open = no chuck limit is set: the jaws are drawn yellow, the ELS will not stop in front of them
+export const chuckOf = (st) => (st.lim && Number.isFinite(st.lim.chuck) && st.lim.chuck > 1 ? { jawZ: st.lim.chuck + 1 } : st.lim && !Number.isFinite(st.lim.chuck) ? { open: true } : {});
 
 const keep = {};                                              // the far end of the picture does not follow the tool step by step
 function roomFor(st, zs, ze, R, f0 = 0) {

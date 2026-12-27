@@ -8,7 +8,7 @@ import { toolIcon, isLive } from '../tooldraw.js';
 import { num, short, dia, guideSays } from './lathe/model.js';
 import { pickTool } from './lathe/pickers.js';
 import { alarmCard } from './lathe/cards.js';
-import { askLimits } from './lathe/zeros.js';
+import { askLimits, noChuck } from './lathe/zeros.js';
 import { overButton, barButton } from './lathe/startover.js';
 import { nearest } from './lathe/free.js';
 import { readout, axisKeys } from '../readout.js';
@@ -45,7 +45,7 @@ export function mount(el, app) {
   const addBtn = h('button.dadd.primary', { onclick: () => P.addHere() }, icon('plus'), h('span', {}, 'POINT'), h('span', {}, 'HERE')), col = h('div.dcol', {}, addBtn, h('button.dtool', { onclick: () => pickTool(L()) }, pic, toolName), listBtn, moreBtn);
   const work = h('div.dwork', {}, stage, side, col), root = h('div.dro', {}, h('div.dtop', {}, ax.x.root, ax.z.root), work, over); el.append(root);
   const ed = editor(stage, { app, big: true, who: 'hand', corner: 128, may: () => !!free(st()), locked: () => O.lock, line: () => O.part, names: () => O.names, go: (i) => target(i), goStep: () => { if (free(st())) L().goStep(); sig = ''; paint(); }, repaint: () => { sig = ''; paint(); }, head: (b) => b('TYPE', P.addTyped), hint: 'Drive to a corner of the part and press POINT HERE, or type its Ø and Z.',
-    more: (id) => { if (id !== 'stick') return false; app.go('lathe', 'zeros'); L().zeros(true, 'dro'); return true; }, whole: () => { O.scale = 'FIT'; store(); paint(); } }), view = ed.view, alarm = alarmCard();
+    more: (id) => { if (id !== 'stick') return false; app.go('lathe', 'zeros'); L().zeros(true, 'dro', noChuck(st()) ? 'chuck' : null); return true; }, whole: () => { O.scale = 'FIT'; store(); paint(); } }), view = ed.view, alarm = alarmCard();
   function draw(s) { if (shown && s) view.set({ ...ed.scene(L().plainScene(s, { bar: Math.max(P.part.max(), P.shape.max) })), cross: true, axes: true, over: O.part && P.shape.nodes.length > 0, pad: 84, scale: (SCALES.find((q) => q[0] === O.scale) || SCALES[0])[1] || null }); }
 
   // ---------------------------------------------------------------- targets
